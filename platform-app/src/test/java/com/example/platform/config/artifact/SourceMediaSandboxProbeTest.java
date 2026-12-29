@@ -7,6 +7,9 @@ import com.example.platform.shared.identity.ArtifactId;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import com.example.platform.sandbox.BoundedCapture;
+import com.example.platform.sandbox.SandboxCleanupObservation;
+import com.example.platform.sandbox.SandboxExecutionHandle;
+import com.example.platform.sandbox.SandboxExecutionObservation;
 import com.example.platform.sandbox.SandboxFailure;
 import com.example.platform.sandbox.SandboxFailureCode;
 import com.example.platform.sandbox.SandboxExecutionResult;
@@ -71,20 +74,26 @@ class SourceMediaSandboxProbeTest {
         assertNull(SourceMediaSandboxProbe.playbackInterval(notExact, SourcePlaybackClock.Fraction.of(0,1)));
     }
 
+    private static SandboxExecutionObservation observed(boolean clean) {
+        return new SandboxExecutionObservation(new SandboxExecutionHandle(1, java.time.Instant.EPOCH),
+                java.nio.file.Path.of("."), java.time.Duration.ofSeconds(1),
+                new SandboxCleanupObservation(clean, 0, java.util.List.of(), clean ? "" : "cleanup failed"));
+    }
+
     @Test void unsuccessfulOrPartialDiagnosticsCannotAdmitSourceBytes() throws Exception {
         var ok = new BoundedCapture(report("jpeg_pipe", 640, 427, 1).getBytes(java.nio.charset.StandardCharsets.UTF_8), false);
         var empty = new BoundedCapture(new byte[0], false);
         var partial = new BoundedCapture(new byte[0], true);
         for (var error : java.util.List.of(partial, new BoundedCapture(new byte[]{65}, false))) {
             assertThrows(IllegalArgumentException.class, () -> SourceMediaSandboxProbe.verifiedOutput(
-                    new SandboxExecutionResult(OptionalInt.of(0), ok, error, Optional.empty(), null)));
+                    new SandboxExecutionResult(OptionalInt.of(0), ok, error, Optional.empty(), observed(true))));
         }
         assertThrows(IllegalArgumentException.class, () -> SourceMediaSandboxProbe.verifiedOutput(
-                new SandboxExecutionResult(OptionalInt.of(0), partial, empty, Optional.empty(), null)));
+                new SandboxExecutionResult(OptionalInt.of(0), partial, empty, Optional.empty(), observed(true))));
         assertThrows(IllegalStateException.class, () -> SourceMediaSandboxProbe.verifiedOutput(
-                new SandboxExecutionResult(OptionalInt.empty(), ok, empty, Optional.empty(), null)));
+                new SandboxExecutionResult(OptionalInt.empty(), ok, empty, Optional.empty(), observed(true))));
         var output = SourceMediaSandboxProbe.verifiedOutput(
-                new SandboxExecutionResult(OptionalInt.of(0), ok, empty, Optional.empty(), null));
+                new SandboxExecutionResult(OptionalInt.of(0), ok, empty, Optional.empty(), observed(true)));
         ((com.fasterxml.jackson.databind.node.ObjectNode) output.at("/streams/0")).put("index", 0.5);
         assertThrows(IllegalArgumentException.class, () -> SourceMediaSandboxProbe.stillImage(ARTIFACT, output));
     }
@@ -96,12 +105,20 @@ class SourceMediaSandboxProbeTest {
         var process = Optional.of(SandboxFailure.of(SandboxFailureCode.PROCESS_CRASHED, "nonzero", java.util.Set.of()));
         var setup = Optional.of(SandboxFailure.of(SandboxFailureCode.SANDBOX_SETUP_FAILED, "setup", java.util.Set.of()));
         assertThrows(IllegalArgumentException.class, () -> SourceMediaSandboxProbe.verifiedOutput(
-                new SandboxExecutionResult(OptionalInt.of(1), output, error, process, null)));
+                new SandboxExecutionResult(OptionalInt.of(1), output, error, process, observed(true))));
         assertThrows(IllegalStateException.class, () -> SourceMediaSandboxProbe.verifiedOutput(
-                new SandboxExecutionResult(OptionalInt.of(1), output, error, setup, null)));
+                new SandboxExecutionResult(OptionalInt.of(1), output, error, setup, observed(true))));
         assertThrows(IllegalStateException.class, () -> SourceMediaSandboxProbe.verifiedOutput(
-                new SandboxExecutionResult(OptionalInt.of(1), output, new BoundedCapture(diagnostic, true), process, null)));
+                new SandboxExecutionResult(OptionalInt.of(1), output, new BoundedCapture(diagnostic, true), process, observed(true))));
+        for (var observation : new SandboxExecutionObservation[] {null, observed(false)}) {
+            assertThrows(IllegalStateException.class, () -> SourceMediaSandboxProbe.verifiedOutput(
+                    new SandboxExecutionResult(OptionalInt.of(1), output, error, process, observation)));
+            assertThrows(IllegalStateException.class, () -> SourceMediaSandboxProbe.verifiedOutput(
+                    new SandboxExecutionResult(OptionalInt.of(0), output, output, Optional.empty(), observation)));
+        }
         assertThrows(IllegalStateException.class, () -> SourceMediaSandboxProbe.verifiedOutput(
-                new SandboxExecutionResult(OptionalInt.of(139), output, error, process, null)));
+                new SandboxExecutionResult(OptionalInt.of(1), new BoundedCapture(new byte[0], true), error, process, observed(true))));
+        assertThrows(IllegalStateException.class, () -> SourceMediaSandboxProbe.verifiedOutput(
+                new SandboxExecutionResult(OptionalInt.of(139), output, error, process, observed(true))));
     }
 }

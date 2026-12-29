@@ -58,7 +58,8 @@ def source_contracts(code: str):
         elif declarations:
             base, fields = declarations[-1]
             if depth <= base + 1:
-                if token.startswith('"') and i >= 2 and tokens[i - 2] == "JsonProperty":
+                if token.startswith('"') and (tokens[max(0, i - 2):i] == ["JsonProperty", "("]
+                                              or tokens[max(0, i - 4):i] == ["JsonProperty", "(", "value", "="]):
                     fields.add(token[1:-1])
                 elif i + 1 < len(tokens) and tokens[i + 1] in {",", ";", ")", "="}:
                     fields.add(token)
@@ -206,6 +207,8 @@ def timeline_source_validation_failures(root: Path) -> list[str]:
         # tests exercise the outcome, stream and range branches with real facts.
         code = re.sub(r'"(?:\\.|[^"\\])*"', '""', executable(text))
         compact = re.sub(r"\s+", "", code)
+        if re.search(r"ValidationResultvalidate(?:RoutedVideo)?\([^)]*\)\{return(?:valid\(\)|newValidationResult\(true,)", compact):
+            failures.append(f"unconditional Timeline source success: {path}")
         for required in ("ArtifactSourcePinAuthority", "ArtifactSourceFactsQuery",
                          "=pins.resolvePin(tenant,project,binding.artifactId(),binding.contentDigest())",
                          "switch(resolution.outcome())", "caseRESOLVED->null",

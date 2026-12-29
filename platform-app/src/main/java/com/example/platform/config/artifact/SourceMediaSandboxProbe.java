@@ -184,7 +184,7 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
                     Map.of("PATH", "/usr/bin:/bin", "LANG", "C", "LC_ALL", "C",
                             "LD_LIBRARY_PATH", "/usr/lib/x86_64-linux-gnu/blas:/usr/lib/x86_64-linux-gnu/lapack:/usr/lib/x86_64-linux-gnu"),
                     Duration.ofSeconds(15), 8 * 1024 * 1024, SandboxCancellation.never());
-            if (result.failure().isPresent() || result.exitCode().orElse(-1) != 0
+            if (!cleanedUp(result) || result.failure().isPresent() || result.exitCode().orElse(-1) != 0
                     || result.stdout().truncated() || result.stderr().truncated() || !result.stderr().utf8().isBlank()) {
                 return null;
             }
@@ -196,11 +196,19 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
         }
     }
 
+    private static boolean cleanedUp(com.example.platform.sandbox.SandboxExecutionResult result) {
+        var observation = result.observation();
+        return observation != null && observation.cleanup() != null && observation.cleanup().completed();
+    }
+
     static JsonNode verifiedOutput(com.example.platform.sandbox.SandboxExecutionResult result) {
+        if (!cleanedUp(result)) {
+            throw new IllegalStateException("source probe cleanup unverified");
+        }
         // The launcher classifies all nonzero child exits as PROCESS_CRASHED.
         // Recognize FFprobe's invalid input response without hiding isolation,
         // startup, resource or cleanup failures behind a user input error.
-        if (result.exitCode().orElse(-1) == 1 && !result.stderr().truncated()
+        if (result.exitCode().orElse(-1) == 1 && !result.stderr().truncated() && !result.stdout().truncated()
                 && result.failure().map(f -> f.code() == com.example.platform.sandbox.SandboxFailureCode.PROCESS_CRASHED)
                         .orElse(false)
                 && result.stderr().utf8().stripTrailing().endsWith(": Invalid data found when processing input")) {

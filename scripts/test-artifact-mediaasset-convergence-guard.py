@@ -117,6 +117,7 @@ for invalid in (
     "record Renamed(String assetId, String artifactId, String contentDigest) {}",
     "class Renamed { private String assetId; ArtifactId artifactId; String contentDigest; }",
     'record Other(@JsonProperty("assetId") String source, ArtifactId artifactId, String mediaStreamId) {}',
+    'record Alias(@JsonProperty(value="assetId") String source, ArtifactId artifactId, String contentDigest) {}',
     "class Adapter { MediaAssets repo; }",
     "class Reader { Object old = new FfprobeMediaProbeNormalizer(); }",
     "@Service class Handler { MediaAuthorization auth; }",
@@ -210,6 +211,14 @@ with tempfile.TemporaryDirectory() as tmp:
         ("fixture/timeline/MediaBackedValidator.java", MEDIA_BACKED_DEFAULT_IMPLEMENTATION))
     if not module.timeline_source_validation_failures(tree):
         raise SystemExit("media-backed default-profile source validation was not rejected")
+
+with tempfile.TemporaryDirectory() as tmp:
+    tree = Path(tmp)
+    shortcut = ARTIFACT_NATIVE_IMPLEMENTATION.replace(
+        "Object validate(", "ValidationResult validate(Binding binding) {return valid();} Object unused(")
+    write_fixture_tree(tree, ("fixture/EarlyReturn.java", shortcut))
+    if not module.timeline_source_validation_failures(tree):
+        raise SystemExit("unconditional Timeline source validation was accepted")
 
 for changed in ("resolution.outcome()", "facts.isEmpty()", "invalid(failure)", "binding.contentDigest()", "binding.artifactId()", "binding.mediaStreamId()", "binding.sourceRange()"):
     with tempfile.TemporaryDirectory() as tmp:
