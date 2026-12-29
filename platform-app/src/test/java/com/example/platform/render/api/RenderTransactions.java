@@ -45,12 +45,7 @@ public final class RenderTransactions {
 
     public static void installMetadata(org.springframework.context.annotation.AnnotationConfigApplicationContext context) {
         context.registerBean(com.example.platform.render.infrastructure.asset.AssetSemanticMetadataRepository.class);
-        var definition = new org.springframework.beans.factory.support.RootBeanDefinition(
-                com.example.platform.render.app.asset.AssetSemanticMetadataService.class);
-        definition.setInstanceSupplier(() -> new com.example.platform.render.app.asset.AssetSemanticMetadataService(
-                context.getBean(com.example.platform.render.infrastructure.asset.AssetSemanticMetadataRepository.class),
-                context.getBean(com.example.platform.artifact.api.event.ArtifactMetadataEventPublisher.class),
-                context.getBean(com.example.platform.render.app.asset.AssetRegistryService.class)));
-        context.registerBeanDefinition("assetSemanticMetadataService", definition);
+        context.registerBean(com.example.platform.render.app.asset.SemanticMetadataProviderRegistry.class);
+        context.registerBean(com.example.platform.render.app.asset.AssetSemanticMetadataService.class);
     }
 }

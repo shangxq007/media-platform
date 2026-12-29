@@ -86,6 +86,14 @@ public class ArtifactCatalogRepository {
                 .map(this::toEntry);
     }
 
+    Optional<ArtifactCatalogEntry> lockObservationSource(String tenant, String project, String id, String digest) {
+        if (digest == null || !digest.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("Invalid digest");
+        return dsl.selectFrom(ARTIFACT)
+                .where(inProject(tenant, project, id).and(ARTIFACT.STATE.eq(ArtifactState.AVAILABLE.name()))
+                        .and(ARTIFACT.CONTENT_DIGEST.eq(digest)).and(ARTIFACT.TOMBSTONED_AT.isNull()))
+                .forShare().fetchOptional().map(this::toEntry);
+    }
+
     public int countAll() {
         return dsl.fetchCount(ARTIFACT);
     }

@@ -57,6 +57,12 @@ public class ArtifactCatalogService {
         return artifactRepository.observationSource(tenantId, projectId, id);
     }
 
+    /** Hold the exact committed source stable until the observation transaction ends. */
+    public ArtifactCatalogEntry lockObservationSource(String tenant, String project, String id, String digest) {
+        return artifactRepository.lockObservationSource(tenant, project, id, digest)
+                .orElseThrow(() -> new IllegalArgumentException("Observation source unavailable"));
+    }
+
     public List<Map<String, Object>> findRelationReferences(String tenantId, String artifactId) {
         return relationRepository.findReferenceMapsScopedToTenant(tenantId, artifactId);
     }

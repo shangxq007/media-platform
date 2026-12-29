@@ -48,7 +48,7 @@ public class AssetObservationReader {
                 && m.objects().isEmpty() && m.people().isEmpty() && m.brands().isEmpty() && m.embeddings().isEmpty();
     }
 
-    private static Optional<AssetSemanticMetadata> observation(ArtifactCatalogEntry source, SemanticRow row) {
+    static Optional<AssetSemanticMetadata> observation(ArtifactCatalogEntry source, SemanticRow row) {
         if (!source.id().equals(row.assetId()) || !source.checksum().equals(row.assetVersion()) || row.semanticJson() == null) return Optional.empty();
         try {
             var meta = JSON.readerFor(AssetSemanticMetadata.class)
