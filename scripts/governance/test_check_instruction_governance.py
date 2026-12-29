@@ -9,7 +9,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 GUARD_REL = "scripts/governance/check-instruction-governance.py"
-INSTRUCTION_FILES = ["AGENTS.md", "docs/architecture/governance/instruction-authority-inventory.tsv"]
+INSTRUCTION_FILES = ["AGENTS.md", "scripts/dev/storage_guard.py", "docs/dev/verify.md",
+                     "docs/governance/review-evidence-packaging.md", "docs/architecture/governance/instruction-authority-inventory.tsv"]
 
 
 def build(tree: Path) -> None:
@@ -64,6 +65,11 @@ def main() -> int:
     expect("missing explicit user precedence fails", lambda tree: mutate(
         tree, "AGENTS.md", "Explicit user instructions override repository instructions", "User guidance"),
         "missing explicit user precedence", results)
+    expect("missing storage entry", lambda tree: (tree / "scripts/dev/storage_guard.py").unlink(),
+           "missing or ambiguous storage instruction link", results)
+    expect("missing recovery policy", lambda tree: mutate(
+        tree, "docs/governance/review-evidence-packaging.md", "## Storage lifecycle", "## Archived"),
+        "missing or ambiguous storage instruction link", results)
     expect("missing root", lambda tree: (tree / "AGENTS.md").unlink(),
            "missing or invalid root AGENTS.md", results)
 

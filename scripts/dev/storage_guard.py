@@ -202,6 +202,8 @@ def run(a):
         r["peak_by_pool"][key] = r["peak_by_pool"].get(key, 0) + peak
         r["roots"].append(dict(path=str(p), pool=key, identity=[identity(p.parent), identity(p)],
                                peak=peak, cap=cap))
+    require(0 <= a.retain_mib * MIB <= sum(i["peak"] for i in r["roots"]), "invalid retention budget")
+    r["retention_limit"] = a.retain_mib * MIB
     sample(r)
     require(a.command[:1] == ["--"] and len(a.command) >= 2, "pass -- and a command")
     # Adopt orphaned descendants, including children that detach into new sessions.
@@ -262,7 +264,11 @@ def run(a):
             item["retained_delta"] = item["end"] - item["start"]
         for row in r["pools"].values():
             row["available_delta"] = row["end"] - row["start"]
-        r.update(state="settled", result=child.returncode)
+        # A release on one root must not hide accumulation on another.
+        r["retained_growth"] = sum(max(0, item["retained_delta"]) for item in r["roots"])
+        r["result"] = child.returncode
+        require(r["retained_growth"] <= r["retention_limit"], "unreconciled retained growth")
+        r["state"] = "settled"
         return child.returncode if child.returncode >= 0 else 128 - child.returncode
     except BaseException:
         r.update(state="hold")
@@ -281,6 +287,8 @@ if __name__ == "__main__":
     parser.add_argument("--rootless", action="store_true", help="Measure private roots with the existing subordinate ID mapping")
     parser.add_argument("--state", required=True)
     parser.add_argument("--initialize", action="store_true", help="One-time setup in an empty private directory")
+    parser.add_argument("--retain-mib", type=int, default=0,
+                        help="Expected positive growth retained across roots after exit, within reserved peak")
     parser.add_argument("--root", action="append", nargs=3,
                         metavar=("DIRECTORY", "GROWTH_MIB", "TOTAL_MIB"))
     parser.add_argument("--floor-gib", type=int, default=122)

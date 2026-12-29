@@ -95,12 +95,25 @@ class GuardTest(unittest.TestCase):
                 self.assertFalse((self.root / "export").exists())
 
     def test_settlement_distinguishes_root_growth_and_filesystem_change(self):
-        self.assertEqual(0, self.launch("from pathlib import Path; import sys; (Path(sys.argv[1])/'receipt').write_bytes(b'x'*4096)"))
+        self.assertEqual(0, self.launch("from pathlib import Path; import sys; (Path(sys.argv[1])/'receipt').write_bytes(b'x'*4096)", "--retain-mib", "1"))
         record = self.record()
         root = record["roots"][0]
         pool = record["pools"][root["pool"]]
         self.assertEqual(root["end"] - root["start"], root["retained_delta"])
         self.assertEqual(pool["end"] - pool["start"], pool["available_delta"])
+
+    def test_unexplained_growth_blocks_repeats_even_when_command_succeeds(self):
+        code = "from pathlib import Path; import sys; (Path(sys.argv[1])/'extra').write_bytes(bytes(65536))"
+        self.assertEqual(75, self.launch(code))
+        self.assertEqual("hold", self.record()["state"])
+        self.assertEqual(0, self.record()["result"])
+        self.assertGreater(self.record()["retained_growth"], 0)
+        self.assertEqual(75, self.launch("raise SystemExit(44)", "--retain-mib", "1"))
+        self.assertEqual(self.record()["sequence"], 1)
+
+    def test_declared_retention_must_fit_peak(self):
+        self.assertEqual(75, self.launch("pass", "--retain-mib", "9"))
+        self.assertEqual(self.record()["sequence"], 0)
 
     def test_low_free_space_refuses_before_command(self):
         self.assertEqual(75, self.launch("raise SystemExit(44)", "--floor-gib", "99999999"))
@@ -115,7 +128,7 @@ class GuardTest(unittest.TestCase):
                 "(pathlib.Path(sys.argv[1])/'result').write_bytes(bytes(65536))")
         totals = []
         for seq in (1, 2, 3):
-            self.assertEqual(self.launch(code), 0)
+            self.assertEqual(self.launch(code, "--retain-mib", "1" if seq == 1 else "0"), 0)
             self.assertEqual(self.record()["sequence"], seq)
             totals.append(self.record()["roots"][0]["end"])
         self.assertEqual(totals[1], totals[2])

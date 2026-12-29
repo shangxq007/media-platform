@@ -19,7 +19,11 @@ inputs once. Keep credentials and state outside the checkout.
 Use the [storage guard](../../scripts/dev/storage_guard.py) under the supervisor for the commands
 below, including direct [first-render](../../scripts/dev/first-render) invocations. For example,
 
-    python3 -IB scripts/dev/storage_guard.py --state "$STATE" --root "$JOB" "$PEAK_MIB" "$CAP_MIB" -- python3 -IB scripts/dev/verify preflight --level l1 --json
+    python3 -IB scripts/dev/storage_guard.py --state "$STATE" --margin-gib "$MARGIN_GIB" --retain-mib "$RETAIN_MIB" --root "$JOB" "$PEAK_MIB" "$CAP_MIB" -- python3 -IB scripts/dev/verify preflight --level l1 --json
+
+Declare the expected retained growth with `--retain-mib` (default zero). It is part of
+the reserved peak. Positive root deltas are summed without credit for decreases elsewhere.
+Unexpected growth leaves the state on hold even if the command succeeded.
 
 Supply the real workload in the same reservation after a successful preflight. A separate
 invocation requires new admission. Use one --root per writable root, with the estimated growth
