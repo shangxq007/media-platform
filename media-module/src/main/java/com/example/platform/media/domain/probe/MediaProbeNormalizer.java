@@ -31,18 +31,25 @@ public final class MediaProbeNormalizer {
 
     /** Normalize real sandbox output with explicit stream indices, never a guessed source pin. */
     public NormalizedMediaProbe normalizeSource(JsonNode source, ArtifactId artifactId) {
+        validateStreams(source, true);
+        return normalize(parse(source), artifactId, false, false);
+    }
+
+    private static void validateStreams(JsonNode source, boolean sandbox) {
         if (source == null || !source.path("streams").isArray() || source.path("streams").isEmpty()) {
             throw new IllegalArgumentException("Missing media stream facts");
         }
+        // Older raw observations sometimes omit every index. Never mix that order with explicit IDs.
+        boolean indexed = sandbox || source.path("streams").path(0).has("index");
         var indices = new java.util.HashSet<Integer>();
         for (JsonNode stream : source.path("streams")) {
+            if (!indexed && !stream.has("index")) continue;
             var index = stream.path("index");
-            if (!index.isIntegralNumber() || !index.canConvertToInt() || index.intValue() < 0
+            if (!indexed || !index.isIntegralNumber() || !index.canConvertToInt() || index.intValue() < 0
                     || !indices.add(index.intValue())) {
                 throw new IllegalArgumentException("Missing or ambiguous media stream index");
             }
         }
-        return normalize(parse(source), artifactId, false, false);
     }
 
     public NormalizedMediaProbe normalize(MediaProbeObservation observation, ArtifactId artifactId) {
@@ -52,7 +59,9 @@ public final class MediaProbeNormalizer {
                     true, List.of());
         }
         try {
-            return normalize(parse(MAPPER.readTree(observation.rawPayload())), artifactId,
+            JsonNode source = MAPPER.readTree(observation.rawPayload());
+            validateStreams(source, false);
+            return normalize(parse(source), artifactId,
                     observation.clientExportCompatible(), observation.normalizeRequired());
         } catch (java.io.IOException | IllegalArgumentException malformed) {
             return new NormalizedMediaProbe(artifactId, null, null, false,
@@ -67,7 +76,7 @@ public final class MediaProbeNormalizer {
         for (RawStream s : parsed.streams) {
             StreamKind kind = mapKind(s.codecType);
             FrameRate rate = s.frameRate != null ? FrameRate.of(s.frameRate[0], s.frameRate[1]) : null;
-            TimeBase tb = s.timeBase != null ? TimeBase.of(s.timeBase[0], s.timeBase[1]) : TimeBase.of(1, 1);
+            TimeBase tb = TimeBase.of(s.timeBase[0], s.timeBase[1]);
             SourceVideoDescription video = kind == StreamKind.VIDEO
                     ? new SourceVideoDescription(s.width, s.height, s.pixelFormat, null) : null;
             SourceAudioDescription audio = kind == StreamKind.AUDIO
@@ -91,7 +100,9 @@ public final class MediaProbeNormalizer {
                              boolean isVfr, String colorPrimaries, String colorTransfer, String colorMatrix,
                              String colorRange) {}
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = new ObjectMapper()
+            .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
 
     private RawProbe parse(JsonNode root) {
         String container = null;
@@ -128,6 +139,7 @@ public final class MediaProbeNormalizer {
                         timeBase = new long[]{Long.parseLong(m.group(1)), Long.parseLong(m.group(2))};
                     }
                 }
+                if (timeBase == null) throw new IllegalArgumentException("Missing or invalid source time base");
                 Integer sampleRate = null;
                 String sr = textOrNull(s, "sample_rate");
                 if (sr != null) {

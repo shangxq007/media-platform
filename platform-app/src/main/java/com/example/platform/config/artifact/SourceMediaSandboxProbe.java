@@ -44,13 +44,7 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
                             "LD_LIBRARY_PATH", "/usr/lib/x86_64-linux-gnu/blas:/usr/lib/x86_64-linux-gnu/lapack:/usr/lib/x86_64-linux-gnu",
                             "LANG", "C", "LC_ALL", "C"),
                     Duration.ofSeconds(15), 1024 * 1024, SandboxCancellation.never());
-            if (result.failure().isPresent() || result.exitCode().isEmpty()
-                    || result.exitCode().getAsInt() != 0 || result.stdout().truncated()) {
-                throw new IllegalArgumentException("source probe failed or exceeded its limits");
-            }
-            var probe = new com.fasterxml.jackson.databind.ObjectMapper()
-                    .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-                    .enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION).readTree(result.stdout().bytes());
+            var probe = verifiedOutput(result);
             if (jpeg) return stillImage(id, probe);
             var normalized = normalizer.normalizeSource(probe, id);
             if (normalized.duration() == null) throw new IllegalArgumentException("source duration unavailable");
@@ -202,12 +196,33 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
         }
     }
 
+    static JsonNode verifiedOutput(com.example.platform.sandbox.SandboxExecutionResult result) {
+        if (result.failure().isPresent() || result.exitCode().isEmpty()) {
+            throw new IllegalStateException("source probe unavailable");
+        }
+        if (result.exitCode().getAsInt() != 0 || result.stdout().truncated()
+                || result.stderr().truncated() || !result.stderr().utf8().isBlank()) {
+            throw new IllegalArgumentException("source probe failed or exceeded its limits");
+        }
+        try {
+            var node = new com.fasterxml.jackson.databind.ObjectMapper()
+                    .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                    .readTree(result.stdout().bytes());
+            if (node == null || !node.isObject()) throw new IllegalArgumentException("missing probe output");
+            return node;
+        } catch (java.io.IOException invalid) {
+            throw new IllegalArgumentException("invalid probe output", invalid);
+        }
+    }
+
     static ArtifactSourceFacts stillImage(ArtifactId id, JsonNode probe) {
         var streams = probe.path("streams");
         var frame = streams.path(0);
         int w = frame.path("width").asInt(), h = frame.path("height").asInt();
         String container = probe.path("format").path("format_name").asText();
-        if (!streams.isArray() || streams.size() != 1 || frame.path("index").asInt(-1) != 0
+        if (!streams.isArray() || streams.size() != 1 || !frame.path("index").isIntegralNumber()
+                || !frame.path("index").canConvertToInt() || frame.path("index").intValue() != 0
                 || !"video".equals(frame.path("codec_type").asText())
                 || !"mjpeg".equals(frame.path("codec_name").asText())
                 || !("jpeg_pipe".equals(container) || "image2".equals(container))

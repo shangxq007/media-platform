@@ -25,7 +25,7 @@ class FfprobeMediaProbeNormalizerTest {
                 "r_frame_rate":"30000/1001","time_base":"1/12800","pix_fmt":"yuv420p",
                 "avg_frame_rate":"30000/1001"},
                {"codec_type":"audio","codec_name":"aac","sample_rate":"48000",
-                "channels":2,"channel_layout":"stereo","sample_fmt":"fltp"}
+                "time_base":"1/48000","channels":2,"channel_layout":"stereo","sample_fmt":"fltp"}
              ]}
             """;
 
@@ -139,5 +139,29 @@ class FfprobeMediaProbeNormalizerTest {
             org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
                     () -> normalizer.normalizeSource(media, artifact));
         }
+    }
+
+    @Test
+    void rawObservationsCannotMixOrRepeatIndicesOrInventTimeBases() throws Exception {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var artifact = new ArtifactId("source-mixed");
+        for (var malformed : List.of(
+                SAMPLE.replace("{\"codec_type\":\"video\"", "{\"index\":1,\"codec_type\":\"video\""),
+                SAMPLE.replace("{\"codec_type\":\"audio\"", "{\"index\":0,\"codec_type\":\"audio\""),
+                SAMPLE.replace("{\"codec_type\"", "{\"index\":2,\"codec_type\""),
+                SAMPLE.replace("{\"codec_type\"", "{\"index\":0.5,\"codec_type\""),
+                SAMPLE.replace("\"time_base\":\"1/48000\",", ""),
+                SAMPLE.replace("1/12800", "unknown"), SAMPLE.replace("1/12800", "1/0"))) {
+            var observation = new MediaProbeObservation("ffprobe", malformed, true, true, false, List.of(), null);
+            var result = normalizer.normalize(observation, artifact);
+            assertThat(result.streams()).isEmpty();
+            assertThat(result.duration()).isNull();
+            assertThat(result.normalizeRequired()).isTrue();
+        }
+        var missing = json.readTree(SAMPLE);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) missing.at("/streams/0")).put("index", 0).remove("time_base");
+        ((com.fasterxml.jackson.databind.node.ObjectNode) missing.at("/streams/1")).put("index", 1);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> normalizer.normalizeSource(missing, artifact));
     }
 }

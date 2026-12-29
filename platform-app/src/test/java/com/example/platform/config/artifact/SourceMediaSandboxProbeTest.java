@@ -6,6 +6,10 @@ import com.example.platform.config.media.SourcePlaybackClock;
 import com.example.platform.shared.identity.ArtifactId;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import com.example.platform.sandbox.BoundedCapture;
+import com.example.platform.sandbox.SandboxExecutionResult;
+import java.util.Optional;
+import java.util.OptionalInt;
 
 class SourceMediaSandboxProbeTest {
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -63,5 +67,23 @@ class SourceMediaSandboxProbeTest {
                 {"codec_type":"audio","start_pts":240000,"time_base":"1/48000","duration":"24.021333"}
                 """);
         assertNull(SourceMediaSandboxProbe.playbackInterval(notExact, SourcePlaybackClock.Fraction.of(0,1)));
+    }
+
+    @Test void unsuccessfulOrPartialDiagnosticsCannotAdmitSourceBytes() throws Exception {
+        var ok = new BoundedCapture(report("jpeg_pipe", 640, 427, 1).getBytes(java.nio.charset.StandardCharsets.UTF_8), false);
+        var empty = new BoundedCapture(new byte[0], false);
+        var partial = new BoundedCapture(new byte[0], true);
+        for (var error : java.util.List.of(partial, new BoundedCapture(new byte[]{65}, false))) {
+            assertThrows(IllegalArgumentException.class, () -> SourceMediaSandboxProbe.verifiedOutput(
+                    new SandboxExecutionResult(OptionalInt.of(0), ok, error, Optional.empty(), null)));
+        }
+        assertThrows(IllegalArgumentException.class, () -> SourceMediaSandboxProbe.verifiedOutput(
+                new SandboxExecutionResult(OptionalInt.of(0), partial, empty, Optional.empty(), null)));
+        assertThrows(IllegalStateException.class, () -> SourceMediaSandboxProbe.verifiedOutput(
+                new SandboxExecutionResult(OptionalInt.empty(), ok, empty, Optional.empty(), null)));
+        var output = SourceMediaSandboxProbe.verifiedOutput(
+                new SandboxExecutionResult(OptionalInt.of(0), ok, empty, Optional.empty(), null));
+        ((com.fasterxml.jackson.databind.node.ObjectNode) output.at("/streams/0")).put("index", 0.5);
+        assertThrows(IllegalArgumentException.class, () -> SourceMediaSandboxProbe.stillImage(ARTIFACT, output));
     }
 }
