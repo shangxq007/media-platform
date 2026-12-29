@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.example.platform.operation.batch.BatchStepDescriptor;
 import com.example.platform.operation.batch.OperationBatchPlan;
 import com.example.platform.operation.batch.ProposalBasis;
+import com.example.platform.operation.operation.OperationDefinition;
 import com.example.platform.operation.operation.OperationParameters.ReplaceShotRenditionParameters;
 import com.example.platform.operation.operation.OperationTargetRequest.ClipSelectionTargetRequest;
 import com.example.platform.timeline.semantics.selection.SelectionSpec.ExplicitObjectSelection;
@@ -184,7 +185,8 @@ public final class BatchCommitProvenance {
             if (root == null || !root.isObject()) return Optional.empty();
             var format = root.path("formatVersion").textValue();
             boolean restore = RESTORE_FORMAT.equals(format);
-            if (!restore && !FORMAT_VERSION.equals(format)) return Optional.empty();
+            boolean reviewed = PROPOSAL_FORMAT.equals(format);
+            if (!reviewed && !restore && !FORMAT_VERSION.equals(format)) return Optional.empty();
             var steps = root.path("steps");
             if (!steps.isArray() || steps.size() != 1 || steps.path(0).path("index").asInt(-1) != 0) return Optional.empty();
             var step = steps.path(0);
@@ -195,10 +197,26 @@ public final class BatchCommitProvenance {
             String definition = step.path("definitionId").textValue();
             String version = step.path("version").textValue();
             String source = root.path("sourceRevisionId").textValue();
+            if (reviewed) {
+                // A rendition change can also emit v4. Only one reviewed operation can
+                // corroborate branch history. The domain still checks its version, parent,
+                // content hash and scoped completion before traversal.
+                var evidence = step.path("proposalBasis");
+                if (!evidence.isObject() || !evidence.path("stepIndex").isInt() || evidence.path("stepIndex").intValue() != 0
+                        || !step.path("index").isInt() || step.has("renditionChange") || step.has("input")
+                        || step.has("splitLineage") || root.has("creativeRecipe")) return Optional.empty();
+                var basis = JSON.treeToValue(evidence, ProposalBasis.class);
+                if (basis.source() == ProposalBasis.Source.DETECTED_SPLIT) return Optional.empty();
+                restore = OperationDefinition.V3.RESTORE_REVISION.definitionId().value().equals(definition);
+                if (!restore && !OperationDefinition.V3.REPLACE_VOICEOVER.definitionId().value().equals(definition)
+                        && !OperationDefinition.V3.SET_SUBTITLE_CUE.definitionId().value().equals(definition))
+                    return Optional.empty();
+                if (restore && (source == null || source.isBlank())) return Optional.empty();
+            }
             if (batch == null || digest == null || base == null || hash == null || definition == null || version == null
                     || (restore && source == null) || (!restore && root.has("sourceRevisionId"))) return Optional.empty();
             return Optional.of(new CommittedStep(batch, digest, base, hash, definition, version, source));
-        } catch (JsonProcessingException malformed) {
+        } catch (JsonProcessingException | IllegalArgumentException malformed) {
             return Optional.empty();
         }
     }

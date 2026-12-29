@@ -1542,6 +1542,47 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
         assertEquals(commands + 4, count("timeline.apply_command"));
     }
 
+    private OperationBatchRequest reviewed(OperationBatchRequest edit) {
+        var evidence = new ProposalBasis(0, ProposalBasis.Source.IMPORTED_PACKET, ProposalBasis.LabelOrigin.UNKNOWN,
+                null, "c".repeat(64), null, null);
+        return new OperationBatchRequest(edit.batchId(), edit.target(), edit.baseRevisionId(), edit.operations(),
+                edit.message(), null, List.of(evidence));
+    }
+
+    @Test
+    void reviewedBranchVoiceoverAndRestoreSupportUndoRedoAndRejectSiblingReceipts() {
+        var fork = saveVoiceoverFork();
+        var ref = new VersionedAggregateRef("TIMELINE", TENANT, PROJECT, PROJECT, "alternate");
+        saveService.createEditingRef(mutation(), ref.refId(), fork.revisionId(), "reviewed-fork").orElseThrow();
+        var sibling = saveService.findById(TENANT, applyPrepared(new OperationBatchRequest("other-branch",
+                new VersionedAggregateRef("TIMELINE", TENANT, PROJECT, PROJECT, "main"), fork.revisionId(),
+                List.of(trim(fork, "clip-a", "1/2")), null)).newRevisionId());
+        var edit = reviewed(voiceover(ref, fork, "reviewed-voice", "1/1"));
+        var saved = applyPrepared(edit);
+        var voice = saveService.findById(TENANT, saved.newRevisionId());
+        assertTrue(applyPrepared(edit).replayed());
+        String audit = jdbc.queryForObject("select change_summary_json::text from timeline.timeline_revision where id = ?",
+                String.class, saved.newRevisionId());
+        assertEquals("operation-batch-provenance-v4",
+                BatchCommitProvenance.proposalTrace(audit).orElseThrow().formatVersion());
+        rejectVoiceoverRestore(reviewed(restoreRequest("deny-sibling", voice, sibling, ref.refId())), sibling, voice);
+        long rows = count("timeline.timeline_revision");
+        long commands = count("timeline.apply_command");
+        var undo = reviewed(restoreRequest("reviewed-undo", voice, fork, ref.refId()));
+        var undone = applyPrepared(undo);
+        assertEquals(hash(fork), undone.newContentHash());
+        assertTrue(applyPrepared(undo).replayed());
+        var restored = saveService.findById(TENANT, undone.newRevisionId());
+        var redo = reviewed(restoreRequest("reviewed-redo", restored, voice, ref.refId()));
+        var redone = applyPrepared(redo);
+        assertTrue(applyPrepared(redo).replayed());
+        assertEquals(hash(voice), redone.newContentHash());
+        assertEquals(redone.newRevisionId(), refHead(ref.refId()));
+        assertEquals(sibling.revisionId(), refHead("main"));
+        assertEquals(rows + 2, count("timeline.timeline_revision"));
+        assertEquals(commands + 2, count("timeline.apply_command"));
+    }
+
     @Test
     void namedBranchRejectsTrimCrossingUnrelatedEditAndSiblingRestoreWithoutWrites() {
         var fork = saveVoiceoverFork();
@@ -2246,6 +2287,22 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
 
     private OperationBatchRequest subtitleRequest(TimelineRevision base, String batchId, String cueId, String profile, String text) {
         return subtitleRequest(base, batchId, cueId, profile, text, List.of());
+    }
+
+    @Test
+    void reviewedNamedSubtitleUndoAndRedoRestoreThePinnedCue() {
+        var main = seedCanonicalTrackedSubtitle(false);
+        var original = loadCue(main.revisionId());
+        saveService.createEditingRef(mutation(), "alternate", main.revisionId(), "reviewed-caption").orElseThrow();
+        var edit = reviewed(namedCue(main, "reviewed-text", "cue", "SAFE PORTER", original.subtitleCue(), "alternate"));
+        var changed = saveService.findById(TENANT, applyPrepared(edit).newRevisionId());
+        assertEquals("SAFE PORTER", loadCue(changed.revisionId()).styledText().content().value());
+        var undo = applyPrepared(restoreRequest("undo-reviewed-text", changed, main, "alternate"));
+        assertEquals(original, loadCue(undo.newRevisionId()));
+        var undone = saveService.findById(TENANT, undo.newRevisionId());
+        var redo = applyPrepared(restoreRequest("redo-reviewed-text", undone, changed, "alternate"));
+        assertEquals(loadCue(changed.revisionId()), loadCue(redo.newRevisionId()));
+        assertEquals(main.revisionId(), refHead("main"));
     }
 
     @Test

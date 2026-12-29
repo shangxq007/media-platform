@@ -44,9 +44,7 @@ public final class OperationBatchPlanner {
             try {
                 step = domain.planStep(request, operation, candidate);
             } catch (BatchException failure) {
-                throw failure.stepIndex() == null
-                        ? new BatchException(failure.code(), index, failure.getMessage(), failure)
-                        : failure;
+                throw failure.withStep(index);
             } catch (RuntimeException failure) {
                 throw new BatchException(BatchErrorCode.STEP_PLAN_FAILED, index,
                         "step " + index + " planning failed: " + failure.getMessage(), failure);
@@ -54,9 +52,7 @@ public final class OperationBatchPlanner {
             try {
                 domain.validateStep(index, step.candidate(), request);
             } catch (BatchException failure) {
-                throw failure.stepIndex() == null
-                        ? new BatchException(failure.code(), index, failure.getMessage(), failure)
-                        : failure;
+                throw failure.withStep(index);
             }
             String candidateHash = domain.digest(step.candidate());
             steps.add(new BatchStepDescriptor(index,
