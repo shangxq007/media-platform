@@ -59,15 +59,41 @@ class PluginRuntimeRedMatrixTest {
 
     @Test
     void red002_unsupportedCapabilityNoInvocation() {
-        // provider lacks requested capability => no invocation: adapter returns
-        // CAPABILITY_UNSUPPORTED without touching the provider SPI
-        var registry = org.mockito.Mockito.mock(
-                com.example.platform.extension.app.ExtensionRegistryService.class);
-        org.mockito.Mockito.when(registry.findProviderBinding("ghost")).thenReturn(null);
-        DefaultPluginRuntime runtime = new DefaultPluginRuntime(registry);
-        PluginExecutionResult result = runtime.execute(request(ExecutionMode.TRUSTED_IN_PROCESS, "tenant-1"));
+        var registry = org.mockito.Mockito.mock(ExtensionRegistryService.class);
+        var usage = org.mockito.Mockito.mock(RuntimeUsageEmitter.class);
+        var runtime = new DefaultPluginRuntime(registry, SecretRefResolver.NOOP, null, null, usage);
+        for (String id : List.of("p-1", "whisper", "vision-default", "tesseract", "embedding-default")) {
+            var result = runtime.execute(new PluginExecutionRequest("tenant-1", ACTOR, OP, "cap-1",
+                    new ProviderRef(id), null, ExecutionMode.TRUSTED_IN_PROCESS, Duration.ofSeconds(30), RES, Set.of()));
+            org.mockito.Mockito.verify(registry).findProviderBinding(id);
+            assertRefused(result, PluginRuntimeErrorCategory.CAPABILITY_UNSUPPORTED);
+        }
+        org.mockito.Mockito.verifyNoInteractions(usage);
+    }
+
+    @Test
+    void unavailableOrUntrustedBindingNeverExecutesOrCharges() throws Exception {
+        var registry = org.mockito.Mockito.mock(ExtensionRegistryService.class);
+        var usage = org.mockito.Mockito.mock(RuntimeUsageEmitter.class);
+        var spi = org.mockito.Mockito.mock(com.example.platform.extension.runtime.PluginRuntimeProviderBinding.class);
+        org.mockito.Mockito.when(registry.findProviderBinding("p-1")).thenReturn(spi);
+        var runtime = new DefaultPluginRuntime(registry, SecretRefResolver.NOOP, null, null, usage);
+        var req = request(ExecutionMode.TRUSTED_IN_PROCESS, "tenant-1");
+        org.mockito.Mockito.when(spi.trustLevel()).thenReturn(ExtensionTrustLevel.SEMI_TRUSTED);
+        assertRefused(runtime.execute(req), PluginRuntimeErrorCategory.RESOURCE_UNAVAILABLE);
+        org.mockito.Mockito.when(spi.trustLevel()).thenReturn(ExtensionTrustLevel.UNTRUSTED);
+        org.mockito.Mockito.when(spi.isAvailable()).thenReturn(true);
+        assertRefused(runtime.execute(req), PluginRuntimeErrorCategory.SECURITY_DENIED);
+        org.mockito.Mockito.verify(spi, org.mockito.Mockito.never())
+                .execute(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+        org.mockito.Mockito.verifyNoInteractions(usage);
+    }
+
+    private void assertRefused(PluginExecutionResult result, PluginRuntimeErrorCategory category) {
         assertEquals(PluginExecutionStatus.FAILED, result.status());
-        assertEquals(PluginRuntimeErrorCategory.CAPABILITY_UNSUPPORTED, result.error().category());
+        assertEquals(category, result.error().category());
+        org.junit.jupiter.api.Assertions.assertNull(result.output());
+        assertTrue(result.artifactRefs().isEmpty());
     }
 
     @Test
@@ -192,6 +218,7 @@ class PluginRuntimeRedMatrixTest {
                 com.example.platform.extension.app.ExtensionRegistryService.class);
         var spi = org.mockito.Mockito.mock(
                 com.example.platform.extension.runtime.PluginRuntimeProviderBinding.class);
+        org.mockito.Mockito.when(spi.isAvailable()).thenReturn(true);
         org.mockito.Mockito.when(spi.version()).thenReturn("1.0.0");
         org.mockito.Mockito.when(spi.trustLevel()).thenReturn(ExtensionTrustLevel.SEMI_TRUSTED);
         org.mockito.Mockito.when(spi.execute(

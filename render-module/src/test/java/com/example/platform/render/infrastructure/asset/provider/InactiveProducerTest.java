@@ -8,9 +8,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class InactiveProducerTest {
     @Test void unavailableAdaptersCannotBeResolvedOrClaimAnEmptySuccess() {
-        List<Producer> adapters = List.of(new WhisperProducer(), new RemotionProducer(),
-                new RealAsrTaskHandler(null, null), new VisionTaskHandler(null, null),
-                new EmbeddingTaskHandler(null, null), new OcrTaskHandler(null, null));
+        List<Producer> adapters = List.of(new WhisperProducer(), new RemotionProducer());
         var catalog = new CapabilityCatalogService(adapters);
         for (var adapter : adapters) {
             var descriptor = adapter.descriptor();

@@ -70,15 +70,27 @@ public final class DefaultPluginRuntime implements PluginRuntime {
         long started = System.nanoTime();
 
         try {
-            // Trust policy (tenant/actor invariants + untrusted-in-process denial)
-            com.example.platform.extension.domain.ExtensionTrustLevel trustLevel =
-                    resolveTrustLevel(request);
-            TrustPolicyEnforcer.enforce(request, trustLevel);
+            PluginRuntimeProviderBinding binding = registry.findProviderBinding(request.providerRef().providerId());
+            if (binding == null) {
+                throw new PluginRuntimeExecutionException(PluginRuntimeErrorCategory.CAPABILITY_UNSUPPORTED,
+                        "PRV2-404", "No executable provider binding");
+            }
+            var trust = binding.trustLevel();
+            if (trust == null || TrustPolicyEnforcer.classify(trust)
+                    == TrustPolicyEnforcer.TrustClassification.ISOLATION_REQUIRED) {
+                throw new PluginRuntimeExecutionException(PluginRuntimeErrorCategory.SECURITY_DENIED,
+                        "PRV2-403", "Binding is not trusted for direct execution");
+            }
+            TrustPolicyEnforcer.enforce(request, trust);
+            if (!binding.isAvailable()) {
+                throw new PluginRuntimeExecutionException(PluginRuntimeErrorCategory.RESOURCE_UNAVAILABLE,
+                        "PRV2-503", "Provider unavailable");
+            }
 
             progressListener.accept(new PluginExecutionProgress(
                     "RUNNING", 0, 0, null, Instant.now()));
 
-            PluginExecutionResult result = executeViaBinding(request);
+            PluginExecutionResult result = executeViaBinding(request, binding, trust);
 
             emitObservedUsage(request, result, started);
 
@@ -132,22 +144,16 @@ public final class DefaultPluginRuntime implements PluginRuntime {
         }
     }
 
-    private PluginExecutionResult executeViaBinding(PluginExecutionRequest request) {
+    private PluginExecutionResult executeViaBinding(PluginExecutionRequest request,
+            PluginRuntimeProviderBinding binding, com.example.platform.extension.domain.ExtensionTrustLevel trust) {
         String providerId = request.providerRef().providerId();
-        PluginRuntimeProviderBinding binding = registry.findProviderBinding(providerId);
-        if (binding == null) {
-            return PluginExecutionResult.failed(
-                    PluginRuntimeErrorCategory.CAPABILITY_UNSUPPORTED,
-                    "PRV2-404",
-                    "No executable provider runtime binding for '" + providerId + "'");
-        }
         ExtensionContext context = ExtensionContext.builder()
                 .extensionKey(providerId)
                 .extensionVersion(binding.version())
                 .tenantId(request.tenantId())
                 .userId(request.actorRef().actorId())
                 .traceId("prv2-" + request.operationRef().operationId())
-                .trustLevel(binding.trustLevel())
+                .trustLevel(trust)
                 .build();
         String inputJson = request.input() != null ? request.input().toString() : "{}";
         try {
@@ -162,13 +168,6 @@ public final class DefaultPluginRuntime implements PluginRuntime {
                     "PRV2-500",
                     "Provider execution failed: " + safeMessage(e));
         }
-    }
-
-    private com.example.platform.extension.domain.ExtensionTrustLevel resolveTrustLevel(
-            PluginExecutionRequest request) {
-        // Trust level comes from the registered provider extension (adapter path).
-        // Default SEMI_TRUSTED when not resolvable (never grants more than declared).
-        return com.example.platform.extension.domain.ExtensionTrustLevel.SEMI_TRUSTED;
     }
 
     private void record(PluginExecutionRequest request, PluginExecutionResult result, long startedNanos) {

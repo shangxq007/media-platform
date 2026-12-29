@@ -2,7 +2,7 @@ package com.example.platform.config;
 
 import com.example.platform.extension.api.port.PluginRegistrationPort;
 import com.example.platform.providerplugin.execution.RuntimeExecutionBackends;
-import com.example.platform.render.api.WhisperBoundary;
+import com.example.platform.sandbox.execution.ExecutionRequest;
 import com.example.platform.sandbox.execution.ExecutionBackendRegistry;
 import com.example.platform.sandbox.execution.TaskCapability;
 import java.nio.file.Path;
@@ -14,8 +14,8 @@ import static org.mockito.Mockito.mock;
 
 class ProviderRuntimeExecutionCompositionTest {
     @TempDir Path plugins;
-    @Test void platformOwnsOneRuntimeCompositionAndActualWhisperCallerUsesIt() {
-        WhisperBoundary.install(new ApplicationContextRunner())
+    @Test void platformOwnsOneRuntimeAndRejectsAsrWithoutExplicitWorkingDirectory() {
+        new ApplicationContextRunner()
                 .withUserConfiguration(ProviderPluginManagerConfiguration.class)
                 .withPropertyValues("app.extensions.plugins-dir=" + plugins,
                         "platform.bmf-provider.enabled=true")
@@ -26,7 +26,12 @@ class ProviderRuntimeExecutionCompositionTest {
                     assertThat(registry).isInstanceOf(RuntimeExecutionBackends.class);
                     assertThat(registry.resolve(TaskCapability.MEDIA_PIPELINE).orElseThrow().getClass().getPackageName())
                             .isEqualTo("com.example.platform.bmf");
-                    WhisperBoundary.assertMissingDirectory(context);
+                    var refused = registry.resolve(TaskCapability.ASR).orElseThrow().execute(
+                            ExecutionRequest.of("job", "task", TaskCapability.ASR,
+                                    java.util.List.of("whisper", "unused.wav"), 1));
+                    assertThat(refused.success()).isFalse();
+                    assertThat(refused.errorCode()).isEqualTo("SANDBOX_POLICY_UNSATISFIABLE");
+                    assertThat(refused.errorMessage()).contains("Explicit working directory");
                 });
     }
 }

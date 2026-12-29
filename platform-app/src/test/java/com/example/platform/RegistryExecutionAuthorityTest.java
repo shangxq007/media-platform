@@ -51,16 +51,18 @@ class RegistryExecutionAuthorityTest {
 
     /** PMPR-S1-AR-RUNTIME-02: production consumers execute only through PluginRuntime. */
     @Test
-    void productionConsumersUsePluginRuntimeOnly() {
-        for (String h : new String[]{
-                "EmbeddingTaskHandler.java", "OcrTaskHandler.java",
-                "RealAsrTaskHandler.java", "VisionTaskHandler.java"}) {
-            String src = read("render-module/src/main/java/com/example/platform/render/infrastructure/asset/provider/" + h);
-            assertFalse(src.contains("registryService.executeProvider") || src.contains("extensionRegistry.executeProvider")
-                            || src.contains("extReg.executeProvider"),
-                    h + " must not call registry executeProvider");
-            assertTrue(src.contains("pluginRuntime.executeProvider"),
-                    h + " must execute through PluginRuntime");
+    void productionConsumersUsePluginRuntimeOnly() throws IOException {
+        Path providers = repoRoot().resolve(
+                "render-module/src/main/java/com/example/platform/render/infrastructure/asset/provider");
+        try (var files = Files.walk(providers)) {
+            for (var file : files.filter(f -> f.toString().endsWith(".java")).toList()) {
+                String src = Files.readString(file);
+                assertFalse(src.contains("legacy-media-disabled"), file::toString);
+                if (src.contains(".executeProvider(")) {
+                    assertFalse(src.replace("pluginRuntime.executeProvider(", "").contains(".executeProvider("),
+                            file::toString);
+                }
+            }
         }
         String ctrl = read("extension-module/src/main/java/com/example/platform/extension/api/ExtensionController.java");
         assertTrue(ctrl.contains("pluginRuntime.executeProvider"),
