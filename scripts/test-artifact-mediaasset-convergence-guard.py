@@ -260,7 +260,7 @@ with tempfile.TemporaryDirectory() as tmp:
         if not module.retired_surface(path, path.read_text()):
             raise SystemExit(f"missed retired surface in {name}")
     for name, content in [
-        ("audit/app/AuditCategory.java", "enum AuditCategory {\\n GRAPHQL_OPERATION,\\n OTHER }"),
+        ("audit/app/AuditCategory.java", "enum AuditCategory {\n GRAPHQL_OPERATION,\n OTHER }"),
         ("GraphAlgorithms.java", "class GraphAlgorithms { /* former /graphql route */ }"),
         ("Delivery.java", "class Delivery { void fetch(){delivery.read(artifactId);} }"),
     ]:

@@ -52,6 +52,10 @@ for project in ("config-module", "datasource-module", "scheduler-module",
 # social/commerce/payment/media-execution-plan/typed-schema/
 # storage-provider-opendal/identity-access/policy-governance).
 aggregate_covered = {
+    # Provider bridge, composition and font preparation execute within the
+    # existing media pipeline. The two contract projects are data only.
+    "bmf-provider-plugin-module", "composition-module", "font-pipeline-module",
+    "media-capability-contracts", "render-plan-contracts",
     "observability-module", "secrets-config-module",
     "audit-compliance-module", "notification-module", "prompt-module",
     "user-analytics-module", "social-publish-module", "commerce-module", "payment-module",
