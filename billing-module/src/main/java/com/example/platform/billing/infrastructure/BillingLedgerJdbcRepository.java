@@ -21,6 +21,9 @@ public class BillingLedgerJdbcRepository {
     public BillingLedgerJdbcRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
     public BillingLedgerEntry append(BillingLedgerEntry entry) {
+        if (entry.principal().organizationId() != null) {
+            throw new IllegalStateException("Ledger cannot persist an organization qualifier");
+        }
         jdbc.update("""
                 INSERT INTO billing.billing_ledger_entry
                 (id, tenant_id, principal_type, principal_id, workspace_id, entry_type,
@@ -44,7 +47,8 @@ public class BillingLedgerJdbcRepository {
             throw new IllegalStateException("ledger conflict was not readable");
         }
         BillingLedgerEntry stored = idempotent.orElseThrow();
-        if (!stored.payloadFingerprint().equals(entry.payloadFingerprint())) {
+        if (!stored.principal().equals(entry.principal())
+                || !stored.payloadFingerprint().equals(entry.payloadFingerprint())) {
             throw new IllegalStateException("Ledger idempotency key or reference reused with different payload");
         }
         return stored;

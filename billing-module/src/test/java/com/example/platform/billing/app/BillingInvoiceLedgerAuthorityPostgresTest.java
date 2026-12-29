@@ -47,6 +47,7 @@ class BillingInvoiceLedgerAuthorityPostgresTest extends PostgresTestContainerSup
 
     @BeforeAll
     static void createSchema() {
+        com.example.platform.shared.test.TestDatabaseSchema.migrateApplication();
         dataSource = createDataSource();
         TestConfiguration.dataSource = dataSource;
         context = new AnnotationConfigApplicationContext(TestConfiguration.class);
@@ -54,71 +55,6 @@ class BillingInvoiceLedgerAuthorityPostgresTest extends PostgresTestContainerSup
         service = context.getBean(BillingInvoiceService.class);
         invoices = context.getBean(BillingInvoiceRepository.class);
         ledger = context.getBean(BillingLedgerJdbcRepository.class);
-        jdbc.execute("DROP TABLE IF EXISTS billing_invoice_command, billing_ledger_entry, invoice_line_item, billing_invoice, rated_usage_record CASCADE");
-        jdbc.execute("""
-                CREATE TABLE billing.billing_invoice (
-                    id varchar(64) not null, tenant_id varchar(64) not null,
-                    principal_type varchar(32) not null, principal_id varchar(128) not null,
-                    contract_id varchar(64), provider_code varchar(64), external_invoice_ref varchar(255),
-                    invoice_status varchar(32) not null, total_amount_minor bigint not null,
-                    amount_paid_minor bigint not null, currency_code varchar(3) not null,
-                    version bigint not null, issued_at timestamptz, paid_at timestamptz,
-                    created_at timestamptz not null, updated_at timestamptz not null,
-                    primary key (tenant_id, id)
-                )
-                """);
-        jdbc.execute("""
-                CREATE TABLE billing.invoice_line_item (
-                    id varchar(64) not null, tenant_id varchar(64) not null,
-                    invoice_id varchar(64) not null, rated_usage_id varchar(64),
-                    line_type varchar(32) not null, description text not null,
-                    quantity_base_units bigint not null, unit_price_minor bigint not null,
-                    amount_minor bigint not null, currency_code varchar(3) not null,
-                    period_start timestamptz, period_end timestamptz, created_at timestamptz not null,
-                    primary key (tenant_id, id),
-                    unique (tenant_id, rated_usage_id),
-                    foreign key (tenant_id, invoice_id) references billing.billing_invoice(tenant_id, id)
-                )
-                """);
-        jdbc.execute("""
-                CREATE TABLE billing.billing_invoice_command (
-                    id varchar(64) primary key, tenant_id varchar(64) not null,
-                    invoice_id varchar(64) not null, idempotency_key varchar(255) not null,
-                    command_type varchar(32) not null, payload_fingerprint varchar(64) not null,
-                    result_version bigint not null, result_status varchar(32) not null,
-                    result_total_minor bigint not null, result_currency varchar(3) not null,
-                    actor varchar(128) not null, reason varchar(512) not null,
-                    trace_id varchar(128) not null, created_at timestamptz not null,
-                    unique (tenant_id, idempotency_key)
-                )
-                """);
-        jdbc.execute("""
-                CREATE TABLE billing.billing_ledger_entry (
-                    id varchar(64) primary key, tenant_id varchar(64) not null,
-                    principal_type varchar(32) not null, principal_id varchar(128) not null,
-                    workspace_id varchar(64), entry_type varchar(32) not null,
-                    amount_minor bigint not null, currency_code varchar(3) not null,
-                    reference_type varchar(64) not null, reference_id varchar(128) not null,
-                    description text not null, idempotency_key varchar(255) not null,
-                    payload_fingerprint varchar(64) not null, created_at timestamptz not null,
-                    unique (tenant_id, idempotency_key),
-                    unique (tenant_id, reference_type, reference_id, entry_type),
-                    check (entry_type in ('CHARGE', 'REFUND', 'ADJUSTMENT', 'CREDIT', 'DEBIT', 'DISCOUNT')),
-                    check (entry_type = 'ADJUSTMENT' or amount_minor >= 0)
-                )
-                """);
-        jdbc.execute("""
-                CREATE TABLE billing.rated_usage_record (
-                    id varchar(64) primary key, tenant_id varchar(64) not null,
-                    billable_usage_id varchar(64) not null, pricing_rule_id varchar(64) not null,
-                    pricing_rule_version bigint not null, quantity_base_units bigint not null,
-                    rated_amount_minor bigint not null, currency_code varchar(3) not null,
-                    rating_details text not null, rated_at timestamptz not null,
-                    trace_id varchar(128) not null, idempotency_key varchar(255) not null,
-                    payload_fingerprint varchar(64) not null, unique (tenant_id, idempotency_key),
-                    unique (tenant_id, billable_usage_id, pricing_rule_id, pricing_rule_version)
-                )
-                """);
     }
 
     @AfterAll
@@ -131,7 +67,11 @@ class BillingInvoiceLedgerAuthorityPostgresTest extends PostgresTestContainerSup
     void reset() {
         jdbc.execute("DROP TRIGGER IF EXISTS fail_invoice_ledger_insert ON billing.billing_ledger_entry");
         jdbc.execute("DROP FUNCTION IF EXISTS fail_invoice_ledger_for_test()");
-        jdbc.execute("TRUNCATE billing.billing_invoice_command, billing.billing_ledger_entry, billing.invoice_line_item, billing.billing_invoice, billing.rated_usage_record");
+        jdbc.execute("""
+                TRUNCATE billing.billing_invoice_command, billing.billing_ledger_entry,
+                         billing.invoice_line_item, billing.billing_invoice, billing.rated_usage_record,
+                         billing.billable_usage, billing.observed_runtime_usage
+                """);
         persistRated("rated-1", 2, 10, "USD");
         persistRated("rated-issue", 2, 10, "USD");
         persistRated("rated-concurrent", 1, 7, "USD");
@@ -156,6 +96,42 @@ class BillingInvoiceLedgerAuthorityPostgresTest extends PostgresTestContainerSup
         assertThrows(IllegalStateException.class, () -> service.execute(
                 InvoiceCommand.finalizeInvoice(principal("tenant-a"), "invoice-1", 0,
                         "bad-cas", "actor", "finalize", "trace", NOW)));
+    }
+
+    @Test
+    void rejectScopeLossOnCreationAndReceiptReplay() {
+        var first = create("tenant-a", "invoice");
+        for (var scoped : List.of(new PrincipalRef("tenant-a", PrincipalType.USER, "user-1", "ws", null),
+                new PrincipalRef("tenant-a", PrincipalType.USER, "user-1", null, "org"))) {
+            for (String id : List.of("invoice", "new")) {
+                assertThrows(IllegalStateException.class, () -> service.execute(InvoiceCommand.create(
+                        scoped, id, "contract", new Money(0, "USD"), 0, "create-" + id,
+                        "actor", "create", "trace", NOW)));
+            }
+        }
+        assertEquals(first, create("tenant-a", "invoice"));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM billing.billing_invoice_command", Integer.class));
+        var missing = InvoiceCommand.create(principal("tenant-a"), "missing", "contract", new Money(0, "USD"),
+                0, "orphan", "actor", "create", "trace", NOW);
+        invoices.saveCommand(missing, new InvoiceCommandResult("missing", InvoiceStatus.OPEN, 1, new Money(0, "USD")));
+        assertThrows(IllegalStateException.class, () -> service.execute(missing));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM billing.billing_invoice", Integer.class));
+    }
+
+    @Test
+    void anotherPrincipalCannotConsumeTheRatedFactOrCollapseAnOrganizationLedger() {
+        var other = PrincipalRef.tenantScoped("tenant-a", PrincipalType.USER, "user-2");
+        service.execute(InvoiceCommand.create(other, "invoice", "contract", new Money(0, "USD"),
+                0, "create", "actor", "create", "trace", NOW));
+        assertThrows(IllegalStateException.class, () -> service.execute(InvoiceCommand.addRatedUsage(
+                other, "invoice", "line", "rated-1", 2, new Money(5, "USD"), new Money(10, "USD"),
+                1, "line-key", "actor", "line", "trace", NOW)));
+        assertEquals(0, invoices.findLines("tenant-a", "invoice").size());
+        assertEquals(1L, invoices.findByTenantAndId("tenant-a", "invoice").orElseThrow().version());
+        var org = new PrincipalRef("tenant-a", PrincipalType.USER, "user-2", null, "org");
+        assertThrows(IllegalStateException.class, () -> ledger.append(BillingLedgerEntry.charge(
+                "ledger", org, new Money(1, "USD"), "INVOICE", "invoice", "charge", "ledger-key", NOW)));
+        assertEquals(0, ledger.findByTenant("tenant-a").size());
     }
 
     @Test
@@ -291,6 +267,24 @@ class BillingInvoiceLedgerAuthorityPostgresTest extends PostgresTestContainerSup
     }
 
     private static void persistRated(String id, long quantity, long amount, String currency) {
+        jdbc.update("""
+                INSERT INTO billing.observed_runtime_usage
+                (observed_usage_id, tenant_id, principal_type, principal_id, operation_ref, attempt_ref,
+                 provider_ref, capability, dimension, quantity_base_units, quantity_unit, operation_outcome,
+                 occurred_at, observed_at, recorded_at, provenance, source, source_reference, trace_id, idempotency_key)
+                VALUES (?, 'tenant-a', 'USER', 'user-1', 'op', 'attempt', 'provider', 'render', 'DURATION',
+                        ?, 'SECONDS', 'SUCCEEDED', now(), now(), now(), 'REPORTED', 'runtime', ?, 'trace', ?)
+                """, id, quantity, id, id);
+        jdbc.update("""
+                INSERT INTO billing.billable_usage
+                (billable_usage_id, tenant_id, principal_type, principal_id, observed_usage_id,
+                 observed_dimension, observed_quantity_base_units, observed_quantity_unit, billable_meter,
+                 billable_dimension, billable_quantity_base_units, billable_quantity_unit, metering_rule_id,
+                 metering_rule_version, transformation_kind, transformation_details, source_observation_timestamp,
+                 metered_at, idempotency_key, trace_id, provenance_reference)
+                VALUES (?, 'tenant-a', 'USER', 'user-1', ?, 'DURATION', ?, 'SECONDS', 'render_seconds',
+                        'DURATION', ?, 'SECONDS', 'meter', '1', 'IDENTITY', '', now(), now(), ?, 'trace', ?)
+                """, "bill-" + id, id, quantity, quantity, id, id);
         jdbc.update("""
                 INSERT INTO billing.rated_usage_record
                 (id, tenant_id, billable_usage_id, pricing_rule_id, pricing_rule_version,

@@ -35,7 +35,7 @@ class BillingInvoiceServiceTest {
                 null, null, InvoiceStatus.OPEN, new Money(0, "USD"), new Money(0, "USD"),
                 1, null, null, now, now);
         when(invoices.findByTenantAndId("tenant-a", "invoice-a")).thenReturn(Optional.of(invoice));
-        when(rated.findByTenantAndId("tenant-a", "rated-a")).thenReturn(Optional.of(
+        when(rated.findForInvoice(principal, "rated-a")).thenReturn(Optional.of(
                 new RatedUsageRecord("rated-a", "tenant-a", "bill-a", "rule-a", 1,
                         2, new Money(10, "USD"), Map.of(), now, "trace", "rate-key", "fp")));
         InvoiceCommand tampered = InvoiceCommand.addRatedUsage(principal, "invoice-a",
@@ -61,7 +61,7 @@ class BillingInvoiceServiceTest {
                 new BillingInvoice("invoice-a", owner, "contract", null, null,
                         InvoiceStatus.OPEN, new Money(0, "USD"), new Money(0, "USD"),
                         1, null, null, now, now)));
-        when(rated.findByTenantAndId("tenant-a", "rated-a")).thenReturn(Optional.of(
+        when(rated.findForInvoice(owner, "rated-a")).thenReturn(Optional.of(
                 new RatedUsageRecord("rated-a", "tenant-a", "bill-a", "rule-a", 1,
                         1, new Money(5, "USD"), Map.of(), now, "trace", "rate-key", "fp")));
         InvoiceCommand command = InvoiceCommand.addRatedUsage(otherWorkspace, "invoice-a",

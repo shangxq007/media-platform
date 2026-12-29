@@ -26,12 +26,18 @@ public class CreditWalletService {
 
     @Transactional
     public CreditWalletCommandResult execute(CreditWalletCommand command) {
+        if (command.principal().organizationId() != null) {
+            throw new IllegalStateException("Wallet cannot persist an organization qualifier");
+        }
         String tenantId = command.principal().tenantId();
         repository.lockCommand(tenantId, command.idempotencyKey());
         CreditWalletJdbcRepository.StoredCommand prior = repository
                 .findCommand(tenantId, command.idempotencyKey()).orElse(null);
         if (prior != null) {
-            if (!prior.fingerprint().equals(command.fingerprint())) {
+            CreditWallet wallet = prior.result().wallet();
+            if (!wallet.walletId().equals(command.walletId())
+                    || !wallet.principal().equals(command.principal())
+                    || !prior.fingerprint().equals(command.fingerprint())) {
                 throw new IllegalStateException("Idempotency key reused with different wallet command payload");
             }
             return prior.result();

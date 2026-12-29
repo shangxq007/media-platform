@@ -33,14 +33,19 @@ public class BillingInvoiceService {
 
     @Transactional
     public InvoiceCommandResult execute(InvoiceCommand command) {
+        if (command.principal().workspaceId() != null || command.principal().organizationId() != null) {
+            throw new IllegalStateException("Invoice requires a tenant-scoped principal");
+        }
         String tenantId = command.principal().tenantId();
         invoices.lockCommand(tenantId, command.idempotencyKey());
         BillingInvoiceRepository.StoredCommand prior = invoices
                 .findCommand(tenantId, command.idempotencyKey()).orElse(null);
         if (prior != null) {
-            if (!prior.fingerprint().equals(command.fingerprint())) {
+            if (!prior.result().invoiceId().equals(command.invoiceId())
+                    || !prior.fingerprint().equals(command.fingerprint())) {
                 throw new IllegalStateException("Idempotency key reused with different invoice command payload");
             }
+            requireInvoice(command);
             return prior.result();
         }
 
@@ -74,9 +79,8 @@ public class BillingInvoiceService {
                 || !current.total().currency().equals(command.lineAmount().currency())) {
             throw new IllegalStateException("Invoice line currency must match invoice currency");
         }
-        var rated = ratedUsage.findByTenantAndId(
-                        command.principal().tenantId(), command.ratedUsageId())
-                .orElseThrow(() -> new IllegalStateException("Rated usage not found in tenant"));
+        var rated = ratedUsage.findForInvoice(current.principal(), command.ratedUsageId())
+                .orElseThrow(() -> new IllegalStateException("Rated usage not found for invoice principal"));
         if (rated.quantityBaseUnits() != command.quantityBaseUnits()
                 || !rated.amount().equals(command.lineAmount())) {
             throw new IllegalStateException("Invoice line must exactly match durable rated usage");

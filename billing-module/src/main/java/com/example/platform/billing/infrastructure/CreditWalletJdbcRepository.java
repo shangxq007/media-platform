@@ -38,9 +38,12 @@ public class CreditWalletJdbcRepository {
                 SELECT c.*, w.principal_type, w.principal_id, w.workspace_id,
                        w.status, w.created_at AS wallet_created_at
                 FROM billing.credit_wallet_command c
-                JOIN billing.credit_wallet w ON w.tenant_id = c.tenant_id AND w.id = c.wallet_id
+                LEFT JOIN billing.credit_wallet w ON w.tenant_id = c.tenant_id AND w.id = c.wallet_id
                 WHERE c.tenant_id = ? AND c.idempotency_key = ?
                 """, (rs, row) -> {
+                    if (rs.getString("principal_type") == null) {
+                        throw new IllegalStateException("Wallet command has no owner in tenant");
+                    }
                     PrincipalRef principal = new PrincipalRef(rs.getString("tenant_id"),
                             PrincipalType.valueOf(rs.getString("principal_type")),
                             rs.getString("principal_id"), rs.getString("workspace_id"), null);
@@ -96,6 +99,7 @@ public class CreditWalletJdbcRepository {
     }
 
     public Optional<CreditWallet> findWalletByPrincipal(PrincipalRef principal, String currency) {
+        if (principal.organizationId() != null) return Optional.empty();
         return jdbc.query("""
                 SELECT * FROM billing.credit_wallet
                 WHERE tenant_id = ? AND principal_type = ? AND principal_id = ?

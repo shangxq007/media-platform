@@ -41,65 +41,18 @@ class CreditWalletAuthorityPostgresTest extends PostgresTestContainerSupport {
 
     @BeforeAll
     static void createSchema() {
+        com.example.platform.shared.test.TestDatabaseSchema.migrateApplication();
         dataSource = createDataSource();
         TestConfiguration.dataSource = dataSource;
+        restartService();
+    }
+
+    private static void restartService() {
+        if (context != null) context.close();
         context = new AnnotationConfigApplicationContext(TestConfiguration.class);
         jdbc = context.getBean(JdbcTemplate.class);
         service = context.getBean(CreditWalletService.class);
         repository = context.getBean(CreditWalletJdbcRepository.class);
-        jdbc.execute("DROP TABLE IF EXISTS credit_wallet_command, credit_transaction, credit_reservation, credit_wallet CASCADE");
-        jdbc.execute("""
-                CREATE TABLE billing.credit_wallet (
-                    id varchar(64) not null, tenant_id varchar(64) not null,
-                    principal_type varchar(32) not null, principal_id varchar(128) not null,
-                    workspace_id varchar(64), balance_minor bigint not null,
-                    currency_code varchar(3) not null, status varchar(32) not null,
-                    version bigint not null, created_at timestamptz not null,
-                    updated_at timestamptz not null, primary key (tenant_id, id),
-                    unique (tenant_id, principal_type, principal_id, workspace_id, currency_code),
-                    check (balance_minor >= 0), check (version > 0)
-                )
-                """);
-        jdbc.execute("""
-                CREATE UNIQUE INDEX uq_credit_wallet_principal_test ON credit_wallet(
-                    tenant_id, principal_type, principal_id, coalesce(workspace_id, ''), currency_code)
-                """);
-        jdbc.execute("""
-                CREATE TABLE billing.credit_reservation (
-                    id varchar(64) not null, tenant_id varchar(64) not null,
-                    wallet_id varchar(64) not null, amount_minor bigint not null,
-                    currency_code varchar(3) not null, status varchar(32) not null,
-                    version bigint not null, reference_type varchar(64) not null,
-                    reference_id varchar(128) not null, created_at timestamptz not null,
-                    updated_at timestamptz not null, primary key (tenant_id, id),
-                    foreign key (tenant_id, wallet_id) references billing.credit_wallet(tenant_id, id),
-                    check (amount_minor > 0), check (version > 0)
-                )
-                """);
-        jdbc.execute("""
-                CREATE TABLE billing.credit_transaction (
-                    id varchar(64) primary key, tenant_id varchar(64) not null,
-                    wallet_id varchar(64) not null, reservation_id varchar(64),
-                    transaction_type varchar(32) not null, amount_minor bigint not null,
-                    currency_code varchar(3) not null, balance_after_minor bigint not null,
-                    reference_type varchar(64) not null, reference_id varchar(128) not null,
-                    description text not null, idempotency_key varchar(255) not null,
-                    payload_fingerprint varchar(64) not null, created_at timestamptz not null,
-                    unique (tenant_id, idempotency_key)
-                )
-                """);
-        jdbc.execute("""
-                CREATE TABLE billing.credit_wallet_command (
-                    id varchar(64) primary key, tenant_id varchar(64) not null,
-                    wallet_id varchar(64) not null, idempotency_key varchar(255) not null,
-                    command_type varchar(32) not null, payload_fingerprint varchar(64) not null,
-                    result_balance_minor bigint not null, result_currency varchar(3) not null,
-                    result_wallet_version bigint not null, result_reservation_id varchar(64),
-                    result_reservation_status varchar(32), actor varchar(128) not null,
-                    reason varchar(512) not null, trace_id varchar(128) not null,
-                    created_at timestamptz not null, unique (tenant_id, idempotency_key)
-                )
-                """);
     }
 
     @AfterAll
@@ -162,12 +115,12 @@ class CreditWalletAuthorityPostgresTest extends PostgresTestContainerSupport {
                         new Money(21, "USD"), 3, "RENDER", "job-big", "reserve",
                         "reserve-big", "actor", "reserve", "trace", NOW)));
 
-        CreditWalletService restarted = new CreditWalletService(repository);
-        CreditWalletCommandResult finalized = restarted.execute(CreditWalletCommand.finalizeReservation(
+        restartService();
+        CreditWalletCommandResult finalized = service.execute(CreditWalletCommand.finalizeReservation(
                 principal("tenant-a"), "wallet-a", "reservation-a", new Money(70, "USD"), 3,
                 "RENDER", "job-a", "finalize", "finalize-a", "actor", "finalize", "trace", NOW));
         assertEquals(new Money(30, "USD"), finalized.wallet().balance());
-        assertEquals(finalized, restarted.execute(CreditWalletCommand.finalizeReservation(
+        assertEquals(finalized, service.execute(CreditWalletCommand.finalizeReservation(
                 principal("tenant-a"), "wallet-a", "reservation-a", new Money(70, "USD"), 3,
                 "RENDER", "job-a", "finalize", "finalize-a", "actor", "finalize", "trace", NOW)));
 
@@ -179,6 +132,32 @@ class CreditWalletAuthorityPostgresTest extends PostgresTestContainerSupport {
                 principal("tenant-a", "user-2"), "wallet-b", "reservation-b", 3,
                 "RENDER", "job-b", "release", "release-b", "actor", "release", "trace", NOW))
                 .reservationStatus());
+    }
+
+    @Test
+    void receiptKeepsHistoricalBalanceOnlyForTheDurableWalletOwner() {
+        PrincipalRef owner = new PrincipalRef("tenant-a", PrincipalType.USER, "user-1", "ws-a", null);
+        PrincipalRef other = new PrincipalRef("tenant-a", PrincipalType.USER, "user-1", "ws-b", null);
+        PrincipalRef org = new PrincipalRef("tenant-a", PrincipalType.USER, "user-1", "ws-a", "org");
+        var create = CreditWalletCommand.create(owner, "wallet", "USD", "create", "actor", "create", "trace", NOW);
+        var receipt = service.execute(create);
+        service.execute(CreditWalletCommand.credit(owner, "wallet", new Money(7, "USD"), 1,
+                "TOPUP", "ref", "credit", "credit", "actor", "credit", "trace", NOW));
+        restartService();
+        assertEquals(receipt, service.execute(create));
+        for (PrincipalRef outsider : List.of(other, principal("tenant-a"), org)) {
+            assertThrows(IllegalStateException.class, () -> service.execute(CreditWalletCommand.create(
+                    outsider, "wallet", "USD", "create", "actor", "create", "trace", NOW)));
+            assertThrows(IllegalStateException.class, () -> service.execute(CreditWalletCommand.credit(
+                    outsider, "wallet", new Money(7, "USD"), 1, "TOPUP", "ref", "credit",
+                    "credit", "actor", "credit", "trace", NOW)));
+        }
+        assertThrows(IllegalStateException.class, () -> service.execute(CreditWalletCommand.create(
+                org, "new", "EUR", "org-key", "actor", "create", "trace", NOW)));
+        assertEquals(7L, repository.findWalletByPrincipal(owner, "USD").orElseThrow().balanceMinor());
+        assertEquals(java.util.Optional.empty(), repository.findWalletByPrincipal(org, "USD"));
+        assertEquals(1, repository.findTransactions("tenant-a", "wallet").size());
+        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM billing.credit_wallet_command", Integer.class));
     }
 
     @Test
@@ -323,7 +302,7 @@ class CreditWalletAuthorityPostgresTest extends PostgresTestContainerSupport {
     @EnableTransactionManagement
     static class TestConfiguration {
         static DataSource dataSource;
-        @Bean DataSource dataSource() { return dataSource; }
+        @Bean(destroyMethod = "") DataSource dataSource() { return dataSource; }
         @Bean JdbcTemplate jdbcTemplate() { return new JdbcTemplate(dataSource); }
         @Bean PlatformTransactionManager transactionManager() {
             return new DataSourceTransactionManager(dataSource);

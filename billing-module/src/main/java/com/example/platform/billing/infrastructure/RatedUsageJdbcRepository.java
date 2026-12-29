@@ -2,6 +2,7 @@ package com.example.platform.billing.infrastructure;
 
 import com.example.platform.billing.domain.RatedUsageRecord;
 import com.example.platform.shared.commercial.Money;
+import com.example.platform.shared.commercial.PrincipalRef;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -62,6 +63,17 @@ public class RatedUsageJdbcRepository {
     public Optional<RatedUsageRecord> findByTenantAndId(String tenantId, String id) {
         return jdbc.query("SELECT * FROM billing.rated_usage_record WHERE tenant_id = ? AND id = ?",
                 this::map, tenantId, id).stream().findFirst();
+    }
+
+    public Optional<RatedUsageRecord> findForInvoice(PrincipalRef owner, String id) {
+        if (owner.workspaceId() != null || owner.organizationId() != null) return Optional.empty();
+        return jdbc.query("""
+                SELECT r.* FROM billing.rated_usage_record r
+                JOIN billing.billable_usage b
+                  ON b.tenant_id = r.tenant_id AND b.billable_usage_id = r.billable_usage_id
+                WHERE r.tenant_id = ? AND r.id = ? AND b.principal_type = ? AND b.principal_id = ?
+                """, this::map, owner.tenantId(), id, owner.principalType().name(), owner.principalId())
+                .stream().findFirst();
     }
 
     public long countByTenant(String tenantId) {
