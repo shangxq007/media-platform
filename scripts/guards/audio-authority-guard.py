@@ -30,6 +30,70 @@ def read(root: Path, key: str) -> str:
     return path.read_text(encoding="utf-8")
 
 
+AUDIO_PACKAGE = Path("com/example/platform/audio/domain/mix")
+TIMELINE = Path("timeline-module/src/main/java/com/example/platform/timeline")
+DELEGATES = {
+    "app/InternalTimelineCandidateAdapter.java": ("fromCanonicalJson",),
+    "diff/application/TimelinePatchApplier.java": ("fromCanonicalJson",),
+    "diff/calculation/CanonicalTimelineDiffCalculator.java": ("canonicalJson", "semanticFingerprint"),
+}
+
+
+def mix_sources(root: Path) -> dict[Path, str]:
+    sources = {}
+    for pattern in ("*/src/*/java", "platform-algorithms/*/src/*/java"):
+        for folder in root.glob(pattern):
+            if folder.parent.name in {"test", "testFixtures"}:
+                continue
+            for path in folder.rglob("*.java"):
+                if path.is_symlink():
+                    raise RuntimeError(f"linked Java source: {path.relative_to(root)}")
+                text = path.read_text(encoding="utf-8")
+                if "audiomix" in text.lower():
+                    sources[path.relative_to(root)] = re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.S)
+    return sources
+
+
+def check_mix(sources: dict[Path, str]) -> list[str]:
+    """H11. Check the component codec separately from whole-document serialization."""
+    failures = []
+    owners = [path for path, code in sources.items() if re.search(r"\bclass\s+AudioMixCanonicalSemantics\b", code)]
+    if len(owners) != 1:
+        return ["expected exactly one AudioMix codec and fingerprint owner"]
+    owner = owners[0]
+    roots = ("audio-module/src/main/java", "timeline-module/src/main/java", "timeline-module/src/audio/java")
+    if owner.parent not in {Path(folder) / AUDIO_PACKAGE for folder in roots}:
+        failures.append("AudioMix authority outside the Audio package")
+    code = sources[owner]
+    package = "package com.example.platform.audio.domain.mix;"
+    model = sources.get(owner.with_name("AudioMix.java"), "")
+    if package not in code or package not in model or not re.search(r"\brecord\s+AudioMix\b", model):
+        failures.append("AudioMix and its authority must have the same package owner")
+    for name in ("canonicalValue", "canonicalJson", "fromCanonicalJson", "semanticFingerprint"):
+        if not re.search(r"\bpublic\s+static\s+\w+\s+" + name + r"\s*\(", code):
+            failures.append("missing AudioMix authority method: " + name)
+    for file, methods in DELEGATES.items():
+        delegate = sources.get(TIMELINE / file, "")
+        for name in methods:
+            if not re.search(r"\bAudioMixCanonicalSemantics\s*\.\s*" + name + r"\s*\(", delegate):
+                failures.append(f"missing AudioMix delegation: {file} {name}")
+    for path, text in sources.items():
+        if path == owner:
+            continue
+        # Track AudioMix parameters and local values, including an accessor used inline.
+        names = re.findall(r"\bAudioMix\s+(\w+)\s*(?=[,)=;])", text)
+        names.extend(re.findall(r"\bvar\s+(\w+)\s*=\s*[^;{}]*\b(?:getAudioMix|audioMix)\s*\(", text))
+        mix = r"\b(?:" + "|".join(["audioMix", "getAudioMix", "AudioMix", *names]) + r")\b"
+        if re.search(r"(?:audioMixFingerprint|fingerprintAudioMix|audioMixDigest|hashAudioMix)", text, re.I) or re.search(
+                r"\b(?:digest|fingerprint|sha256|hashBytes|hashString)\s*\([^;{}]*?" + mix, text):
+            failures.append(f"second AudioMix fingerprint: {path}")
+        if re.search(r"\b(?:encodeAudioMix|decodeAudioMix|serializeAudioMix|deserializeAudioMix|AudioMixCodec)\b", text) or re.search(
+                r"\b(?:treeToValue|readValue|convertValue|valueToTree|writeValueAsBytes|writeValueAsString)"
+                r"\s*\([^;{}]*?" + mix, text):
+            failures.append(f"second AudioMix codec: {path}")
+    return failures
+
+
 def check(root: Path) -> list[str]:
     failures: list[str] = []
     try:
@@ -79,23 +143,35 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--h11", action="store_true", help="Run just the Gradle AudioMix ownership check")
     args = parser.parse_args()
     root = args.root.resolve()
-    failures = check(root)
+    sources = mix_sources(root)
+    failures = check_mix(sources)
+    if not args.h11:
+        failures.extend(check(root))
     if args.self_test:
-        with tempfile.TemporaryDirectory() as tmp:
-            copy = Path(tmp)
-            for rel in FILES.values():
-                src = root / rel
-                dst = copy / rel
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(src, dst)
-            mutated = copy / FILES["definition"]
-            mutated.write_text(mutated.read_text(encoding="utf-8").replace("audio.gain.set", "audio.gain.removed"),
-                               encoding="utf-8")
-            negative = check(copy)
-            if not negative:
-                failures.append("negative control was not rejected")
+        for issue, declaration in (
+            ("codec", "String encode(AudioMix mix) { return mapper.writeValueAsString(mix); }"),
+            ("fingerprint", "byte[] stamp(AudioMix mix) { return digest(mix.toString()); }"),
+        ):
+            test_path = TIMELINE / "app/CompetingMix.java"
+            negative = check_mix({**sources, test_path: declaration})
+            if negative != [f"second AudioMix {issue}: {test_path}"]:
+                failures.append(f"second {issue} negative control failed")
+        if not args.h11:
+            with tempfile.TemporaryDirectory() as tmp:
+                copy = Path(tmp)
+                for rel in FILES.values():
+                    src = root / rel
+                    dst = copy / rel
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(src, dst)
+                mutated = copy / FILES["definition"]
+                mutated.write_text(mutated.read_text(encoding="utf-8").replace("audio.gain.set", "audio.gain.removed"),
+                                   encoding="utf-8")
+                if "canonical audio operation missing: audio.gain.set" not in check(copy):
+                    failures.append("negative control was not rejected")
         print("AUDIO_AUTHORITY_GUARD_SELFTEST=" + ("PASS" if not failures else "FAIL"))
     for failure in failures:
         print("AUDIO_AUTHORITY_GUARD_FAILURE=" + failure)

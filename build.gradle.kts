@@ -2218,16 +2218,13 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
         require(!patchApplier.contains("\"group:\" + ") && !patchApplier.contains("\"sync:\" + ")) {
             "FAIL (H10): central patch must not independently normalize relationship identity"
         }
-        // H11: Timeline adapter must not define the canonical AudioMix fingerprint
-        //     grammar — the fingerprint/codec authority lives in audio-module.
-        require(!file("timeline-module/src/main/java/com/example/platform/timeline/app/InternalTimelineCandidateAdapter.java").readText()
-                .contains("audioMixFingerprint")) {
-            "FAIL (H11): Timeline adapter must not define AudioMix canonical fingerprint"
-        }
-        require(file("audio-module/src/main/java/com/example/platform/audio/domain/mix/AudioMixCanonicalSemantics.java").readText()
-                .contains("semanticFingerprint") && file("audio-module/src/main/java/com/example/platform/audio/domain/mix/AudioMixCanonicalSemantics.java").readText()
-                .contains("canonicalValue")) {
-            "FAIL (H11): AudioMix canonical fingerprint/codec authority must live in audio-module"
+        // H11 follows the Audio package and the actual Timeline delegates across source-set moves.
+        val audioGuard = ProcessBuilder(
+            "python3", "-IB", "scripts/guards/audio-authority-guard.py", "--root", rootDir.absolutePath,
+            "--h11", "--self-test"
+        ).directory(rootDir).inheritIO().start()
+        require(audioGuard.waitFor() == 0) {
+            "FAIL (H11): AudioMix must have one canonical codec and fingerprint owner"
         }
         // H12: typed TimelineSourceBinding is the clip source-semantics authority
         //     in BOTH the canonical snapshot and the candidate model.

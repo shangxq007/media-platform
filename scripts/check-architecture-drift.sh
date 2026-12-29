@@ -573,18 +573,29 @@ else
     pass "legacy TimelineAudioSpec volume/normalize retired"
 fi
 
-# T15 Gate 2 (A15/A9): no FFmpeg filter strings in canonical audio domain
-if grep -rq 'filter_complex\|amix=\|volume=\|pan=' audio-module/src/main/java --include='*.java'; then
-    fail "FFmpeg filter syntax present in canonical audio domain"
+# T15 Gate 2 (A15/A9): no FFmpeg filter strings in canonical audio domain.
+# Keep scanning the entire independent module while it exists.
+audio_roots=()
+for source in audio-module/src/main/java timeline-module/src/{main,audio}/java/com/example/platform/audio/domain/mix; do
+    if [[ -d "$source" ]]; then audio_roots+=("$source"); fi
+done
+if (( ${#audio_roots[@]} == 0 )); then
+    fail "canonical audio source directory missing"
 else
-    pass "canonical audio domain is provider-neutral"
-fi
+    filters=$(count_matching_files --no-ignore --glob '*.java' 'filter_complex|amix=|volume=|pan=' "${audio_roots[@]}")
+    if (( filters )); then
+        fail "FFmpeg filter syntax present in canonical audio domain"
+    else
+        pass "canonical audio domain is provider-neutral"
+    fi
 
-# T15 Gate 3 (A1/A12): audio-module must not copy Media source technical metadata
-if grep -rq 'sampleRate\|bitDepth\|channelLayout\|sampleFormat\|bitrateKbps' audio-module/src/main/java --include='*.java'; then
-    fail "source technical metadata copied into canonical audio domain"
-else
-    pass "source metadata not duplicated into audio domain"
+    # T15 Gate 3 (A1/A12): Audio must not copy Media source technical metadata.
+    metadata=$(count_matching_files --no-ignore --glob '*.java' 'sampleRate|bitDepth|channelLayout|sampleFormat|bitrateKbps' "${audio_roots[@]}")
+    if (( metadata )); then
+        fail "source technical metadata copied into canonical audio domain"
+    else
+        pass "source metadata not duplicated into audio domain"
+    fi
 fi
 
 # T15 Gate 4 (A3/A13): AudioMix integrated into TimelineDocument canonical content
