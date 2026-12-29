@@ -23,7 +23,7 @@ dependencies {
     implementation(project(":sandbox-isolation-module"))
     implementation(project(":artifact-module"))
     implementation(project(":storage-module"))
-    implementation(project(":render-module"))
+    testImplementation(project(":render-plan-contracts"))
     implementation(project(":shared-kernel"))
     implementation("io.micrometer:micrometer-core")
 

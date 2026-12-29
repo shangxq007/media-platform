@@ -49,9 +49,21 @@ class EntitlementWriterArchitectureTest {
     }
 
     private static boolean mutation(String source, String table) {
-        String lower = source.toLowerCase();
-        return lower.contains("insert into " + table) || lower.contains("update " + table)
-                || lower.contains("insertinto(" + table) || lower.contains("update(" + table);
+        return java.util.regex.Pattern.compile(
+                "(?i)\\b(?:insert\\s+into\\s+|update\\s+|(?:insertInto|update)\\s*\\(\\s*)"
+                        + "(?:entitlement\\s*\\.\\s*)?" + java.util.regex.Pattern.quote(table) + "\\b")
+                .matcher(source.replace("\"", "")).find();
+    }
+
+    @Test
+    void qualifiedAndUnqualifiedMutationsAreDetected() {
+        String table = "entitlement_grant";
+        for (String sql : List.of("insert into entitlement.entitlement_grant(id)", "UPDATE entitlement_grant SET",
+                "update \"entitlement\".\"entitlement_grant\" set", "dsl.insertInto(ENTITLEMENT_GRANT)")) {
+            org.junit.jupiter.api.Assertions.assertTrue(mutation(sql, table), sql);
+        }
+        assertFalse(mutation("SELECT * FROM entitlement.entitlement_grant FOR UPDATE", table));
+        assertFalse(mutation("update entitlement.entitlement_grant_archive set", table));
     }
 
     private static String read(Path path) {
