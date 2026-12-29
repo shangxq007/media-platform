@@ -76,6 +76,23 @@ class PaymentWebhookAdapterTest {
     }
 
     @Test
+    void retainedChannelsLoadTheirProductionConstructorsWithoutSubmittingAnything() {
+        new org.springframework.boot.test.context.runner.ApplicationContextRunner()
+                .withPropertyValues("platform.payment.stripe.enabled=true", "platform.payment.stripe.secret-key=test",
+                        "platform.payment.hyperswitch.enabled=true", "platform.payment.hyperswitch.api-key=test")
+                .withBean(PaymentTransactionAuthority.class, () -> authority)
+                .withUserConfiguration(PaymentConfiguration.class, PaymentWebhookAdapter.class,
+                        StripeHttpPaymentProvider.class, HyperswitchHttpPaymentProvider.class)
+                .run(context -> {
+                    assertEquals(null, context.getStartupFailure());
+                    assertEquals(java.util.Set.of("stripe", "hyperswitch"),
+                            context.getBeansOfType(PaymentProvider.class).values().stream()
+                                    .map(provider -> provider.code().value()).collect(java.util.stream.Collectors.toSet()));
+                    org.mockito.Mockito.verifyNoInteractions(authority);
+                });
+    }
+
+    @Test
     void disabledChannelsHaveNoOutboundProviderAndUnsignedOptInCannotBypassVerification() {
         new org.springframework.boot.test.context.runner.ApplicationContextRunner()
                 .withPropertyValues("platform.payment.stripe.enabled=false",

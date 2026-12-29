@@ -2,6 +2,8 @@ package com.example.platform.payment.infrastructure;
 
 import com.example.platform.payment.domain.WebhookParseResult;
 import com.example.platform.payment.domain.PaymentState;
+import com.example.platform.payment.domain.ProviderRefundRequest;
+import com.example.platform.payment.domain.ProviderRefundResult;
 import com.fasterxml.jackson.core.StreamReadFeature;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -19,7 +21,7 @@ public final class WebhookPayloadSupport {
 
     private WebhookPayloadSupport() {}
 
-    public static WebhookParseResult parseCommerceWebhook(String body) {
+    static JsonNode readObject(String body) {
         if (body == null || body.isBlank()) throw new IllegalArgumentException("Webhook body is required");
         JsonNode event;
         try {
@@ -28,6 +30,29 @@ public final class WebhookPayloadSupport {
             throw new IllegalArgumentException("Malformed payment webhook");
         }
         if (event == null || !event.isObject()) throw new IllegalArgumentException("Expected a webhook object");
+        return event;
+    }
+
+    static ProviderRefundResult refundResult(ProviderRefundRequest request, String body,
+                                             String paymentField, String refundField) {
+        JsonNode result = readObject(body);
+        String status = required("refund status", result.get("status"));
+        String reference = consistent(result.get(refundField), result.get("id"));
+        if (!"succeeded".equalsIgnoreCase(status)) {
+            return new ProviderRefundResult(false, reference, status);
+        }
+        JsonNode amount = result.path("amount");
+        if (!amount.isIntegralNumber() || !amount.canConvertToLong()
+                || amount.longValue() != request.amount().amountMinor()
+                || !request.amount().currency().equalsIgnoreCase(result.path("currency").textValue())
+                || !request.originalCaptureReference().equals(result.path(paymentField).textValue())) {
+            throw new IllegalStateException("Refund result does not match capture and money");
+        }
+        return new ProviderRefundResult(true, reference, status);
+    }
+
+    public static WebhookParseResult parseCommerceWebhook(String body) {
+        JsonNode event = readObject(body);
         JsonNode nested = event.path("data").path("object");
         JsonNode object = nested.isObject() ? nested : event;
         JsonNode metadata = object.path("metadata");

@@ -3,6 +3,9 @@ package com.example.platform.payment.infrastructure;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.example.platform.payment.domain.PaymentVerificationResult;
+import com.example.platform.payment.domain.ProviderRefundRequest;
+import com.example.platform.payment.domain.PaymentProvider;
+import com.example.platform.shared.commercial.Money;
 import com.example.platform.payment.domain.PaymentState;
 import com.example.platform.payment.domain.ProviderVerificationRequest;
 import java.io.IOException;
@@ -304,6 +307,53 @@ class StripeHttpPaymentProviderTest {
     // -------------------------------------------------------------------------
     // provider code
     // -------------------------------------------------------------------------
+
+    private static PaymentProvider channel(boolean stripe, int status, String response) {
+        HttpClient client = stubClient(status, response);
+        if (stripe) return new StripeHttpPaymentProvider(propsWithKey("sk_test"), client);
+        var properties = new HyperswitchPaymentProperties();
+        properties.setApiKey("test");
+        return new HyperswitchHttpPaymentProvider(properties, client);
+    }
+
+    @Test
+    void onlyTheBoundTopLevelPaymentCanVerifyOnEitherChannel() {
+        for (boolean stripe : new boolean[]{true, false}) {
+            String outcome = stripe ? """
+                    {"id":"pay","status":"complete","payment_status":"paid"}
+                    """ : """
+                    {"payment_id":"pay","status":"charged"}
+                    """;
+            assertTrue(channel(stripe, 200, outcome).verifyPayment(request("pay")).verified());
+            assertFalse(channel(stripe, 200, outcome).verifyPayment(request("other")).verified());
+            assertFalse(channel(stripe, 302, outcome).verifyPayment(request("pay")).verified());
+            assertFalse(channel(stripe, 200, "{\"data\":" + outcome + "}").verifyPayment(request("pay")).verified());
+        }
+    }
+
+    @Test
+    void refundConfirmationRequiresPositiveStatusAndExactPaymentMoneyAndReference() {
+        var refund = new ProviderRefundRequest("capture", "capture", new Money(50, "USD"), "key", "trace");
+        for (boolean stripe : new boolean[]{true, false}) {
+            String body = """
+                    {"%s":"r1","%s":"capture","status":"succeeded","currency":"usd","amount":50}
+                    """.formatted(stripe ? "id" : "refund_id", stripe ? "payment_intent" : "payment_id");
+            var result = channel(stripe, 200, body).refund(refund);
+            assertTrue(result.succeeded());
+            assertEquals("r1", result.providerRefundReference());
+            for (String status : java.util.List.of("pending", "failed", "cancelled")) {
+                assertFalse(channel(stripe, 200, body.replace("succeeded", status)).refund(refund).succeeded());
+            }
+            for (int code : new int[]{302, 400, 503}) {
+                assertFalse(channel(stripe, code, body).refund(refund).succeeded());
+            }
+            for (String invalid : java.util.List.of(body.replace("r1", ""), body.replace("50", "51"),
+                    body.replace("50", "50.1"), body.replace("usd", "eur"), body.replace("capture", "other"),
+                    "{\"metadata\":" + body + "}", body + body)) {
+                assertThrows(IllegalStateException.class, () -> channel(stripe, 200, invalid).refund(refund));
+            }
+        }
+    }
 
     @Test
     void codeReturnsStripe() {

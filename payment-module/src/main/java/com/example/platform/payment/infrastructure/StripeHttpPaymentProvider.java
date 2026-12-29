@@ -1,8 +1,6 @@
 package com.example.platform.payment.infrastructure;
 
 import com.example.platform.payment.domain.*;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -13,7 +11,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 /**
  * Historical Stripe session verification, callbacks and refund reconciliation. Active when {@code platform.payment.stripe.enabled=true}.
@@ -22,11 +19,11 @@ import java.util.stream.Collectors;
 @ConditionalOnProperty(prefix = "platform.payment.stripe", name = "enabled", havingValue = "true")
 public class StripeHttpPaymentProvider implements PaymentProvider {
 
-    private static final Logger log = LoggerFactory.getLogger(StripeHttpPaymentProvider.class);
 
     private final StripePaymentProperties properties;
     private final HttpClient httpClient;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public StripeHttpPaymentProvider(StripePaymentProperties properties) {
         this(properties, HttpClient.newHttpClient());
     }
@@ -45,10 +42,6 @@ public class StripeHttpPaymentProvider implements PaymentProvider {
     @Override
     public PaymentVerificationResult verifyPayment(ProviderVerificationRequest command) {
         String ref = command.providerReference();
-        if (ref == null || ref.isBlank()) {
-            log.warn("Stripe verifyPayment called with blank providerReference");
-            throw new IllegalArgumentException("providerReference is required");
-        }
         try {
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create("https://api.stripe.com/v1/checkout/sessions/" + ref))
@@ -56,35 +49,28 @@ public class StripeHttpPaymentProvider implements PaymentProvider {
                     .GET()
                     .build();
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() >= 400) {
-                log.warn("Stripe verifyPayment HTTP {} for ref={}", response.statusCode(), ref);
+            if (response.statusCode() / 100 != 2) {
                 return new PaymentVerificationResult(false, "http_" + response.statusCode(), PaymentState.PENDING);
             }
-            String body = response.body();
-            String paymentStatus = extractJsonField(body, "payment_status");
-            String sessionStatus = extractJsonField(body, "status");
-            boolean paid = "paid".equalsIgnoreCase(paymentStatus)
-                    && "complete".equalsIgnoreCase(sessionStatus);
-            log.info("Stripe verifyPayment ref={} payment_status={} status={} verified={}",
-                    ref, paymentStatus, sessionStatus, paid);
+            var session = WebhookPayloadSupport.readObject(response.body());
+            String paymentStatus = session.path("payment_status").textValue();
+            boolean paid = ref.equals(session.path("id").textValue())
+                    && "paid".equalsIgnoreCase(paymentStatus)
+                    && "complete".equalsIgnoreCase(session.path("status").textValue());
             return new PaymentVerificationResult(paid,
                     paymentStatus != null ? paymentStatus : "unknown",
                     paid ? PaymentState.SETTLED : PaymentState.PENDING);
         } catch (Exception e) {
-            log.warn("Stripe verifyPayment failed for ref={}: {}", ref, e.getMessage());
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             return new PaymentVerificationResult(false, "error", PaymentState.PENDING);
         }
     }
 
     @Override
     public ProviderRefundResult refund(ProviderRefundRequest command) {
-        Map<String, String> form = new java.util.LinkedHashMap<>();
-        form.put("payment_intent", command.originalCaptureReference());
-        form.put("amount", Long.toString(command.amount().amountMinor()));
         try {
-            String encoded = form.entrySet().stream()
-                    .map(e -> encode(e.getKey()) + "=" + encode(e.getValue()))
-                    .collect(Collectors.joining("&"));
+            String encoded = "payment_intent=" + encode(command.originalCaptureReference())
+                    + "&amount=" + command.amount().amountMinor();
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create("https://api.stripe.com/v1/refunds"))
                     .header("Authorization", "Bearer " + properties.getSecretKey())
@@ -92,10 +78,10 @@ public class StripeHttpPaymentProvider implements PaymentProvider {
                     .header("Idempotency-Key", command.idempotencyKey())
                     .POST(HttpRequest.BodyPublishers.ofString(encoded)).build();
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() >= 400) return new ProviderRefundResult(false, null, "http_" + response.statusCode());
-            return new ProviderRefundResult(true, extractJsonField(response.body(), "id"),
-                    extractJsonField(response.body(), "status"));
+            if (response.statusCode() / 100 != 2) return new ProviderRefundResult(false, null, "http_" + response.statusCode());
+            return WebhookPayloadSupport.refundResult(command, response.body(), "payment_intent", "id");
         } catch (Exception failure) {
+            if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
             throw new IllegalStateException("Stripe refund failed", failure);
         }
     }
@@ -103,24 +89,6 @@ public class StripeHttpPaymentProvider implements PaymentProvider {
     @Override
     public WebhookParseResult parseWebhook(Map<String, String> headers, String body) {
         return WebhookPayloadSupport.parseCommerceWebhook(body);
-    }
-
-    private static String extractJsonField(String json, String field) {
-        if (json == null) {
-            return null;
-        }
-        String pattern = "\"" + field + "\":\"";
-        int idx = json.indexOf(pattern);
-        if (idx < 0) {
-            pattern = "\"" + field + "\": \"";
-            idx = json.indexOf(pattern);
-        }
-        if (idx < 0) {
-            return null;
-        }
-        int start = idx + pattern.length();
-        int end = json.indexOf('"', start);
-        return end > start ? json.substring(start, end) : null;
     }
 
     private static String encode(String value) {
