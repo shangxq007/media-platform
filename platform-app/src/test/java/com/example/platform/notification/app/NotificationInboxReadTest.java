@@ -108,8 +108,11 @@ class NotificationInboxReadTest extends PostgresTestContainerSupport {
                     && "NO_TRUSTED_RECIPIENT".equals(row.get("response_payload"))));
             var event = (String) rows.getFirst().get("event_id");
             assertEquals(java.util.List.of(rows.getFirst()), query.forEvent(event));
-            var bindings = new NotificationChannelBindingService(db, audit,
-                    org.mockito.Mockito.mock(com.example.platform.notification.infrastructure.WebhookUrlValidator.class));
+            var port = new com.example.platform.audit.app.AuditPortAdapter(audit,
+                    () -> new com.example.platform.observability.context.ObservationContext.Snapshot(null, null, "owner"));
+            var bindings = new NotificationChannelBindingService(db, port,
+                    new com.example.platform.notification.infrastructure.WebhookUrlValidator(
+                            java.util.List.of(), java.util.List.of()));
             var controller = new NotificationController(null, query, null, bindings, null, null, null, null);
             assertEquals(409, assertThrows(PlatformException.class,
                     () -> controller.retry("alpha", event)).getErrorCode().status());
