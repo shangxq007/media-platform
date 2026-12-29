@@ -32,16 +32,18 @@ public class CapabilityExecutionActivity implements CapabilityExecutionActivitie
     private final MediaTaskPublicationSettings publication;
     private final ExecutionLifecycleBoundary lifecycle;
     private final com.example.platform.config.mediaexecution.SourceRepresentationVerifier representations;
+    private final com.example.platform.runtime.nodes.NativeWorkerDispatch routing;
+
     public CapabilityExecutionActivity(PlatformExecutionAdmissionPort.ArtifactCapabilities executions,
             CapabilityExecutionCompletionPort completion,AtomicAssignmentGrantBoundary grants,MediaTaskGrantMinter minter,
             ProviderPluginCatalog catalog,RuntimeClosedLoopOrchestrator runtime,MediaTaskPublicationSettings publication,
-            ExecutionLifecycleBoundary lifecycle,com.example.platform.config.mediaexecution.SourceRepresentationVerifier representations) {
+            ExecutionLifecycleBoundary lifecycle,com.example.platform.config.mediaexecution.SourceRepresentationVerifier representations,
+            com.example.platform.runtime.nodes.NativeWorkerDispatch routing) {
+        this.routing=routing;
         this.representations=representations;
         this.executions=executions;this.completion=completion;this.grants=grants;this.minter=minter;this.catalog=catalog;
         this.runtime=runtime;this.publication=publication;this.lifecycle=lifecycle;
     }
-    @org.springframework.beans.factory.annotation.Autowired
-    private com.example.platform.runtime.nodes.NativeWorkerDispatch routing;
     private com.example.platform.runtime.nodes.NativeWorkerDispatch.Demand demand(String tenant,String project,String execution,long generation) {
         var stored=executions.find(tenant,project,execution).orElseThrow(()->new IllegalArgumentException("Execution missing"));
         if(stored.generation()!=generation)throw new IllegalArgumentException("Execution generation changed");

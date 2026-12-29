@@ -51,6 +51,7 @@ public class CreativeProposalService {
     private record Plan(String grantBasis,OperationBatchRequest batch,List<TimelineOperationStep> defaults,CreativeProposalDraft.Resolved effective) {}
 
     private final StoryboardLibrary boards;
+    private final WorkflowEvidence workflowEvidence;
     private final DSLContext db;
     private final ObjectMapper json;
     private final TimelineProjectAuthorizationService auth;
@@ -60,7 +61,9 @@ public class CreativeProposalService {
     private final BatchInvocationPort batches;
 
     public CreativeProposalService(DSLContext db,ObjectMapper json,TimelineProjectAuthorizationService auth,
-            TimelineRevisionCommands documents,TimelineRevisionQueries revisions,TimelineBatchCommandMapper mapper,BatchInvocationPort batches,StoryboardLibrary boards) {
+            TimelineRevisionCommands documents,TimelineRevisionQueries revisions,TimelineBatchCommandMapper mapper,BatchInvocationPort batches,
+            StoryboardLibrary boards, WorkflowEvidence workflowEvidence) {
+        this.workflowEvidence=workflowEvidence;
         this.boards=boards;
         this.db=db; this.json=json; this.auth=auth; this.revisions=revisions; this.documents=documents; this.mapper=mapper; this.batches=batches;
     }
@@ -96,9 +99,6 @@ public class CreativeProposalService {
         if (rows.isEmpty()) throw unavailable();
         return rows;
     }
-
-    @org.springframework.beans.factory.annotation.Autowired
-    private WorkflowEvidence workflowEvidence;
 
     void checkDraft(String tenant, String project, CreativeProposalDraft draft, UUID intent) {
         var actor = auth.requireRead(tenant, project);
