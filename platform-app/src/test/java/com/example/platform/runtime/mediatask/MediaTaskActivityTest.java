@@ -40,6 +40,15 @@ import org.junit.jupiter.api.Test;
  * is fail-closed and never repairs.
  */
 class MediaTaskActivityTest {
+    @Test
+    void physicalExitConfirmationUsesTheExistingAttemptIdentity() {
+        var id = com.example.platform.workerfabric.domain.ExecutionAttemptId.of("prior-attempt:42");
+        assertEquals("first-render-release:prior-attempt:42", MediaTaskActivity.physicalReleaseConfirmationId(id));
+        assertEquals(MediaTaskActivity.physicalReleaseConfirmationId(id),
+                MediaTaskActivity.physicalReleaseConfirmationId(
+                        com.example.platform.workerfabric.domain.ExecutionAttemptId.of(id.value())));
+    }
+
 
     private static final String TENANT = "tenant-a";
     private static final String JOB = "job-1";

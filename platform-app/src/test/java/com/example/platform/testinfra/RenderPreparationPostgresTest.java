@@ -40,7 +40,7 @@ import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
 
 /** Real preparation/planning/binding/save and Render persistence; failures do not invoke fail directly. */
-class FirstRenderPreparationPostgresTest {
+class RenderPreparationPostgresTest {
     static final String TENANT="tenant-a", PROJECT="project-a", REVISION="preparation-revision", SOURCE="source-a";
     static final EffectSemanticSnapshot EFFECT = new EffectSemanticSnapshotAuthority(
             new EffectDefinitionVersionRegistry.InMemory(), new EffectSemanticSnapshotStore.InMemory()).mintEmpty();
@@ -97,7 +97,7 @@ class FirstRenderPreparationPostgresTest {
             when(artifacts.getArtifact(TENANT,new ArtifactId(SOURCE))).thenReturn("PLANNING".equals(fault)
                     ?Optional.empty():Optional.of(mock(com.example.platform.artifact.domain.Artifact.class)));
             when(interoperability.declarations()).thenReturn(List.of());
-            var catalog=FirstRenderPlanningFixture.catalog();
+            var catalog=RenderPlanningProviderFixture.catalog();
             if ("BINDING".equals(fault)) when(catalog.contributions()).thenReturn(List.of());
             var inputs=new RevisionRenderPlanningApplicationService(render,commands,queries,artifacts,interoperability);
             planning=new RevisionRenderPlanningAndBindingService(inputs,commands,queries,effects,catalog,

@@ -11,7 +11,7 @@ import org.springframework.jdbc.datasource.*;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** Uses the production jOOQ/Spring wiring against real PG18; inner owner commits cannot release caller locks. */
-class FirstRenderTransactionPostgresTest {
+class RenderTransactionPostgresTest {
  private static org.jooq.DSLContext productionContext(boolean worker, javax.sql.DataSource source,
                                                      DataSourceTransactionManager manager) throws Exception {
   var role=worker ? PlatformFfmpegWorkerApplication.class : PlatformApplication.class;

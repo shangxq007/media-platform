@@ -1,4 +1,4 @@
-package com.example.platform.firstrender.e2e;
+package com.example.platform.runtime.render;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -176,7 +176,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 @SpringBootTest(
         classes = {
             PlatformFfmpegWorkerApplication.class,
-            FirstRenderE2EHarnessIT.HarnessConfig.class
+            WorkerRenderIntegrationIT.HarnessConfig.class
         },
         webEnvironment = SpringBootTest.WebEnvironment.NONE,
         properties = {
@@ -186,9 +186,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
             "spring.main.web-application-type=none"
         })
 @ActiveProfiles({"test", "temporal", "ffmpeg-worker"})
-class FirstRenderE2EHarnessIT extends PostgresTestContainerSupport {
+class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
     @Autowired
-    FirstRenderE2EHarnessIT(
+    WorkerRenderIntegrationIT(
             TimelineRevisionSaveService revisionSaveService,
             TimelineRevisionQueryService revisionQueryService,
             EffectSemanticSnapshotStore effectSnapshotStore,
@@ -231,10 +231,21 @@ class FirstRenderE2EHarnessIT extends PostgresTestContainerSupport {
 
     /** Host-visible runtime roots. NOT under /tmp: the sandbox bind-mounts a private tmpfs on /tmp. */
     private static final Path WORK = Path.of(
-            System.getProperty("user.dir"), "build", "first-render-e2e-runtime").toAbsolutePath().normalize();
+            System.getProperty("user.dir"), "build", "worker-render-integration").toAbsolutePath().normalize();
 
-    private static final Path FFMPEG = Path.of("/tmp/ffmpeg-x264/bin/ffmpeg");
-    private static final Path FFPROBE = Path.of("/tmp/ffmpeg-x264/bin/ffprobe");
+    private static final Path FFMPEG = runtimeTool("FFMPEG_WORKER_FFMPEG_PATH");
+    private static final Path FFPROBE = runtimeTool("FFMPEG_WORKER_FFPROBE_PATH");
+
+    private static Path runtimeTool(String key) {
+        String value = System.getenv(key);
+        if (value == null || value.isBlank()) throw new IllegalStateException("Missing approved " + key);
+        Path tool = Path.of(value);
+        if (!tool.isAbsolute() || !tool.equals(tool.normalize()) || Files.isSymbolicLink(tool)
+                || !Files.isRegularFile(tool) || !Files.isExecutable(tool)) {
+            throw new IllegalStateException("Invalid runtime tool for " + key);
+        }
+        return tool;
+    }
 
     @DynamicPropertySource
     static void harnessProperties(DynamicPropertyRegistry registry) throws Exception {

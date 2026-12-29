@@ -36,7 +36,7 @@ class IncrementalExecutionImpactTest {
             new RenderRequest(new RenderRequestId(UUID.randomUUID().toString()),new RenderExtent(MediaTime.ofMillis(0),MediaTime.ofMillis(3000),FrameRate.of(4,1)),List.of(RenderOutputRequirement.of(RenderOutputRole.RENDER_MASTER))),
             new SourceResolutionInput(sources),new CapabilityContext(Set.of(RenderCapabilityVocabulary.videoDecode().capabilityId(),RenderCapabilityVocabulary.composite().capabilityId(),RenderCapabilityVocabulary.outputEncode().capabilityId())));
         var physical=new PhysicalPlanningEntryService().plan(result,new ExecutionPlanId(UUID.randomUUID().toString())).physicalExecutionPlan();
-        return new ProviderBindingEntryService().bind(physical,ProviderCandidateProjection.project(FirstRenderPlanningFixture.catalog()),List.of()).executableTaskGraph();
+        return new ProviderBindingEntryService().bind(physical,ProviderCandidateProjection.project(RenderPlanningProviderFixture.catalog()),List.of()).executableTaskGraph();
     }
     List<TimelineClip> base() {return List.of(clip("red",0,500,"a".repeat(64)),clip("blue",1000,1500,"b".repeat(64)),clip("green",2500,3000,"c".repeat(64)));}
     @Test void unchangedRevisionKeepsActualKeysButNeverBorrowsFinalOwnership() {

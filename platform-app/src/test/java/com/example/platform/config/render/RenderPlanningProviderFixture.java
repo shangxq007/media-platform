@@ -77,8 +77,8 @@ import org.mockito.ArgumentCaptor;
 import static org.mockito.Mockito.*;
 
 /** Test-only immutable provider metadata shared by planning and PG failure-boundary scenarios. */
-public final class FirstRenderPlanningFixture {
-    private FirstRenderPlanningFixture() {}
+public final class RenderPlanningProviderFixture {
+    private RenderPlanningProviderFixture() {}
     /** A production-shaped provider catalog contribution (mirrors the bounded FFmpeg declarations). */
     public static ProviderPluginCatalog catalog() {
         ContractVersionRange range = ContractVersionRange.exactly(ContractVersion.of(1, 0));

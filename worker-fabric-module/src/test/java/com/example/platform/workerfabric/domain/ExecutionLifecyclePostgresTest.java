@@ -424,6 +424,36 @@ class ExecutionLifecyclePostgresTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void cancelledAttemptKeepsItsReservationUntilOneConfirmedExitAcrossLostReplyAndRestart() {
+        AssignmentGrant grant = grant("physical-exit", 241);
+        lifecycle.recordLocalAdmission(accept(grant));
+        var cancellation = new AttemptCancellation(fence(grant), EXPIRED_AT);
+        assertThat(lifecycle.cancelAttempt(cancellation)).isEqualTo(AttemptCancellationResult.CANCELLED_RECOVERY_HOLD);
+        assertThat(lifecycle.cancelAttempt(cancellation)).isEqualTo(AttemptCancellationResult.DUPLICATE_NOOP);
+        String key = "first-render-release:" + grant.attempt().id().value();
+        var proof = confirmation(key, grant);
+        assertThat(reservationState(grant)).isEqualTo(ReservationState.RECOVERY_HOLD);
+        var current = fence(grant);
+        var stale = new LeaseOwnershipFence(current.leaseId(), current.executableTaskId(),
+                current.executionAssignmentId(), ExecutionAttemptId.of("stale-attempt"),
+                current.ownershipGeneration(), current.workerRuntimeId(),
+                current.workerRuntimeIncarnationId(), current.fencingToken());
+        assertThat(lifecycle.confirmPhysicalRelease(new PhysicalReleaseConfirmation(
+                key, stale, grant.assignment().reservationIds(), EXPIRED_AT.plusSeconds(1))))
+                .isEqualTo(PhysicalReleaseResult.STALE_OR_INCOMPLETE_CONFIRMATION_NOOP);
+        assertThat(reservationState(grant)).isEqualTo(ReservationState.RECOVERY_HOLD);
+        lifecycle.confirmPhysicalRelease(proof); // Lost reply. Reconstruct only the adapter, keeping the database.
+        assertThat(reservationState(grant)).isEqualTo(ReservationState.RELEASED);
+        var restarted = new JooqExecutionLifecycleBoundary(dsl);
+        assertThat(restarted.confirmPhysicalRelease(confirmation(key, grant)))
+                .isEqualTo(PhysicalReleaseResult.ALREADY_RELEASED_NOOP);
+        assertThat(dsl.fetchCount(dsl.selectOne()
+                .from("worker_fabric.wf_physical_release_confirmation")
+                .where("confirmation_id = ?", key))).isEqualTo(1);
+        assertThat(reservationState(grant)).isEqualTo(ReservationState.RELEASED);
+    }
+
+    @Test
     void l9LowTelemetryAloneCannotReleaseRecoveryHold() {
         AssignmentGrant grant = grant("l9", 209);
         lifecycle.expireLease(new LeaseExpiry(grant.lease().id(), EXPIRED_AT));

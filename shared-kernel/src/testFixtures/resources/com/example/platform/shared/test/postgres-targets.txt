@@ -15,9 +15,9 @@ local com.example.platform.testinfra.TestDatabaseConnectionCapacityGuardTest
 local com.example.platform.artifact.infrastructure.ArtifactCommitRecoveryIT
 local com.example.platform.testinfra.SourceArtifactReadL2IT
 local com.example.platform.testinfra.GraphRenderLifecycleIT
-local com.example.platform.testinfra.FirstRenderPreparationPostgresTest
+local com.example.platform.testinfra.RenderPreparationPostgresTest
 local com.example.platform.testinfra.OperationBatchPostgresTest
-local com.example.platform.testinfra.FirstRenderTransactionPostgresTest
+local com.example.platform.testinfra.RenderTransactionPostgresTest
 local com.example.platform.testinfra.IncrementalReferencePostgresTest
 local com.example.platform.testinfra.DeliveryPersistencePostgresTest
 local com.example.platform.testinfra.PlatformCapabilityExecutionPostgresTest

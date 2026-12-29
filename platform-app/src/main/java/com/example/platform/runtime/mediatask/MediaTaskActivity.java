@@ -469,13 +469,18 @@ public final class MediaTaskActivity {
         catch(com.fasterxml.jackson.core.JsonProcessingException unavailable) {LOG.warn("RENDER_TASK_DECISION_SERIALIZATION_FAILED job={} task={}",prepared.renderJobId(),task.id());}
     }
 
+    // Persisted by Worker Fabric. Pending attempts and retries must retain their original key.
+    static String physicalReleaseConfirmationId(com.example.platform.workerfabric.domain.ExecutionAttemptId attempt) {
+        return "first-render-release:" + attempt.value();
+    }
+
     private void release(AssignmentGrant grant, boolean physicalExitConfirmed) {
         if (nativeLifecycle == null) return; // direct planning fixtures do not own an executing native runtime
         var fence = com.example.platform.workerfabric.domain.ExecutionLifecycleBoundary.LeaseOwnershipFence.from(grant.lease());
         nativeLifecycle.cancelAttempt(new com.example.platform.workerfabric.domain.ExecutionLifecycleBoundary.AttemptCancellation(fence, java.time.Instant.now()));
         if (physicalExitConfirmed) nativeLifecycle.confirmPhysicalRelease(
                 new com.example.platform.workerfabric.domain.ExecutionLifecycleBoundary.PhysicalReleaseConfirmation(
-                        "first-render-release:" + grant.attempt().id().value(), fence, grant.assignment().reservationIds(), java.time.Instant.now()));
+                        physicalReleaseConfirmationId(grant.attempt().id()), fence, grant.assignment().reservationIds(), java.time.Instant.now()));
     }
 
     static void requireOwnedGrant(AssignmentGrant grant, String job, ExecutableTaskId task, long activityAttempt) {

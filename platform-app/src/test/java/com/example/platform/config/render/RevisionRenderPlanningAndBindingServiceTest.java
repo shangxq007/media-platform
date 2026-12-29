@@ -110,7 +110,7 @@ class RevisionRenderPlanningAndBindingServiceTest {
         ArtifactQueryService artifactQueries = mock(ArtifactQueryService.class);
         ProviderInteroperabilityAuthority authority = mock(ProviderInteroperabilityAuthority.class);
         EffectSemanticSnapshotStore effectStore = mock(EffectSemanticSnapshotStore.class);
-        ProviderPluginCatalog catalog = FirstRenderPlanningFixture.catalog();
+        ProviderPluginCatalog catalog = RenderPlanningProviderFixture.catalog();
 
         RevisionRenderPlanningApplicationService phase3 =
                 spy(new RevisionRenderPlanningApplicationService(
@@ -228,7 +228,7 @@ class RevisionRenderPlanningAndBindingServiceTest {
         var facts = mock(ArtifactSourceFactsQuery.class);
         var service = new RevisionRenderPlanningAndBindingService(
                 new RevisionRenderPlanningApplicationService(jobs, revisions, snapshots, artifacts, interoperability),
-                revisions, snapshots, effects, FirstRenderPlanningFixture.catalog(), new RenderPlanningEntryService(),
+                revisions, snapshots, effects, RenderPlanningProviderFixture.catalog(), new RenderPlanningEntryService(),
                 new PhysicalPlanningEntryService(), new ProviderBindingEntryService(), lifecycle, facts);
         var json = TimelineDocumentJsonSerializer.serialize(document());
         var pinned = revision(json);
