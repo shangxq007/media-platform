@@ -42,7 +42,9 @@ class MediaAuthorityBoundaryTest {
         }
         assertTrue(foreignMediaImplementation("import com.example.platform.media.app.MediaAssetRepository;"));
         assertTrue(foreignMediaImplementation("import com.example.platform.media.app.MediaStreamRepository;"));
-        assertFalse(foreignMediaImplementation("import com.example.platform.media.api.MediaStreamQueries;"));
-        assertEquals(Set.of("findByArtifactId"),Arrays.stream(com.example.platform.media.api.MediaStreamQueries.class.getMethods()).map(java.lang.reflect.Method::getName).collect(java.util.stream.Collectors.toSet()));
+        assertFalse(foreignMediaImplementation("import com.example.platform.media.domain.stream.MediaStream;"));
+        for (String type : List.of("api.MediaStreamQueries", "app.MediaStreamRepository",
+                "infrastructure.persistence.JooqMediaStreamRepository"))
+            assertThrows(ClassNotFoundException.class, () -> Class.forName("com.example.platform.media." + type));
     }
 }

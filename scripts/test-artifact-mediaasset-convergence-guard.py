@@ -22,6 +22,17 @@ final class MediaProbePortAdapter implements MediaProbePort { }
 if not module.source_failures(Path("negative-fixture.java"), negative):
     raise SystemExit("negative reachability fixture was not rejected")
 
+for statement in (
+        'db.insertInto(Tables.MEDIA_STREAM)',
+        'db.deleteFrom(MEDIA_STREAM)',
+        'jdbc.update("update media.media_stream set codec = ?")',
+        'jdbc.update("delete from \\"media\\".\\"media_stream\\"")',
+        'MediaStreamQueries stale'):
+    if not module.source_failures(Path("Renamed.java"), "class Renamed { " + statement + "; }"):
+        raise SystemExit("stream persistence or registration survived retirement: " + statement)
+if module.source_failures(Path("Pin.java"), "class Pin { String kind = SourceKind.MEDIA_STREAM.name(); }"):
+    raise SystemExit("valid stream pin definition rejected")
+
 # Positive fixture: explicitly classified historical/schema vocabulary remains
 # allowed when it has no production Spring role.
 positive = """

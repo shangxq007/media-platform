@@ -10,6 +10,7 @@ DEFAULT_ROOT = Path(__file__).resolve().parents[1]
 LEGACY_PROFILE = '@Profile("legacy-media-disabled")'
 SPRING_ROLES = ("@RestController", "@Controller", "@Service", "@Component", "@Repository", "@Bean")
 DELETED_LEGACY_TYPES = (
+    "MediaStreamQueries", "MediaStreamRepository", "JooqMediaStreamRepository",
     "MediaAuthorization", "MediaAssetService", "MediaProbeService",
     "MediaProbes", "MediaProbePort", "MediaProbePortAdapter",
 )
@@ -116,6 +117,12 @@ def authority_violations(code: str) -> set[str]:
         findings.add("retired profile")
     if re.search(r"\b(?:media_asset|media_assets|media_asset_versions|media_asset_artifact)\b", code, re.I):
         findings.add("legacy persistence")
+    # The historical relation remains in applied migrations. Stream value objects and
+    # Timeline's MEDIA_STREAM source kind do not confer persistence ownership.
+    if re.search(r"\b(?:insertInto|update|deleteFrom|mergeInto|truncate)\s*\(\s*(?:\w+\.)*MEDIA_STREAM\b", code) or re.search(
+            r'\b(?:insert\s+into|update|delete\s+from|merge\s+into|truncate(?:\s+table)?)\s+(?:media\.)?media_stream\b',
+            code.replace('\\"', '').replace('"', ''), re.I):
+        findings.add("retired stream writer")
     if any(dual_identity(fields) for fields in source_contracts(code)):
         findings.add("alternate materialized source identity")
     return findings
