@@ -1,6 +1,6 @@
 // Generated from timeline-batch-v2.schema.json by scripts/api/generate-operation-types.py.
 export type SemanticStep =
-  | { definitionId: "timeline.media-clip.add"; parameters: { artifactId: string; clipId: string; contentDigest: string; direction?: string; mediaAssetId: string; mediaStreamId: string; rateDenominator: number; rateNumerator: number; sourceEnd: string; sourceStart: string; timelineEnd: string; timelineStart: string; trackId: string }; version?: "1.0" }
+  | { definitionId: "timeline.media-clip.add"; parameters: { artifactId: string; clipId: string; contentDigest: string; direction?: string; mediaStreamId: string; rateDenominator: number; rateNumerator: number; sourceEnd: string; sourceStart: string; timelineEnd: string; timelineStart: string; trackId: string }; version?: "1.0" }
   | { definitionId: "timeline.move"; parameters: { absolute: boolean; delta: string }; target: { clipId: string } | { clipIds: Array<string> }; version?: "1.0" }
   | { definitionId: "timeline.delete"; parameters?: Record<string, never>; target: { clipId: string } | { clipIds: Array<string> }; version?: "1.0" }
   | { definitionId: "timeline.trim"; parameters: { delta: string; edge: string }; target: { clipId: string } | { clipIds: Array<string> }; version?: "1.0" }

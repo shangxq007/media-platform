@@ -57,9 +57,6 @@
                 "direction" : {
                   "type" : "string"
                 },
-                "mediaAssetId" : {
-                  "type" : "string"
-                },
                 "mediaStreamId" : {
                   "type" : "string"
                 },
@@ -85,7 +82,7 @@
                   "type" : "string"
                 }
               },
-              "required" : [ "artifactId", "clipId", "contentDigest", "mediaAssetId", "mediaStreamId", "rateDenominator", "rateNumerator", "sourceEnd", "sourceStart", "timelineEnd", "timelineStart", "trackId" ],
+              "required" : [ "artifactId", "clipId", "contentDigest", "mediaStreamId", "rateDenominator", "rateNumerator", "sourceEnd", "sourceStart", "timelineEnd", "timelineStart", "trackId" ],
               "type" : "object"
             },
             "version" : {
