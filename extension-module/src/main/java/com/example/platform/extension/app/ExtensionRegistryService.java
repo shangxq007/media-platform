@@ -193,6 +193,18 @@ public class ExtensionRegistryService implements ProviderContributions, Extensio
         return spi instanceof PluginRuntimeProviderBinding provider ? provider : null;
     }
 
+    /** Capture registration authority and implementation under one lock. */
+    public synchronized Optional<RegisteredBinding> activeBinding(String key) {
+        var holder = providerExtensions.get(key);
+        var instance = findProviderBinding(key);
+        if (holder == null || holder.status() != ExtensionStatus.ACTIVE || instance == null) {
+            return Optional.empty();
+        }
+        return Optional.of(new RegisteredBinding(instance, holder.version(), holder.trustLevel()));
+    }
+
+    public record RegisteredBinding(PluginRuntimeProviderBinding instance, String version, ExtensionTrustLevel trust) {}
+
     public ExtensionResourceLimiter getResourceLimiter() {
         return resourceLimiter;
     }

@@ -32,4 +32,34 @@ class AssetObservationReaderTest {
         verify(repository, times(4)).findById("asset");
         verifyNoMoreInteractions(repository);
     }
+
+    @Test void exactLegacyPayloadDoesNotDisplaceIndependentTranscriptOrAlterHistory() {
+        var json = """
+                {"assetId":"asset","assetVersion":"digest","status":"COMPLETE",
+                "transcripts":[],"people":[],
+                "detectedTexts":[{"text":"OCR text extracted from /private/file","confidence":0.85}],
+                "embeddings":[{"embeddingId":"emb_1700000000001","provider":"embedding-default",
+                    "model":"default","vectorDimension":768,"storageUri":"vectors://default/emb_1700000000000"}],
+                "objects":[{"label":"person","confidence":0.95,"startTimeMs":1200},
+                    {"label":"laptop","confidence":0.88,"startTimeMs":2500}],
+                "brands":[{"brandName":"Apple","confidence":0.78}],
+                "scenes":[{"sceneId":"sc_1700000000000_%d","label":"office","confidence":0.92,"endTimeMs":5000}]}
+                """.formatted("office".hashCode());
+        var entry = mock(ArtifactCatalogEntry.class);
+        when(entry.id()).thenReturn("asset");
+        when(entry.checksum()).thenReturn("digest");
+        var repo = mock(AssetSemanticMetadataRepository.class);
+        var reader = new AssetObservationReader(repo, mock(ArtifactCatalogService.class));
+        var mixed = json.replace("\"transcripts\":[]", "\"transcripts\":[{\"text\":\"speech\"}]");
+        for (var doc : java.util.List.of(json, mixed, json.replace("0.85","0.84"))) {
+            var row = new SemanticRow("asset", "digest", "COMPLETE", null, doc, null, null);
+            when(repo.findById("asset")).thenReturn(Optional.of(row));
+            assertEquals(doc.equals(json) ? PENDING : COMPLETE, reader.status(entry));
+            var parsed = AssetObservationReader.observation(entry, row).orElseThrow();
+            if (doc.equals(mixed)) assertEquals("speech", AssetObservationReader.searchText(parsed));
+            assertEquals(1, parsed.embeddings().size());
+        }
+        verify(repo, times(3)).findById("asset");
+        verifyNoMoreInteractions(repo);
+    }
 }

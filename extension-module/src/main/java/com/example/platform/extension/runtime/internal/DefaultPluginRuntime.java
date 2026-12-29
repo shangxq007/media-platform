@@ -12,7 +12,6 @@ import com.example.platform.extension.runtime.PluginExecutionResult;
 import com.example.platform.extension.runtime.PluginExecutionStatus;
 import com.example.platform.extension.runtime.PluginRuntime;
 import com.example.platform.extension.runtime.PluginRuntimeError;
-import com.example.platform.extension.runtime.PluginRuntimeProviderBinding;
 import com.example.platform.extension.runtime.PluginRuntimeErrorCategory;
 import com.example.platform.extension.runtime.PluginRuntimeExecutionException;
 import com.example.platform.usage.api.RuntimeOutcome;
@@ -70,13 +69,19 @@ public final class DefaultPluginRuntime implements PluginRuntime {
         long started = System.nanoTime();
 
         try {
-            PluginRuntimeProviderBinding binding = registry.findProviderBinding(request.providerRef().providerId());
-            if (binding == null) {
+            var registered = registry.activeBinding(request.providerRef().providerId());
+            if (registered.isEmpty()) {
                 throw new PluginRuntimeExecutionException(PluginRuntimeErrorCategory.CAPABILITY_UNSUPPORTED,
                         "PRV2-404", "No executable provider binding");
             }
-            var trust = binding.trustLevel();
-            if (trust == null || TrustPolicyEnforcer.classify(trust)
+            var snapshot = registered.orElseThrow();
+            var binding = snapshot.instance();
+            var trust = snapshot.trust();
+            if (request.executionMode() != ExecutionMode.TRUSTED_IN_PROCESS
+                    || trust == null || trust != binding.trustLevel()
+                    || !request.providerRef().providerId().equals(binding.providerKey())
+                    || snapshot.version() == null || !snapshot.version().equals(binding.version())
+                    || TrustPolicyEnforcer.classify(trust)
                     == TrustPolicyEnforcer.TrustClassification.ISOLATION_REQUIRED) {
                 throw new PluginRuntimeExecutionException(PluginRuntimeErrorCategory.SECURITY_DENIED,
                         "PRV2-403", "Binding is not trusted for direct execution");
@@ -90,7 +95,7 @@ public final class DefaultPluginRuntime implements PluginRuntime {
             progressListener.accept(new PluginExecutionProgress(
                     "RUNNING", 0, 0, null, Instant.now()));
 
-            PluginExecutionResult result = executeViaBinding(request, binding, trust);
+            PluginExecutionResult result = executeViaBinding(request, snapshot);
 
             emitObservedUsage(request, result, started);
 
@@ -145,15 +150,16 @@ public final class DefaultPluginRuntime implements PluginRuntime {
     }
 
     private PluginExecutionResult executeViaBinding(PluginExecutionRequest request,
-            PluginRuntimeProviderBinding binding, com.example.platform.extension.domain.ExtensionTrustLevel trust) {
+            ExtensionRegistryService.RegisteredBinding snapshot) {
+        var binding = snapshot.instance();
         String providerId = request.providerRef().providerId();
         ExtensionContext context = ExtensionContext.builder()
                 .extensionKey(providerId)
-                .extensionVersion(binding.version())
+                .extensionVersion(snapshot.version())
                 .tenantId(request.tenantId())
                 .userId(request.actorRef().actorId())
                 .traceId("prv2-" + request.operationRef().operationId())
-                .trustLevel(trust)
+                .trustLevel(snapshot.trust())
                 .build();
         String inputJson = request.input() != null ? request.input().toString() : "{}";
         try {

@@ -80,4 +80,24 @@ class AssetEnrichmentServiceTest {
             assertNull(result.semanticMetadata());
         }
     }
+
+    @Test void transcriptCannotSmuggleVectorsOrImpersonateAnotherProvider() {
+        var provider = mock(SemanticMetadataProvider.class);
+        when(provider.providerName()).thenReturn("speaker");
+        when(provider.capability()).thenReturn(SemanticCapability.ASR);
+        when(provider.supports(request)).thenReturn(true);
+        registry.register(provider);
+        for (String origin : java.util.List.of("speaker", "someone-else")) {
+            var result = new AssetSemanticMetadata(request.assetId(), request.assetVersion(),
+                    AssetSemanticMetadata.EnrichmentStatus.COMPLETE, "en",
+                    java.util.List.of(Transcript.of(origin, "en", "speech", 1, java.util.List.of())),
+                    java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of(),
+                    origin.equals("speaker") ? java.util.List.of(EmbeddingReference.of("other", "x", 1, "uri"))
+                            : java.util.List.of(), java.time.Instant.now(), java.time.Instant.now());
+            when(provider.analyze(request)).thenReturn(SemanticMetadataResult.success(result, "speaker"));
+            var refused = service.analyze(SemanticCapability.ASR, request);
+            assertEquals("UNVERIFIED_OBSERVATION", refused.errorMessage());
+            assertNull(refused.semanticMetadata());
+        }
+    }
 }

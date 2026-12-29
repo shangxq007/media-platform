@@ -185,9 +185,9 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
                 id, digest, json.writeValueAsString(before));
         var capability = SemanticCapability.ASR;
         assertThrows(IllegalArgumentException.class,
-                () -> service.completeEnrichment(tenant, "project", id, "b".repeat(64), capability));
+                () -> service.evaluate(tenant, "project", id, "b".repeat(64), capability));
         assertEquals("CAPABILITY_UNAVAILABLE", assertThrows(IllegalStateException.class,
-                () -> service.completeEnrichment(tenant, "project", id, digest, capability)).getMessage());
+                () -> service.evaluate(tenant, "project", id, digest, capability)).getMessage());
         assertEquals(0, jobEvents(id));
         var provider = mock(SemanticMetadataProvider.class);
         when(provider.providerName()).thenReturn("fixture");
@@ -199,11 +199,16 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), before.createdAt(), Instant.now());
         when(provider.analyze(request)).thenReturn(SemanticMetadataResult.success(updated, "fixture"));
         context.getBean(com.example.platform.render.app.asset.SemanticMetadataProviderRegistry.class).register(provider);
+        var observation = service.evaluate(tenant, "project", id, digest, capability);
+        jdbc.update("update render.asset_semantic_metadata set asset_version=? where artifact_id=?", "b".repeat(64), id);
+        assertThrows(IllegalStateException.class, () -> service.completeEnrichment(observation));
+        jdbc.update("update render.asset_semantic_metadata set asset_version=? where artifact_id=?", digest, id);
         doThrow(new IllegalStateException("metadata append unavailable")).when(rawOutbox).append(argThat(a->a.type()==com.example.platform.artifact.api.event.ArtifactOutboxEvents.ASSETENRICHEDEVENT));
-        assertThrows(IllegalStateException.class,()->service.completeEnrichment("ep04-tenant","project",id,digest,capability));assertEquals("PENDING", jdbc.queryForObject("select status from render.asset_semantic_metadata where artifact_id=?", String.class, id));assertEquals(0,jobEvents(before.assetId()));
-        reset(rawOutbox);var fact=service.completeEnrichment("ep04-tenant","project",id,digest,capability);
+        assertThrows(IllegalStateException.class,()->service.completeEnrichment(observation));assertEquals("PENDING", jdbc.queryForObject("select status from render.asset_semantic_metadata where artifact_id=?", String.class, id));assertEquals(0,jobEvents(before.assetId()));
+        reset(rawOutbox);var fact=service.completeEnrichment(observation);
         assertEquals(digest, fact.assetVersion());
-        assertThrows(IllegalStateException.class, () -> service.completeEnrichment(tenant, "project", id, digest, capability));
+        verify(provider, times(1)).analyze(request);
+        assertThrows(IllegalStateException.class, () -> service.completeEnrichment(observation));
         assertTrue(dispatcher.processOnce(eventIds(before.assetId()).getFirst()));
         try(var pool=java.util.concurrent.Executors.newFixedThreadPool(2)) {
             List<java.util.concurrent.Future<?>> futures=new ArrayList<>();
@@ -215,11 +220,11 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
         assertEquals("ep04-tenant",jdbc.queryForObject("select tenant_id from execution.platform_job where aggregate_id='metadata-fact'",String.class));
         assertEquals("project",jdbc.queryForObject("select project_id from execution.platform_job where aggregate_id='metadata-fact'",String.class));
         assertEquals(1L,jdbc.queryForObject("select count(*) from notification.notification_event where subject_id='metadata-fact'",Long.class));
-        assertThrows(IllegalArgumentException.class,()->service.completeEnrichment("ep04-tenant","wrong-project",id,digest,capability));
-        TenantContext.set("foreign");assertThrows(IllegalArgumentException.class,()->service.completeEnrichment("foreign","project",id,digest,capability));TenantContext.set("ep04-tenant");
+        assertThrows(IllegalArgumentException.class,()->service.evaluate("ep04-tenant","wrong-project",id,digest,capability));
+        TenantContext.set("foreign");assertThrows(IllegalArgumentException.class,()->service.evaluate("foreign","project",id,digest,capability));TenantContext.set("ep04-tenant");
         jdbc.update("update render.asset_semantic_metadata set asset_version='v4' where artifact_id='metadata-fact'");
-        assertThrows(IllegalStateException.class,()->service.completeEnrichment("ep04-tenant","project",id,digest,capability));assertEquals(1,jobEvents(before.assetId()));
-        TenantContext.set("foreign");assertThrows(RuntimeException.class,()->service.completeEnrichment("ep04-tenant","project",id,digest,capability));
+        assertThrows(IllegalStateException.class,()->service.completeEnrichment(observation));assertEquals(1,jobEvents(before.assetId()));
+        TenantContext.set("foreign");assertThrows(RuntimeException.class,()->service.completeEnrichment(observation));
     }
 
     @Test void actualAnomalyObservationUsesAuditCatalogAndProductionDispatcher() {

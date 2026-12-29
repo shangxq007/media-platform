@@ -39,13 +39,55 @@ public class AssetObservationReader {
     public EnrichmentStatus status(ArtifactCatalogEntry source) {
         // Before receipts, an empty COMPLETE cannot distinguish zero results from no execution.
         return repository.findById(source.id()).flatMap(row -> observation(source, row))
-                .filter(meta -> meta.status() != COMPLETE || !empty(meta))
+                .filter(meta -> meta.status() != COMPLETE || hasEvidence(meta))
                 .map(AssetSemanticMetadata::status).orElse(PENDING);
     }
 
-    private static boolean empty(AssetSemanticMetadata m) {
-        return m.transcripts().isEmpty() && m.detectedTexts().isEmpty() && m.scenes().isEmpty()
-                && m.objects().isEmpty() && m.people().isEmpty() && m.brands().isEmpty() && m.embeddings().isEmpty();
+    // Read-side exclusion only. Retain the original bytes and independent observations.
+    static boolean generatedVector(EmbeddingReference e) {
+        return "embedding-default".equals(e.provider()) && "default".equals(e.model())
+                && e.vectorDimension() == 768 && e.storageUri() != null
+                && e.storageUri().matches("vectors://default/emb_[0-9]{13}")
+                && e.embeddingId() != null && e.embeddingId().matches("emb_[0-9]{13}")
+                && e.contentHash() == null && e.processingTimeMs() == 0;
+    }
+
+    static boolean generatedOcr(DetectedText text) {
+        return text.confidence() == 0.85 && text.startTimeMs() == 0 && text.endTimeMs() == 0
+                && text.text() != null && text.text().matches("OCR text extracted from (?:/|[a-z]+://).+");
+    }
+
+    static boolean generatedVision(AssetSemanticMetadata m) {
+        return m.objects().contains(new DetectedObject("person", 0.95, 1200, 0))
+                && m.objects().contains(new DetectedObject("laptop", 0.88, 2500, 0))
+                && m.brands().contains(new DetectedBrand("Apple", 0.78, 0, 0))
+                && m.scenes().stream().anyMatch(AssetObservationReader::generatedScene);
+    }
+
+    private static boolean generatedScene(Scene s) {
+        return "office".equals(s.label()) && s.confidence() == 0.92 && s.startTimeMs() == 0
+                && s.endTimeMs() == 5000 && s.sceneId() != null
+                && s.sceneId().matches("sc_[0-9]{13}_" + "office".hashCode());
+    }
+
+    static String searchText(AssetSemanticMetadata m) {
+        if (m.status() != COMPLETE) return "";
+        var terms = new LinkedHashSet<String>();
+        m.transcripts().forEach(t -> terms.add(t.text()));
+        m.detectedTexts().stream().filter(t -> !generatedOcr(t)).forEach(t -> terms.add(t.text()));
+        boolean fixed = generatedVision(m);
+        m.scenes().stream().filter(s -> !fixed || !generatedScene(s)).forEach(s -> terms.add(s.label()));
+        m.objects().stream().filter(o -> !fixed || !(o.equals(new DetectedObject("person", 0.95, 1200, 0))
+                || o.equals(new DetectedObject("laptop", 0.88, 2500, 0)))).forEach(o -> terms.add(o.label()));
+        terms.removeIf(t -> t == null || t.isBlank());
+        return String.join(" ", terms);
+    }
+
+    static boolean hasEvidence(AssetSemanticMetadata m) {
+        boolean fixed = generatedVision(m);
+        return !searchText(m).isEmpty() || !m.people().isEmpty()
+                || m.brands().stream().anyMatch(b -> !fixed || !b.equals(new DetectedBrand("Apple", 0.78, 0, 0)))
+                || m.embeddings().stream().anyMatch(e -> !generatedVector(e));
     }
 
     static Optional<AssetSemanticMetadata> observation(ArtifactCatalogEntry source, SemanticRow row) {

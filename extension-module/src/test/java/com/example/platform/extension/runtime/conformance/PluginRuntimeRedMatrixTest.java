@@ -65,7 +65,7 @@ class PluginRuntimeRedMatrixTest {
         for (String id : List.of("p-1", "whisper", "vision-default", "tesseract", "embedding-default")) {
             var result = runtime.execute(new PluginExecutionRequest("tenant-1", ACTOR, OP, "cap-1",
                     new ProviderRef(id), null, ExecutionMode.TRUSTED_IN_PROCESS, Duration.ofSeconds(30), RES, Set.of()));
-            org.mockito.Mockito.verify(registry).findProviderBinding(id);
+            org.mockito.Mockito.verify(registry).activeBinding(id);
             assertRefused(result, PluginRuntimeErrorCategory.CAPABILITY_UNSUPPORTED);
         }
         org.mockito.Mockito.verifyNoInteractions(usage);
@@ -76,7 +76,10 @@ class PluginRuntimeRedMatrixTest {
         var registry = org.mockito.Mockito.mock(ExtensionRegistryService.class);
         var usage = org.mockito.Mockito.mock(RuntimeUsageEmitter.class);
         var spi = org.mockito.Mockito.mock(com.example.platform.extension.runtime.PluginRuntimeProviderBinding.class);
-        org.mockito.Mockito.when(registry.findProviderBinding("p-1")).thenReturn(spi);
+        org.mockito.Mockito.when(spi.providerKey()).thenReturn("p-1");
+        org.mockito.Mockito.when(spi.version()).thenReturn("1.0.0");
+        org.mockito.Mockito.when(registry.activeBinding("p-1")).thenReturn(java.util.Optional.of(
+                new ExtensionRegistryService.RegisteredBinding(spi, "1.0.0", ExtensionTrustLevel.SEMI_TRUSTED)));
         var runtime = new DefaultPluginRuntime(registry, SecretRefResolver.NOOP, null, null, usage);
         var req = request(ExecutionMode.TRUSTED_IN_PROCESS, "tenant-1");
         org.mockito.Mockito.when(spi.trustLevel()).thenReturn(ExtensionTrustLevel.SEMI_TRUSTED);
@@ -84,6 +87,31 @@ class PluginRuntimeRedMatrixTest {
         org.mockito.Mockito.when(spi.trustLevel()).thenReturn(ExtensionTrustLevel.UNTRUSTED);
         org.mockito.Mockito.when(spi.isAvailable()).thenReturn(true);
         assertRefused(runtime.execute(req), PluginRuntimeErrorCategory.SECURITY_DENIED);
+        org.mockito.Mockito.verify(spi, org.mockito.Mockito.never())
+                .execute(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+        org.mockito.Mockito.verifyNoInteractions(usage);
+    }
+
+    @Test
+    void selfReportedTrustCannotOverrideActualRegistration() throws Exception {
+        var audit = org.mockito.Mockito.mock(com.example.platform.auditcontract.api.AuditPort.class);
+        var registry = new ExtensionRegistryService(audit,
+                new com.example.platform.extension.app.ExtensionAuditService(audit),
+                new com.example.platform.extension.app.ExtensionResourceLimiter(audit),
+                new com.example.platform.extension.app.ExtensionRouter(audit));
+        var spi = org.mockito.Mockito.mock(com.example.platform.extension.runtime.PluginRuntimeProviderBinding.class);
+        org.mockito.Mockito.when(spi.providerKey()).thenReturn("p-1");
+        org.mockito.Mockito.when(spi.providerType()).thenReturn("analysis");
+        org.mockito.Mockito.when(spi.version()).thenReturn("1");
+        org.mockito.Mockito.when(spi.trustLevel()).thenReturn(ExtensionTrustLevel.SEMI_TRUSTED);
+        org.mockito.Mockito.when(spi.isAvailable()).thenReturn(true);
+        org.mockito.Mockito.when(spi.resourceLimits()).thenReturn(
+                com.example.platform.extension.domain.ExtensionResourceLimits.DEFAULTS);
+        registry.registerProviderExtension("p-1", spi, ExtensionTrustLevel.UNTRUSTED, "test");
+        var usage = org.mockito.Mockito.mock(RuntimeUsageEmitter.class);
+        var runtime = new DefaultPluginRuntime(registry, SecretRefResolver.NOOP, null, null, usage);
+        assertRefused(runtime.execute(request(ExecutionMode.TRUSTED_IN_PROCESS, "tenant-1")),
+                PluginRuntimeErrorCategory.SECURITY_DENIED);
         org.mockito.Mockito.verify(spi, org.mockito.Mockito.never())
                 .execute(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
         org.mockito.Mockito.verifyNoInteractions(usage);
@@ -225,7 +253,10 @@ class PluginRuntimeRedMatrixTest {
                 org.mockito.ArgumentMatchers.any(com.example.platform.extension.domain.ExtensionContext.class),
                 org.mockito.ArgumentMatchers.anyString()))
                 .thenThrow(new IllegalStateException("openai sdk blew up"));
-        org.mockito.Mockito.when(registry.findProviderBinding("p-1")).thenReturn(spi);
+        org.mockito.Mockito.when(spi.providerKey()).thenReturn("p-1");
+        org.mockito.Mockito.when(spi.version()).thenReturn("1.0.0");
+        org.mockito.Mockito.when(registry.activeBinding("p-1")).thenReturn(java.util.Optional.of(
+                new ExtensionRegistryService.RegisteredBinding(spi, "1.0.0", ExtensionTrustLevel.SEMI_TRUSTED)));
         DefaultPluginRuntime runtime = new DefaultPluginRuntime(registry);
         PluginExecutionResult result = runtime.execute(request(ExecutionMode.TRUSTED_IN_PROCESS, "tenant-1"));
         assertEquals(PluginRuntimeErrorCategory.EXECUTION_FAILED, result.error().category());

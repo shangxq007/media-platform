@@ -31,23 +31,65 @@ public class AssetSemanticMetadataService {
         this.enrichment = new AssetEnrichmentService(registry);
     }
 
-    /** Complete only a previously admitted pending observation. No bare-ID creation or replacement. */
+    /** No public constructor. Freeze the evaluated bytes once, outside the write transaction. */
+    public static final class Observation {
+        private final String tenant, project, id, digest, format, json;
+        private final SemanticCapability capability;
+
+        private Observation(String tenant, String project, String id, String digest, String format,
+                            SemanticCapability capability, String json) {
+            this.tenant = tenant;
+            this.project = project;
+            this.id = id;
+            this.digest = digest;
+            this.format = format;
+            this.capability = capability;
+            this.json = json;
+        }
+    }
+
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NEVER)
+    public Observation evaluate(String tenant, String project, String id, String digest, SemanticCapability capability) {
+        TenantGuard.assertSameTenant(tenant);
+        var source = catalog.observationSource(tenant, project, id)
+                .filter(s -> s.checksum() != null && s.checksum().matches("[0-9a-f]{64}")
+                        && s.checksum().equals(digest) && s.tombstonedAt() == null)
+                .orElseThrow(() -> new IllegalArgumentException("Observation source unavailable"));
+        repository.findById(id).flatMap(row -> AssetObservationReader.observation(source, row))
+                .filter(m -> m.status() == AssetSemanticMetadata.EnrichmentStatus.PENDING
+                        || m.status() == AssetSemanticMetadata.EnrichmentStatus.IN_PROGRESS)
+                .orElseThrow(() -> new IllegalStateException("Pending observation missing or changed"));
+        var result = enrichment.analyze(capability, SemanticMetadataRequest.of(id, digest, source.format(), null));
+        if (!result.success()) throw new IllegalStateException(result.errorMessage());
+        try {
+            return new Observation(tenant, project, id, digest, source.format(), capability,
+                    JSON.writeValueAsString(result.semanticMetadata()));
+        } catch (JsonProcessingException invalid) {
+            throw new IllegalStateException("Invalid observation", invalid);
+        }
+    }
+
+    /** Retry the same evaluated result after rollback. Never invoke a provider here. */
     @Transactional
-    public AssetEnrichedEvent completeEnrichment(String tenant, String project, String id,
-                                                 String digest, SemanticCapability capability) {
+    public AssetEnrichedEvent completeEnrichment(Observation observation) {
+        String tenant = observation.tenant, project = observation.project;
+        String id = observation.id, digest = observation.digest;
         TenantGuard.assertSameTenant(tenant);
         var source = catalog.lockObservationSource(tenant, project, id, digest);
+        if (!source.format().equals(observation.format)) throw new IllegalStateException("Source format changed");
         var before = repository.lock(id).flatMap(row -> AssetObservationReader.observation(source, row))
                 .filter(m -> m.status() == AssetSemanticMetadata.EnrichmentStatus.PENDING
                         || m.status() == AssetSemanticMetadata.EnrichmentStatus.IN_PROGRESS)
                 .orElseThrow(() -> new IllegalStateException("Pending observation missing or changed"));
-        var request = SemanticMetadataRequest.of(id, digest, source.format(), null);
-        var result = enrichment.analyze(capability, request);
-        if (!result.success()) throw new IllegalStateException(result.errorMessage());
-        var updated = before.merge(result.semanticMetadata());
+        AssetSemanticMetadata updated;
+        try {
+            updated = before.merge(JSON.readValue(observation.json, AssetSemanticMetadata.class));
+        } catch (JsonProcessingException invalid) {
+            throw new IllegalStateException("Invalid observation", invalid);
+        }
         var event = new AssetEnrichedEvent(UUID.randomUUID().toString(),
                 new AssetMetadataReference(tenant, id, digest, project), source.format(),
-                updated.status().name(), capability.name(), updated.updatedAt());
+                updated.status().name(), observation.capability.name(), updated.updatedAt());
         try {
             repository.update(id, digest, updated.status().name(), updated.language(), JSON.writeValueAsString(updated));
         } catch (JsonProcessingException invalid) {
