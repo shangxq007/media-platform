@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.media.domain.probe.MediaProbeObservation;
+import com.example.platform.media.domain.probe.MediaProbeNormalizer;
 import com.example.platform.media.domain.probe.NormalizedMediaProbe;
 import com.example.platform.media.domain.stream.StreamKind;
 import java.util.List;
@@ -15,7 +16,7 @@ import org.junit.jupiter.api.Test;
  */
 class FfprobeMediaProbeNormalizerTest {
 
-    private final FfprobeMediaProbeNormalizer normalizer = new FfprobeMediaProbeNormalizer();
+    private final MediaProbeNormalizer normalizer = new MediaProbeNormalizer();
 
     private static final String SAMPLE = """
             {"format":{"format_name":"mov,mp4,m4a,3gp,3g2,mj2","duration":"12.50"},
@@ -113,5 +114,30 @@ class FfprobeMediaProbeNormalizerTest {
         NormalizedMediaProbe probe = normalizer.normalize(observation, new ArtifactId("asset-1"));
         assertThat(probe.container()).isEqualTo("mov,mp4,m4a,3gp,3g2,mj2");
         assertThat(probe.duration().ticks()).isEqualTo(25L);
+    }
+
+    @Test
+    void exactArtifactStreamIndicesSurviveReorderingAndInvalidPinsFail() throws Exception {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var artifact = new ArtifactId("source-a");
+        var media = json.readTree(SAMPLE);
+        var video = (com.fasterxml.jackson.databind.node.ObjectNode) media.at("/streams/0");
+        var audio = (com.fasterxml.jackson.databind.node.ObjectNode) media.at("/streams/1");
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> normalizer.normalizeSource(media, artifact));
+        video.put("index", 7);
+        audio.put("index", 2);
+        var facts = normalizer.normalizeSource(media, artifact);
+        assertThat(facts.streams()).extracting(s -> s.id().value()).containsExactly("source-a:s7", "source-a:s2");
+        audio.put("index", 7);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> normalizer.normalizeSource(media, artifact));
+        audio.put("index", 2);
+        var format = (com.fasterxml.jackson.databind.node.ObjectNode) media.path("format");
+        for (String bad : List.of("-1.1", "9223372036854775808", "1e9")) {
+            format.put("duration", bad);
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                    () -> normalizer.normalizeSource(media, artifact));
+        }
     }
 }

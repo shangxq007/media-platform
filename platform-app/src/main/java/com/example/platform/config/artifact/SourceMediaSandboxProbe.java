@@ -5,8 +5,6 @@ import com.example.platform.artifact.contract.ArtifactSourceProbePort;
 import com.example.platform.config.media.SourcePlaybackClock;
 import com.example.platform.config.media.SourcePlaybackClock.Fraction;
 import com.example.platform.media.domain.probe.MediaProbeNormalizer;
-import com.example.platform.media.infrastructure.probe.FfprobeMediaProbeNormalizer;
-import com.example.platform.media.domain.probe.MediaProbeObservation;
 import com.example.platform.media.domain.stream.StreamKind;
 import com.example.platform.sandbox.LocalSandboxProcess;
 import com.example.platform.sandbox.SandboxCancellation;
@@ -27,7 +25,7 @@ import org.springframework.stereotype.Component;
 public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
     // An editorial hold limit, not duration claimed by the original JPEG bytes.
     private static final MediaTime STILL_HOLD_LIMIT = MediaTime.ofTicks(60, 1);
-    private final MediaProbeNormalizer normalizer = new FfprobeMediaProbeNormalizer();
+    private final MediaProbeNormalizer normalizer = new MediaProbeNormalizer();
 
     @Override
     public ArtifactSourceFacts probe(ArtifactId id, Path verifiedSource, String mimeType) {
@@ -50,10 +48,11 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
                     || result.exitCode().getAsInt() != 0 || result.stdout().truncated()) {
                 throw new IllegalArgumentException("source probe failed or exceeded its limits");
             }
-            var probe = new com.fasterxml.jackson.databind.ObjectMapper().readTree(result.stdout().bytes());
+            var probe = new com.fasterxml.jackson.databind.ObjectMapper()
+                    .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION).readTree(result.stdout().bytes());
             if (jpeg) return stillImage(id, probe);
-            var normalized = normalizer.normalize(new MediaProbeObservation("ffprobe",
-                    result.stdout().utf8(), true, false, false, List.of(), null), id);
+            var normalized = normalizer.normalizeSource(probe, id);
             if (normalized.duration() == null) throw new IllegalArgumentException("source duration unavailable");
             var rawStreams = probe.path("streams");
             Fraction origin = null;
@@ -195,7 +194,9 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
                     || result.stdout().truncated() || result.stderr().truncated() || !result.stderr().utf8().isBlank()) {
                 return null;
             }
-            return new com.fasterxml.jackson.databind.ObjectMapper().readTree(result.stdout().bytes()).path("frames");
+            return new com.fasterxml.jackson.databind.ObjectMapper()
+                    .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION).readTree(result.stdout().bytes()).path("frames");
         } catch (java.io.IOException invalid) {
             return null;
         }
