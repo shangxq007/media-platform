@@ -104,7 +104,7 @@ public class ArtifactContentReadService implements ArtifactContentRead {
                             artifact.contentDigest(), artifact.byteLength(), MAX_CONTENT_BYTES);
                 } else {
                     reasons.add(SourceFailure.PROVIDER_UNREGISTERED);
-                    bytes = readCommittedSource(owner, replica, artifact, reasons);
+                    bytes = readCommittedSource(owner, replica, artifact);
                 }
                 return verifiedContent(bytes, artifact);
             } catch (SourceFailureException unavailable) {
@@ -124,17 +124,15 @@ public class ArtifactContentReadService implements ArtifactContentRead {
      * {@code BlobStorage} code, so the committed Storage receipt is the canonical data-plane read here.
      */
     private byte[] readCommittedSource(StorageOwnershipScope owner, ArtifactReplicaBinding replica,
-            Artifact artifact, Set<SourceFailure> reasons) {
+            Artifact artifact) {
         final StorageObjectIssuance.IssuanceResult issued;
         try {
             issued = placements.findPlacement(owner, replica.storageObjectId(), replica.storageReplicaId())
                     .orElse(null);
         } catch (RuntimeException unavailable) {
-            reasons.add(SourceFailure.PLACEMENT_MISSING);
             throw new SourceFailureException(SourceFailure.PLACEMENT_MISSING, unavailable);
         }
         if (issued == null) {
-            reasons.add(SourceFailure.PLACEMENT_MISSING);
             throw new SourceFailureException(SourceFailure.PLACEMENT_MISSING);
         }
 
@@ -150,14 +148,12 @@ public class ArtifactContentReadService implements ArtifactContentRead {
                 && issued.placement().committedDigest().matches(artifact.contentDigest())
                 && issued.placement().committedLength() == artifact.byteLength();
         if (!exact) {
-            reasons.add(SourceFailure.PLACEMENT_INVALID);
             throw new SourceFailureException(SourceFailure.PLACEMENT_INVALID);
         }
 
         try {
             return placements.read(owner, replica.storageObjectId(), replica.storageReplicaId());
         } catch (RuntimeException unavailable) {
-            reasons.add(SourceFailure.OBJECT_UNAVAILABLE);
             throw new SourceFailureException(SourceFailure.OBJECT_UNAVAILABLE, unavailable);
         }
     }

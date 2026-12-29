@@ -33,7 +33,11 @@ class ArtifactSourcePinAuthorityServiceTest {
     }
 
     private void given(ArtifactCatalogEntry value) {
-        when(catalog.findArtifact(TENANT, ARTIFACT.value())).thenReturn(Optional.of(value));
+        if (PROJECT.equals(value.projectId()) && value.isUsable()) {
+            when(catalog.observationSource(TENANT, PROJECT, ARTIFACT.value())).thenReturn(Optional.of(value));
+        } else {
+            when(catalog.findArtifact(TENANT, ARTIFACT.value())).thenReturn(Optional.of(value));
+        }
     }
 
     @Test
@@ -68,6 +72,14 @@ class ArtifactSourcePinAuthorityServiceTest {
                 TENANT, PROJECT, ARTIFACT, ContentDigest.sha256(DIGEST));
 
         assertThat(resolution.outcome()).isEqualTo(ArtifactSourcePinAuthority.Outcome.OUT_OF_SCOPE);
+    }
+
+    @Test
+    void projectedActiveStatusCannotReplaceAvailableEvidence() {
+        when(catalog.findArtifact(TENANT, ARTIFACT.value())).thenReturn(
+                Optional.of(entry(PROJECT, DIGEST, ArtifactStatus.ACTIVE)));
+        assertThat(authority.resolvePin(TENANT, PROJECT, ARTIFACT, ContentDigest.sha256(DIGEST)).outcome())
+                .isEqualTo(ArtifactSourcePinAuthority.Outcome.NOT_USABLE);
     }
 
     @Test

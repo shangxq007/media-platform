@@ -4,6 +4,15 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.example.platform.artifact.app.ArtifactApplicationService;
 import com.example.platform.artifact.app.ArtifactContentRead;
 import com.example.platform.artifact.app.ArtifactProjectScope;
+import com.example.platform.artifact.app.ArtifactSourcePinAuthority;
+import com.example.platform.artifact.contract.ArtifactScope;
+import com.example.platform.artifact.contract.ArtifactSourceFacts;
+import com.example.platform.artifact.contract.SourceStreamEvidence;
+import com.example.platform.artifact.infrastructure.ArtifactSourceFactsStore;
+import com.example.platform.shared.time.MediaTime;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import com.example.platform.artifact.domain.ArtifactCommitRequest;
 import com.example.platform.artifact.domain.ArtifactCommitService;
 import com.example.platform.artifact.domain.ArtifactKind;
@@ -168,6 +177,87 @@ class SourceArtifactReadL2IT extends PostgresTestContainerSupport {
         var error = assertThrows(ArtifactApplicationService.ArtifactAccessException.class,
                 () -> contents.readProjectSourceArtifact(new ArtifactProjectScope(TENANT, PROJECT), id));
         assertEquals(ArtifactApplicationService.ArtifactAccessFailure.NOT_FOUND, error.failure());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"REGISTERING", "QUARANTINED", "DELETING", "DELETED", "FAILED", "UNKNOWN"})
+    void onlyAvailableCanResolveAnExactSourcePin(String state) {
+        var authority = context.getBean(ArtifactSourcePinAuthority.class);
+        var id = commitSource(mp4(), "video/mp4", ArtifactMediaType.VIDEO);
+        var digest = digest(mp4());
+        assertTrue(authority.resolvePin(TENANT, PROJECT, id, digest).resolved());
+        assertEquals(1, context.getBean(JdbcTemplate.class).update(
+                "update artifacts.artifact set state=? where id=? and tenant_id=? and project_id=?",
+                state, id.value(), TENANT, PROJECT));
+        assertEquals(ArtifactSourcePinAuthority.Outcome.NOT_USABLE,
+                authority.resolvePin(TENANT, PROJECT, id, digest).outcome());
+        assertEquals(ArtifactSourcePinAuthority.Outcome.OUT_OF_SCOPE,
+                authority.resolvePin(TENANT, "other-project", id, digest).outcome());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 2, 3, 4, 5, 6, 7})
+    void exactReplayKeepsEachOriginalProbeShape(int shape) throws Exception {
+        var json = new ObjectMapper();
+        var time = MediaTime.ofTicks(1, 1);
+        var interval = new ArtifactSourceFacts.PlaybackInterval(MediaTime.ZERO, time);
+        var evidence = new SourceStreamEvidence("source-observation-v2", 0, "1/1", 0L, "0",
+                "1:1", 0, null, 160, 90, null, null, null, null, null,
+                List.of(new SourceStreamEvidence.Sample(0, 1)), null, null);
+        var facts = new ArtifactSourceFacts(time, List.of(new ArtifactSourceFacts.Stream("v",
+                ArtifactSourceFacts.Kind.VIDEO, time, "16:9", false, interval,
+                new ArtifactSourceFacts.DecodedCoverage(List.of(interval)), null,
+                new ArtifactSourceFacts.NativePictureRaster(160, 90, true), evidence)),
+                new ArtifactSourceFacts.StreamCounts(1, 0));
+        var probe = json.createObjectNode().put("version", 1).put("durationTicks", 1).put("durationScale", 1);
+        var stream = probe.putArray("streams").addObject().put("id", "v").put("kind", "VIDEO")
+                .put("durationTicks", 1).put("durationScale", 1);
+        if (shape >= 1) stream.put("displayAspectV1", "16:9");
+        if (shape >= 2) probe.putObject("streamCountsV1").put("video", 1).put("audio", 0);
+        if (shape >= 3) stream.putObject("playbackIntervalV1")
+                .put("startTicks", 0).put("startScale", MediaTime.ZERO.timeScale())
+                .put("endTicks", 1).put("endScale", 1);
+        if (shape >= 4) stream.putArray("decodedCoverageV2").add(stream.get("playbackIntervalV1"));
+        if (shape >= 5) stream.putObject("nativePictureRasterV1").put("width", 160).put("height", 90);
+        if (shape >= 6) ((com.fasterxml.jackson.databind.node.ObjectNode) stream.get("nativePictureRasterV1"))
+                .put("uprightSquarePixels", true);
+        if (shape >= 7) stream.set("streamEvidenceV2", json.valueToTree(evidence));
+
+        var id = seedObservation(probe.toString());
+        var store = context.getBean(ArtifactSourceFactsStore.class);
+        var digest = digest(mp4());
+        var scope = new ArtifactScope(TENANT, WORKSPACE, PROJECT);
+        var before = store.find(TENANT, PROJECT, id, digest).orElseThrow();
+        store.record(scope, id, digest, facts);
+        assertEquals(before, store.find(TENANT, PROJECT, id, digest).orElseThrow());
+        if (shape == 7) assertEquals(facts, before);
+        var conflict = new ArtifactSourceFacts(MediaTime.ofTicks(2, 1), facts.streams(), facts.counts());
+        assertThrows(IllegalStateException.class, () -> store.record(scope, id, digest, conflict));
+        assertTrue(context.getBean(JdbcTemplate.class).queryForObject("""
+                select audit_provenance->'sourceProbeV1'=cast(? as jsonb) from artifacts.artifact
+                 where tenant_id=? and project_id=? and id=?
+                """, Boolean.class, probe.toString(), TENANT, PROJECT, id.value()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"18446744073709551617", "1.5", "\"1\""})
+    void persistedTimesCannotBeRoundedWrappedOrCoerced(String ticks) {
+        var id = seedObservation("""
+                {"version":1,"durationTicks":1,"durationScale":1,
+                 "streams":[{"id":"v","kind":"VIDEO","durationTicks":%s,"durationScale":1}]}
+                """.formatted(ticks));
+        var store = context.getBean(ArtifactSourceFactsStore.class);
+        assertThrows(IllegalStateException.class, () -> store.find(TENANT, PROJECT, id, digest(mp4())));
+    }
+
+    private static ArtifactId seedObservation(String json) {
+        var id = commitSource(mp4(), "video/mp4", ArtifactMediaType.VIDEO);
+        assertEquals(1, context.getBean(JdbcTemplate.class).update("""
+                update artifacts.artifact set audit_provenance=jsonb_set(audit_provenance,
+                       '{sourceProbeV1}', cast(? as jsonb), true)
+                 where tenant_id=? and project_id=? and id=? and audit_provenance->'sourceProbeV1' is null
+                """, json, TENANT, PROJECT, id.value()));
+        return id;
     }
 
     private static ArtifactId commitSource(byte[] bytes, String mime, ArtifactMediaType mediaType) {

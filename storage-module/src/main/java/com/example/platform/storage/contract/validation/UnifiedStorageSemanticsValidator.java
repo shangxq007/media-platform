@@ -1,12 +1,7 @@
 package com.example.platform.storage.contract.validation;
 import com.example.platform.storage.contract.error.StorageError;
 import com.example.platform.storage.contract.StorageObjectId;
-import com.example.platform.storage.contract.identity.StorageObjectLocation;
-import com.example.platform.storage.contract.namespace.StoragePlacementPolicy;
-import com.example.platform.storage.contract.namespace.StoragePlacementValidator;
-import com.example.platform.storage.contract.provider.StorageProviderCapabilities;
 import com.example.platform.storage.contract.replica.ReplicaState;
-import com.example.platform.storage.contract.replica.StorageReplicaStateMachine;
 import com.example.platform.storage.contract.write.StorageWriteSession;
 import java.util.*;
 public final class UnifiedStorageSemanticsValidator {
@@ -16,7 +11,6 @@ public final class UnifiedStorageSemanticsValidator {
         validateObjects(model, errors);
         validateReplicas(model, errors);
         validateWriteSessions(model, errors);
-        validateLocations(model, errors);
         return new ValidationResult(errors);
     }
     private static void validateObjects(StorageValidationModel model, List<StorageError.Error> errors) {
@@ -45,9 +39,6 @@ public final class UnifiedStorageSemanticsValidator {
                     .expected(">= 0").actual(String.valueOf(ws.expectedLength())).build());
             }
         }
-    }
-    private static void validateLocations(StorageValidationModel model, List<StorageError.Error> errors) {
-        // v1: locations are validated structurally; digest immutability enforced by replica records
     }
     public static final class ValidationResult {
         private final List<StorageError.Error> errors;

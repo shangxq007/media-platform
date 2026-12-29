@@ -31,7 +31,10 @@ public class ArtifactSourcePinAuthorityService implements ArtifactSourcePinAutho
         Objects.requireNonNull(pinnedDigest, "pinnedDigest");
         String pinned = pinnedDigest.canonicalValue();
 
-        var found = catalog.findArtifact(tenant, artifactId.value());
+        // Generic catalog status also projects REGISTERING as active. Only raw AVAILABLE
+        // can resolve a pin. A tenant lookup on miss distinguishes absence from wrong scope.
+        var available = catalog.observationSource(tenant, project, artifactId.value());
+        var found = available.or(() -> catalog.findArtifact(tenant, artifactId.value()));
         if (found.isEmpty()) {
             return new PinResolution(
                     Outcome.UNKNOWN_ARTIFACT, artifactId, tenant, project, pinned, null, null);
@@ -45,7 +48,7 @@ public class ArtifactSourcePinAuthorityService implements ArtifactSourcePinAutho
             return new PinResolution(
                     Outcome.OUT_OF_SCOPE, artifactId, tenant, project, pinned, recorded, mediaType);
         }
-        if (!artifact.isUsable()) {
+        if (available.isEmpty() || !artifact.isUsable() || artifact.tombstonedAt() != null) {
             return new PinResolution(
                     Outcome.NOT_USABLE, artifactId, tenant, project, pinned, recorded, mediaType);
         }
