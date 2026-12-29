@@ -442,7 +442,7 @@ def main() -> None:
         ("conditional-skip-contract-weakened", standard.replace('test "$result" = "skipped"', 'test "$result" = "success"', 1), foundation),
         ("standard-runtime-setup-restored", standard.replace("      - name: Run PFIRR1 remediation gates\n", "      - run: bash scripts/ci/setup-test-runtime.sh\n\n      - name: Run PFIRR1 remediation gates\n", 1), foundation),
         ("standard-compile-removed", standard.replace("compileJava compileTestJava ", "", 1), foundation),
-        ("foundation-full-test-restored", standard, foundation.replace("      - name: Build boot jar smoke check\n", "      - run: ./gradlew --no-daemon test\n\n      - name: Build boot jar smoke check\n", 1)),
+        ("foundation-full-test-restored", standard, foundation.replace("      - name: Run bounded PFIRR1 gates\n", "      - run: ./gradlew --no-daemon test\n\n      - name: Run bounded PFIRR1 gates\n", 1)),
         ("foundation-jooq-proof-removed", standard, foundation.replace("      - name: Prove jOOQ authority verification is fail-closed\n        run: bash scripts/verify-pfirr1-jooq-authority-fail-closed.sh\n\n", "", 1)),
         ("standalone-semgrep-restored", standard, foundation, True),
     )
@@ -671,7 +671,33 @@ def assert_authority_test_selection() -> None:
     tasks, pg = plan(*samples.values())
     assert tasks['artifact-module'] is None and tasks['timeline-module'] is None
     assert len(pg) == len(set(pg)) and all(target in inventory for target in pg)
-    assert plan('scripts/dev/verify')[1] == inventory
+    full, all_pg = plan('scripts/dev/verify')
+    assert all_pg == inventory and full['platform-app'] is None
+    assert sum(test.endswith('.ModularityTest') for test in tasks['platform-app']) == 1
+    assert 'com.example.platform.testinfra.OperationBatchPostgresTest' in plan(
+        'platform-app/src/test/java/com/example/platform/testinfra/OperationBatchPostgresTest.java')[1]
+    # Exercise the actual reader with a successful exit but missing, skipped or incomplete XML.
+    verify = runpy.run_path(str(ROOT/'scripts/dev/verify'))
+    check = verify['gradle_checks']
+    def record(command, directory, name, timeout):
+        log = directory / 'gradle.stdout'
+        log.write_text('VERIFICATION_GRADLE 9.1.0\n')
+        if xml is not None:
+            output = directory / 'xml/sample'
+            output.mkdir()
+            (output/'TEST-Sample.xml').write_text(xml)
+        return dict(exit_code=0, stdout=str(log))
+    check.__globals__['run_command'] = record
+    good = '<testsuite tests="1" errors="0" skipped="0" failures="0"><testcase classname="example.Sample" name="ok()"/></testsuite>'
+    for xml, required, success in ((good, ['*Sample'], True), (None, ['*Sample'], False),
+            (good, ['*Sample', '*Missing'], False), (good.replace('skipped="0"', 'skipped="1"'), None, False),
+            (good.replace('tests="1"', 'tests="0"'), None, False)):
+        with tempfile.TemporaryDirectory() as tmp:
+            old = Path(tmp)/'previous'
+            old.mkdir()
+            (old/'TEST-Sample.xml').write_text(good)
+            outcome = check(Path(tmp), {'sample': required}, 10)
+            assert (outcome['exit_code'] == 0) == success, outcome
     for bad in ([], ['not-a-known-impact']):
         try:
             plan(*bad)
