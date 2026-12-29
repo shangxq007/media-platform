@@ -28,7 +28,6 @@ export const API_APP_RUNTIME_ALLOWLIST = [
   'api/app/gateway-error.ts',
   'api/app/index.ts',
   'api/app/operation.gateway.ts',
-  'api/app/products.client.ts',
   'api/app/timeline-query.gateway.ts',
   'api/app/versionless-api.ts',
 ].sort()
@@ -96,7 +95,6 @@ export const POST_H7_GOVERNED_PATHS = [
   'api/app/capability.gateway.ts',
   'api/app/gateway-error.ts',
   'api/app/operation.gateway.ts',
-  'api/app/products.client.ts',
   'api/app/timeline-query.gateway.ts',
   'api/app/versionless-api.ts',
   'app/routeTree.tsx',

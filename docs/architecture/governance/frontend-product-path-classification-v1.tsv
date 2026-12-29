@@ -79,7 +79,6 @@ frontend/src/api/app/gateway-error.ts	REUSE	TYPED_VERSIONLESS_GATEWAY_FAILURE_TR
 frontend/src/api/app/index.ts	REUSE	CONTRACT_FIRST_DATA_FOUNDATION
 frontend/src/api/app/operation.gateway.test.ts	REUSE	CANONICAL_OPERATION_TRANSPORT_CONTRACT_EVIDENCE
 frontend/src/api/app/operation.gateway.ts	REUSE	CANONICAL_PREVIEW_APPLY_OPERATION_GATEWAY
-frontend/src/api/app/products.client.ts	REUSE	CONTRACT_FIRST_DATA_FOUNDATION
 frontend/src/api/app/timeline-query.gateway.test.ts	REUSE	CANONICAL_HEAD_QUERY_TRANSPORT_EVIDENCE
 frontend/src/api/app/timeline-query.gateway.ts	REUSE	READ_ONLY_CANONICAL_TIMELINE_QUERY_GATEWAY
 frontend/src/api/app/versionless-api.ts	REUSE	AUTH_PRESERVING_VERSIONLESS_APPLICATION_TRANSPORT
@@ -150,10 +149,8 @@ frontend/src/contracts/app/artifact.test.ts	REUSE	VIABLE_FRONTEND_FOUNDATION
 frontend/src/contracts/app/artifact.ts	DEFER	MISSING_CANONICAL_APPLICATION_PROJECTION
 frontend/src/contracts/app/composition-aspect.ts	REUSE	PLATFORM_CONTRACT_PROJECTION
 frontend/src/contracts/app/index.ts	REUSE	VIABLE_FRONTEND_FOUNDATION
-frontend/src/contracts/app/product.ts	REUSE	VIABLE_FRONTEND_FOUNDATION
 frontend/src/contracts/app/render-job.test.ts	REUSE	VIABLE_FRONTEND_FOUNDATION
 frontend/src/contracts/app/render-job.ts	REUSE	VIABLE_FRONTEND_FOUNDATION
-frontend/src/contracts/app/upload.ts	REUSE	VIABLE_FRONTEND_FOUNDATION
 frontend/src/contracts/dev/safe-preflight-report.ts	REUSE	VIABLE_FRONTEND_FOUNDATION
 frontend/src/contracts/fixtures/app/api-error.json	REUSE	VIABLE_FRONTEND_FOUNDATION
 frontend/src/contracts/fixtures/app/artifact-access.json	REUSE	VIABLE_FRONTEND_FOUNDATION
@@ -417,10 +414,7 @@ frontend/src/product/workflows/Recovery.test.tsx	REUSE	RECEIPT_AND_PREVIEW_ORDER
 frontend/src/product/workflows/composer.css	REUSE	WORKFLOW_EDITOR_LAYOUT
 frontend/src/product/workflows/graph.ts	REUSE	LEGACY_CREATIVE_PROFILE_AND_GRAPH_TYPES
 frontend/src/query/app/index.ts	REUSE	VIABLE_FRONTEND_FOUNDATION
-frontend/src/query/app/upload/index.ts	REUSE	VIABLE_FRONTEND_FOUNDATION
-frontend/src/query/app/upload/useUploadRawMediaMutation.ts	REUSE	VIABLE_FRONTEND_FOUNDATION
 frontend/src/query/app/useArtifacts.ts	DEFER	MISSING_CANONICAL_APPLICATION_PROJECTION
-frontend/src/query/app/useProducts.ts	REUSE	VIABLE_FRONTEND_FOUNDATION
 frontend/src/query/shared/artifact-access-policy.ts	REUSE	VIABLE_FRONTEND_FOUNDATION
 frontend/src/query/shared/index.ts	REUSE	VIABLE_FRONTEND_FOUNDATION
 frontend/src/query/shared/query-options.ts	REUSE	VIABLE_FRONTEND_FOUNDATION

@@ -5,18 +5,6 @@
  */
 
 export const cacheBoundaries = {
-  // Products - moderate cache
-  products: {
-    staleTime: 5 * 60 * 1000, // 5 minutes
-    cacheTime: 10 * 60 * 1000, // 10 minutes
-  },
-
-  // Upload - no cache (mutation)
-  upload: {
-    staleTime: 0,
-    cacheTime: 0,
-  },
-
   // Render Jobs - short cache, needs fresh status
   renderJobs: {
     staleTime: 30 * 1000, // 30 seconds

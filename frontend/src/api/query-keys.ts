@@ -8,20 +8,6 @@
 
 // Shared scope keys
 export const queryKeys = {
-  // Products
-  products: {
-    all: (tenantId: string, projectId: string) => 
-      ['products', tenantId, projectId] as const,
-    detail: (tenantId: string, projectId: string, productId: string) => 
-      ['products', tenantId, projectId, productId] as const,
-  },
-
-  // Upload
-  upload: {
-    rawMedia: (tenantId: string, projectId: string) => 
-      ['upload', 'rawMedia', tenantId, projectId] as const,
-  },
-
   // Render Jobs
   renderJobs: {
     all: (tenantId: string, projectId: string) => 
@@ -72,5 +58,4 @@ export const queryKeys = {
 } as const
 
 // Type helpers
-export type QueryKey = ReturnType<typeof queryKeys.products.all>
 export type DevQueryKey = ReturnType<typeof queryKeys.dev.storageDeliveryProfiles.all>

@@ -3,18 +3,6 @@ export function tenantProjectPath(tenantId: string, projectId: string): string {
   return `/tenants/${tenantId}/projects/${projectId}`
 }
 
-export function productsPath(tenantId: string, projectId: string): string {
-  return `${tenantProjectPath(tenantId, projectId)}/products`
-}
-
-export function productDetailPath(tenantId: string, projectId: string, productId: string): string {
-  return `${productsPath(tenantId, projectId)}/${productId}`
-}
-
-export function uploadRawMediaPath(tenantId: string, projectId: string): string {
-  return `${tenantProjectPath(tenantId, projectId)}/upload/raw-media`
-}
-
 export function renderJobsPath(tenantId: string, projectId: string): string {
   return `${tenantProjectPath(tenantId, projectId)}/render-jobs`
 }
