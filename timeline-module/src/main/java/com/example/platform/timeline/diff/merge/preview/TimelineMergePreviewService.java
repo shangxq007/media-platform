@@ -135,12 +135,12 @@ public class TimelineMergePreviewService {
             String key = entry.getKey();
             String value = entry.getValue();
             for (String forbidden : FORBIDDEN_METADATA_KEYS) {
-                if (key.contains(forbidden) || (value != null && value.contains(forbidden))) {
+                if (key == null || key.contains(forbidden) || (value != null && value.contains(forbidden))) {
                     issues.add(TimelineMergePreviewIssue.of(
                             TimelineMergePreviewIssueSeverity.BLOCKING,
                             TimelineMergePreviewIssueCode.STORAGE_INTERNALS_NOT_ALLOWED,
-                            key,
-                            "Metadata contains forbidden keyword: " + forbidden));
+                            "metadata", "Invalid or forbidden metadata"));
+                    break;
                 }
             }
         }
@@ -224,14 +224,8 @@ public class TimelineMergePreviewService {
             TimelineMergeConflictAnalysis analysis,
             List<TimelineMergePreviewIssue> issues,
             TimelineMergePreviewMode mode) {
-        return switch (mode) {
-            case READINESS_ONLY -> new TimelineMergePreviewResult(
-                    status, summary, null, issues, Map.of());
-            case CONFLICTS_ONLY -> new TimelineMergePreviewResult(
-                    status, summary, analysis, issues, Map.of());
-            case DIFF_AND_CONFLICTS -> new TimelineMergePreviewResult(
-                    status, summary, analysis, issues, Map.of());
-        };
+        return new TimelineMergePreviewResult(status, summary,
+                mode == TimelineMergePreviewMode.READINESS_ONLY ? null : analysis, issues, Map.of());
     }
 
     private TimelineMergePreviewIssueSeverity mapIssueSeverity(

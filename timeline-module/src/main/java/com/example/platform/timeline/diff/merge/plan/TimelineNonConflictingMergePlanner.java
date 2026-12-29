@@ -47,7 +47,7 @@ public class TimelineNonConflictingMergePlanner {
         if (request == null) {
             return TimelineNonConflictingMergePlan.invalidInput(
                     planId("plan-invalid"),
-                    List.of(issue(TimelineMergePlanIssueSeverity.BLOCKING,
+                    List.of(TimelineMergePlanIssue.of(TimelineMergePlanIssueSeverity.BLOCKING,
                             TimelineMergePlanIssueCode.INVALID_REQUEST,
                             "request", "Request must not be null")));
         }
@@ -55,7 +55,7 @@ public class TimelineNonConflictingMergePlanner {
         if (request.id() == null) {
             return TimelineNonConflictingMergePlan.invalidInput(
                     planId("plan-invalid-id"),
-                    List.of(issue(TimelineMergePlanIssueSeverity.BLOCKING,
+                    List.of(TimelineMergePlanIssue.of(TimelineMergePlanIssueSeverity.BLOCKING,
                             TimelineMergePlanIssueCode.INVALID_REQUEST,
                             "id", "Request ID must not be null")));
         }
@@ -81,7 +81,7 @@ public class TimelineNonConflictingMergePlanner {
         } catch (Exception e) {
             return TimelineNonConflictingMergePlan.failed(
                     planId("plan-preview-exception"),
-                    List.of(issue(TimelineMergePlanIssueSeverity.ERROR,
+                    List.of(TimelineMergePlanIssue.of(TimelineMergePlanIssueSeverity.ERROR,
                             TimelineMergePlanIssueCode.PREVIEW_FAILED,
                             "_", "Preview failed due to an internal error")));
         }
@@ -109,7 +109,7 @@ public class TimelineNonConflictingMergePlanner {
         if (analysis == null) {
             return TimelineNonConflictingMergePlan.failed(
                     planId("plan-no-analysis"),
-                    List.of(issue(TimelineMergePlanIssueSeverity.ERROR,
+                    List.of(TimelineMergePlanIssue.of(TimelineMergePlanIssueSeverity.ERROR,
                             TimelineMergePlanIssueCode.PREVIEW_FAILED,
                             "_", "Preview returned no conflict analysis")));
         }
@@ -119,12 +119,12 @@ public class TimelineNonConflictingMergePlanner {
         List<TimelineMergePlanOperation> operations = new ArrayList<>();
         List<TimelineMergePlanIssue> planIssues = new ArrayList<>();
 
-        // Collect conflicting paths from conflicts
-        Set<String> conflictPaths = new HashSet<>();
+        Map<String, List<TimelineConflict>> conflictsByPath = new LinkedHashMap<>();
         if (analysis.conflicts() != null) {
-            for (TimelineConflict conflict : analysis.conflicts()) {
+            for (var conflict : analysis.conflicts()) {
                 if (conflict.entityRef() != null) {
-                    conflictPaths.add(conflict.entityRef().id());
+                    conflictsByPath.computeIfAbsent(conflict.entityRef().id(), ignored -> new ArrayList<>())
+                            .add(conflict);
                 }
             }
         }
@@ -143,14 +143,16 @@ public class TimelineNonConflictingMergePlanner {
             List<TimelineChangeOperation> oursOps = oursByPath.getOrDefault(path, List.of());
             List<TimelineChangeOperation> theirsOps = theirsByPath.getOrDefault(path, List.of());
 
+            var relatedConflicts = conflictsByPath.getOrDefault(path, List.of());
+
             // Check for forbidden paths
             if (isForbiddenPath(path)) {
                 for (TimelineChangeOperation op : concatOps(oursOps, theirsOps)) {
                     operations.add(TimelineMergePlanOperation.blocked(op,
-                            issue(TimelineMergePlanIssueSeverity.BLOCKING,
+                            TimelineMergePlanIssue.of(TimelineMergePlanIssueSeverity.BLOCKING,
                                     TimelineMergePlanIssueCode.BLOCKED_OPERATION,
                                     path, "Path contains forbidden keyword")));
-                    planIssues.add(issue(TimelineMergePlanIssueSeverity.BLOCKING,
+                    planIssues.add(TimelineMergePlanIssue.of(TimelineMergePlanIssueSeverity.BLOCKING,
                             TimelineMergePlanIssueCode.BLOCKED_OPERATION,
                             path, "Path contains forbidden keyword"));
                 }
@@ -183,29 +185,18 @@ public class TimelineNonConflictingMergePlanner {
                     // Divergent same-path change — conflict
                     if (effectivePolicy == TimelineMergePlanPolicy.BLOCK_ON_ANY_CONFLICT) {
                         // For BLOCK_ON_ANY_CONFLICT, mark as blocked
-                        for (TimelineChangeOperation op : oursOps) {
+                        for (var op : concatOps(oursOps, theirsOps)) {
                             operations.add(TimelineMergePlanOperation.blocked(op,
-                                    issue(TimelineMergePlanIssueSeverity.BLOCKING,
-                                            TimelineMergePlanIssueCode.BLOCKED_OPERATION,
-                                            path, "BLOCK_ON_ANY_CONFLICT: divergent change")));
-                        }
-                        for (TimelineChangeOperation op : theirsOps) {
-                            operations.add(TimelineMergePlanOperation.blocked(op,
-                                    issue(TimelineMergePlanIssueSeverity.BLOCKING,
+                                    TimelineMergePlanIssue.of(TimelineMergePlanIssueSeverity.BLOCKING,
                                             TimelineMergePlanIssueCode.BLOCKED_OPERATION,
                                             path, "BLOCK_ON_ANY_CONFLICT: divergent change")));
                         }
                     } else {
-                        // Find related conflicts for this path
-                        List<TimelineConflict> relatedConflicts = analysis.conflicts().stream()
-                                .filter(c -> c.entityRef() != null && path.equals(c.entityRef().id()))
-                                .collect(Collectors.toList());
-
                         for (TimelineChangeOperation op : oursOps) {
                             operations.add(TimelineMergePlanOperation.conflict(
                                     TimelineMergePlanOperationSource.OURS, op,
                                     relatedConflicts,
-                                    List.of(issue(TimelineMergePlanIssueSeverity.WARNING,
+                                    List.of(TimelineMergePlanIssue.of(TimelineMergePlanIssueSeverity.WARNING,
                                             TimelineMergePlanIssueCode.CONFLICT_REQUIRES_MANUAL_REVIEW,
                                             path, "Divergent change requires manual review"))));
                         }
@@ -213,58 +204,33 @@ public class TimelineNonConflictingMergePlanner {
                             operations.add(TimelineMergePlanOperation.conflict(
                                     TimelineMergePlanOperationSource.THEIRS, op,
                                     relatedConflicts,
-                                    List.of(issue(TimelineMergePlanIssueSeverity.WARNING,
+                                    List.of(TimelineMergePlanIssue.of(TimelineMergePlanIssueSeverity.WARNING,
                                             TimelineMergePlanIssueCode.CONFLICT_REQUIRES_MANUAL_REVIEW,
                                             path, "Divergent change requires manual review"))));
                         }
                     }
-                    planIssues.add(issue(TimelineMergePlanIssueSeverity.WARNING,
+                    planIssues.add(TimelineMergePlanIssue.of(TimelineMergePlanIssueSeverity.WARNING,
                             TimelineMergePlanIssueCode.CONFLICT_REQUIRES_MANUAL_REVIEW,
                             path, "Divergent change on path: " + path));
                 }
-            } else if (!oursEmpty) {
-                // Only ours touched this path — check if it's related to a conflict
-                if (conflictPaths.contains(path)) {
-                    List<TimelineConflict> relatedConflicts = analysis.conflicts().stream()
-                            .filter(c -> c.entityRef() != null && path.equals(c.entityRef().id()))
-                            .collect(Collectors.toList());
-                    for (TimelineChangeOperation op : oursOps) {
-                        operations.add(TimelineMergePlanOperation.conflict(
-                                TimelineMergePlanOperationSource.OURS, op,
-                                relatedConflicts,
-                                List.of(issue(TimelineMergePlanIssueSeverity.WARNING,
-                                        TimelineMergePlanIssueCode.CONFLICT_REQUIRES_MANUAL_REVIEW,
-                                        path, "Operation related to conflict"))));
-                    }
-                    planIssues.add(issue(TimelineMergePlanIssueSeverity.WARNING,
-                            TimelineMergePlanIssueCode.CONFLICT_REQUIRES_MANUAL_REVIEW,
-                            path, "Ours operation related to conflict: " + path));
-                } else {
-                    for (TimelineChangeOperation op : oursOps) {
-                        operations.add(TimelineMergePlanOperation.safeFromOurs(op));
-                    }
-                }
             } else {
-                // Only theirs touched this path
-                if (conflictPaths.contains(path)) {
-                    List<TimelineConflict> relatedConflicts = analysis.conflicts().stream()
-                            .filter(c -> c.entityRef() != null && path.equals(c.entityRef().id()))
-                            .collect(Collectors.toList());
-                    for (TimelineChangeOperation op : theirsOps) {
-                        operations.add(TimelineMergePlanOperation.conflict(
-                                TimelineMergePlanOperationSource.THEIRS, op,
-                                relatedConflicts,
-                                List.of(issue(TimelineMergePlanIssueSeverity.WARNING,
+                var single = oursEmpty ? theirsOps : oursOps;
+                var side = oursEmpty ? TimelineMergePlanOperationSource.THEIRS : TimelineMergePlanOperationSource.OURS;
+                if (relatedConflicts.isEmpty()) {
+                    for (var op : single) {
+                        operations.add(oursEmpty ? TimelineMergePlanOperation.safeFromTheirs(op)
+                                : TimelineMergePlanOperation.safeFromOurs(op));
+                    }
+                } else {
+                    for (var op : single) {
+                        operations.add(TimelineMergePlanOperation.conflict(side, op, relatedConflicts,
+                                List.of(TimelineMergePlanIssue.of(TimelineMergePlanIssueSeverity.WARNING,
                                         TimelineMergePlanIssueCode.CONFLICT_REQUIRES_MANUAL_REVIEW,
                                         path, "Operation related to conflict"))));
                     }
-                    planIssues.add(issue(TimelineMergePlanIssueSeverity.WARNING,
-                            TimelineMergePlanIssueCode.CONFLICT_REQUIRES_MANUAL_REVIEW,
-                            path, "Theirs operation related to conflict: " + path));
-                } else {
-                    for (TimelineChangeOperation op : theirsOps) {
-                        operations.add(TimelineMergePlanOperation.safeFromTheirs(op));
-                    }
+                    planIssues.add(TimelineMergePlanIssue.of(TimelineMergePlanIssueSeverity.WARNING,
+                            TimelineMergePlanIssueCode.CONFLICT_REQUIRES_MANUAL_REVIEW, path,
+                            (oursEmpty ? "Theirs" : "Ours") + " operation related to conflict: " + path));
                 }
             }
         }
@@ -336,17 +302,17 @@ public class TimelineNonConflictingMergePlanner {
     private List<TimelineMergePlanIssue> validateInputs(TimelineMergePlanRequest request) {
         List<TimelineMergePlanIssue> issues = new ArrayList<>();
         if (request.base() == null) {
-            issues.add(issue(TimelineMergePlanIssueSeverity.BLOCKING,
+            issues.add(TimelineMergePlanIssue.of(TimelineMergePlanIssueSeverity.BLOCKING,
                     TimelineMergePlanIssueCode.MISSING_BASE,
                     "base", "Base snapshot must not be null"));
         }
         if (request.ours() == null) {
-            issues.add(issue(TimelineMergePlanIssueSeverity.BLOCKING,
+            issues.add(TimelineMergePlanIssue.of(TimelineMergePlanIssueSeverity.BLOCKING,
                     TimelineMergePlanIssueCode.MISSING_OURS,
                     "ours", "Ours snapshot must not be null"));
         }
         if (request.theirs() == null) {
-            issues.add(issue(TimelineMergePlanIssueSeverity.BLOCKING,
+            issues.add(TimelineMergePlanIssue.of(TimelineMergePlanIssueSeverity.BLOCKING,
                     TimelineMergePlanIssueCode.MISSING_THEIRS,
                     "theirs", "Theirs snapshot must not be null"));
         }
@@ -371,8 +337,7 @@ public class TimelineNonConflictingMergePlanner {
     private TimelineMergePreviewPolicy mapPolicy(TimelineMergePlanPolicy policy) {
         return switch (policy) {
             case CONSERVATIVE -> TimelineMergePreviewPolicy.CONSERVATIVE;
-            case ALLOW_DIFFERENT_PATHS -> TimelineMergePreviewPolicy.ALLOW_IDENTICAL_SAME_PATH_CHANGES;
-            case ALLOW_IDENTICAL_SAME_PATH_CHANGES -> TimelineMergePreviewPolicy.ALLOW_IDENTICAL_SAME_PATH_CHANGES;
+            case ALLOW_DIFFERENT_PATHS, ALLOW_IDENTICAL_SAME_PATH_CHANGES -> TimelineMergePreviewPolicy.ALLOW_IDENTICAL_SAME_PATH_CHANGES;
             case BLOCK_ON_ANY_CONFLICT -> TimelineMergePreviewPolicy.BLOCK_ON_ANY_CONFLICT;
         };
     }
@@ -380,7 +345,7 @@ public class TimelineNonConflictingMergePlanner {
     private List<TimelineMergePlanIssue> mapIssues(List<TimelineMergePreviewIssue> previewIssues) {
         if (previewIssues == null) return List.of();
         return previewIssues.stream()
-                .map(pi -> issue(
+                .map(pi -> TimelineMergePlanIssue.of(
                         mapSeverity(pi.severity()),
                         mapCode(pi.code()),
                         pi.field(),
@@ -433,12 +398,5 @@ public class TimelineNonConflictingMergePlanner {
 
     private TimelineMergePlanId planId(String value) {
         return new TimelineMergePlanId(value);
-    }
-
-    private TimelineMergePlanIssue issue(
-            TimelineMergePlanIssueSeverity severity,
-            TimelineMergePlanIssueCode code,
-            String field, String message) {
-        return new TimelineMergePlanIssue(severity, code, field, message, Map.of());
     }
 }

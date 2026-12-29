@@ -219,6 +219,23 @@ class TimelineMergePreviewServiceTest {
 
         assertEquals(TimelineMergePreviewStatus.MANUAL_REVIEW_REQUIRED, r.status());
         assertTrue(r.hasConflicts());
+        var readiness = service.preview(new TimelineMergePreviewRequest(req.id(), base, ours, theirs,
+                TimelineMergePreviewMode.READINESS_ONLY, req.policy(), Map.of()));
+        assertNull(readiness.conflictAnalysis());
+        assertTrue(readiness.hasConflicts());
+        assertEquals(r.summary().conflictCount(), readiness.summary().conflictCount());
+    }
+
+    @Test
+    void invalidMetadataIsBlockedWithoutEchoingTheKey() {
+        Map<String, String> meta = new java.util.HashMap<>();
+        meta.put(null, "private marker");
+        meta.put("bucket-private-marker", "ignored");
+        var preview = service.preview(new TimelineMergePreviewRequest(new TimelineMergePreviewRequestId("bad"),
+                snap("base"), snap("ours"), snap("theirs"), null, null, meta));
+        assertEquals(TimelineMergePreviewStatus.BLOCKED, preview.status());
+        assertEquals(2, preview.issues().size());
+        assertFalse(preview.toString().contains("private"));
     }
 
     @Test @DisplayName("Invalid missing base returns INVALID_INPUT")

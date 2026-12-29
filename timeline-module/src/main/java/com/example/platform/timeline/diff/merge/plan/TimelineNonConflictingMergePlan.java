@@ -31,7 +31,7 @@ public record TimelineNonConflictingMergePlan(
     }
 
     public boolean hasConflicts() {
-        return operations.stream().anyMatch(
+        return (summary != null && summary.conflictCount() > 0) || operations.stream().anyMatch(
                 op -> op.status() == TimelineMergePlanOperationStatus.CONFLICT_REQUIRES_MANUAL_REVIEW);
     }
 

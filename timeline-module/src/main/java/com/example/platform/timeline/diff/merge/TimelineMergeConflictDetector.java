@@ -104,14 +104,8 @@ public class TimelineMergeConflictDetector {
         compareOperations(oursDiff, theirsDiff, conflicts, issues);
 
         // Determine readiness
-        boolean hasBlocking = conflicts.stream().anyMatch(TimelineConflict::resolutionRequired);
-
-        TimelineMergeReadiness readiness;
-        if (hasBlocking || !conflicts.isEmpty()) {
-            readiness = TimelineMergeReadiness.manualReview(issues);
-        } else {
-            readiness = TimelineMergeReadiness.ready();
-        }
+        var readiness = conflicts.isEmpty()
+                ? TimelineMergeReadiness.ready() : TimelineMergeReadiness.manualReview(issues);
 
         // Sort conflicts deterministically: resolution-required first,
         // then conflict type ordinal, conflict id, message
@@ -158,10 +152,10 @@ public class TimelineMergeConflictDetector {
                 compareSamePath(path, oursOps, theirsOps, conflicts, issues);
             } else if (!oursOps.isEmpty()) {
                 // Only ours touched this path — check if theirs removed the target
-                checkRemovalVsModification(path, oursOps, theirsByPath, conflicts, issues, TimelineMergeSide.OURS);
+                checkRemovalVsModification(path, theirsByPath, conflicts, issues, TimelineMergeSide.OURS);
             } else {
                 // Only theirs touched this path — check if ours removed the target
-                checkRemovalVsModification(path, theirsOps, oursByPath, conflicts, issues, TimelineMergeSide.THEIRS);
+                checkRemovalVsModification(path, oursByPath, conflicts, issues, TimelineMergeSide.THEIRS);
             }
         }
     }
@@ -180,8 +174,8 @@ public class TimelineMergeConflictDetector {
         // Divergent change to same path
         TimelineChangeType oursType = oursOps.get(0).type();
         TimelineChangeType theirsType = theirsOps.get(0).type();
-        TimelineConflictType conflictType = mapToConflictType(oursType, path);
-        TimelineMergeConflictIssueCode issueCode = mapToIssueCode(oursType, path);
+        TimelineConflictType conflictType = mapToConflictType(oursType);
+        TimelineMergeConflictIssueCode issueCode = mapToIssueCode(oursType);
 
         String message = "Divergent change on path: " + path
                 + " (ours=" + oursType + ", theirs=" + theirsType + ")";
@@ -200,7 +194,6 @@ public class TimelineMergeConflictDetector {
     }
 
     private void checkRemovalVsModification(String path,
-                                             List<TimelineChangeOperation> modOps,
                                              Map<String, List<TimelineChangeOperation>> otherByPath,
                                              List<TimelineConflict> conflicts,
                                              List<TimelineMergeConflictIssue> issues,
@@ -275,7 +268,7 @@ public class TimelineMergeConflictDetector {
         return null;
     }
 
-    private TimelineConflictType mapToConflictType(TimelineChangeType changeType, String path) {
+    private TimelineConflictType mapToConflictType(TimelineChangeType changeType) {
         return switch (changeType) {
             case TRACK_REORDERED -> TimelineConflictType.TRACK_STRUCTURE_CONFLICT;
             case CLIP_MOVED, CLIP_TRIMMED -> TimelineConflictType.CLIP_RANGE_CONFLICT;
@@ -292,7 +285,7 @@ public class TimelineMergeConflictDetector {
         };
     }
 
-    private TimelineMergeConflictIssueCode mapToIssueCode(TimelineChangeType changeType, String path) {
+    private TimelineMergeConflictIssueCode mapToIssueCode(TimelineChangeType changeType) {
         return switch (changeType) {
             case TRACK_REORDERED -> TimelineMergeConflictIssueCode.TRACK_ORDER_DIVERGENCE;
             case CLIP_MOVED, CLIP_TRIMMED -> TimelineMergeConflictIssueCode.CLIP_TIMING_OVERLAP;
@@ -302,7 +295,6 @@ public class TimelineMergeConflictDetector {
             case TEMPLATE_PROFILE_CHANGED -> TimelineMergeConflictIssueCode.TEMPLATE_PROFILE_DIVERGENCE;
             case WORKFLOW_APPLY_TEMPLATE_STEP_CHANGED -> TimelineMergeConflictIssueCode.WORKFLOW_STEP_DIVERGENCE;
             case OUTPUT_PROFILE_CHANGED -> TimelineMergeConflictIssueCode.OUTPUT_PROFILE_DIVERGENCE;
-            case METADATA_CHANGED -> TimelineMergeConflictIssueCode.SAME_PATH_DIVERGENT_CHANGE;
             default -> TimelineMergeConflictIssueCode.SAME_PATH_DIVERGENT_CHANGE;
         };
     }

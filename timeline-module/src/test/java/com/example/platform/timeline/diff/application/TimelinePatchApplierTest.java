@@ -8,6 +8,9 @@ import org.junit.jupiter.api.*;
 import static org.junit.jupiter.api.Assertions.*;
 import com.example.platform.shared.time.MediaTime;
 import com.example.platform.shared.time.FrameRate;
+import com.example.platform.timeline.canonical.TimelineClipId;
+import com.example.platform.timeline.semantics.relationship.GroupId;
+import com.example.platform.timeline.semantics.relationship.GroupRelationship;
 
 class TimelinePatchApplierTest {
 
@@ -18,6 +21,24 @@ class TimelinePatchApplierTest {
     void setUp() {
         applier = new TimelinePatchApplier();
         diffCalculator = new CanonicalTimelineDiffCalculator();
+    }
+
+    @Test
+    void swapOneOfTwoGroupMembersWithoutBreakingMinimumCardinality() {
+        var id = GroupId.of("group.1");
+        var fixed = new TimelineClipId("c1");
+        var old = GroupRelationship.of(id, List.of(fixed, new TimelineClipId("c2")));
+        var next = GroupRelationship.of(id, List.of(fixed, new TimelineClipId("c3")));
+        var before = snap("before").withSemanticRelationships(List.of(old));
+        var after = snap("after").withSemanticRelationships(List.of(next));
+        var ops = diffCalculator.calculate(before, after).diff().operations();
+        assertEquals(List.of(TimelineChangeType.GROUP_MEMBER_ADDED, TimelineChangeType.GROUP_MEMBER_REMOVED),
+                ops.stream().map(TimelineChangeOperation::type).toList());
+        var result = applier.apply(before, new TimelinePatch(new TimelinePatchId("swap"),
+                before.revisionId(), ops, TimelineMergePolicy.FAIL_FAST, Map.of()));
+        assertTrue(result.isApplied());
+        assertEquals(after.semanticRelationships(), result.patchedSnapshot().semanticRelationships());
+        assertEquals(List.of(old), before.semanticRelationships());
     }
 
     @Test @DisplayName("Null base fails")

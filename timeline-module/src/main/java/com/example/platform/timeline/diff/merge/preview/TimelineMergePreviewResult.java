@@ -24,7 +24,8 @@ public record TimelineMergePreviewResult(
     }
 
     public boolean hasConflicts() {
-        return conflictAnalysis != null && conflictAnalysis.hasConflicts();
+        return conflictAnalysis != null ? conflictAnalysis.hasConflicts()
+                : summary != null && summary.conflictCount() > 0;
     }
 
     /**

@@ -825,6 +825,8 @@ public class CanonicalTimelineDiffCalculator {
             case WORKFLOW_APPLY_TEMPLATE_STEP_CHANGED -> 15;
             case OUTPUT_PROFILE_CHANGED -> 16;
             case METADATA_CHANGED -> 17;
+            // A two-member group must never lose a member before its replacement joins.
+            case GROUP_MEMBER_ADDED -> 98;
             default -> 99;
         };
     }

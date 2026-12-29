@@ -564,6 +564,8 @@ class TimelineNonConflictingMergePlannerTest {
         TimelineNonConflictingMergePlan plan = planner.plan(req);
 
         assertEquals(TimelineMergePlanStatus.BLOCKED, plan.status());
+        assertTrue(plan.hasConflicts());
+        assertFalse(plan.isReady());
     }
 
     // ===== Stage 9: Determinism and Safety Tests =====
