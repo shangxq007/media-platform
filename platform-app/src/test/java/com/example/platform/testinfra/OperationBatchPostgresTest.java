@@ -803,6 +803,40 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void labelSaveEnforcesTheRevisionVersionActorAndIdempotencyBoundary() {
+        var base = saveRevision(twoClipDocument());
+        var revision = base.revisionId();
+        String before = canonicalSnapshot(revision);
+        var document = new TimelineShotLabels.Document(TimelineShotLabels.SCHEMA, PROJECT, revision, hash(base),
+                EditorialVocabulary.historical(), List.of(new TimelineShotLabels.Shot("video-main", "clip-a", "INTERVIEW")));
+        UUID id = UUID.randomUUID();
+        var request = new TimelineShotLabels.Save(id, 0, document);
+        for (var bad : List.of(new TimelineShotLabels.Save(null, 0, document),
+                new TimelineShotLabels.Save(id, null, document), new TimelineShotLabels.Save(id, -1, document),
+                new TimelineShotLabels.Save(id, 0, null))) {
+            assertThrows(IllegalArgumentException.class, () -> labels.save(TENANT, PROJECT, revision, ACTOR, bad));
+        }
+        assertThrows(IllegalArgumentException.class, () -> labels.save(TENANT, PROJECT, "wrong-revision", ACTOR, request));
+        assertTrue(labels.save("other-tenant", PROJECT, revision, ACTOR, request).isEmpty());
+        assertEquals(0, count("timeline.revision_shot_labels"));
+        var first = labels.save(TENANT, PROJECT, revision, ACTOR, request).orElseThrow();
+        assertFalse(first.conflict());
+        assertEquals(1, first.saved().version());
+        assertEquals(first.saved(), labels.load(TENANT, PROJECT, revision, hash(base), null).orElseThrow());
+        assertEquals(first, labels.save(TENANT, PROJECT, revision, ACTOR, request).orElseThrow());
+        var changed = new TimelineShotLabels.Document(TimelineShotLabels.SCHEMA, PROJECT, revision, hash(base),
+                EditorialVocabulary.historical(), List.of(new TimelineShotLabels.Shot("video-main", "clip-a", "OTHER")));
+        for (var rejected : List.of(new TimelineShotLabels.Save(id, 0, changed),
+                new TimelineShotLabels.Save(id, 1, changed), new TimelineShotLabels.Save(UUID.randomUUID(), 0, changed))) {
+            assertTrue(labels.save(TENANT, PROJECT, revision, ACTOR, rejected).orElseThrow().conflict());
+        }
+        assertTrue(labels.save(TENANT, PROJECT, revision, "other-actor", request).orElseThrow().conflict());
+        assertTrue(labels.load("other-tenant", PROJECT, revision, hash(base), null).isEmpty());
+        assertEquals(1, count("timeline.revision_shot_labels"));
+        assertEquals(before, canonicalSnapshot(revision));
+    }
+
+    @Test
     void versionedVocabularyKeepsTheOldLabelPayloadAndCanonicalRevisionIntact() {
         var base = saveRevision(twoClipDocument());
         String canonical = canonicalSnapshot(base.revisionId());

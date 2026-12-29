@@ -119,6 +119,13 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(75, self.launch("raise SystemExit(44)", "--floor-gib", "99999999"))
         self.assertEqual(self.record()["sequence"], 0)
 
+    def test_restart_inherits_stricter_pool_reserve(self):
+        self.assertEqual(0, self.launch("pass", "--margin-gib", "6"))
+        previous = self.record()
+        self.assertEqual(0, self.launch("pass", "--margin-gib", "1", "--floor-gib", "1"))
+        self.assertEqual(previous["margin"], self.record()["margin"])
+        self.assertEqual(previous["floor"], self.record()["floor"])
+
     def test_output_outside_reservation(self):
         code = "import runpy,sys; runpy.run_path(sys.argv[2])['check'](['/'])"
         self.assertNotEqual(0, self.launch(code))

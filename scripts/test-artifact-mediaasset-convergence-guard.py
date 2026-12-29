@@ -12,6 +12,17 @@ spec = importlib.util.spec_from_file_location("artifact_convergence_guard", guar
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
+for reader in ("InternalTimelineCandidateAdapter.java", "TimelineDocumentJsonSerializer.java"):
+    path = ROOT / "timeline-module/src/main/java/com/example/platform/timeline/app" / reader
+    body = path.read_text()
+    if module.source_failures(path, body):
+        raise SystemExit(f"explicit retired-field rejection flagged in {reader}")
+    for location, mutant in ((path, body + ' class Write { String mediaAssetId; }'),
+                             (path, body.replace('throw new', 'return new')),
+                             (Path("Unrelated.java"), body)):
+        if not module.source_failures(location, mutant):
+            raise SystemExit(f"secondary identity or removed rejection missed in {reader}")
+
 # Negative fixture: a deleted authority reintroduced as a default-profile Spring
 # bean/adapter must fail the role-aware guard before packaging.
 negative = """

@@ -203,7 +203,8 @@ def run(a):
         seq = prior["sequence"] + 1
     r = dict(rootless=a.rootless, guard=birth(os.getpid()), sequence=seq, state_id=identity(state),
              state="admitted", roots=[], pools={}, peak_by_pool={},
-             floor=max(122, a.floor_gib) * GIB, margin=max(1, a.margin_gib) * GIB)
+             floor=max(max(122, a.floor_gib) * GIB, prior.get("floor", 0)),
+             margin=max(max(1, a.margin_gib) * GIB, prior.get("margin", 0)))
     roots = []
     for raw, peak, cap in a.root:
         p = directory(raw)

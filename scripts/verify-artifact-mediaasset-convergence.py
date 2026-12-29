@@ -181,7 +181,18 @@ def source_failures(path: Path, text: str) -> list[str]:
     """Return role-aware failures for one production source unit."""
     failures = []
     code = executable(text)
-    for violation in sorted(authority_violations(code)):
+    # A literal used only to reject a retired property is not a writable field.
+    # Bind the two witnessed checks to their precise owner and denial statement.
+    readers = Path("timeline-module/src/main/java/com/example/platform/timeline/app")
+    inspected = code
+    if path.parts[-len(readers.parts)-1:] == (*readers.parts, "InternalTimelineCandidateAdapter.java"):
+        inspected = re.sub(r'if \(clipNode\.has\("mediaAssetId"\)\) \{\s*throw new TimelineCanonicalRejectionException\(',
+                           'throw new TimelineCanonicalRejectionException(', code, count=1)
+    elif path.parts[-len(readers.parts)-1:] == (*readers.parts, "TimelineDocumentJsonSerializer.java"):
+        inspected = re.sub(r'JsonNode former = clip\.remove\("mediaAssetId"\);\s*'
+                           r'if \(!historical && former != null\) throw new IllegalArgumentException\("Unexpected retired source field"\);',
+                           '', code, count=1)
+    for violation in sorted(authority_violations(inspected)):
         kind = "deleted legacy production type remains reachable" if violation in DELETED_LEGACY_TYPES else "retired media dependency"
         failures.append(f"{kind}: {path}:{violation}")
     # Fail closed on manual registrations, @Bean methods, component scans, and
