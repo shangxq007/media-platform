@@ -8,15 +8,15 @@ import com.example.platform.shared.web.TenantGuard;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Map;
+import java.util.LinkedHashMap;
 import org.jooq.DSLContext;
 import org.jooq.Record;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 @Service
 public class NotificationPreferenceService {
-    private static final Logger log = LoggerFactory.getLogger(NotificationPreferenceService.class);
+    private static final Map<String, Boolean> DEFAULT_CHANNELS =
+            Map.of("IN_APP", true, "EMAIL", true, "SMS", false, "WEBHOOK", false);
 
     private final DSLContext dsl;
     private final AuditPort audit;
@@ -27,83 +27,58 @@ public class NotificationPreferenceService {
     }
 
     public NotificationPreference getPreferences(String userId) {
-        var rec = dsl.selectFrom(NOTIFICATION_PREFERENCE)
-                .where(NOTIFICATION_PREFERENCE.TENANT_ID.eq(TenantGuard.requireTenantId()))
-                .and(NOTIFICATION_PREFERENCE.USER_ID.eq(userId))
-                .fetchOne();
-        if (rec != null) return mapRecord(rec);
-        return createDefaultPreferences(userId);
+        String tenantId = TenantGuard.requireTenantId();
+        var scope = NOTIFICATION_PREFERENCE.TENANT_ID.eq(tenantId).and(NOTIFICATION_PREFERENCE.USER_ID.eq(userId));
+        var current = dsl.selectFrom(NOTIFICATION_PREFERENCE).where(scope).fetchOne();
+        if (current != null) return mapRecord(current);
+
+        var inserted = dsl.insertInto(NOTIFICATION_PREFERENCE)
+                .set(defaults(tenantId, userId, LocalDateTime.now(ZoneOffset.UTC)))
+                .onConflict(NOTIFICATION_PREFERENCE.TENANT_ID, NOTIFICATION_PREFERENCE.USER_ID)
+                .doNothing().returning().fetchOne();
+        // A concurrent update takes precedence over lazy defaults.
+        return mapRecord(inserted != null ? inserted : dsl.selectFrom(NOTIFICATION_PREFERENCE).where(scope).fetchSingle());
     }
 
-    public NotificationPreference updatePreferences(String userId, boolean globalEnabled,
+    public NotificationPreference updatePreferences(String userId, Boolean globalEnabled,
             Map<String, Boolean> channelEnabled, Map<String, Boolean> eventEnabled,
             String quietHoursStart, String quietHoursEnd, String quietHoursTimezone,
-            String digestMode, boolean criticalOverride) {
+            String digestMode, Boolean criticalOverride) {
         String tenantId = TenantGuard.requireTenantId();
-        String preferenceId = ("npr_" + java.util.UUID.randomUUID().toString().replace("-", ""));
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        // Only supplied fields participate in the conflict update. A supplied map replaces that map.
+        var patch = new LinkedHashMap<org.jooq.Field<?>, Object>();
+        patch.put(NOTIFICATION_PREFERENCE.UPDATED_AT, now);
+        if (globalEnabled != null) patch.put(NOTIFICATION_PREFERENCE.GLOBAL_ENABLED, globalEnabled);
+        if (channelEnabled != null) patch.put(NOTIFICATION_PREFERENCE.CHANNEL_ENABLED, NotificationPayloadJson.toJson(channelEnabled));
+        if (eventEnabled != null) patch.put(NOTIFICATION_PREFERENCE.EVENT_ENABLED, NotificationPayloadJson.toJson(eventEnabled));
+        if (quietHoursStart != null) patch.put(NOTIFICATION_PREFERENCE.QUIET_HOURS_START, quietHoursStart);
+        if (quietHoursEnd != null) patch.put(NOTIFICATION_PREFERENCE.QUIET_HOURS_END, quietHoursEnd);
+        if (quietHoursTimezone != null) patch.put(NOTIFICATION_PREFERENCE.QUIET_HOURS_TIMEZONE, quietHoursTimezone);
+        if (digestMode != null) patch.put(NOTIFICATION_PREFERENCE.DIGEST_MODE, digestMode);
+        if (criticalOverride != null) patch.put(NOTIFICATION_PREFERENCE.CRITICAL_OVERRIDE, criticalOverride);
 
-        var updated = dsl.insertInto(NOTIFICATION_PREFERENCE)
-                .set(NOTIFICATION_PREFERENCE.ID, preferenceId)
-                .set(NOTIFICATION_PREFERENCE.TENANT_ID, tenantId)
-                .set(NOTIFICATION_PREFERENCE.USER_ID, userId)
-                .set(NOTIFICATION_PREFERENCE.GLOBAL_ENABLED, globalEnabled)
-                .set(NOTIFICATION_PREFERENCE.CHANNEL_ENABLED, NotificationPayloadJson.toJson(channelEnabled != null ? channelEnabled : Map.of()))
-                .set(NOTIFICATION_PREFERENCE.EVENT_ENABLED, NotificationPayloadJson.toJson(eventEnabled != null ? eventEnabled : Map.of()))
-                .set(NOTIFICATION_PREFERENCE.QUIET_HOURS_START, quietHoursStart)
-                .set(NOTIFICATION_PREFERENCE.QUIET_HOURS_END, quietHoursEnd)
-                .set(NOTIFICATION_PREFERENCE.QUIET_HOURS_TIMEZONE, quietHoursTimezone)
-                .set(NOTIFICATION_PREFERENCE.DIGEST_MODE, digestMode != null ? digestMode : "IMMEDIATE")
-                .set(NOTIFICATION_PREFERENCE.CRITICAL_OVERRIDE, criticalOverride)
-                .set(NOTIFICATION_PREFERENCE.CREATED_AT, now)
-                .set(NOTIFICATION_PREFERENCE.UPDATED_AT, now)
+        var insert = defaults(tenantId, userId, now);
+        insert.putAll(patch);
+        var result = dsl.insertInto(NOTIFICATION_PREFERENCE).set(insert)
                 .onConflict(NOTIFICATION_PREFERENCE.TENANT_ID, NOTIFICATION_PREFERENCE.USER_ID)
-                .doUpdate()
-                .set(NOTIFICATION_PREFERENCE.GLOBAL_ENABLED, globalEnabled)
-                .set(NOTIFICATION_PREFERENCE.CHANNEL_ENABLED, NotificationPayloadJson.toJson(channelEnabled != null ? channelEnabled : Map.of()))
-                .set(NOTIFICATION_PREFERENCE.EVENT_ENABLED, NotificationPayloadJson.toJson(eventEnabled != null ? eventEnabled : Map.of()))
-                .set(NOTIFICATION_PREFERENCE.QUIET_HOURS_START, quietHoursStart)
-                .set(NOTIFICATION_PREFERENCE.QUIET_HOURS_END, quietHoursEnd)
-                .set(NOTIFICATION_PREFERENCE.QUIET_HOURS_TIMEZONE, quietHoursTimezone)
-                .set(NOTIFICATION_PREFERENCE.DIGEST_MODE, digestMode != null ? digestMode : "IMMEDIATE")
-                .set(NOTIFICATION_PREFERENCE.CRITICAL_OVERRIDE, criticalOverride)
-                .set(NOTIFICATION_PREFERENCE.UPDATED_AT, now)
-                .returning().fetchSingle();
-
+                .doUpdate().set(patch).returning().fetchSingle(this::mapRecord);
         audit.record("USER", "NOTIFICATION_PREFERENCE_UPDATED", "NOTIFICATION",
-                "PREFERENCE", userId,
-                Map.of("userId", userId, "globalEnabled", globalEnabled,
-                        "digestMode", updated.get(NOTIFICATION_PREFERENCE.DIGEST_MODE), "criticalOverride", criticalOverride));
-
-        log.info("NotificationPreferenceService: updated preferences for user={}", userId);
-        return mapRecord(updated);
+                "PREFERENCE", userId, Map.of("userId", userId, "globalEnabled", result.globalEnabled(),
+                        "digestMode", result.digestMode(), "criticalOverride", result.criticalOverride()));
+        return result;
     }
 
-    private NotificationPreference createDefaultPreferences(String userId) {
-        String preferenceId = ("npr_" + java.util.UUID.randomUUID().toString().replace("-", ""));
-        String tenantId = TenantGuard.requireTenantId();
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
-        Map<String, Boolean> defaultChannels = Map.of("IN_APP", true, "EMAIL", true, "SMS", false, "WEBHOOK", false);
-
-        dsl.insertInto(NOTIFICATION_PREFERENCE)
-                .set(NOTIFICATION_PREFERENCE.ID, preferenceId)
-                .set(NOTIFICATION_PREFERENCE.TENANT_ID, tenantId)
-                .set(NOTIFICATION_PREFERENCE.USER_ID, userId)
-                .set(NOTIFICATION_PREFERENCE.GLOBAL_ENABLED, true)
-                .set(NOTIFICATION_PREFERENCE.CHANNEL_ENABLED, NotificationPayloadJson.toJson(defaultChannels))
-                .set(NOTIFICATION_PREFERENCE.EVENT_ENABLED, NotificationPayloadJson.toJson(Map.of()))
-                .set(NOTIFICATION_PREFERENCE.DIGEST_MODE, "IMMEDIATE")
-                .set(NOTIFICATION_PREFERENCE.CRITICAL_OVERRIDE, true)
-                .set(NOTIFICATION_PREFERENCE.CREATED_AT, now)
-                .set(NOTIFICATION_PREFERENCE.UPDATED_AT, now)
-                .onConflict(NOTIFICATION_PREFERENCE.TENANT_ID, NOTIFICATION_PREFERENCE.USER_ID)
-                .doNothing()
-                .execute();
-
-        // An intervening preference update wins over the proposed defaults.
-        return mapRecord(dsl.selectFrom(NOTIFICATION_PREFERENCE)
-                .where(NOTIFICATION_PREFERENCE.TENANT_ID.eq(tenantId))
-                .and(NOTIFICATION_PREFERENCE.USER_ID.eq(userId)).fetchSingle());
+    private static Map<org.jooq.Field<?>, Object> defaults(String tenantId, String userId, LocalDateTime now) {
+        // The remaining defaults (including global and critical flags) are owned by the table.
+        var initial = new LinkedHashMap<org.jooq.Field<?>, Object>();
+        initial.put(NOTIFICATION_PREFERENCE.ID, "npr_" + java.util.UUID.randomUUID().toString().replace("-", ""));
+        initial.put(NOTIFICATION_PREFERENCE.TENANT_ID, tenantId);
+        initial.put(NOTIFICATION_PREFERENCE.USER_ID, userId);
+        initial.put(NOTIFICATION_PREFERENCE.CHANNEL_ENABLED, NotificationPayloadJson.toJson(DEFAULT_CHANNELS));
+        initial.put(NOTIFICATION_PREFERENCE.CREATED_AT, now);
+        initial.put(NOTIFICATION_PREFERENCE.UPDATED_AT, now);
+        return initial;
     }
 
     private NotificationPreference mapRecord(Record rec) {

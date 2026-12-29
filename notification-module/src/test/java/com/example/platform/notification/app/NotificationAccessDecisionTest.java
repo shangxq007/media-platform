@@ -15,6 +15,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.example.platform.shared.web.PlatformException;
 import java.util.List;
 import java.util.Optional;
+import java.util.Map;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -79,6 +81,39 @@ class NotificationAccessDecisionTest extends NotificationTestBase {
         catalogService.archive(event);
         assertEquals(404, assertThrows(PlatformException.class,
                 () -> controller.getEventDetail(event)).getErrorCode().status());
+    }
+
+    @Test
+    void personalEditsReturnStoredDefaultsAndPreserveUnrelatedOptOuts() throws Exception {
+        var preferences = new NotificationPreferenceService(dsl, audit);
+        var controller = new NotificationController(null, null, catalogService, bindingService,
+                subscriptionService, preferences, null, null);
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller).build();
+        String subscription = "/api/me/notification-subscriptions/render.job.completed";
+        mvc.perform(put(subscription).requestAttr("jwt.subject", "owner")
+                .contentType("application/json").content("{}")).andExpect(status().isBadRequest());
+        assertTrue(subscriptionService.listUserSubscriptions("owner").isEmpty());
+        mvc.perform(put(subscription).requestAttr("jwt.subject", "owner")
+                .contentType("application/json").content("{\"enabled\":true}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.channels[0]").value("IN_APP")).andExpect(jsonPath("$.channels[1]").value("EMAIL"));
+
+        var before = preferences.updatePreferences("owner", false, Map.of("EMAIL", false),
+                Map.of("render.job.completed", false), "22:00", "07:00", "UTC", "DAILY", false);
+        reset(audit);
+        mvc.perform(put("/api/me/notification-preferences").requestAttr("jwt.subject", "owner")
+                .contentType("application/json").content("{\"digestMode\":\"HOURLY\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.globalEnabled").value(false))
+                .andExpect(jsonPath("$.criticalOverride").value(false)).andExpect(jsonPath("$.digestMode").value("HOURLY"));
+        var after = preferences.getPreferences("owner");
+        assertEquals(before.preferenceId(), after.preferenceId());
+        assertEquals(before.channelEnabled(), after.channelEnabled());
+        assertEquals(before.eventEnabled(), after.eventEnabled());
+        assertEquals(before.quietHoursStart(), after.quietHoursStart());
+        assertEquals(before.quietHoursEnd(), after.quietHoursEnd());
+        assertEquals(before.quietHoursTimezone(), after.quietHoursTimezone());
+        verify(audit).record("USER", "NOTIFICATION_PREFERENCE_UPDATED", "NOTIFICATION", "PREFERENCE", "owner",
+                Map.of("userId", "owner", "globalEnabled", false, "digestMode", "HOURLY", "criticalOverride", false));
+        assertTrue(preferences.getPreferences("other").globalEnabled());
     }
 
     @Test

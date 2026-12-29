@@ -53,6 +53,14 @@ public class NotificationEventCatalogService {
         return Optional.ofNullable(rec).map(this::mapRecord);
     }
 
+    java.util.Map<String, NotificationEventDefinition> lockDefinitions(DSLContext tx, List<String> keys) {
+        return tx.selectFrom(NOTIFICATION_EVENT_DEFINITION)
+                .where(NOTIFICATION_EVENT_DEFINITION.EVENT_KEY.in(keys))
+                .orderBy(NOTIFICATION_EVENT_DEFINITION.EVENT_KEY)
+                .forShare()
+                .fetchMap(NOTIFICATION_EVENT_DEFINITION.EVENT_KEY, this::mapRecord);
+    }
+
     public NotificationEventDefinition getRequired(String eventKey) {
         return findByKey(eventKey).orElseThrow(() ->
                 new IllegalArgumentException("Notification event not found: " + eventKey));

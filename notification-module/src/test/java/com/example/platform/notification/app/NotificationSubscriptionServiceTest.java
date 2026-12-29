@@ -6,15 +6,15 @@ import com.example.platform.notification.testsupport.NotificationTestSchemaFixtu
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-import com.example.platform.notification.domain.NotificationEventDefinition;
 import com.example.platform.notification.domain.NotificationSubscription;
 import com.example.platform.auditcontract.api.AuditPort;
-import com.example.platform.shared.web.ConfigurableErrorCode;
 import com.example.platform.shared.web.PlatformException;
+import com.example.platform.shared.web.TenantContext;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.BeforeAll;
@@ -24,28 +24,11 @@ import org.junit.jupiter.api.Test;
 
 class NotificationSubscriptionServiceTest extends PostgresTestContainerSupport {
 
-    private static final AtomicInteger COUNTER = new AtomicInteger(0);
-
     private static javax.sql.DataSource dataSource;
     private static DSLContext dsl;
     private NotificationSubscriptionService subscriptionService;
     private NotificationEventCatalogService catalogService;
     private AuditPort audit;
-
-    private static final ConfigurableErrorCode SUBSCRIBABLE_ERROR = new ConfigurableErrorCode(
-            "NOTIFICATION-400-001", 4002001,
-            Map.of("en", "Notification event is not subscribable", "zh", "通知事件不可订阅"),
-            "notification", 400);
-
-    private static final ConfigurableErrorCode CRITICAL_DISABLE_ERROR = new ConfigurableErrorCode(
-            "NOTIFICATION-400-010", 4002010,
-            Map.of("en", "Critical notification event cannot be disabled", "zh", "关键通知事件不可关闭"),
-            "notification", 400);
-
-    private static final ConfigurableErrorCode SUBSCRIPTION_NOT_FOUND_ERROR = new ConfigurableErrorCode(
-            "NOTIFICATION-404-002", 4042002,
-            Map.of("en", "Notification subscription not found", "zh", "通知订阅不存在"),
-            "notification", 404);
 
     @BeforeAll
     static void setUpDatabase() {
@@ -157,6 +140,81 @@ class NotificationSubscriptionServiceTest extends PostgresTestContainerSupport {
                 subscriptionService.batchUpdate("user-1", updates));
 
         assertEquals("NOTIFICATION-400-001", ex.getErrorCode().code());
+        assertTrue(subscriptionService.findSubscription("user-1", "render.job.completed").orElseThrow().enabled());
+        verify(audit, never()).record(eq("USER"), eq("NOTIFICATION_SUBSCRIPTION_UPDATED"),
+                anyString(), anyString(), anyString(), anyMap());
+    }
+
+    @Test
+    void auditFailureOnSecondChangeRollsBackWholeBatch() {
+        doNothing().doThrow(new IllegalStateException("audit unavailable")).when(audit)
+                .record(eq("USER"), eq("NOTIFICATION_SUBSCRIPTION_CREATED"),
+                        anyString(), anyString(), anyString(), anyMap());
+        var failure = assertThrows(IllegalStateException.class, () -> subscriptionService.batchUpdate("user-1", List.of(
+                Map.of("eventKey", "render.job.completed", "enabled", true),
+                Map.of("eventKey", "render.job.failed", "enabled", true))));
+        assertEquals("audit unavailable", failure.getMessage());
+        assertTrue(subscriptionService.listUserSubscriptions("user-1").isEmpty());
+    }
+
+    @Test
+    void invalidFieldsCannotDisableAnEventOrCreateASubscription() {
+        String key = "render.job.completed";
+        for (Map<String, Object> request : List.<Map<String, Object>>of(Map.of("eventKey", key),
+                Map.of("eventKey", key, "enabled", "true"),
+                Map.of("eventKey", key, "enabled", false, "channels", List.of(1)),
+                Map.of("eventKey", key, "enabled", false, "channels", List.of("OTHER")))) {
+            var failure = assertThrows(PlatformException.class,
+                    () -> subscriptionService.batchUpdate("user-1", List.of(request)));
+            assertEquals(400, failure.getErrorCode().status());
+        }
+        assertTrue(subscriptionService.listUserSubscriptions("user-1").isEmpty());
+        verifyNoInteractions(audit);
+    }
+
+    @Test
+    void concurrentInitialSubscriptionsShareOneRowAndPreserveThePersistedDefaults() throws Exception {
+        String key = "render.job.completed";
+        var start = new CyclicBarrier(2);
+        java.util.concurrent.Callable<NotificationSubscription> save = () -> {
+            TenantContext.set("notification-test");
+            try {
+                start.await(5, TimeUnit.SECONDS);
+                return subscriptionService.upsertSubscription("user-1", key, true, null);
+            } finally {
+                TenantContext.clear();
+            }
+        };
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(save);
+            var second = pool.submit(save);
+            var a = first.get(10, TimeUnit.SECONDS);
+            var b = second.get(10, TimeUnit.SECONDS);
+            assertEquals(a.subscriptionId(), b.subscriptionId());
+            assertEquals(List.of("IN_APP", "EMAIL"), a.channels());
+            assertEquals(a.channels(), b.channels());
+        }
+        var rows = subscriptionService.listUserSubscriptions("user-1");
+        assertEquals(1, rows.size());
+        assertEquals(rows.getFirst(), subscriptionService.listSubscribableEvents("user-1").stream()
+                .filter(s -> key.equals(s.eventKey())).findFirst().orElseThrow());
+        verify(audit).record(eq("USER"), eq("NOTIFICATION_SUBSCRIPTION_CREATED"),
+                anyString(), anyString(), eq(rows.getFirst().subscriptionId()), anyMap());
+        assertEquals(409, assertThrows(PlatformException.class,
+                () -> subscriptionService.createSubscription("user-1", key, true, null)).getErrorCode().status());
+    }
+
+    @Test
+    void directUpdatesRespectLiveCriticalAndArchivedFlags() {
+        String key = "render.job.completed";
+        var old = subscriptionService.createSubscription("user-1", key, true, List.of("IN_APP"));
+        assertEquals(1, dsl.execute("update notification.notification_event_definition set critical=true where event_key=?", key));
+        assertEquals("NOTIFICATION-400-010", assertThrows(PlatformException.class,
+                () -> subscriptionService.updateSubscription("user-1", key, false, null)).getErrorCode().code());
+        catalogService.archive(key);
+        assertEquals("NOTIFICATION-400-001", assertThrows(PlatformException.class,
+                () -> subscriptionService.updateSubscription("user-1", key, true, List.of("EMAIL"))).getErrorCode().code());
+        assertEquals(old, subscriptionService.findSubscription("user-1", key).orElseThrow());
     }
 
     @Test

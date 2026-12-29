@@ -312,7 +312,7 @@ public class NotificationController {
     })
     public Map<String, Object> updateSubscription(HttpServletRequest request,
             @PathVariable String eventKey,
-            @RequestBody UpdateSubscriptionRequest req) {
+            @Valid @RequestBody UpdateSubscriptionRequest req) {
         String userId = resolveAuthenticatedUserId(request);
         var sub = subscriptionService.upsertSubscription(userId, eventKey, req.enabled(), req.channels());
         return Map.of("eventKey", sub.eventKey(), "enabled", sub.enabled(),
@@ -369,14 +369,14 @@ public class NotificationController {
             @RequestBody UpdatePreferenceRequest req) {
         String userId = resolveAuthenticatedUserId(request);
         var pref = preferenceService.updatePreferences(userId,
-                req.globalEnabled() != null ? req.globalEnabled() : true,
+                req.globalEnabled(),
                 req.channelEnabled(),
                 req.eventEnabled(),
                 req.quietHoursStart(),
                 req.quietHoursEnd(),
                 req.quietHoursTimezone(),
                 req.digestMode(),
-                req.criticalOverride() != null ? req.criticalOverride() : true);
+                req.criticalOverride());
         return Map.of("globalEnabled", pref.globalEnabled(),
                 "digestMode", pref.digestMode(),
                 "criticalOverride", pref.criticalOverride());
