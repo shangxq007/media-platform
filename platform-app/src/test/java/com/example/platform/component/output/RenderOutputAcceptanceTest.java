@@ -229,6 +229,22 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
         handler.execute(com.example.platform.outbox.coordination.TaskExecutionContext.of(job, task));
         assertEquals("spoken fixture", jdbc.queryForObject(
                 "select transcript_text from analytics.search_projection where artifact_id=?", String.class, id));
+        var index = context.getBean(com.example.platform.render.app.sources.ProjectSourceIndex.class);
+        var source = new com.example.platform.render.app.sources.ProjectSourceIndex.Source(
+                id, digest, "sample.mp4", "VIDEO", 1, List.of("garden"));
+        var window = List.of(source);
+        var missing = index.search(tenant, "project", window, "spoken", "VIDEO");
+        assertEquals(1, missing.matches().size());
+        assertEquals("MISSING_PROJECTION", missing.coverage().name());
+        index.index(tenant, "project", source);
+        var indexed = index.search(tenant, "project", window, "spoken", "VIDEO");
+        assertEquals("INDEXED", indexed.coverage().name());
+        assertEquals(missing.matches(), indexed.matches());
+        assertTrue(indexed.matches().getFirst().rank() > 0);
+        assertEquals(1, index.search(tenant, "project", window, "sample", "").matches().size());
+        assertTrue(index.search(tenant, "project", window, "spoken", "IMAGE").matches().isEmpty());
+        assertTrue(index.search(tenant, "project", window, "transcriptId", "").matches().isEmpty());
+        assertThrows(IllegalStateException.class, () -> index.search(tenant, "other", window, "spoken", ""));
         var altered = new com.example.platform.artifact.api.event.AssetEnrichedEvent(fact.factId(),
                 new com.example.platform.artifact.api.event.AssetMetadataReference(tenant,id,"b".repeat(64),"project"),
                 fact.assetType(),fact.enrichmentStatus(),fact.capabilities(),fact.updatedAt());

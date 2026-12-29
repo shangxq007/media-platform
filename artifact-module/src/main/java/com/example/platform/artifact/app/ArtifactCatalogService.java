@@ -57,6 +57,10 @@ public class ArtifactCatalogService {
         return artifactRepository.observationSource(tenantId, projectId, id);
     }
 
+    public Map<String, String> confirmObservationPins(String tenant, String project, Map<String, String> requested) {
+        return artifactRepository.confirmObservationPins(tenant, project, requested);
+    }
+
     /** Hold the exact committed source stable until the observation transaction ends. */
     public ArtifactCatalogEntry lockObservationSource(String tenant, String project, String id, String digest) {
         return artifactRepository.lockObservationSource(tenant, project, id, digest)

@@ -36,6 +36,14 @@ public class AssetSemanticMetadataRepository {
         return r == null ? Optional.empty() : Optional.of(map(r));
     }
 
+    public java.util.List<SemanticRow> forAuthorizedWindow(java.util.Set<String> ids) {
+        if (ids.isEmpty()) return java.util.List.of();
+        if (ids.size() > 200) throw new IllegalArgumentException("Observation window exceeded");
+        return dsl.selectFrom(ASSET_SEMANTIC_METADATA)
+                .where(ASSET_SEMANTIC_METADATA.ARTIFACT_ID.in(ids))
+                .fetch(AssetSemanticMetadataRepository::map);
+    }
+
     public Optional<SemanticRow> lock(String id) {
         return dsl.selectFrom(ASSET_SEMANTIC_METADATA)
                 .where(ASSET_SEMANTIC_METADATA.ARTIFACT_ID.eq(id)).forUpdate()

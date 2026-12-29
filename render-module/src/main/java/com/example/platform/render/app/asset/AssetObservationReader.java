@@ -105,20 +105,37 @@ public class AssetObservationReader {
     }
 
     static Optional<AssetSemanticMetadata> observation(ArtifactCatalogEntry source, SemanticRow row) {
-        if (!source.id().equals(row.assetId()) || !source.checksum().equals(row.assetVersion()) || row.semanticJson() == null) return Optional.empty();
+        return observation(source.id(), source.checksum(), row);
+    }
+
+    /** Only invoked with an already authorized exact project source window. */
+    public Map<String, String> searchTerms(String tenant, String project, Map<String, String> requested) {
+        var digests = catalog.confirmObservationPins(tenant, project, requested);
+        var terms = new HashMap<String, String>();
+        for (var row : repository.forAuthorizedWindow(digests.keySet())) {
+            String digest = digests.get(row.assetId());
+            if (digest == null || !digest.matches("[0-9a-f]{64}")) continue;
+            observation(row.assetId(), digest, row).map(AssetObservationReader::searchText)
+                    .filter(text -> !text.isEmpty()).ifPresent(text -> terms.put(row.assetId(), text));
+        }
+        return Map.copyOf(terms);
+    }
+
+    private static Optional<AssetSemanticMetadata> observation(String id, String digest, SemanticRow row) {
+        if (!id.equals(row.assetId()) || !digest.equals(row.assetVersion()) || row.semanticJson() == null) return Optional.empty();
         try {
             var meta = JSON.readerFor(AssetSemanticMetadata.class)
                     .with(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
                     .<AssetSemanticMetadata>readValue(row.semanticJson());
-            return Optional.ofNullable(meta).filter(m -> matches(source, m) && m.status() != null
+            return Optional.ofNullable(meta).filter(m -> matches(id, digest, m) && m.status() != null
                     && m.status().name().equals(row.status()));
         } catch (JsonProcessingException invalid) {
             return Optional.empty();
         }
     }
 
-    private static boolean matches(ArtifactCatalogEntry source, AssetSemanticMetadata m) {
-        return m != null && source.id().equals(m.assetId()) && source.checksum().equals(m.assetVersion())
+    private static boolean matches(String id, String digest, AssetSemanticMetadata m) {
+        return m != null && id.equals(m.assetId()) && digest.equals(m.assetVersion())
                 && validItems(m.transcripts()) && validItems(m.detectedTexts()) && validItems(m.scenes())
                 && validItems(m.objects()) && validItems(m.people()) && validItems(m.brands())
                 && validItems(m.embeddings());

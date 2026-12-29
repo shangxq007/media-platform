@@ -86,6 +86,21 @@ public class ArtifactCatalogRepository {
                 .map(this::toEntry);
     }
 
+    java.util.Map<String, String> confirmObservationPins(String tenant, String project,
+                                                         java.util.Map<String, String> requested) {
+        requireTenantId(tenant);
+        requireProjectId(project);
+        if (requested.isEmpty()) return java.util.Map.of();
+        if (requested.size() > 200) throw new IllegalArgumentException("Source window exceeded");
+        var available = dsl.select(ARTIFACT.ID, ARTIFACT.CONTENT_DIGEST).from(ARTIFACT)
+                .where(ARTIFACT.TENANT_ID.eq(tenant), ARTIFACT.PROJECT_ID.eq(project),
+                        ARTIFACT.ID.in(requested.keySet()), ARTIFACT.STATE.eq(ArtifactState.AVAILABLE.name()),
+                        ARTIFACT.TOMBSTONED_AT.isNull())
+                .fetchMap(ARTIFACT.ID, ARTIFACT.CONTENT_DIGEST);
+        if (!requested.equals(available)) throw new IllegalStateException("Source window changed");
+        return java.util.Map.copyOf(available);
+    }
+
     Optional<ArtifactCatalogEntry> lockObservationSource(String tenant, String project, String id, String digest) {
         if (digest == null || !digest.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("Invalid digest");
         return dsl.selectFrom(ARTIFACT)

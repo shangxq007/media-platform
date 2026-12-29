@@ -46,6 +46,7 @@ public final class RenderTransactions {
     public static void installMetadata(org.springframework.context.annotation.AnnotationConfigApplicationContext context) {
         context.registerBean(com.example.platform.render.infrastructure.asset.AssetSemanticMetadataRepository.class);
         context.registerBean(com.example.platform.render.app.asset.AssetObservationReader.class);
+        context.registerBean(com.example.platform.render.app.sources.ProjectSourceIndex.class);
         context.registerBean(com.example.platform.render.infrastructure.asset.SearchProjectionRepository.class);
         context.registerBean(com.example.platform.render.app.asset.SearchReindexTaskHandler.class);
         context.registerBean(com.example.platform.render.app.asset.SemanticMetadataProviderRegistry.class);
