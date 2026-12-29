@@ -43,6 +43,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import com.example.platform.timeline.canonicalmodel.TimelineClipEffect;
 import com.example.platform.timeline.semantics.temporal.ConstantRateTemporalMapping;
 import com.example.platform.timeline.semantics.temporal.PlaybackDirection;
 
@@ -134,10 +135,27 @@ class CheckpointARound4SourceBindingClosureTest {
         assertPatchedPin(slower, base, "r2", BINDING);
     }
 
+    @Test
+    void isolatedReplacementsRetimeAndEffectsCannotReportNoRenderImpact() {
+        var base = TimelineSnapshotConverter.toSnapshot(candidateWithBinding(BINDING), "r0");
+        var replaced = TimelineSnapshotConverter.toSnapshot(candidateWithBinding(OTHER_BINDING), "r1");
+        var timed = TimelineSnapshotConverter.toSnapshot(
+                candidateWithBinding(OTHER_BINDING, MediaTime.ZERO, 2, 1), "r2");
+        var effects = TimelineSnapshotConverter.toSnapshot(
+                candidateWithBinding(OTHER_BINDING, MediaTime.ZERO, 2, 1,
+                        List.of(new TimelineClipEffect("fx1", "blur", Map.of("radius", 3)))), "r3");
+        assertPatchedPin(base, replaced, "r0", OTHER_BINDING);
+        assertPatchedPin(replaced, timed, "r1", OTHER_BINDING);
+        assertPatchedPin(timed, effects, "r2", OTHER_BINDING);
+    }
+
     private void assertPatchedPin(CanonicalTimelineSnapshot base, CanonicalTimelineSnapshot after,
                                   String revision, MediaStreamSourceBinding expected) {
-        var ops = new com.example.platform.timeline.diff.calculation.CanonicalTimelineDiffCalculator()
-                .calculate(base, after).diff().operations();
+        var diff = new com.example.platform.timeline.diff.calculation.CanonicalTimelineDiffCalculator()
+                .calculate(base, after).diff();
+        assertEquals(com.example.platform.timeline.diff.TimelineRenderImpactLevel.PARTIAL_RERENDER,
+                diff.renderImpact().level());
+        var ops = diff.operations();
         var result = new TimelinePatchApplier().apply(
                 base, new TimelinePatch(new TimelinePatchId("range"), revision, ops, null, Map.of()));
         assertEquals(TimelinePatchApplicationStatus.APPLIED, result.status());
@@ -146,6 +164,8 @@ class CheckpointARound4SourceBindingClosureTest {
         assertEquals(target.duration(), actual.duration());
         assertEquals(target.temporalMapping(), actual.temporalMapping());
         assertEquals(expected, actual.sourceBinding());
+        assertEquals(target.effects().stream().map(TimelineClipEffect::semanticFingerprint).toList(),
+                actual.effects().stream().map(TimelineClipEffect::semanticFingerprint).toList());
         var clip = TimelineSnapshotConverter.toDocument(result.patchedSnapshot()).getTracks()
                 .getFirst().clips().getFirst();
         assertEquals(expected.sourceRange().start(), clip.getTrimStart());
@@ -286,10 +306,15 @@ class CheckpointARound4SourceBindingClosureTest {
 
     private TimelineCandidate candidateWithBinding(TimelineSourceBinding binding, MediaTime start,
                                                     int seconds, int rate) {
+        return candidateWithBinding(binding, start, seconds, rate, List.of());
+    }
+
+    private TimelineCandidate candidateWithBinding(TimelineSourceBinding binding, MediaTime start,
+                                                    int seconds, int rate, List<TimelineClipEffect> effects) {
         TimelineCandidate.Clip clip = new TimelineCandidate.Clip(
                 "c1", new com.example.platform.timeline.canonicalmodel.TimelineSourceRef("ast-1"),
                 MediaTime.ZERO, start, MediaTime.ofTicks(seconds, 1),
-                FrameRate.of(30, 1), List.of(), List.of(),
+                FrameRate.of(30, 1), effects, List.of(),
                 rate == 0 ? null : ConstantRateTemporalMapping.of(rate, 1, PlaybackDirection.FORWARD), binding);
         return new TimelineCandidate("tl-1", PROJECT,
                 com.example.platform.timeline.canonicalmodel.TimelineCanonicalProfile.CANONICAL_TIMELINE_FOUNDATION_V1,

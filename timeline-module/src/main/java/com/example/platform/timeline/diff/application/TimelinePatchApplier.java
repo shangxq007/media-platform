@@ -555,7 +555,7 @@ public class TimelinePatchApplier {
                 clips.set(i, new CanonicalTimelineClipSnapshot(c.clipId(), c.assetBindingId(),
                         c.start(), c.duration(), c.sourceStart(), c.sourceDuration(), c.rate(),
                         parseEffects(meta.get("effects")), c.safeMetadata(),
-                        c.sourceKind(), c.mediaStreamId(), c.artifactId(), c.contentDigest(), c.temporalMapping()));
+                        c.sourceBinding(), c.temporalMapping()));
                 return ok(withUpdatedTrack(s, trackId, newTrackWithClips(track, clips)));
             }
         }

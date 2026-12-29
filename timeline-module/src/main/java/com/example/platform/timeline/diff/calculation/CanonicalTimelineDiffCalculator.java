@@ -782,6 +782,9 @@ public class CanonicalTimelineDiffCalculator {
                 || op.type() == TimelineChangeType.CLIP_REMOVED
                 || op.type() == TimelineChangeType.CLIP_MOVED
                 || op.type() == TimelineChangeType.CLIP_TRIMMED
+                || op.type() == TimelineChangeType.ASSET_BINDING_CHANGED
+                || op.type() == TimelineChangeType.CLIP_SPEED_CHANGED
+                || op.type() == TimelineChangeType.EFFECT_CHANGED
                 || op.type() == TimelineChangeType.CLIP_TRANSFORM_CHANGED
                 || op.type() == TimelineChangeType.WATERMARK_CHANGED
                 || op.type() == TimelineChangeType.TEMPLATE_PARAMETER_CHANGED
