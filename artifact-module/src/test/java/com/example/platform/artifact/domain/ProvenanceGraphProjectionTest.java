@@ -53,6 +53,9 @@ class ProvenanceGraphProjectionTest {
         ProvenanceGraphProjection proj2 = ProvenanceGraphProjection.fromEdges("tenant-1", artifacts2, edges2);
 
         assertThat(proj1.graphDigest()).isNotEqualTo(proj2.graphDigest());
+        var sameNodes = ProvenanceGraphProjection.fromEdges("tenant-1", artifacts2, edges1);
+        assertThat(sameNodes.graphDigest()).isNotEqualTo(proj2.graphDigest());
+        assertThat(sameNodes.graphDigest()).isNotEqualTo(proj1.graphDigest());
     }
 
     @Test

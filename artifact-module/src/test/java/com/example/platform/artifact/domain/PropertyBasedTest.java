@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 
@@ -93,13 +92,15 @@ class PropertyBasedTest {
                 createEdge("A", "D")
         );
 
-        List<ProvenanceEdge> edges2 = new ArrayList<>(edges1);
-        Collections.shuffle(edges2);
-
-        ProvenanceGraphProjection proj1 = ProvenanceGraphProjection.fromEdges("tenant-1", artifacts, edges1);
-        ProvenanceGraphProjection proj2 = ProvenanceGraphProjection.fromEdges("tenant-1", artifacts, edges2);
-
-        assertThat(proj1.graphDigest()).isEqualTo(proj2.graphDigest());
+        var expected = ProvenanceGraphProjection.fromEdges("tenant-1", artifacts, edges1).graphDigest();
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 3; j++) {
+                if (i == j) continue;
+                var order = List.of(edges1.get(i), edges1.get(j), edges1.get(3 - i - j));
+                assertThat(ProvenanceGraphProjection.fromEdges("tenant-1", artifacts, order).graphDigest())
+                        .isEqualTo(expected);
+            }
+        }
     }
 
     @Test

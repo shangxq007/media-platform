@@ -153,6 +153,75 @@ class ArtifactCommitServiceTest {
         }
     }
 
+    private ArtifactCommitRequest request(String id, String tenant, String token, String... parents) {
+        var declarations = java.util.Arrays.stream(parents)
+                .map(p -> new ArtifactCommitRequest.ProvenanceEdgeDeclaration(new ArtifactId(p),
+                        ProvenanceRelationType.GENERATED_FROM, "op-1", 1, "attempt-1", "req", "result"))
+                .toList();
+        return new ArtifactCommitRequest(new ArtifactId(id), tenant, DIGEST, 1000L,
+                ArtifactMediaType.VIDEO, parents.length == 0 ? ArtifactKind.SOURCE_MEDIA : ArtifactKind.DERIVED_MEDIA,
+                1, STORAGE_OBJECT_ID, STORAGE_REPLICA_ID, PROVIDER_ID,
+                ReplicaRole.PRIMARY, "us-east-1", token, declarations, NOW, NOW, null, null);
+    }
+
+    @Test
+    void failedSecondDeclarationLeavesNoReceiptEndpointOrEdgeAndCanBeRetried() {
+        commitService.commit(request("parent", "tenant", "p"));
+        var child = request("child", "tenant", "c", "parent", "late");
+        var grandchild = request("grandchild", "tenant", "g", "child");
+        for (var rejected : List.of(child, grandchild)) {
+            assertThatThrownBy(() -> commitService.commit(rejected))
+                    .isInstanceOfSatisfying(ArtifactErrorCode.ProvenanceException.class, error ->
+                            assertThat(error.code()).isEqualTo(ArtifactErrorCode.Code.ARTIFACT_PROVENANCE_ENDPOINT_NOT_FOUND));
+            assertThat(commitService.findByIdempotencyKey("tenant", rejected.idempotencyKey())).isEmpty();
+        }
+        commitService.commit(request("late", "tenant", "l"));
+        var result = commitService.commit(child);
+        assertThat(result.provenanceEdges()).extracting(ProvenanceEdge::edgeId).containsExactly(
+                ProvenanceValidator.canonicalEdgeId(child.artifactId(), new ArtifactId("parent")),
+                ProvenanceValidator.canonicalEdgeId(child.artifactId(), new ArtifactId("late")));
+        assertThat(commitService.commit(child)).isEqualTo(result);
+        assertThat(commitService.commit(grandchild).provenanceEdges()).hasSize(1);
+    }
+
+    @Test
+    void tenantAndTokenAreSeparateValuesAndForeignParentIsIndistinguishableFromMissing() {
+        var first = commitService.commit(request("private", "a:b", "c"));
+        assertThat(commitService.findByIdempotencyKey("a", "b:c")).isEmpty();
+        var second = commitService.commit(request("other", "a", "b:c"));
+        assertThat(commitService.findByIdempotencyKey("a:b", "c")).contains(first);
+        assertThat(commitService.findByIdempotencyKey("a", "b:c")).contains(second);
+        assertThatThrownBy(() -> commitService.commit(request("child", "a", "child", "private")))
+                .isInstanceOfSatisfying(ArtifactErrorCode.ProvenanceException.class, error ->
+                        assertThat(error.code()).isEqualTo(ArtifactErrorCode.Code.ARTIFACT_PROVENANCE_ENDPOINT_NOT_FOUND));
+    }
+
+    @Test
+    void duplicateParentDoesNotConsumeTheKeyOrIdentity() {
+        commitService.commit(request("parent", "tenant", "parent"));
+        assertThatThrownBy(() -> commitService.commit(request("child", "tenant", "k", "parent", "parent")))
+                .isInstanceOfSatisfying(ArtifactErrorCode.ProvenanceException.class, error ->
+                        assertThat(error.code()).isEqualTo(ArtifactErrorCode.Code.ARTIFACT_PROVENANCE_DUPLICATE));
+        assertThat(commitService.commit(request("child", "tenant", "k", "parent")).provenanceEdges()).hasSize(1);
+    }
+
+    @Test
+    void concurrentRetriesReturnOneCompleteReceipt() throws Exception {
+        var intent = request("new", "tenant", "k");
+        var barrier = new java.util.concurrent.CyclicBarrier(2);
+        java.util.concurrent.Callable<ArtifactCommitResult> submit = () -> {
+            barrier.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            return commitService.commit(intent);
+        };
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(submit);
+            var second = pool.submit(submit);
+            var result = first.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(second.get(10, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(result);
+            assertThat(commitService.findByIdempotencyKey("tenant", "k")).contains(result);
+        }
+    }
+
     @Nested
     @DisplayName("Validation errors")
     class ValidationErrors {

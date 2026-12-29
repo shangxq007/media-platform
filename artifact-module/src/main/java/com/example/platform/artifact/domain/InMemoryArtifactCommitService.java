@@ -1,12 +1,11 @@
 package com.example.platform.artifact.domain;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * In-memory implementation of {@link ArtifactCommitService} for testing and development.
@@ -16,36 +15,39 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class InMemoryArtifactCommitService implements ArtifactCommitService {
 
-    private final Map<String, Artifact> artifacts = new ConcurrentHashMap<>();
-    private final Map<String, ArtifactReplicaBinding> replicaBindings = new ConcurrentHashMap<>();
-    private final Map<String, ProvenanceEdge> edges = new ConcurrentHashMap<>();
-    private final Map<String, ArtifactCommitRequest> acceptedRequests = new ConcurrentHashMap<>();
-    private final Map<String, ArtifactCommitResult> idempotencyIndex = new ConcurrentHashMap<>();
-    private final Map<String, String> artifactTenants = new ConcurrentHashMap<>();
+    private record Key(String tenant, String token) {}
+    private record Receipt(ArtifactCommitRequest intent, ArtifactCommitResult result) {}
+
+    private final Map<String, String> owners = new HashMap<>();
+    private final Map<Key, Receipt> receipts = new HashMap<>();
 
     @Override
     public synchronized ArtifactCommitResult commit(ArtifactCommitRequest request) {
         Objects.requireNonNull(request, "request");
+        var declarations = ProvenanceValidator.validateDeclarations(request.artifactId(), request.provenanceDeclarations());
+        if (!declarations.valid()) {
+            var invalid = declarations.declarationErrorContext().declaration();
+            throw invalidEdge(request, invalid, declarations);
+        }
 
-        // Idempotency check: same tenant + idempotencyKey
-        String idemKey = request.tenantId() + ":" + request.idempotencyKey();
-        ArtifactCommitResult previous = idempotencyIndex.get(idemKey);
+        var key = new Key(request.tenantId(), request.idempotencyKey());
+        var previous = receipts.get(key);
         if (previous != null) {
-            if (!ArtifactCommitIdentity.sameIntent(acceptedRequests.get(idemKey),request)) {
+            if (!ArtifactCommitIdentity.sameIntent(previous.intent(), request)) {
                 throw new ArtifactErrorCode.ArtifactDomainException(
                         ArtifactErrorCode.Error.builder(ArtifactErrorCode.Code.ARTIFACT_IDEMPOTENCY_CONFLICT)
                                 .tenantId(request.tenantId())
                                 .artifactId(request.artifactId().value())
-                                .expected(previous.artifact().contentDigest().canonicalValue())
+                                .expected(previous.result().artifact().contentDigest().canonicalValue())
                                 .actual(request.contentDigest().canonicalValue())
                                 .build()
                 );
             }
-            return previous;
+            return previous.result();
         }
 
         // Check for artifact already exists
-        if (artifacts.containsKey(request.artifactId().value())) {
+        if (owners.containsKey(request.artifactId().value())) {
             throw new ArtifactErrorCode.ArtifactDomainException(
                     ArtifactErrorCode.Error.builder(ArtifactErrorCode.Code.ARTIFACT_ALREADY_EXISTS)
                             .tenantId(request.tenantId())
@@ -92,52 +94,16 @@ public class InMemoryArtifactCommitService implements ArtifactCommitService {
         }
         artifact = artifact.withState(ArtifactState.AVAILABLE);
 
-        // Store artifact in tenants map BEFORE validating provenance edges
-        // (so the child endpoint can be found during validation)
-        artifactTenants.put(artifact.artifactId().value(), artifact.tenantId());
-
-        // Validate provenance edges (tenant isolation, self-reference, etc.)
+        // As in the JDBC commit, all edges point from a new child to already committed parents.
+        // Validate the entire request locally before making the child itself eligible as a parent.
+        var endpoints = new HashMap<String, String>();
+        endpoints.put(artifact.artifactId().value(), artifact.tenantId());
         List<ProvenanceEdge> edgeResults = new ArrayList<>();
-        int edgeCounter = 0;
-        for (ArtifactCommitRequest.ProvenanceEdgeDeclaration decl : request.provenanceDeclarations()) {
-            // Self-reference check
-            if (decl.parentArtifactId().value().equals(request.artifactId().value())) {
-                throw new ArtifactErrorCode.ProvenanceException(
-                        ArtifactErrorCode.Error.builder(ArtifactErrorCode.Code.ARTIFACT_PROVENANCE_SELF_REFERENCE)
-                                .tenantId(request.tenantId())
-                                .artifactId(request.artifactId().value())
-                                .parentArtifactId(decl.parentArtifactId().value())
-                                .childArtifactId(request.artifactId().value())
-                                .build(),
-                        List.of("parent == child == " + decl.parentArtifactId().value())
-                );
-            }
-
-            // Verify parent exists and belongs to same tenant
-            String parentTenant = artifactTenants.get(decl.parentArtifactId().value());
-            if (parentTenant == null) {
-                throw new ArtifactErrorCode.ProvenanceException(
-                        ArtifactErrorCode.Error.builder(ArtifactErrorCode.Code.ARTIFACT_PROVENANCE_ENDPOINT_NOT_FOUND)
-                                .tenantId(request.tenantId())
-                                .artifactId(request.artifactId().value())
-                                .parentArtifactId(decl.parentArtifactId().value())
-                                .build(),
-                        List.of("Parent artifact not found: " + decl.parentArtifactId().value())
-                );
-            }
-            if (!parentTenant.equals(request.tenantId())) {
-                throw new ArtifactErrorCode.ProvenanceException(
-                        ArtifactErrorCode.Error.builder(ArtifactErrorCode.Code.ARTIFACT_PROVENANCE_CROSS_TENANT)
-                                .tenantId(request.tenantId())
-                                .artifactId(request.artifactId().value())
-                                .parentArtifactId(decl.parentArtifactId().value())
-                                .build(),
-                        List.of("Cross-tenant: parent belongs to " + parentTenant)
-                );
-            }
-
+        for (var decl : request.provenanceDeclarations()) {
+            String parent = decl.parentArtifactId().value();
+            if (request.tenantId().equals(owners.get(parent))) endpoints.put(parent, request.tenantId());
             ProvenanceEdge edge = new ProvenanceEdge(
-                    "edge-" + request.artifactId().value() + "-" + edgeCounter++,
+                    ProvenanceValidator.canonicalEdgeId(request.artifactId(), decl.parentArtifactId()),
                     request.tenantId(),
                     decl.parentArtifactId(),
                     request.artifactId(),
@@ -150,38 +116,32 @@ public class InMemoryArtifactCommitService implements ArtifactCommitService {
                     request.createdAt()
             );
 
-            // Validate edge against existing graph
-            ProvenanceValidator.ValidationResult validation = ProvenanceValidator.validateEdge(
-                    edge, edges.values(), artifactTenants);
-            if (!validation.valid()) {
-                throw new ArtifactErrorCode.ProvenanceException(
-                        ArtifactErrorCode.Error.builder(ArtifactErrorCode.Code.ARTIFACT_PROVENANCE_CYCLE)
-                                .tenantId(request.tenantId())
-                                .artifactId(request.artifactId().value())
-                                .build(),
-                        validation.violations()
-                );
-            }
-
-            edges.put(edge.edgeId(), edge);
+            var validation = ProvenanceValidator.validateEdge(edge, edgeResults, endpoints);
+            if (!validation.valid()) throw invalidEdge(request, decl, validation);
             edgeResults.add(edge);
         }
 
-        // Store all (atomic)
-        artifacts.put(artifact.artifactId().value(), artifact);
-        replicaBindings.put(binding.bindingId(), binding);
-
-        ArtifactCommitResult result = new ArtifactCommitResult(
-                artifact, binding, edgeResults, request.idempotencyKey()
-        );
-        acceptedRequests.put(idemKey,request);
-        idempotencyIndex.put(idemKey, result);
+        var result = new ArtifactCommitResult(artifact, binding, edgeResults, request.idempotencyKey());
+        owners.put(artifact.artifactId().value(), artifact.tenantId());
+        receipts.put(key, new Receipt(request, result));
         return result;
     }
 
+    private static ArtifactErrorCode.ProvenanceException invalidEdge(ArtifactCommitRequest request,
+            ArtifactCommitRequest.ProvenanceEdgeDeclaration decl, ProvenanceValidator.ValidationResult validation) {
+        var error = ArtifactErrorCode.Error.builder(validation.errorCode())
+                .tenantId(request.tenantId())
+                .artifactId(request.artifactId().value())
+                .childArtifactId(request.artifactId().value())
+                .parentArtifactId(decl.parentArtifactId().value())
+                .operationId(decl.operationId())
+                .attemptId(decl.attemptId())
+                .build();
+        return new ArtifactErrorCode.ProvenanceException(error, validation.violations());
+    }
+
     @Override
-    public Optional<ArtifactCommitResult> findByIdempotencyKey(String tenantId, String idempotencyKey) {
-        String idemKey = tenantId + ":" + idempotencyKey;
-        return Optional.ofNullable(idempotencyIndex.get(idemKey));
+    public synchronized Optional<ArtifactCommitResult> findByIdempotencyKey(String tenantId, String idempotencyKey) {
+        return Optional.ofNullable(receipts.get(new Key(tenantId, idempotencyKey))).map(Receipt::result);
     }
 }
