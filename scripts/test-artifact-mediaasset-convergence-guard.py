@@ -250,6 +250,12 @@ with tempfile.TemporaryDirectory() as tmp:
         ("META-INF/services/test", "old.TimelineAssetGcScheduler"),
         ("build.gradle.kts", 'implementation(project(":scheduler-module"))'),
         ("App.java", '@PostMapping("/internal/scheduler/run/{key}") String run(){return "TRIGGERED";}'),
+        ("profiles/app.yaml", "app:\n  cloud-resource:\n    enabled: false"),
+        ("profiles/application.yml", "---\napp:\n  'cloudResource': {enabled: true}"),
+        ("profiles/application.yml", "app: {cloud-resource: {enabled: true}}"),
+        ("media-module/build.gradle.kts", 'api(project(":storage-module"))'),
+        ("media-module/build.gradle.kts", 'implementation(project(":identity-" + "access-module"))'),
+        ("media-module/build.gradle.kts", 'compileOnly(projects.storageModule)'),
         ("application.yml", "app.cloud-resource.enabled: true"),
         ("settings.gradle.kts", 'include("composite-resource-module")'),
         ("NewPin.java", 'import com.example.platform.compositeresource.domain.CompositeResourceVersion;'),
@@ -263,11 +269,35 @@ with tempfile.TemporaryDirectory() as tmp:
             raise SystemExit(f"missed retired surface in {name}")
     for name, content in [
         ("audit/app/AuditCategory.java", "enum AuditCategory {\n GRAPHQL_OPERATION,\n OTHER }"),
+        ("application.yml", "app:\n  storage: true\nother:\n  cloud-resource: false"),
+        ("media-module/build.gradle.kts", 'api(project(":shared-kernel")) // project(":storage-module")'),
         ("GraphAlgorithms.java", "class GraphAlgorithms { /* former /graphql route */ }"),
         ("Delivery.java", "class Delivery { void fetch(){delivery.read(artifactId);} }"),
     ]:
         if module.retired_surface(Path(tmp) / name, content):
             raise SystemExit(f"legitimate owner rejected in {name}")
+with tempfile.TemporaryDirectory() as tmp:
+    tree = Path(tmp)
+    index = Path("shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt")
+    target = tree / index
+    target.parent.mkdir(parents=True)
+    registered = (ROOT / index).read_text().splitlines()
+    moved = ["com.example.platform." + n for n in ("datasource.DataSourceConfigurationTest",
+             "datasource.DslContextRegistryTest", "component.ComponentBatchAssemblyTest", "health.HealthControllerTest")]
+    for suite in moved:
+        source = Path("platform-app/src/test/java", suite.replace(".", "/") + ".java")
+        (tree / source).parent.mkdir(parents=True, exist_ok=True)
+        (tree / source).write_bytes((ROOT / source).read_bytes())
+    target.write_text("\n".join(registered))
+    if module.assembly_selection_failures(tree):
+        raise SystemExit("application suite registration is incomplete")
+    for suite in moved:
+        rows = [row for row in registered if row != "local " + suite]
+        for changes in ([], ["local " + suite] * 2, ["other " + suite]):
+            target.write_text("\n".join(rows + changes))
+            if module.assembly_selection_failures(tree) != ["missing or ambiguous application regression: " + suite]:
+                raise SystemExit("incorrect execution selection accepted: " + suite)
+print("Retirement fixtures: profiles, media dependencies, local application suites and default context passed")
 result = subprocess.run(["python3", str(guard)], cwd=ROOT, text=True, capture_output=True)
 if result.returncode != 0:
     raise SystemExit(result.stdout + result.stderr)

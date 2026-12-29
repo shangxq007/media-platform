@@ -6,19 +6,14 @@ import static org.junit.jupiter.api.Assertions.fail;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.support.StaticApplicationContext;
+import com.example.platform.workflow.WorkflowReadiness;
+import io.temporal.worker.WorkerFactory;
+import java.util.Optional;
+import java.util.concurrent.TimeUnit;
+import static org.mockito.Mockito.*;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 
-/**
- * Frozen contract RED-9 (W1-GAP-002 — worker lifecycle / readiness).
- *
- * <p>SPRING_CONTEXT test. In the pre-implementation state the readiness
- * controller reports temporal-ready unconditionally (no WorkerFactory health
- * gate), so the readiness-degraded assertion FAILS — the failure IS the RED
- * demonstration. After the frozen hardening the readiness section reflects
- * worker health when app.temporal.enabled=true and fail-on-missing-worker is
- * honored.</p>
- */
+/** Worker startup, health and shutdown are separate observable obligations. */
 class TemporalWorkerLifecycleContextTest {
 
     /**
@@ -46,27 +41,24 @@ class TemporalWorkerLifecycleContextTest {
         }
     }
 
-    /**
-     * RED-9 (b): readiness must reflect worker health when enabled. Deterministic
-     * source-level assertion on the readiness controller (frozen contract:
-     * "readiness temporal section reports worker health (degraded) when
-     * app.temporal.enabled=true"). Current source has no worker-health gate ->
-     * assertion fails (RED).
-     */
     @Test
-    void readiness_reflectsWorkerHealth_whenTemporalEnabled() throws Exception {
-        Path controller = Path.of("../platform-app/src/main/java/com/example/platform/"
-                + "web/admin/PlatformDeploymentReadinessController.java");
-        if (!Files.exists(controller)) {
-            fail("readiness controller not found: " + controller.toAbsolutePath());
-        }
-        String src = Files.readString(controller);
-        // Frozen contract: when enabled, readiness must consult worker health
-        // (WorkerFactory started state) and expose failOnMissingWorker.
-        assertTrue(src.contains("WorkerFactory"),
-                "readiness must consult WorkerFactory health when temporal enabled");
-        assertTrue(src.contains("failOnMissingWorker"),
-                "readiness must expose failOnMissingWorker state");
+    void readiness_reflectsWorkerHealth_whenTemporalEnabled() {
+        var props = new AppTemporalProperties();
+        props.setEnabled(true);
+        props.setFailOnMissingWorker(true);
+        var missing = new WorkflowReadiness(Optional.of(props), Optional.empty()).current();
+        org.junit.jupiter.api.Assertions.assertFalse(missing.workerFactoryPresent());
+        org.junit.jupiter.api.Assertions.assertFalse(missing.workerHealthy());
+        assertTrue(missing.failOnMissingWorker());
+
+        var factory = mock(WorkerFactory.class);
+        var owner = new WorkflowReadiness(Optional.of(props), Optional.of(factory));
+        assertTrue(owner.current().workerFactoryPresent());
+        org.junit.jupiter.api.Assertions.assertFalse(owner.current().workerHealthy());
+        when(factory.isStarted()).thenReturn(true);
+        assertTrue(owner.current().workerHealthy());
+        when(factory.isShutdown()).thenReturn(true);
+        org.junit.jupiter.api.Assertions.assertFalse(owner.current().workerHealthy());
     }
 
     /**
@@ -83,13 +75,25 @@ class TemporalWorkerLifecycleContextTest {
         assertTrue(src.contains("ContextClosedEvent"), "must run on context close");
     }
 
-    /**
-     * Context close wiring sanity (no-op smoke to keep the class a true
-     * SPRING_CONTEXT-style test).
-     */
     @Test
     void contextClosedEvent_hasHandler() {
-        StaticApplicationContext ctx = new StaticApplicationContext();
-        assertTrue(ctx.isActive() || !ctx.isActive()); // context constructible
+        var factory = mock(WorkerFactory.class);
+        when(factory.isTerminated()).thenReturn(true);
+        var properties = new AppTemporalProperties();
+        properties.setShutdownAwaitSeconds(8);
+        try (var context = new AnnotationConfigApplicationContext()) {
+            org.springframework.test.context.support.TestPropertySourceUtils
+                    .addInlinedPropertiesToEnvironment(context, "app.temporal.worker-required=true");
+            context.registerBean(WorkerFactory.class, () -> factory);
+            context.registerBean(AppTemporalProperties.class, () -> properties);
+            context.register(TemporalWorkerGracefulShutdown.class);
+            context.refresh();
+            verify(factory, never()).shutdown();
+        }
+        var order = inOrder(factory);
+        order.verify(factory).shutdown();
+        order.verify(factory).awaitTermination(8, TimeUnit.SECONDS);
+        order.verify(factory).isTerminated();
+        verify(factory, never()).shutdownNow();
     }
 }

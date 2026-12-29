@@ -78,7 +78,8 @@ class ExportPanelScopeHttpTest extends AuthenticatedOwnerReadsHttpTest {
  }
  @Test void failedPinRollsBackRevisionThenFreshConnectionSeesSuccessfulRetry() throws Exception {
   var a=actor();
-  var project=project(a,workspace(a));
+  String ws=workspace(a);
+  var project=project(a,ws);
   grant(a,project,"WRITE");
   var owner=context.getBean(TimelineRevisionCommands.class);
   var pins=context.getBean(ArtifactPinService.class);
@@ -114,7 +115,26 @@ class ExportPanelScopeHttpTest extends AuthenticatedOwnerReadsHttpTest {
      }
     }
    }
-   var saved=owner.saveRevision(mutation,null,document);
+   // Use an isolated persisted source fixture. A successful retry must commit both owners.
+   String source="retry-"+UUID.randomUUID();
+   var digest=ContentDigest.sha256("b".repeat(64));
+   db.update("insert into artifacts.artifact(id,tenant_id,project_id,workspace_id,content_digest,byte_length,"
+           +"media_type,artifact_kind,state,created_at) values (?,?,?,?,?,1,'VIDEO','SOURCE_MEDIA','AVAILABLE',now())",
+           source,a.tenant(),project,ws,digest.canonicalValue());
+   var saved=transaction.execute(tx->{
+    var revision=owner.saveRevision(mutation,null,document);
+    pins.registerRevisionPinsTx(dsl,project,revision.revisionId(),a.tenant(),List.of(
+            new ArtifactPinService.ArtifactPin(new ArtifactId(source),digest)));
+    return revision;
+   });
+   try(var connection=PROVIDER.openConnection();var q=connection.prepareStatement(
+           "select artifact_id,content_digest from artifacts.artifact_pin where tenant_id=? and project_id=? and revision_id=?")){
+    q.setString(1,a.tenant());q.setString(2,project);q.setString(3,saved.revisionId());
+    try(var rows=q.executeQuery()){
+     assertTrue(rows.next());assertEquals(source,rows.getString(1));assertEquals(digest.canonicalValue(),rows.getString(2));
+     assertFalse(rows.next());
+    }
+   }
    try(var connection=PROVIDER.openConnection();var q=connection.prepareStatement(
        "select count(*) from timeline.timeline_revision_ref where tenant_id=? and project_id=? and head_revision_id=?")){
     q.setString(1,a.tenant());q.setString(2,project);q.setString(3,saved.revisionId());
@@ -177,5 +197,28 @@ class ExportPanelScopeHttpTest extends AuthenticatedOwnerReadsHttpTest {
   } finally { db.execute("alter table render.ep22_correction_hidden_render_job rename to render_job"); }
   assertEquals(200,renders(a,p,ws).statusCode());
   assertEquals(expected,durableState());
+ }
+
+ @Test void nestedOwnerFailureRollsBackToSavepointAndOuterCommitIsVisible() throws Exception {
+  var dsl=context.getBean(org.jooq.DSLContext.class);
+  var transaction=new org.springframework.transaction.support.TransactionTemplate(
+          context.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+  String id="savepoint-"+UUID.randomUUID();
+  transaction.executeWithoutResult(tx->{
+   dsl.execute("insert into identity.tenant(id,name,status,created_at) values (?,?,'ACTIVE',now())",id,"before");
+   var failure=assertThrows(IllegalStateException.class,()->dsl.transaction(inner->{
+    assertEquals(1,org.jooq.impl.DSL.using(inner).execute("update identity.tenant set name=? where id=?","inner",id));
+    throw new IllegalStateException("inner interrupted");
+   }));
+   assertEquals("inner interrupted",failure.getMessage());
+   assertEquals("before",dsl.fetchValue("select name from identity.tenant where id=?",id));
+   assertEquals(1,dsl.execute("update identity.tenant set name=? where id=?","after",id));
+  });
+  try(var connection=PROVIDER.openConnection();var q=connection.prepareStatement("select name from identity.tenant where id=?")){
+   q.setString(1,id);
+   try(var rows=q.executeQuery()){
+    assertTrue(rows.next());assertEquals("after",rows.getString(1));assertFalse(rows.next());
+   }
+  }
  }
 }

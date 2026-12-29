@@ -267,6 +267,46 @@ def context_failures(factories: list[str]) -> list[str]:
     return [] if factories == [expected] else [f"ambiguous default jOOQ assembly: {sorted(factories)}"]
 
 
+
+def assembly_selection_failures(root: Path) -> list[str]:
+    """The isolated executor consumes the exact local suite names, once each."""
+    targets = root / "shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt"
+    if not targets.is_file():
+        return ["missing PostgreSQL suite selection"]
+    entries = [line.split() for line in targets.read_text().splitlines()]
+    failures = []
+    for suite in ("datasource.DataSourceConfigurationTest", "datasource.DslContextRegistryTest",
+                  "component.ComponentBatchAssemblyTest", "health.HealthControllerTest"):
+        name = "com.example.platform." + suite
+        selected = [row for row in entries if len(row) >= 2 and row[1] == name]
+        test = root / "platform-app/src/test/java" / (name.replace(".", "/") + ".java")
+        if selected != [["local", name]] or not test.is_file():
+            failures.append(f"missing or ambiguous application regression: {name}")
+    return failures
+
+
+def cloud_catalog_property(text: str) -> bool:
+    # Spring accepts both nested and flattened keys and relaxed spelling.
+    # Restrict nested keys to the application namespace, including profile documents.
+    app_indent = None
+    for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip())
+        if app_indent is not None and indent <= app_indent:
+            app_indent = None
+        key = line.strip().split(":", 1)[0].split("=", 1)[0].strip(" '\"")
+        key = re.sub("[-_]", "", key.lower())
+        if key == "app":
+            app_indent = indent
+            if re.search(r"""[{,]\s*['"]?cloud[-_]?resource['"]?\s*:""", line, re.I):
+                return True
+        if key.split(".")[:2] == ["app", "cloudresource"] or (
+                app_indent is not None and key.split(".")[0] == "cloudresource"):
+            return True
+    return False
+
+
 def retired_surface(path: Path, text: str) -> list[str]:
     if path.suffix in {".graphql", ".graphqls", ".gql"}:
         return [f"retired platform query schema: {path}"]
@@ -279,6 +319,11 @@ def retired_surface(path: Path, text: str) -> list[str]:
     if path.suffix in {".gradle", ".kts"} and re.search(
             r"""['"]:?(?:scheduler|config|datasource)-module['"]""", text):
         return [f"retired standalone project: {path}"]
+    if path.suffix in {".yml", ".yaml", ".properties"} and cloud_catalog_property(text):
+        return [f"retired cloud catalog property: {path}"]
+    if path.parent.name == "media-module" and path.name in {"build.gradle", "build.gradle.kts"}:
+        if re.search(r"""["']:?(?:identity-access|storage)-module["']|\bprojects\.(?:identityAccess|storage)Module\b""", text):
+            return [f"retired media dependency: {path}"]
     match = RETIRED_SURFACE.search(text)
     return [f"retired platform surface: {path}:{match.group()}"] if match else []
 
@@ -294,6 +339,7 @@ def find_failures(root: Path) -> list[str]:
         failures.extend(retired_surface(path, text))
         factories.extend(default_context_factories(path.relative_to(root), text))
     failures.extend(context_failures(factories))
+    failures.extend(assembly_selection_failures(root))
     for path in [*root.glob("settings.gradle*"), *root.glob("gradle/*.toml"),
                  *root.glob("frontend/package*.json"), *root.glob("frontend/vite.config.*"),
                  *root.glob("frontend/.env.example")]:

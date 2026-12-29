@@ -136,4 +136,19 @@ class DataSourceConfigurationTest extends PostgresTestContainerSupport {
         DataSource ds = registry.get("primary").orElseThrow();
         assertThat(ds).isNotNull();
     }
+
+    @Test
+    void namedContextsActuallyReachDistinctConfiguredSessions() {
+        String prefix = postgresUrl + (postgresUrl.contains("?") ? "&" : "?") + "ApplicationName=";
+        var properties = buildProperties("left", prefix + "registry_left", "postgres", false);
+        properties.getSources().putAll(buildProperties("right", prefix + "registry_right", "postgres", false).getSources());
+        var config = new DataSourceConfiguration();
+        var registry = config.dslContextRegistry(config.namedDataSourceRegistry(properties), properties);
+        assertThat(registry.all()).containsOnlyKeys("left", "right");
+        for (var name : java.util.List.of("left", "right")) {
+            var selected = registry.get(name).orElseThrow();
+            assertThat(selected.fetchValue("select current_setting('application_name')")).isEqualTo("registry_" + name);
+        }
+        assertThat(registry.get("missing")).isEmpty();
+    }
 }
