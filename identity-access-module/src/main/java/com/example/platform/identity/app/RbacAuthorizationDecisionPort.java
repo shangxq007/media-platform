@@ -116,7 +116,7 @@ public class RbacAuthorizationDecisionPort implements AuthorizationDecisionPort 
             return AuthorizationDecision.allow("RBAC");
         }
         return AuthorizationDecision.deny("RBAC_DENY", "RBAC",
-                "actor lacks permission: " + permissionKey);
+                "actor lacks permission: " + key);
     }
 
     private boolean tenantsMatch(AuthorizationRequest request) {
