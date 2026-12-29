@@ -90,7 +90,13 @@ public class PluginMatcher {
      * @return ordered candidate list (may be empty = MTC-NO_MATCH)
      */
     public List<PluginSelectionResult> match(OperationRequest request) {
-        List<PluginSelectionResult> results = new ArrayList<>();
+        return ranked(request).stream().map(Ranked::selection).toList();
+    }
+
+    private record Ranked(PluginSelectionResult selection, int priority) {}
+
+    private List<Ranked> ranked(OperationRequest request) {
+        List<Ranked> results = new ArrayList<>();
         for (PluginDescriptor descriptor : registry.enumerate()) {
             // Stage 1: required capability + capability contract version.
             Optional<CapabilityDescriptor> capability = descriptor.capabilities().stream()
@@ -138,21 +144,20 @@ public class PluginMatcher {
                 continue;
             }
             // Stage 9: resource compatibility (declared; validated at registration).
-            results.add(new PluginSelectionResult(
+            var selection = new PluginSelectionResult(
                     descriptor.pluginId(),
                     descriptor.pluginVersion(),
                     capability.get().capabilityId(),
                     capability.get().capabilityContractVersion(),
                     handledObject.get().objectTypeId(),
-                    health.state()));
+                    health.state());
+            // Score this exact descriptor once. A later registration can reuse its ID.
+            results.add(new Ranked(selection, selectionPolicy.priority(descriptor)));
         }
-        // Stage 10: selection policy (deterministic ordering).
-        results.sort(Comparator
-                .comparingInt((PluginSelectionResult r) -> selectionPriority(r))
-                .reversed()
-                .thenComparing(PluginSelectionResult::pluginId)
-                .thenComparing(PluginSelectionResult::pluginVersion));
-        return List.copyOf(results);
+        results.sort(Comparator.comparingInt(Ranked::priority).reversed()
+                .thenComparing(r -> r.selection().pluginId())
+                .thenComparing(r -> r.selection().pluginVersion()));
+        return results;
     }
 
     /**
@@ -166,7 +171,7 @@ public class PluginMatcher {
      *                               candidate or material ambiguity remains
      */
     public PluginSelectionResult select(OperationRequest request) {
-        List<PluginSelectionResult> candidates = match(request);
+        var candidates = ranked(request);
         if (candidates.isEmpty()) {
             throw new IllegalStateException(MTC_NO_MATCH
                     + ": no plugin matches capability=" + request.requiredCapabilityId()
@@ -178,7 +183,7 @@ public class PluginMatcher {
                 && request.selectionPolicyContext().explicitPluginId() != null) {
             String explicitId = request.selectionPolicyContext().explicitPluginId();
             String explicitVersion = request.selectionPolicyContext().explicitPluginVersion();
-            List<PluginSelectionResult> explicit = candidates.stream()
+            List<PluginSelectionResult> explicit = candidates.stream().map(Ranked::selection)
                     .filter(r -> r.pluginId().equals(explicitId))
                     .filter(r -> explicitVersion == null || r.pluginVersion().equals(explicitVersion))
                     .toList();
@@ -196,31 +201,14 @@ public class PluginMatcher {
             throw new IllegalStateException(MTC_AMBIGUOUS
                     + ": explicit plugin " + explicitId + " is ambiguous");
         }
-        // 2. policy priority: unique highest-priority candidate is selected;
-        //    the priority ordering was applied in match(). Group by priority.
-        int topPriority = candidates.stream()
-                .mapToInt(this::selectionPriority).max().orElse(0);
-        List<PluginSelectionResult> topTier = candidates.stream()
-                .filter(r -> selectionPriority(r) == topPriority)
-                .toList();
-        if (topTier.size() == 1) {
-            return topTier.get(0);
-        }
-        // 3. stable identity ordering applied in match() ordering.
-        // 4. material ambiguity remains -> AMBIGUOUS_SELECTION_FAILURE.
-        if (candidates.size() > 1) {
+        var best = candidates.get(0);
+        if (candidates.size() > 1 && best.priority() == candidates.get(1).priority()) {
             throw new IllegalStateException(MTC_AMBIGUOUS
                     + ": " + candidates.size() + " candidates remain for capability="
                     + request.requiredCapabilityId()
-                    + " [" + candidates.stream().map(PluginSelectionResult::pluginId)
+                    + " [" + candidates.stream().map(r -> r.selection().pluginId())
                             .sorted().toList() + "]");
         }
-        return candidates.get(0);
-    }
-
-    private int selectionPriority(PluginSelectionResult result) {
-        return registry.findByPluginId(result.pluginId())
-                .map(selectionPolicy::priority)
-                .orElse(0);
+        return best.selection();
     }
 }

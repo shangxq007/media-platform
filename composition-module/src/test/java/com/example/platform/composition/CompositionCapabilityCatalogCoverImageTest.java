@@ -48,24 +48,24 @@ class CompositionCapabilityCatalogCoverImageTest {
     }
 
     /** A provider contribution declaring one capability with the given reference-type names. */
-    static void registerProvider(
+    static PluginRegistrationPort.Registration registerProvider(
             PluginRegistrationPort registry,
             String pluginId,
             String capabilityId,
             String inputReferenceType,
             String outputReferenceType) {
-        registerContribution(
+        return registerContribution(
                 registry, pluginId, inputReferenceType, outputReferenceType, List.of(capabilityId));
     }
 
     /** A provider contribution declaring a capability list with the given reference-type names. */
-    private static void registerContribution(
+    private static PluginRegistrationPort.Registration registerContribution(
             PluginRegistrationPort registry,
             String pluginId,
             String inputReferenceType,
             String outputReferenceType,
             List<String> capabilityIds) {
-        registry.registerRuntime(new PluginDescriptor(
+        return registry.registerRuntime(new PluginDescriptor(
                 pluginId,
                 "1.0.0",
                 "1",

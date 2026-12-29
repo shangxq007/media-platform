@@ -3,23 +3,15 @@ package com.example.platform.extension.domain;
 import com.example.platform.shared.identity.CapabilityId;
 import com.example.platform.shared.identity.ContractVersion;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 /**
  * #16 (C11/C12): bounded capability dependency validation.
  *
- * <p>Validates a set of {@link CapabilityRequirement}s against the registry's
- * registered capability implementations. Fail-closed rules:
- * <ul>
- *   <li>a REQUIRED requirement with no registered implementation providing the
- *       capability id -> failure (missing dependency);</li>
- *   <li>a REQUIRED requirement whose contract range is not satisfied by any
- *       registered implementation -> failure (incompatible contract);</li>
- *   <li>an obvious requirement cycle (A requires B, B requires A) -> failure;</li>
- *   <li>an OPTIONAL requirement missing -> allowed.</li>
- * </ul>
+ * <p>Validate required primary IDs against one resolved version per capability.
+ * Optional dependencies may be absent. Graph owners supply required edges to
+ * {@link #hasCycle} separately. Alternatives are resolved by the caller.</p>
  * No installation transaction, no SAT solver, no remote resolution.
  */
 public final class CapabilityDependencyValidator {
@@ -29,6 +21,10 @@ public final class CapabilityDependencyValidator {
 
     /** Validation result: ordered failure messages; empty = valid. */
     public record DependencyValidation(List<String> failures) {
+        public DependencyValidation {
+            failures = List.copyOf(failures);
+        }
+
         public boolean isValid() {
             return failures.isEmpty();
         }
@@ -46,7 +42,6 @@ public final class CapabilityDependencyValidator {
             java.util.function.Function<CapabilityId, ContractVersion> providerContractVersions) {
         List<String> failures = new ArrayList<>();
 
-        // 1. missing / incompatible required capabilities
         for (CapabilityRequirement req : requirements) {
             if (!providerCapabilityIds.contains(req.capabilityId())) {
                 if (req.required()) {
@@ -58,20 +53,6 @@ public final class CapabilityDependencyValidator {
             if (req.required() && (provided == null || !req.accepts(provided))) {
                 failures.add("incompatible contract for " + req.capabilityId()
                         + ": required " + req.contractRange() + " but provided " + provided);
-            }
-        }
-
-        // 2. obvious requirement cycle: A requires B and B requires A (direct 2-cycle)
-        Set<CapabilityId> ids = new HashSet<>();
-        for (CapabilityRequirement req : requirements) {
-            ids.add(req.capabilityId());
-        }
-        for (CapabilityRequirement req : requirements) {
-            for (CapabilityId alt : req.alternatives()) {
-                if (ids.contains(alt)) {
-                    // alternative referencing another requirement in the same set is not
-                    // automatically a cycle; only direct mutual requirement is reported
-                }
             }
         }
 
@@ -117,12 +98,4 @@ public final class CapabilityDependencyValidator {
         return false;
     }
 
-    /** Detect an obvious direct requirement cycle (A requires B, B requires A). */
-    public static boolean hasDirectCycle(
-            List<CapabilityRequirement> requirements,
-            java.util.function.Function<CapabilityId, List<CapabilityId>> requires) {
-        return hasCycle(
-                requirements.stream().map(CapabilityRequirement::capabilityId).collect(java.util.stream.Collectors.toSet()),
-                requires);
-    }
 }

@@ -10,10 +10,8 @@ import org.springframework.stereotype.Service;
  * PLUGIN_CAPABILITY_REGISTRY_V1_CONTRACT_V1).
  *
  * <p>The SINGLE plugin-health authority. Five states: UNKNOWN, HEALTHY,
- * DEGRADED, UNHEALTHY, DISABLED. Health is derived from existing tool checks
- * (ToolRegistry.validateEnvironment / RenderToolCapabilityInventory.detectTools)
- * at registration/read time — no scheduled polling, no background thread, no
- * network probe, no new process execution in P1.</p>
+ * DEGRADED, UNHEALTHY, DISABLED. Registration alone records UNKNOWN.
+ * This registry does not probe tools or certify Worker readiness.</p>
  *
  * <p>Selection eligibility (frozen): eligible = {UNKNOWN, HEALTHY, DEGRADED};
  * ineligible = {UNHEALTHY, DISABLED}.</p>
@@ -26,11 +24,7 @@ public class PluginHealthRegistry {
 
     private final ConcurrentMap<String, PluginHealth> healthByPluginId = new ConcurrentHashMap<>();
 
-    /**
-     * Internal record/update: associates the plugin with a health state.
-     * Used by the FFmpeg self-description contributor at startup registration
-     * (derived from existing tool checks).
-     */
+    /** Record an explicit health assessment from an internal caller. */
     public void record(String pluginId, PluginHealth.State state) {
         healthByPluginId.put(pluginId, new PluginHealth(pluginId, state));
     }
@@ -51,8 +45,4 @@ public class PluginHealthRegistry {
     }
 
     void remove(String pluginId) { healthByPluginId.remove(pluginId); }
-
-    void resetForTests() {
-        healthByPluginId.clear();
-    }
 }

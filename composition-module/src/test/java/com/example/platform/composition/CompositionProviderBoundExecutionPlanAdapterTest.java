@@ -5,6 +5,10 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.example.platform.composition.app.*;
 import com.example.platform.composition.domain.CompositionModels.*;
 import com.example.platform.execution.admission.ProviderBoundExecutionPlan;
+import com.example.platform.extension.app.PluginDescriptorValidator;
+import com.example.platform.extension.app.PluginHealthRegistry;
+import com.example.platform.extension.app.PluginRegistryImpl;
+import com.example.platform.extension.domain.PluginHealth;
 import java.math.BigDecimal;
 import java.util.*;
 import org.junit.jupiter.api.Test;
@@ -93,6 +97,50 @@ class CompositionProviderBoundExecutionPlanAdapterTest {
         var plan = lower(workflow(Lifecycle.PUBLISHED), authority);
         assertEquals("1", plan.outputs().getFirst().contractVersion());
         org.mockito.Mockito.verify(authority).resolveProviderBound("media.thumbnail", "1.0");
+    }
+
+    @Test
+    void bothHealthyOnlyCompatibleOutputIsPinnedWhenRegisteredLast() {
+        assertHealthyBinding(false);
+    }
+
+    @Test
+    void bothHealthyOnlyCompatibleOutputIsPinnedWhenRegisteredFirst() {
+        assertHealthyBinding(true);
+    }
+
+    private static void assertHealthyBinding(boolean compatibleFirst) {
+        var health = new PluginHealthRegistry();
+        var registry = new PluginRegistryImpl(new PluginDescriptorValidator(), health);
+        var catalog = new RegistryAvailabilityProjection(registry, registry);
+        var workflow = workflow(Lifecycle.PUBLISHED);
+        var order = compatibleFirst ? List.of("media.beta", "media.alpha") : List.of("media.alpha", "media.beta");
+        var handles = new HashMap<String, com.example.platform.extension.api.port.PluginRegistrationPort.Registration>();
+        for (var id : order) {
+            handles.put(id, CompositionCapabilityCatalogCoverImageTest.registerProvider(
+                    registry, id, "media.thumbnail", "Artifact",
+                    id.equals("media.beta") ? "Artifact" : "ProviderExecutionOutput"));
+            health.record(id, PluginHealth.State.HEALTHY);
+        }
+        assertEquals(PluginHealth.State.HEALTHY, registry.healthOf("media.alpha").state());
+        assertEquals(PluginHealth.State.HEALTHY, registry.healthOf("media.beta").state());
+        var plan = lower(workflow, catalog);
+        assertEquals(1, plan.capabilityBindings().size());
+        var pin = plan.capabilityBindings().getFirst();
+        assertEquals("media.beta@1.0.0", pin.providerIdentity().registryReference());
+        assertEquals("1.0", pin.capabilityVersion());
+
+        health.record("media.beta", PluginHealth.State.DISABLED);
+        assertTrue(catalog.resolveProviderBound("media.thumbnail", "1.0").isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> lower(workflow, catalog));
+        health.record("media.beta", PluginHealth.State.HEALTHY);
+        assertEquals(pin, lower(workflow, catalog).capabilityBindings().getFirst());
+        handles.get("media.beta").close();
+        assertEquals(PluginHealth.State.UNKNOWN, registry.healthOf("media.beta").state());
+        assertEquals(PluginHealth.State.HEALTHY, registry.healthOf("media.alpha").state());
+        assertTrue(catalog.resolveProviderBound("media.thumbnail", "1.0").isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> lower(workflow, catalog));
+        assertEquals("media.beta@1.0.0", plan.capabilityBindings().getFirst().providerIdentity().registryReference());
     }
 
     @Test

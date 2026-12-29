@@ -233,6 +233,21 @@ class CapabilityV16ContractTest {
     }
 
     @Test
+    void dependencyFailuresRemainInRequirementOrderAndCannotBeCleared() {
+        var missing = CapabilityId.of("audio.noise-reduction");
+        var incompatible = CapabilityId.of("media.render");
+        var version = ContractVersionRange.exactly(ContractVersion.of(1, 0));
+        var result = CapabilityDependencyValidator.validate(
+                List.of(CapabilityRequirement.of(missing, version),
+                        CapabilityRequirement.of(incompatible, version)), Set.of(incompatible), id -> null);
+        assertEquals(2, result.failures().size());
+        assertTrue(result.failures().get(0).contains(missing.toString()));
+        assertTrue(result.failures().get(1).contains(incompatible.toString()));
+        assertThrows(UnsupportedOperationException.class, result.failures()::clear);
+        assertFalse(result.isValid());
+    }
+
+    @Test
     void optionalMissingAllowed() {
         var result = CapabilityDependencyValidator.validate(
                 List.of(CapabilityRequirement.optional(

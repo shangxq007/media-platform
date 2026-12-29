@@ -34,8 +34,8 @@ class PluginMatcherTest {
 
     @BeforeEach
     void setUp() {
-        registry = new PluginRegistryImpl();
         healthRegistry = new PluginHealthRegistry();
+        registry = new PluginRegistryImpl(new PluginDescriptorValidator(), healthRegistry);
         matcher = new PluginMatcher(registry, healthRegistry, new PluginDefaultSelectionPolicy());
     }
 
@@ -129,6 +129,47 @@ class PluginMatcherTest {
                 "media.render", "1.0", "RenderExecutionPlan", null, null);
         var selected = prioritized.select(request);
         assertEquals("media.render.second", selected.pluginId());
+    }
+
+    @Test
+    void scoreBelongsToTheEnumeratedDescriptorEvenWhenTheIdIsReused() {
+        var first = plugin("media.render.first", "media.render");
+        var second = plugin("media.render.second", "media.render");
+        var registration = registry.registerRuntime(first);
+        registry.registerRuntime(second);
+        var scores = new java.util.ArrayList<PluginDescriptor>();
+        var ranked = new PluginMatcher(registry, healthRegistry, descriptor -> {
+            scores.add(descriptor);
+            if (descriptor == first) {
+                registration.close();
+                registry.registerRuntime(plugin(first.pluginId(), "media.other"));
+                return 3;
+            }
+            return 1;
+        });
+        var request = OperationRequest.of("media.render", "1.0", "RenderExecutionPlan");
+        var initial = ranked.match(request);
+        assertEquals(first.pluginId(), initial.get(0).pluginId());
+        assertEquals(List.of(first, second), scores);
+        assertThrows(UnsupportedOperationException.class, initial::clear);
+        scores.clear();
+        assertEquals(second.pluginId(), ranked.select(request).pluginId());
+        assertEquals(List.of(second), scores);
+    }
+
+    @Test
+    void tenantDenialPrecedesExplicitSelectionAndScoring() {
+        var plugin = plugin("media.render.first", "media.render");
+        registry.registerRuntime(plugin);
+        var restricted = new PluginMatcher(registry, healthRegistry,
+                ignored -> { throw new AssertionError("denied candidate reached scoring"); },
+                (id, tenant) -> !"denied".equals(tenant));
+        var request = new OperationRequest("media.render", "1.0", "RenderExecutionPlan",
+                new OperationRequest.TenantEnablementContext("denied", true),
+                new OperationRequest.SelectionPolicyContext(plugin.pluginId(), plugin.pluginVersion()));
+        assertTrue(restricted.match(request).isEmpty());
+        assertTrue(assertThrows(IllegalStateException.class, () -> restricted.select(request))
+                .getMessage().startsWith(PluginMatcher.MTC_NO_MATCH));
     }
 
     @Test

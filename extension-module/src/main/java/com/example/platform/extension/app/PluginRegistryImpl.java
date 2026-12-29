@@ -82,18 +82,22 @@ public class PluginRegistryImpl implements PluginRegistryPort, CapabilityRegistr
         }
     }
 
-    private List<CapabilityImplementation> implementations() {
-        return byId.values().stream().flatMap(e -> e.implementations().stream())
-                .sorted(Comparator.comparing(i -> i.implementationId().value())).toList();
+    private java.util.stream.Stream<CapabilityImplementation> implementations() {
+        return byId.values().stream().flatMap(entry -> entry.implementations().stream());
     }
+
+    private static final Comparator<CapabilityImplementation> BY_ID =
+            Comparator.comparing(i -> i.implementationId().value());
+
     @Override public synchronized List<CapabilityImplementation> findCapabilityImplementations(CapabilityId id) {
-        return implementations().stream().filter(i -> i.capabilityId().equals(id)).toList();
+        return implementations().filter(i -> i.capabilityId().equals(id)).sorted(BY_ID).toList();
     }
     @Override public synchronized Optional<CapabilityImplementation> findImplementationById(CapabilityImplementationId id) {
-        return implementations().stream().filter(i -> i.implementationId().equals(id)).findFirst();
+        return implementations().filter(i -> i.implementationId().equals(id)).findFirst();
     }
     @Override public synchronized List<CapabilityImplementation> findImplementationsForContractVersion(CapabilityId id, ContractVersion version) {
-        return implementations().stream().filter(i -> i.capabilityId().equals(id) && i.contractVersion().equals(version)).toList();
+        return implementations().filter(i -> i.capabilityId().equals(id) && i.contractVersion().equals(version))
+                .sorted(BY_ID).toList();
     }
     @Override public synchronized Optional<PluginDescriptor> findByPluginId(String id) {
         return Optional.ofNullable(byId.get(id)).map(Entry::descriptor);
@@ -110,5 +114,4 @@ public class PluginRegistryImpl implements PluginRegistryPort, CapabilityRegistr
                 .anyMatch(c -> c.capabilityId().equals(id) && c.capabilityContractVersion().equals(version))).toList();
     }
     @Override public synchronized PluginHealth healthOf(String id) { return healthRegistry.healthOf(id); }
-    synchronized void resetForTests() { byId.clear(); healthRegistry.resetForTests(); }
 }
