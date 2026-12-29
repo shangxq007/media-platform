@@ -73,9 +73,9 @@ billing-module.CreditWalletService|MULTI_CONSTRUCTOR_SELECTOR|Has no-arg + @Auto
 billing-module.SubscriptionBillingService|MULTI_CONSTRUCTOR_SELECTOR|Has no-arg + @Autowired constructors; @Autowired selects DI constructor
 commerce-module.CommerceCartService|MULTI_CONSTRUCTOR_SELECTOR|Has 2 constructors; @Autowired selects DI constructor
 entitlement-module.AccessDecisionService|MULTI_CONSTRUCTOR_SELECTOR|Has 2 constructors; @Autowired selects DI constructor
-federation-query-module.QueryHistoryService|MULTI_CONSTRUCTOR_SELECTOR|Has no-arg + @Autowired constructors; @Autowired selects DI constructor
-federation-query-module.ReportDefinitionService|MULTI_CONSTRUCTOR_SELECTOR|Has 2 constructors; @Autowired selects DI constructor
-federation-query-module.ReportExecutionService|MULTI_CONSTRUCTOR_SELECTOR|Has 2 constructors; @Autowired selects DI constructor
+user-analytics-module.QueryHistoryService|MULTI_CONSTRUCTOR_SELECTOR|Has no-arg + @Autowired constructors; @Autowired selects DI constructor
+user-analytics-module.ReportDefinitionService|MULTI_CONSTRUCTOR_SELECTOR|Has 2 constructors; @Autowired selects DI constructor
+user-analytics-module.ReportExecutionService|MULTI_CONSTRUCTOR_SELECTOR|Has 2 constructors; @Autowired selects DI constructor
 platform-app.NavigationDecisionService|MULTI_CONSTRUCTOR_SELECTOR|Has 2 constructors; @Autowired selects DI constructor
 prompt-module.PromptTemplateService|MULTI_CONSTRUCTOR_SELECTOR|Has 2 constructors; @Autowired selects DI constructor
 render-module.PlanBasedTimelineRevisionRenderService|MULTI_CONSTRUCTOR_SELECTOR|Has 2 constructors; @Autowired selects DI constructor

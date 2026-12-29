@@ -4,6 +4,13 @@
             "shared :: postgres",
                 "shared",
                 "identity",
+                "identity :: authorization",
+                "identity :: workspace",
+                "ai :: API",
+                "ai :: domain",
+                "audit-ports :: api",
+                "policy :: feature-flags",
+                "shared :: authorization",
                 "observability",
                 "outbox",
                 "audit"

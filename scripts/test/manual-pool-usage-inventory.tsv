@@ -20,7 +20,7 @@ billing-module/src/test/java/com/example/platform/billing/infrastructure/CreditW
 datasource-module/src/test/java/com/example/platform/datasource/DslContextRegistryTest.java	DslContextRegistryTest	SIMPLE	single DSL registry test; no concurrent tx
 delivery-module/src/test/java/com/example/platform/delivery/app/DeliveryDestinationUriIndexServiceTest.java	DeliveryDestinationUriIndexServiceTest	SIMPLE	single DSL; no nested tx
 delivery-module/src/test/java/com/example/platform/delivery/app/DeliveryStorageUriReferenceContributorTest.java	DeliveryStorageUriReferenceContributorTest	SIMPLE	single DSL; no nested tx
-federation-query-module/src/test/java/com/example/platform/federation/nlq/infrastructure/NlqJdbcRepositoryTest.java	NlqJdbcRepositoryTest	SIMPLE	single DSL JDBC repository; no nested tx
+user-analytics-module/src/test/java/com/example/platform/analytics/nlq/infrastructure/NlqJdbcRepositoryTest.java	NlqJdbcRepositoryTest	SIMPLE	single DSL JDBC repository; no nested tx
 identity-access-module/src/test/java/com/example/platform/identity/app/ApiKeyRepositoryTest.java	ApiKeyRepositoryTest	SIMPLE	single DSL repository; no nested tx
 identity-access-module/src/test/java/com/example/platform/identity/app/IdentityAccessServiceTest.java	IdentityAccessServiceTest	SIMPLE	single DSL; service reads; no nested tx
 identity-access-module/src/test/java/com/example/platform/identity/app/MultiTenancyIsolationTest.java	MultiTenancyIsolationTest	SIMPLE	single DSL, schema isolation check via JDBC metadata; no concurrent tx

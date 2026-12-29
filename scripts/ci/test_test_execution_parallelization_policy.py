@@ -172,7 +172,7 @@ def test_candidate_enrollment_is_the_complete_sealed_pure_census() -> None:
                 "candidate benchmark receipt reference drifted")
         require(row["WINNER_REPLAY_EVIDENCE_REFERENCE"] == policy.PROMOTION_RECEIPT_PATH.as_posix(),
                 "candidate replay receipt reference drifted")
-        if row["PROJECT"] in {':payment-module', ':timeline-module', ':worker-fabric-module', ':federation-query-module', ':artifact-module', ':identity-access-module', ':outbox-event-module', ':audit-compliance-module', ':entitlement-module'}:
+        if row["PROJECT"] in {':payment-module', ':timeline-module', ':worker-fabric-module', ':user-analytics-module', ':federation-query-module', ':artifact-module', ':identity-access-module', ':outbox-event-module', ':audit-compliance-module', ':entitlement-module'}:
             require(row["PROMOTION_STATUS"] == "SUSPENDED_SOURCE_CHANGED", "changed database scope must remain suspended")
         else:
             require(row["PROMOTION_STATUS"] == "SEALED_PROMOTION", "unchanged candidate lost its sealed evidence")
