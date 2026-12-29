@@ -5,6 +5,6 @@ import java.util.List;
 
 public record CreatePostRequest(
         @NotBlank String contentText,
-        List<String> mediaUrls,
+        List<@jakarta.validation.constraints.NotNull String> mediaUrls,
         @NotBlank String platformType
 ) {}

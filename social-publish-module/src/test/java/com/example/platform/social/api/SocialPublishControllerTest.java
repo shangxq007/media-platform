@@ -113,6 +113,26 @@ class SocialPublishControllerTest {
         verify(publishService, never()).getDrafts("tenant-a", "forged-user");
     }
 
+    @Test
+    void personalEndpointsRejectForgedUserOrTenantBeforeAnyService() {
+        TenantContext.set("tenant-a");
+        for (var actor : List.of(
+                com.example.platform.shared.authorization.CanonicalActor.user("real", "tenant-a", java.util.Set.of(), "test"),
+                com.example.platform.shared.authorization.CanonicalActor.user("fake", "tenant-b", java.util.Set.of(), "test"))) {
+            when(actors.resolveCurrentActor()).thenReturn(java.util.Optional.of(actor));
+            for (var call : List.<org.junit.jupiter.api.function.Executable>of(
+                    () -> controller.connectPlatform("fake", "TWITTER", null),
+                    () -> controller.disconnectPlatform("fake", "TWITTER"),
+                    () -> controller.getDrafts("fake"),
+                    () -> controller.getOverviewAnalytics("fake"),
+                    () -> controller.getPostAnalytics("fake", "post"))) {
+                assertEquals(403, assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                        call).getStatusCode().value());
+            }
+        }
+        verifyNoInteractions(platformAuthService, publishService, analyticsService, accountReadService, readService);
+    }
+
     private static PublicationPostResponse response(String id, Instant scheduledAt) {
         return new PublicationPostResponse(
                 id, "project-1", "account-1", 7L,

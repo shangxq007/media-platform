@@ -1,7 +1,6 @@
 package com.example.platform.social.app;
 
 import com.example.platform.social.api.dto.ConnectedPlatformResponse;
-import com.example.platform.social.domain.ConnectedPlatform;
 import com.example.platform.social.infrastructure.persistence.ConnectedPlatformRepository;
 import com.example.platform.social.infrastructure.platform.PlatformAdapter;
 import org.slf4j.Logger;
@@ -27,11 +26,6 @@ public class PlatformAuthService {
                 java.util.stream.Collectors.toMap(a -> a.platform().name(), a -> a));
     }
 
-    public List<ConnectedPlatformResponse> getConnectedPlatforms(String tenantId, String userId) {
-        return platformRepository.findByTenantAndUser(tenantId, userId)
-                .stream().map(this::toResponse).toList();
-    }
-
     public ConnectedPlatformResponse connectPlatform(String tenantId, String userId, String platform, String authCode) {
         log.info("PlatformAuthService: connecting platform={} for user={}", platform, userId);
         String canonicalPlatform = platform.toUpperCase(Locale.ROOT);
@@ -44,16 +38,9 @@ public class PlatformAuthService {
     }
 
     public void disconnectPlatform(String tenantId, String userId, String platform) {
-        log.info("PlatformAuthService: disconnecting platform={} for user={}", platform, userId);
-        ConnectedPlatform existing = platformRepository.findByTenantUserAndPlatform(tenantId, userId, platform)
-                .orElseThrow(() -> new IllegalArgumentException("Platform not connected: " + platform));
-        platformRepository.deleteById(existing.id());
-    }
-
-    private ConnectedPlatformResponse toResponse(ConnectedPlatform p) {
-        return new ConnectedPlatformResponse(
-                p.id(), p.tenantId(), p.userId(), p.platformType(),
-                p.platformUserId(), p.platformUsername(), p.status(),
-                p.createdAt(), p.updatedAt());
+        if (!platformRepository.disconnectUniqueUnbound(tenantId, userId, platform.toUpperCase(Locale.ROOT))) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT, "Expected a single unbound account");
+        }
     }
 }

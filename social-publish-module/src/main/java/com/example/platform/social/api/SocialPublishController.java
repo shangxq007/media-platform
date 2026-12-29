@@ -100,7 +100,7 @@ public class SocialPublishController {
             @RequestParam(required = false) String authCode) {
         String tenantId = requireTenantId();
         log.info("POST /api/social/platforms/{}/connect tenant={}", platform, tenantId);
-        return requirePublishing(platformAuthService).connectPlatform(tenantId, userId, platform, authCode);
+        return requirePublishing(platformAuthService).connectPlatform(tenantId, publicationActor(userId), platform, authCode);
     }
 
     @DeleteMapping("/platforms/{platform}")
@@ -109,14 +109,14 @@ public class SocialPublishController {
     @ApiResponses({
         @ApiResponse(responseCode = "204", description = "Platform disconnected successfully"),
         @ApiResponse(responseCode = "401", description = "Unauthorized"),
-        @ApiResponse(responseCode = "404", description = "Platform not found")
+        @ApiResponse(responseCode = "409", description = "No unique unbound platform account")
     })
     public ResponseEntity<Void> disconnectPlatform(
             @RequestHeader("X-User-ID") String userId,
             @PathVariable String platform) {
         String tenantId = requireTenantId();
         log.info("DELETE /api/social/platforms/{} tenant={}", platform, tenantId);
-        requirePublishing(platformAuthService).disconnectPlatform(tenantId, userId, platform);
+        requirePublishing(platformAuthService).disconnectPlatform(tenantId, publicationActor(userId), platform);
         return ResponseEntity.noContent().build();
     }
 
@@ -270,7 +270,7 @@ public class SocialPublishController {
             @RequestHeader("X-User-ID") String userId) {
         String tenantId = requireTenantId();
         log.info("GET /api/social/drafts tenant={}", tenantId);
-        return requirePublishing(publishService).getDrafts(tenantId, userId);
+        return requirePublishing(publishService).getDrafts(tenantId, publicationActor(userId));
     }
 
     @PostMapping("/drafts")
@@ -286,7 +286,7 @@ public class SocialPublishController {
             @Valid @RequestBody CreatePostRequest request) {
         String tenantId = requireTenantId();
         log.info("POST /api/social/drafts tenant={} platform={}", tenantId, request.platformType());
-        return requirePublishing(publishService).saveDraft(tenantId, publicationActor(userId), request);
+        return requirePublishing(publishService).createPost(tenantId, publicationActor(userId), request);
     }
 
     @GetMapping("/analytics/overview")
@@ -300,7 +300,7 @@ public class SocialPublishController {
             @RequestHeader("X-User-ID") String userId) {
         String tenantId = requireTenantId();
         log.info("GET /api/social/analytics/overview tenant={}", tenantId);
-        return requirePublishing(analyticsService).getOverviewAnalytics(tenantId, userId);
+        return requirePublishing(analyticsService).getOverviewAnalytics(tenantId, publicationActor(userId));
     }
 
     @GetMapping("/analytics/posts/{id}")
@@ -316,6 +316,6 @@ public class SocialPublishController {
             @PathVariable("id") String postId) {
         String tenantId = requireTenantId();
         log.info("GET /api/social/analytics/posts/{} tenant={}", postId, tenantId);
-        return requirePublishing(analyticsService).getPostAnalytics(tenantId, userId, postId);
+        return requirePublishing(analyticsService).getPostAnalytics(tenantId, publicationActor(userId), postId);
     }
 }

@@ -38,20 +38,6 @@ public class ConnectedPlatformRepository {
         return platform;
     }
 
-    public List<ConnectedPlatform> findByTenantAndUser(String tenantId, String userId) {
-        tenantId = TenantGuard.tenantOrDefault(tenantId);
-        return jdbc.query(
-                "SELECT * FROM publication.social_connected_platform WHERE tenant_id = ? AND user_id = ? ORDER BY created_at DESC",
-                rowMapper, tenantId, userId);
-    }
-
-    public Optional<ConnectedPlatform> findByTenantUserAndPlatform(String tenantId, String userId, String platformType) {
-        List<ConnectedPlatform> results = jdbc.query(
-                "SELECT * FROM publication.social_connected_platform WHERE tenant_id = ? AND user_id = ? AND platform_type = ?",
-                rowMapper, tenantId, userId, platformType);
-        return results.isEmpty() ? Optional.empty() : Optional.of(results.get(0));
-    }
-
     public Optional<ConnectedPlatform> findById(String id) {
         String tenantId = TenantGuard.requireTenantId();
         List<ConnectedPlatform> results = jdbc.query(
@@ -109,8 +95,19 @@ public class ConnectedPlatformRepository {
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.getFirst());
     }
 
-    public void deleteById(String id) {
-        jdbc.update("DELETE FROM publication.social_connected_platform WHERE id = ?", id);
+    /** A platform name cannot select among accounts or break an existing post binding. */
+    public boolean disconnectUniqueUnbound(String tenantId, String userId, String platformType) {
+        TenantGuard.assertSameTenant(tenantId);
+        return jdbc.update("""
+                DELETE FROM publication.social_connected_platform a
+                WHERE a.tenant_id=? AND a.user_id=? AND a.platform_type=?
+                  AND NOT EXISTS (
+                      SELECT 1 FROM publication.social_connected_platform other
+                      WHERE other.tenant_id=a.tenant_id AND other.user_id=a.user_id
+                        AND other.platform_type=a.platform_type AND other.id<>a.id)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM publication.social_post p WHERE p.connected_platform_id=a.id)
+                """, tenantId, userId, platformType) == 1;
     }
 
     private ConnectedPlatform mapRow(ResultSet rs) throws SQLException {

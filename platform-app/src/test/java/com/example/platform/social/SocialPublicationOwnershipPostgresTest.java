@@ -29,6 +29,8 @@ class SocialPublicationOwnershipPostgresTest extends PostgresTestContainerSuppor
     @org.springframework.boot.test.web.server.LocalServerPort int port;
     @Autowired JdbcTemplate jdbc;
     @Autowired SocialPublishService service;
+    @Autowired PlatformAuthService platforms;
+    @Autowired PublishAnalyticsService metrics;
     @Autowired SocialPostRepository posts;
     @Autowired PostSchedulerService scheduler;
     @Autowired PlatformTransactionManager manager;
@@ -80,6 +82,18 @@ class SocialPublicationOwnershipPostgresTest extends PostgresTestContainerSuppor
         var client=java.net.http.HttpClient.newHttpClient();
         var uri=java.net.URI.create("http://127.0.0.1:"+port+"/api/social/posts/"+id+"/publish");
         var before=state();
+        for (String route : List.of("POST /platforms/TWITTER/connect", "DELETE /platforms/TWITTER", "GET /drafts",
+                "GET /analytics/overview", "GET /analytics/posts/"+id)) {
+            String[] parts = route.split(" ");
+            var request = java.net.http.HttpRequest.newBuilder(java.net.URI.create(
+                    "http://127.0.0.1:" + port + "/api/social" + parts[1]))
+                    .header("Authorization", "Bearer " + token).header("X-User-ID", "forged")
+                    .method(parts[0], java.net.http.HttpRequest.BodyPublishers.noBody()).build();
+            assertThat(client.send(request, java.net.http.HttpResponse.BodyHandlers.ofString()).statusCode())
+                    .as(route).isEqualTo(403);
+        }
+        verify(provider, never()).fetchAnalytics(any(), any());
+        assertThat(state()).isEqualTo(before);
         var forged=client.send(java.net.http.HttpRequest.newBuilder(uri).header("Authorization","Bearer "+token)
                 .header("X-User-ID","forged").POST(java.net.http.HttpRequest.BodyPublishers.noBody()).build(),java.net.http.HttpResponse.BodyHandlers.ofString());
         assertThat(forged.statusCode()).isEqualTo(403);assertThat(state()).isEqualTo(before);verify(provider,never()).publish(any(),any());
@@ -87,6 +101,50 @@ class SocialPublicationOwnershipPostgresTest extends PostgresTestContainerSuppor
                 .header("X-User-ID",actor).POST(java.net.http.HttpRequest.BodyPublishers.noBody()).build(),java.net.http.HttpResponse.BodyHandlers.ofString());
         assertThat(valid.statusCode()).as(valid.body()).isEqualTo(200);assertThat(state()).containsEntry("status","PUBLISHED");verify(provider).publish(any(),any());
     }
+    @Test void ambiguousDisconnectAndBoundAccountRemovalLeaveTheRightRowsInPlace() {
+        var before = state();
+        assertThatThrownBy(() -> platforms.disconnectPlatform(tenant, actor, "twitter"))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class).hasMessageContaining("409");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM publication.social_connected_platform WHERE tenant_id=?",
+                Integer.class, tenant)).isEqualTo(2);
+        jdbc.update("UPDATE publication.social_connected_platform SET platform_type='YOUTUBE' WHERE id=?", "x"+account);
+        assertThatThrownBy(() -> platforms.disconnectPlatform(tenant, actor, "TWITTER"))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class).hasMessageContaining("409");
+        platforms.disconnectPlatform(tenant, actor, "youtube");
+        assertThat(jdbc.queryForList("SELECT id FROM publication.social_connected_platform WHERE tenant_id=?",
+                String.class, tenant)).containsExactly(account);
+        assertThat(state()).isEqualTo(before);
+        verify(provider,never()).publish(any(),any());
+    }
+
+    @Test void boundContentNeverAppearsInPersonalDraftsOrMutationReceipts() {
+        jdbc.update("UPDATE publication.social_post SET status='DRAFT',content_text='protected' WHERE id=?", id);
+        assertThat(service.getDrafts(tenant, actor)).isEmpty();
+        var draft = service.createPost(tenant, actor,
+                new com.example.platform.social.api.dto.CreatePostRequest("personal", List.of(), "TWITTER"));
+        assertThat(service.getDrafts(tenant, actor)).extracting(p -> p.id()).containsExactly(draft.id());
+        var receipt = service.schedulePost(tenant, actor, id,
+                new com.example.platform.social.api.dto.SchedulePostRequest(Instant.now().minusSeconds(1).toString()));
+        assertThat(receipt.contentText()).isNull();
+        assertThat(receipt.mediaUrls()).isEmpty();
+        assertThat(state()).containsEntry("content_text","protected");
+        var before = state();
+        jdbc.update("UPDATE identity.workspace_member SET status='REMOVED' WHERE id=?", actor);
+        assertThatThrownBy(() -> service.deletePost(tenant, actor, id)).isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> service.cancelScheduled(tenant, actor, id)).isInstanceOf(RuntimeException.class);
+        assertThat(state()).isEqualTo(before);
+        verify(provider,never()).publish(any(),any());
+    }
+
+    @Test void metricsRejectWrongOwnerAndMissingIdentityBeforeProviderRead() {
+        assertThatThrownBy(() -> metrics.getPostAnalytics(tenant, "foreign", id)).hasMessageContaining("404");
+        assertThatThrownBy(() -> metrics.getPostAnalytics(tenant, actor, id)).hasMessageContaining("401");
+        assertThatThrownBy(() -> metrics.getOverviewAnalytics(tenant, actor)).hasMessageContaining("401");
+        verify(provider, never()).fetchAnalytics(any(), any());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM publication.social_post_analytics WHERE post_id=?",
+                Integer.class, id)).isZero();
+    }
+
     @Test void credentialRotationExpiryAndRevocationBeforeFinalFenceRejectWithoutProviderCall() throws Exception {
         for (String change : List.of("rotation", "expiry", "revocation", "invalidation-restored")) {
             fixture(); clearInvocations(provider);

@@ -64,8 +64,9 @@ public class SocialPublishService {
 
     @Transactional
     public PublishPostResponse schedulePost(String tenantId, String userId, String postId, SchedulePostRequest request) {
+        requireBoundMutation(tenantId, userId, postId);
         requireChanged(postRepository.schedule(tenantId, userId, postId, Instant.parse(request.scheduledAt()), Instant.now()));
-        return toResponse(postRepository.findById(postId).orElseThrow());
+        return toResponse(ownedPost(tenantId, userId, postId));
     }
 
     /** External effects cannot participate in a caller's rollback. Reject before claiming or dispatching. */
@@ -127,7 +128,7 @@ public class SocialPublishService {
             catch (RuntimeException cleanup) { failure.addSuppressed(cleanup); }
             throw failure;
         }
-        return toResponse(postRepository.findById(id).orElseThrow());
+        return toResponse(ownedPost(tenant, actor, id));
     }
 
     private ConnectedPlatform validateBinding(SocialPost post, boolean lock) {
@@ -173,30 +174,34 @@ public class SocialPublishService {
 
     @Transactional
     public void cancelScheduled(String tenantId, String userId, String postId) {
+        requireBoundMutation(tenantId, userId, postId);
         requireChanged(postRepository.cancel(tenantId, userId, postId, Instant.now()));
     }
 
     @Transactional
     public void deletePost(String tenantId, String userId, String postId) {
+        requireBoundMutation(tenantId, userId, postId);
         requireChanged(postRepository.delete(tenantId, userId, postId));
     }
 
     public List<PublishPostResponse> getDrafts(String tenantId, String userId) {
-        return postRepository.findByStatus(tenantId, userId, PostStatus.DRAFT)
-                .stream().map(this::toResponse).toList();
+        return postRepository.personalDrafts(tenantId, userId).stream().map(this::toResponse).toList();
     }
 
-    @Transactional
-    public PublishPostResponse saveDraft(String tenantId, String userId, CreatePostRequest request) {
-        return createPost(tenantId, userId, request);
+    private void requireBoundMutation(String tenant, String actor, String id) {
+        var post = postRepository.lockOwned(tenant, actor, id).orElseThrow(
+                () -> new IllegalStateException("Publication transition rejected: stale or ineligible state"));
+        if (post.projectId() != null) validateBinding(post, true);
     }
 
     private PublishPostResponse toResponse(SocialPost post) {
+        // A mutation receipt never grants the separate project content or artifact read permissions.
+        boolean personal = post.projectId() == null && post.artifactId() == null;
         return new PublishPostResponse(
-                post.id(), post.tenantId(), post.userId(), post.contentText(), post.mediaUrls(),
-                post.platformType().name(), post.status().name(), post.platformPostId(), post.platformPostUrl(),
+                post.id(), post.tenantId(), post.userId(), personal ? post.contentText() : null, personal ? post.mediaUrls() : List.of(),
+                post.platformType().name(), post.status().name(), personal ? post.platformPostId() : null, null,
                 post.scheduledAt(), post.publishedAt(), post.failedAt(),
-                post.errorCode(), post.errorMessage(), post.retryCount(),
+                post.errorCode(), null, post.retryCount(),
                 post.createdAt(), post.updatedAt());
     }
 }

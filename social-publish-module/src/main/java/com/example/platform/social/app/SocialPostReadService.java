@@ -90,6 +90,13 @@ public final class SocialPostReadService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "publication post not found"));
     }
 
+    void requireAccountRead(String tenant, String actor, String project, String account, long version) {
+        var scope = authorizeAndResolve(tenant, project, account, version);
+        if (!actor.equals(scope.actor().actorId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Publication actor mismatch");
+        }
+    }
+
     private ReadScope authorizeAndResolve(
             String tenantId, String projectId, String connectedAccountId, long bindingVersion) {
         CanonicalActor actor = actorResolver.resolveCurrentActor()

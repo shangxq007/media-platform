@@ -45,6 +45,19 @@ class SocialPostTimestampPostgresTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void groupedOverviewCountsEveryPersonalPostWithoutReadingMediaOrAnotherOwner() {
+        jdbc.update("INSERT INTO publication.social_post(id,tenant_id,user_id,platform_type,status) "
+                + "SELECT 'count-'||n,'social-test','actor','TWITTER','DRAFT' FROM generate_series(1,10001) n");
+        jdbc.update("INSERT INTO publication.social_post(id,tenant_id,user_id,platform_type,status) "
+                + "VALUES ('other','social-test','someone','TWITTER','DRAFT'),('foreign','foreign','actor','TWITTER','DRAFT')");
+        var stats = new com.example.platform.social.app.PublishAnalyticsService(null, repository, null, null, null)
+                .getOverviewAnalytics("social-test", "actor");
+        assertThat(stats.totalPosts()).isEqualTo(10001);
+        assertThat(stats.postsByPlatform()).containsOnly(entry("TWITTER", 10001));
+        assertThat(stats.statusCounts()).containsOnly(entry("DRAFT", 10001));
+    }
+
+    @Test
     void cutoffIsInclusiveAndStatusFilteredAtMicrosecondPrecision() {
         insert("before", CUTOFF.minusNanos(1000), "SCHEDULED");
         insert("exact", CUTOFF, "SCHEDULED");
@@ -89,6 +102,17 @@ class SocialPostTimestampPostgresTest extends PostgresTestContainerSupport {
         assertThat(saved.scheduledAt()).isEqualTo(CUTOFF);
         assertThat(saved.createdAt()).isEqualTo(CUTOFF);
         assertThat(saved.publishedAt()).isNull();
+    }
+
+    @Test
+    void mediaListRoundTripsWithoutSplittingOrUnescapingUrlsTwice() {
+        var list = List.of("asset,a", "quotes-\"-and-\\", "标记");
+        repository.save(new SocialPost("draft", "social-test", "actor", null, null, null, null,
+                "text", list, PlatformType.TWITTER, PostStatus.DRAFT, null, null,
+                null, null, null, null, null, 0, CUTOFF, CUTOFF));
+        assertThat(repository.personalDrafts("social-test", "actor").getFirst().mediaUrls()).isEqualTo(list);
+        assertThat(repository.findById("draft").orElseThrow().mediaUrls()).isEqualTo(list);
+        assertThat(repository.personalDrafts("social-test", "other")).isEmpty();
     }
 
     @Test

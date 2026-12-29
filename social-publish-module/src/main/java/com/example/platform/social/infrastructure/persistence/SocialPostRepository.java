@@ -41,7 +41,7 @@ public class SocialPostRepository {
         jdbc.update(sql,
                 post.id(), post.tenantId(), post.userId(), post.projectId(), post.connectedPlatformId(),
                 post.connectedPlatformBindingVersion(), post.artifactId(), post.contentText(),
-                toJsonArray(post.mediaUrls()), post.platformType().name(),
+                MEDIA.writeValueAsString(post.mediaUrls() == null ? List.of() : List.copyOf(post.mediaUrls())), post.platformType().name(),
                 post.status().name(), post.platformPostId(), post.platformPostUrl(),
                 utcTimestamp(post.scheduledAt()), utcTimestamp(post.publishedAt()), utcTimestamp(post.failedAt()),
                 post.errorCode(), post.errorMessage(), post.retryCount(),
@@ -164,17 +164,21 @@ public class SocialPostRepository {
         return results.isEmpty() ? Optional.empty() : Optional.of(results.get(0));
     }
 
-    public List<SocialPost> findByTenantAndUser(String tenantId, String userId, int offset, int limit) {
-        tenantId = TenantGuard.tenantOrDefault(tenantId);
-        return jdbc.query(
-                "SELECT * FROM publication.social_post WHERE tenant_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?",
-                rowMapper, tenantId, userId, limit, offset);
+    public Optional<SocialPost> lockOwned(String tenant, String actor, String id) {
+        TenantGuard.assertSameTenant(tenant);
+        return jdbc.query("SELECT * FROM publication.social_post WHERE tenant_id=? AND user_id=? AND id=? FOR UPDATE",
+                rowMapper, tenant, actor, id).stream().findFirst();
     }
 
-    public List<SocialPost> findByStatus(String tenantId, String userId, PostStatus status) {
-        return jdbc.query(
-                "SELECT * FROM publication.social_post WHERE tenant_id = ? AND user_id = ? AND status = ? ORDER BY created_at DESC",
-                rowMapper, tenantId, userId, status.name());
+    public List<SocialPost> personalDrafts(String tenant, String actor) {
+        TenantGuard.assertSameTenant(tenant);
+        return jdbc.query("""
+                SELECT * FROM publication.social_post
+                WHERE tenant_id=? AND user_id=? AND status='DRAFT'
+                  AND project_id IS NULL AND connected_platform_id IS NULL
+                  AND connected_platform_binding_version IS NULL AND artifact_id IS NULL
+                ORDER BY created_at DESC
+                """, rowMapper, tenant, actor);
     }
 
     public List<SocialPost> findScheduledBefore(Instant before) {
@@ -183,11 +187,15 @@ public class SocialPostRepository {
                 rowMapper, utcTimestamp(before));
     }
 
-    public long countByTenantAndUser(String tenantId, String userId) {
-        Long count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM publication.social_post WHERE tenant_id = ? AND user_id = ?",
-                Long.class, tenantId, userId);
-        return count != null ? count : 0;
+    public record PostCount(String project, String account, Long version, String platform, String status, int count) {}
+
+    public List<PostCount> counts(String tenant, String actor) {
+        TenantGuard.assertSameTenant(tenant);
+        String sql = "SELECT project_id, connected_platform_id, connected_platform_binding_version, platform_type,"
+                + " CASE WHEN " + KNOWN_OUTCOME + " THEN status ELSE 'UNRESOLVED' END, count(*)"
+                + " FROM publication.social_post WHERE tenant_id=? AND user_id=? GROUP BY 1,2,3,4,5";
+        return jdbc.query(sql, (rs, n) -> new PostCount(rs.getString(1), rs.getString(2),
+                rs.getObject(3, Long.class), rs.getString(4), rs.getString(5), rs.getInt(6)), tenant, actor);
     }
 
     /**
@@ -313,31 +321,15 @@ public class SocialPostRepository {
         return timestamp == null ? null : timestamp.toInstant(ZoneOffset.UTC);
     }
 
-    private String toJsonArray(List<String> items) {
-        if (items == null || items.isEmpty()) return "[]";
-        StringBuilder sb = new StringBuilder("[");
-        for (int i = 0; i < items.size(); i++) {
-            if (i > 0) sb.append(",");
-            sb.append("\"").append(items.get(i).replace("\"", "\\\"")).append("\"");
-        }
-        sb.append("]");
-        return sb.toString();
-    }
+    private static final tools.jackson.databind.json.JsonMapper MEDIA =
+            tools.jackson.databind.json.JsonMapper.builder().build();
 
-    private List<String> parseJsonArray(String json) {
-        if (json == null || json.isBlank() || json.equals("[]")) return List.of();
-        String trimmed = json.trim();
-        if (trimmed.startsWith("[")) trimmed = trimmed.substring(1);
-        if (trimmed.endsWith("]")) trimmed = trimmed.substring(0, trimmed.length() - 1);
-        if (trimmed.isBlank()) return List.of();
-        String[] parts = trimmed.split(",");
-        List<String> result = new java.util.ArrayList<>();
-        for (String part : parts) {
-            String item = part.trim();
-            if (item.startsWith("\"")) item = item.substring(1);
-            if (item.endsWith("\"")) item = item.substring(0, item.length() - 1);
-            if (!item.isBlank()) result.add(item);
+    private static List<String> parseJsonArray(String json) {
+        if (json == null || json.isBlank()) return List.of();
+        try {
+            return List.of(MEDIA.readValue(json, String[].class));
+        } catch (RuntimeException invalid) {
+            throw new IllegalStateException("Invalid stored publication media list");
         }
-        return result;
     }
 }
