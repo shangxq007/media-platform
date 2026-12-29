@@ -52,6 +52,34 @@ public record PricingRule(
                 && (effectiveTo == null || instant.isBefore(effectiveTo));
     }
 
+    /** Charge the fixed fee once per used tier. Overrides and discounts apply only to a quote. */
+    public Money baseAmount(long quantity) {
+        if (quantity < 0) throw new IllegalArgumentException("quantity must not be negative");
+        if (tiers.isEmpty()) return unitPrice.multiply(quantity);
+        Money total = new Money(0, currencyCode());
+        long previousLimit = 0;
+        long remaining = quantity;
+        for (PricingTier tier : tiers) {
+            if (tier.upToQuantity() <= previousLimit) {
+                throw new IllegalStateException("Pricing tier limits must be strictly increasing");
+            }
+            long capacity = Math.subtractExact(tier.upToQuantity(), previousLimit);
+            long tierQuantity = Math.min(remaining, capacity);
+            if (tierQuantity > 0) {
+                Money variable = new Money(tier.unitPriceMinor(), currencyCode()).multiply(tierQuantity);
+                total = total.add(variable).add(new Money(tier.flatFeeMinor(), currencyCode()));
+                remaining -= tierQuantity;
+            }
+            previousLimit = tier.upToQuantity();
+            if (remaining == 0) break;
+        }
+        if (remaining > 0) {
+            PricingTier last = tiers.get(tiers.size() - 1);
+            total = total.add(new Money(last.unitPriceMinor(), currencyCode()).multiply(remaining));
+        }
+        return total;
+    }
+
     private static String required(String value, String field) {
         if (value == null || value.isBlank()) throw new IllegalArgumentException(field + " is required");
         return value.trim();

@@ -135,6 +135,22 @@ class PricingRuleServiceTest {
                         "api-standard", 1, NOW, Map.of())));
     }
 
+    @Test
+    void baseAmountChargesEachOccupiedTierOnceAndExtendsTheLastRate() {
+        var rule = rule("tier", "api", 0, List.of(
+                new PricingTier(2, 10, 5), new PricingTier(5, 4, 3)));
+        assertEquals(new Money(0, "USD"), rule.baseAmount(0));
+        assertEquals(new Money(25, "USD"), rule.baseAmount(2));
+        assertEquals(new Money(32, "USD"), rule.baseAmount(3));
+        assertEquals(new Money(40, "USD"), rule.baseAmount(5));
+        assertEquals(new Money(44, "USD"), rule.baseAmount(6));
+        assertThrows(IllegalArgumentException.class, () -> rule.baseAmount(-1));
+        var invalid = rule("bad", "api", 0, List.of(
+                new PricingTier(2, 10, 5), new PricingTier(2, 4, 3)));
+        assertThrows(IllegalStateException.class, () -> invalid.baseAmount(3));
+        assertThrows(ArithmeticException.class, () -> rule.baseAmount(Long.MAX_VALUE));
+    }
+
     private static PricingRule rule(String key, String meter, long price, List<PricingTier> tiers) {
         return new PricingRule("rule-" + key, "GLOBAL", key, 1, key, "",
                 PricingModel.USAGE_BASED, meter, new Money(price, "USD"), tiers,

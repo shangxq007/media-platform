@@ -98,6 +98,13 @@ public class CommercialPricingJdbcRepository {
                 """, this::mapRule, tenantId);
     }
 
+    public List<PricingRule> findActiveRulesForMeter(String tenantId, String meterKey, Instant at) {
+        return jdbc.query("""
+                SELECT * FROM billing.pricing_rule
+                WHERE tenant_id = ? AND trim(meter_key) = ? AND trim(status) = 'ACTIVE'
+                """, this::mapRule, tenantId, meterKey).stream().filter(rule -> rule.effectiveAt(at)).toList();
+    }
+
     public Optional<CustomPricingRule> findOverride(String tenantId, String workspaceId,
                                                     String meterKey, Instant at) {
         List<CustomPricingRule> candidates = jdbc.query("""
@@ -221,10 +228,12 @@ public class CommercialPricingJdbcRepository {
     }
 
     private static List<PricingTier> decodeTiers(String value) {
-        if (value == null || value.isBlank()) return List.of();
+        // V1 catalog rows use [] for the same empty schedule encoded as "" by this writer.
+        if (value == null || value.isBlank() || "[]".equals(value)) return List.of();
         List<PricingTier> result = new ArrayList<>();
-        for (String encoded : value.split(";")) {
+        for (String encoded : value.split(";", -1)) {
             String[] parts = encoded.split(",", -1);
+            if (parts.length != 3) throw new IllegalArgumentException("Invalid pricing tier");
             result.add(new PricingTier(Long.parseLong(parts[0]), Long.parseLong(parts[1]),
                     Long.parseLong(parts[2])));
         }

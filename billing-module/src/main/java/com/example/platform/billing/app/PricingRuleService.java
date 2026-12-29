@@ -132,11 +132,9 @@ public class PricingRuleService {
 
     @Transactional(readOnly = true)
     public PricingRule requireEffectiveRuleForMeter(String tenantId, String meterKey, Instant at) {
-        List<PricingRule> candidates = repository.findRulesByTenant(tenantId).stream()
-                .filter(rule -> rule.meterKey().equals(meterKey) && rule.effectiveAt(at)).toList();
-        if (candidates.isEmpty()) {
-            candidates = repository.findRulesByTenant("GLOBAL").stream()
-                    .filter(rule -> rule.meterKey().equals(meterKey) && rule.effectiveAt(at)).toList();
+        var candidates = repository.findActiveRulesForMeter(tenantId, meterKey, at);
+        if (candidates.isEmpty() && !"GLOBAL".equals(tenantId)) {
+            candidates = repository.findActiveRulesForMeter("GLOBAL", meterKey, at);
         }
         if (candidates.size() != 1) {
             throw new IllegalStateException("Pricing meter must resolve to exactly one active rule: " + meterKey);
@@ -152,7 +150,7 @@ public class PricingRuleService {
             throw new IllegalStateException("Pricing rule does not authorize requested meter");
         }
 
-        Money base = calculateAmount(command.quantityBaseUnits(), rule);
+        Money base = rule.baseAmount(command.quantityBaseUnits());
         Money adjusted = base;
         String overrideId = null;
         CustomPricingRule override = repository.findOverride(command.tenantId(), command.workspaceId(),
@@ -195,32 +193,6 @@ public class PricingRuleService {
         return new PricingPreviewResult(command.tenantId(), command.meterKey(),
                 command.quantityBaseUnits(), adjusted, rule.ruleId(), rule.version(), overrideId,
                 Map.copyOf(breakdown));
-    }
-
-    private static Money calculateAmount(long quantity, PricingRule rule) {
-        if (rule.tiers().isEmpty()) return rule.unitPrice().multiply(quantity);
-        Money total = new Money(0, rule.currencyCode());
-        long previousLimit = 0;
-        long remaining = quantity;
-        for (PricingTier tier : rule.tiers()) {
-            if (tier.upToQuantity() <= previousLimit) {
-                throw new IllegalStateException("Pricing tier limits must be strictly increasing");
-            }
-            long capacity = Math.subtractExact(tier.upToQuantity(), previousLimit);
-            long tierQuantity = Math.min(remaining, capacity);
-            if (tierQuantity > 0) {
-                Money variable = new Money(tier.unitPriceMinor(), rule.currencyCode()).multiply(tierQuantity);
-                total = total.add(variable).add(new Money(tier.flatFeeMinor(), rule.currencyCode()));
-                remaining -= tierQuantity;
-            }
-            previousLimit = tier.upToQuantity();
-            if (remaining == 0) break;
-        }
-        if (remaining > 0) {
-            PricingTier last = rule.tiers().get(rule.tiers().size() - 1);
-            total = total.add(new Money(last.unitPriceMinor(), rule.currencyCode()).multiply(remaining));
-        }
-        return total;
     }
 
     private static Money applyFractionDiscount(Money amount, long numerator, long denominator) {

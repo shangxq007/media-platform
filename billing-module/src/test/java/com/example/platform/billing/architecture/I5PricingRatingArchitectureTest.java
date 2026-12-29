@@ -77,15 +77,15 @@ class I5PricingRatingArchitectureTest {
     }
 
     private static long writerFiles(String table) throws IOException {
+        Pattern writer = Pattern.compile(
+                "(?i)\\b(?:insert\\s+into|update|delete\\s+from|merge\\s+into)\\s+"
+                        + "(?:\"?billing\"?\\s*\\.\\s*)?\"?" + Pattern.quote(table) + "\\b");
         Path production = ROOT.resolve("billing-module/src/main/java");
         try (var paths = Files.walk(production)) {
             return paths.filter(path -> path.toString().endsWith(".java"))
                     .filter(path -> {
                         try {
-                            String source = Files.readString(path).toLowerCase();
-                            return source.contains("insert into " + table)
-                                    || source.contains("update " + table)
-                                    || source.contains("delete from " + table);
+                            return writer.matcher(Files.readString(path)).find();
                         } catch (IOException exception) {
                             throw new IllegalStateException(exception);
                         }

@@ -17,6 +17,12 @@ import com.example.platform.billing.usage.MeteringTransformationKind;
 import com.example.platform.shared.commercial.Money;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.usage.api.CanonicalActorRef;
+import com.example.platform.usage.api.ObservedRuntimeUsage;
+import com.example.platform.usage.api.OperationRef;
+import com.example.platform.usage.api.ProviderRef;
+import com.example.platform.usage.api.RuntimeOutcome;
+import com.example.platform.usage.api.UsageProvenance;
+import com.example.platform.usage.infrastructure.ObservedRuntimeUsageJdbcRepository;
 import com.example.platform.usage.api.UsageDimension;
 import com.example.platform.usage.api.UsageQuantity;
 import com.example.platform.usage.api.UsageUnit;
@@ -55,7 +61,7 @@ class CommercialPricingRatingAuthorityPostgresTest extends PostgresTestContainer
     private static TestRatingAudit audit;
 
     @BeforeAll
-    static void createSchema() {
+    static void startDatabase() {
         dataSource = createDataSource();
         TestConfiguration.dataSource = dataSource;
         context = new AnnotationConfigApplicationContext(TestConfiguration.class);
@@ -66,81 +72,6 @@ class CommercialPricingRatingAuthorityPostgresTest extends PostgresTestContainer
         billableRepository = context.getBean(BillableUsageJdbcRepository.class);
         ratedRepository = context.getBean(RatedUsageJdbcRepository.class);
         audit = context.getBean(TestRatingAudit.class);
-        jdbc.execute("DROP TABLE IF EXISTS rated_usage_record, discount_policy, custom_pricing_rule, pricing_rule CASCADE");
-        jdbc.execute("DROP TABLE IF EXISTS billable_usage CASCADE");
-        jdbc.execute("""
-                CREATE TABLE billing.pricing_rule (
-                    id varchar(64) not null, tenant_id varchar(64) not null,
-                    rule_key varchar(128) not null, rule_version bigint not null,
-                    name varchar(255) not null, description text,
-                    pricing_model varchar(32) not null, meter_key varchar(128) not null,
-                    unit_price_minor bigint not null, currency_code varchar(3) not null,
-                    tier_config text not null, status varchar(32) not null,
-                    effective_from timestamptz not null, effective_to timestamptz,
-                    created_at timestamptz not null, updated_at timestamptz not null,
-                    primary key (tenant_id, id),
-                    unique (tenant_id, rule_key, rule_version)
-                )
-                """);
-        jdbc.execute("""
-                CREATE TABLE billing.custom_pricing_rule (
-                    id varchar(64) not null, tenant_id varchar(64) not null,
-                    workspace_id varchar(64), meter_key varchar(128) not null,
-                    rule_version bigint not null, override_price_minor bigint,
-                    currency_code varchar(3) not null,
-                    discount_numerator bigint, discount_denominator bigint,
-                    effective_from timestamptz not null, effective_to timestamptz,
-                    status varchar(32) not null, created_at timestamptz not null,
-                    primary key (tenant_id, id),
-                    unique (tenant_id, workspace_id, meter_key, rule_version)
-                )
-                """);
-        jdbc.execute("""
-                CREATE UNIQUE INDEX uq_custom_pricing_scope_test ON custom_pricing_rule(
-                    tenant_id, coalesce(workspace_id, ''), meter_key, rule_version)
-                """);
-        jdbc.execute("""
-                CREATE TABLE billing.discount_policy (
-                    id varchar(64) not null, tenant_id varchar(64) not null,
-                    policy_key varchar(128) not null, rule_version bigint not null,
-                    meter_key varchar(128) not null, currency_code varchar(3) not null,
-                    name varchar(255) not null, description text, discount_type varchar(32) not null,
-                    discount_numerator bigint not null, discount_denominator bigint not null,
-                    flat_amount_minor bigint not null, conditions text, status varchar(32) not null,
-                    effective_from timestamptz not null, effective_to timestamptz,
-                    created_at timestamptz not null, primary key (tenant_id, id),
-                    unique (tenant_id, policy_key, rule_version)
-                )
-                """);
-        jdbc.execute("""
-                CREATE TABLE billing.billable_usage (
-                    billable_usage_id varchar(64) primary key, tenant_id varchar(64) not null,
-                    principal_type varchar(32) not null, principal_id varchar(128) not null,
-                    observed_usage_id varchar(64) not null, observed_dimension varchar(64) not null,
-                    observed_quantity_base_units bigint not null, observed_quantity_unit varchar(32) not null,
-                    billable_meter varchar(128) not null, billable_dimension varchar(64) not null,
-                    billable_quantity_base_units bigint not null, billable_quantity_unit varchar(32) not null,
-                    metering_rule_id varchar(128) not null, metering_rule_version varchar(64) not null,
-                    transformation_kind varchar(64) not null, transformation_details text not null,
-                    source_observation_timestamp timestamptz not null, metered_at timestamptz not null,
-                    idempotency_key varchar(255) not null, trace_id varchar(128) not null,
-                    provenance_reference varchar(512) not null,
-                    unique (tenant_id, idempotency_key)
-                )
-                """);
-        jdbc.execute("""
-                CREATE TABLE billing.rated_usage_record (
-                    id varchar(64) primary key, tenant_id varchar(64) not null,
-                    billable_usage_id varchar(64) not null, pricing_rule_id varchar(64) not null,
-                    pricing_rule_version bigint not null, quantity_base_units bigint not null,
-                    rated_amount_minor bigint not null, currency_code varchar(3) not null,
-                    rating_details text not null, rated_at timestamptz not null,
-                    trace_id varchar(128) not null, idempotency_key varchar(255) not null,
-                    payload_fingerprint varchar(64) not null,
-                    unique (tenant_id, idempotency_key),
-                    unique (tenant_id, billable_usage_id, pricing_rule_id, pricing_rule_version)
-                )
-                """);
     }
 
     @AfterAll
@@ -152,11 +83,48 @@ class CommercialPricingRatingAuthorityPostgresTest extends PostgresTestContainer
     @BeforeEach
     void reset() {
         jdbc.execute("DROP TRIGGER IF EXISTS fail_rated_insert ON billing.rated_usage_record");
-        jdbc.execute("DROP FUNCTION IF EXISTS fail_rated_insert_for_test()");
-        jdbc.execute("TRUNCATE billing.rated_usage_record, billing.billable_usage, billing.discount_policy, billing.custom_pricing_rule, billing.pricing_rule");
+        jdbc.execute("DROP FUNCTION IF EXISTS billing.fail_rated_insert_for_test()");
+        jdbc.update("DELETE FROM billing.rated_usage_record WHERE tenant_id='tenant-a'");
+        jdbc.update("DELETE FROM billing.billable_usage WHERE tenant_id='tenant-a'");
+        jdbc.update("DELETE FROM billing.observed_runtime_usage WHERE tenant_id='tenant-a'");
+        jdbc.update("DELETE FROM billing.discount_policy WHERE tenant_id='tenant-a'");
+        jdbc.update("DELETE FROM billing.custom_pricing_rule WHERE tenant_id='tenant-a'");
+        jdbc.update("""
+                DELETE FROM billing.pricing_rule
+                WHERE (tenant_id='GLOBAL' AND rule_key IN ('rule-api','eur-rule','overflow-rule','tiered-api'))
+                OR tenant_id='tenant-a'
+                """);
         audit.reset();
         pricing.saveRule(rule("GLOBAL", "rule-api", "api", 1, 5, "USD",
                 EFFECTIVE.minusSeconds(60), null));
+    }
+
+    @Test
+    void migratedEmptyScheduleIsReadableButMalformedSchedulesCannotBeCharged() {
+        var seed = pricing.getPricingRule("price-pro");
+        assertEquals(List.of(), seed.tiers());
+        assertEquals(new Money(9999, "USD"), seed.unitPrice());
+        assertEquals(seed, pricing.requireEffectiveRuleForMeter("tenant-a", "offering.pro", EFFECTIVE));
+        pricing.saveRule(rule("tenant-a", "broken", "other", 1, 2, "USD", EFFECTIVE, null));
+        for (String malformed : List.of("[1]", "1,2", "3,2,1,0", "1,2,3;")) {
+            assertEquals(1, jdbc.update("""
+                    UPDATE billing.pricing_rule SET tier_config=? WHERE tenant_id='tenant-a' AND id='broken'
+                    """, malformed));
+            assertThrows(IllegalArgumentException.class,
+                    () -> pricing.requireEffectiveRuleForMeter("tenant-a", "other", EFFECTIVE));
+            assertEquals("rule-api", pricing.requireEffectiveRuleForMeter("tenant-a", "api", EFFECTIVE).ruleKey());
+        }
+        assertEquals(0L, ratedRepository.countByTenant("tenant-a"));
+    }
+
+    @Test
+    void activeTenantMeterWinsAndAmbiguityNeverFallsBackToGlobal() {
+        pricing.saveRule(rule("tenant-a", "local", "api", 1, 1, "USD", EFFECTIVE, null));
+        assertEquals("local", pricing.requireEffectiveRuleForMeter("tenant-a", "api", EFFECTIVE).ruleKey());
+        pricing.saveRule(rule("tenant-a", "other", "api", 1, 2, "USD", EFFECTIVE, null));
+        assertThrows(IllegalStateException.class,
+                () -> pricing.requireEffectiveRuleForMeter("tenant-a", "api", EFFECTIVE));
+        assertEquals("rule-api", pricing.requireEffectiveRuleForMeter("tenant-b", "api", EFFECTIVE).ruleKey());
     }
 
     @Test
@@ -286,18 +254,18 @@ class CommercialPricingRatingAuthorityPostgresTest extends PostgresTestContainer
     void ratingPersistenceAndAuditFailuresRollBack() {
         BillableUsage usage = billableRepository.append(usage("tenant-a", "bill-rollback", 3));
         jdbc.execute("""
-                CREATE FUNCTION fail_rated_insert_for_test() RETURNS trigger AS $$
+                CREATE FUNCTION billing.fail_rated_insert_for_test() RETURNS trigger AS $$
                 BEGIN RAISE EXCEPTION 'rated persistence failure'; END; $$ LANGUAGE plpgsql
                 """);
         jdbc.execute("""
                 CREATE TRIGGER fail_rated_insert BEFORE INSERT ON billing.rated_usage_record
-                FOR EACH ROW EXECUTE FUNCTION fail_rated_insert_for_test()
+                FOR EACH ROW EXECUTE FUNCTION billing.fail_rated_insert_for_test()
                 """);
         assertThrows(RuntimeException.class, () -> rating.rate(new RateUsageCommand(
                 usage, "rule-api", 1, "persist-fail", EFFECTIVE, "trace")));
         assertEquals(0, audit.calls);
         jdbc.execute("DROP TRIGGER fail_rated_insert ON billing.rated_usage_record");
-        jdbc.execute("DROP FUNCTION fail_rated_insert_for_test()");
+        jdbc.execute("DROP FUNCTION billing.fail_rated_insert_for_test()");
 
         audit.fail = true;
         assertThrows(IllegalStateException.class, () -> rating.rate(new RateUsageCommand(
@@ -315,8 +283,14 @@ class CommercialPricingRatingAuthorityPostgresTest extends PostgresTestContainer
 
     private static BillableUsage usage(String tenant, String id, long quantity) {
         UsageQuantity exact = new UsageQuantity(quantity, UsageUnit.COUNT);
-        return new BillableUsage(id, tenant, new CanonicalActorRef("user-1", "USER"),
-                "observed-" + id, UsageDimension.REQUEST, exact, "api",
+        var actor = new CanonicalActorRef("user-1", "USER");
+        var observation = new ObservedRuntimeUsageJdbcRepository(jdbc).append(new ObservedRuntimeUsage(
+                "observed-" + id, tenant, "project", actor, OperationRef.of(id, "attempt-1"),
+                "execution-" + id, new ProviderRef("provider-1"), "api", UsageDimension.REQUEST,
+                exact, RuntimeOutcome.SUCCEEDED, EFFECTIVE, EFFECTIVE, EFFECTIVE,
+                UsageProvenance.REPORTED, "test", "source-" + id, "trace-" + id, "observe-" + id));
+        return new BillableUsage(id, tenant, actor,
+                observation.observedUsageId(), UsageDimension.REQUEST, exact, "api",
                 UsageDimension.REQUEST, exact, "meter-rule", "v1",
                 MeteringTransformationKind.IDENTITY, "identity", EFFECTIVE, EFFECTIVE,
                 "bill-idem-" + id, "trace-bill", "observed-" + id);

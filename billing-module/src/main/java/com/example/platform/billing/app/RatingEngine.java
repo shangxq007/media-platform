@@ -63,7 +63,7 @@ public class RatingEngine {
             throw new IllegalStateException("Pricing rule meter does not match BillableUsage meter");
         }
         long quantity = usage.billableQuantity().baseUnits();
-        Money amount = calculate(quantity, rule);
+        Money amount = rule.baseAmount(quantity);
         String fingerprint = RatedUsageRecord.fingerprint(usage.tenantId(), usage.billableUsageId(),
                 rule.ruleId(), rule.version(), quantity, amount, ratedAt, traceId);
         String ratedId = "rat_" + fingerprint.substring(0, 24);
@@ -89,26 +89,4 @@ public class RatingEngine {
         return ratedUsage.findByTenantAndId(tenantId, ratedUsageId).orElse(null);
     }
 
-    private static Money calculate(long quantity, PricingRule rule) {
-        if (rule.tiers().isEmpty()) return rule.unitPrice().multiply(quantity);
-        Money total = new Money(0, rule.currencyCode());
-        long prior = 0;
-        long remaining = quantity;
-        for (var tier : rule.tiers()) {
-            if (tier.upToQuantity() <= prior) throw new IllegalStateException("invalid pricing tiers");
-            long used = Math.min(remaining, Math.subtractExact(tier.upToQuantity(), prior));
-            if (used > 0) {
-                total = total.add(new Money(tier.unitPriceMinor(), rule.currencyCode()).multiply(used))
-                        .add(new Money(tier.flatFeeMinor(), rule.currencyCode()));
-                remaining -= used;
-            }
-            prior = tier.upToQuantity();
-            if (remaining == 0) break;
-        }
-        if (remaining > 0) {
-            var last = rule.tiers().get(rule.tiers().size() - 1);
-            total = total.add(new Money(last.unitPriceMinor(), rule.currencyCode()).multiply(remaining));
-        }
-        return total;
-    }
 }
