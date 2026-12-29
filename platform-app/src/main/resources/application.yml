@@ -244,10 +244,8 @@ app:
 render:
   stale-compensator:
     enabled: true
-    threshold: PT30M
     interval: PT5M
     startup-enabled: true
-    startup-include-queued: false
     skip-on-temporal: true
   aaf:
     converter-enabled: true

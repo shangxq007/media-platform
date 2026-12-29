@@ -153,13 +153,15 @@ class FirstRenderPreparationPostgresTest {
     @Test void crashedPreparationIsRecoveredAfterDurableDeadlineButNotBeforeIt() throws Exception {
         try(var s=new Scenario("NONE")) {
             var plan=s.plan();String job=plan.renderJobId();
-            var recovery=new StaleRenderJobCompensationService(s.world.db,new RenderJobStatusHistoryRepository(s.world.db),s.events);
-            var request=StaleRenderJobCompensationService.CompensationRequest.scheduled(Duration.ofMinutes(30));
-            assertEquals(0,s.world.tx(()->recovery.compensate(request)).compensated());
+            var jobs = new com.example.platform.render.infrastructure.RenderJobRepository(s.world.db);
+            var recovery = new StaleRenderJobCompensationService(s.world.db, jobs,
+                new com.example.platform.render.infrastructure.GraphRenderExecutionRepository(s.world.db),
+                new RenderStateTransitions(jobs, new RenderJobStatusHistoryRepository(s.world.db), s.events), s.events);
+            assertEquals(0,s.world.tx(recovery::compensate));
             // Fault fixture simulates elapsed time after process loss, never writes a job terminal.
             s.world.db.execute("update render.render_job set graph_preparation_deadline=clock_timestamp()-interval '1 second' where id=?",job);
-            assertEquals(1,s.world.tx(()->recovery.compensate(request)).compensated());
-            assertEquals(0,s.world.tx(()->recovery.compensate(request)).compensated());
+            assertEquals(1,s.world.tx(recovery::compensate));
+            assertEquals(0,s.world.tx(recovery::compensate));
             assertEquals("FAILED",s.job().get("status"));
             assertEquals("GRAPH_PREPARATION_BINDING_TIMEOUT",s.job().get("error_message"));
             assertThrows(RuntimeException.class,()->s.save.save(plan));

@@ -38,17 +38,19 @@ class StaleRenderJobCompensationServiceTest extends PostgresTestContainerSupport
     void setUp() {
         dsl.execute("insert into identity.tenant(id,name,created_at) values('t1','test',now())");
         dsl.execute("insert into identity.project(id,tenant_id,name,created_at) values('p1','t1','test',now())");
-        service = new StaleRenderJobCompensationService(
-                dsl, new RenderJobStatusHistoryRepository(dsl), mock(RenderLifecyclePublisher.class));
+        var jobs = new com.example.platform.render.infrastructure.RenderJobRepository(dsl);
+        var events = mock(RenderLifecyclePublisher.class);
+        service = new StaleRenderJobCompensationService(dsl, jobs,
+                new com.example.platform.render.infrastructure.GraphRenderExecutionRepository(dsl),
+                new RenderStateTransitions(jobs, new RenderJobStatusHistoryRepository(dsl), events), events);
     }
 
     @Test
-    void startupLocalModeCompensatesRecentInFlightJobs() {
+    void restartDoesNotFailAnExecutionWithoutLossOfAuthority() {
         insertJob("job1", RenderJobStatus.EXECUTING, OffsetDateTime.now());
-        var result = service.compensate(
-                StaleRenderJobCompensationService.CompensationRequest.startup(false, "local"));
-        assertEquals(1, result.compensated());
-        assertEquals("FAILED", dsl.select(field("status", String.class))
+        new StaleRenderJobStartupListener(service).compensateOnStartup();
+        assertEquals(0, service.compensate());
+        assertEquals("EXECUTING", dsl.select(field("status", String.class))
                 .from(table("render.render_job"))
                 .where(field("id").eq("job1"))
                 .fetchOne()

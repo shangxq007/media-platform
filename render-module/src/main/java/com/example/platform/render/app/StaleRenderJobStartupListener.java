@@ -25,9 +25,6 @@ public class StaleRenderJobStartupListener {
     @Value("${render.stale-compensator.skip-on-temporal:true}")
     private boolean skipOnTemporal;
 
-    @Value("${render.stale-compensator.startup-include-queued:false}")
-    private boolean startupIncludeQueued;
-
     public StaleRenderJobStartupListener(StaleRenderJobCompensationService compensationService) {
         this.compensationService = compensationService;
     }
@@ -38,12 +35,6 @@ public class StaleRenderJobStartupListener {
             log.info("Skipping startup stale render compensation (Temporal enabled)");
             return;
         }
-        var result = compensationService.compensate(
-                StaleRenderJobCompensationService.CompensationRequest.startup(
-                        startupIncludeQueued, "temporal"));
-        log.info(
-                "Startup stale render compensation: scanned={} compensated={}",
-                result.scanned(),
-                result.compensated());
+        log.info("Recovered {} expired Render preparations at startup", compensationService.compensate());
     }
 }
