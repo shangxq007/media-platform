@@ -12,13 +12,34 @@ import com.example.platform.render.api.context.*;
 
 /** Normal regressions promoted from the saved independent PostgreSQL/HTTP probes. */
 class IdentityScopeCorrectionsTest extends AccountResourceExecutionAcceptanceTest {
+    private Map<String,Object> requestFor(boolean incremental) throws Exception {
+        var body = new HashMap<String,Object>(submitBody(projectA));
+        if (incremental) {
+            var reference = jdbc.queryForMap("""
+                    select j.id, j.timeline_revision_id
+                    from render.render_job j join render.render_graph_execution e on e.job_id=j.id
+                    join artifacts.artifact a on a.id=e.final_artifact_id and a.render_job_id=j.id
+                    where j.tenant_id=? and j.project_id=? and j.status='COMPLETED'
+                      and a.state='AVAILABLE' and j.timeline_revision_id is not null
+                    """, tenant, projectA);
+            body.put("targetRevisionId", body.remove("revisionId"));
+            body.put("referenceRevisionId", reference.get("timeline_revision_id"));
+            body.put("referenceRenderJobId", reference.get("id"));
+        }
+        return body;
+    }
+
+    private static String route(boolean incremental) {
+        return incremental ? "/api/incremental-render/plans" : SUBMIT;
+    }
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({"false,false", "false,true", "true,false", "true,true"})
     void correctionGrantRace(boolean revoke,boolean incremental) throws Exception { grantRace(revoke,incremental); }
     void grantRace(boolean revoke,boolean incremental) throws Exception {
-        String grant="grant-"+UUID.randomUUID();
+        String grant="grant-"+UUID.randomUUID(); Instant issued=Instant.now();
         context.getBean(EntitlementService.class).execute(new EntitlementGrantCommand(EntitlementCommandType.GRANT,
-            PrincipalRef.tenantScoped(tenant,PrincipalType.ORGANIZATION,tenant),grant,"render.job.create",null,"ADMIN","scope-test",UUID.randomUUID().toString(),"system:acceptance","test","ir",Instant.now(),Instant.now().plusSeconds(3600),0));
+            PrincipalRef.tenantScoped(tenant,PrincipalType.ORGANIZATION,tenant),grant,"render.job.create",null,"ADMIN","scope-test",UUID.randomUUID().toString(),"system:acceptance","test","ir",issued,issued.plusSeconds(600),0));
         long jobs=count("select count(*) from render.render_job where tenant_id=?",tenant);
         long usage=count("select count(*) from entitlement.quota_usage_operation");
         long lock=ThreadLocalRandom.current().nextLong(1000000,9999999);
@@ -27,8 +48,8 @@ class IdentityScopeCorrectionsTest extends AccountResourceExecutionAcceptanceTes
         jdbc.execute("create trigger "+hook+" before insert on render.render_job for each row when (new.tenant_id='"+tenant+"') execute function "+hook+"()");
         try(var blocker=jdbc.getDataSource().getConnection();var pool=Executors.newSingleThreadExecutor()) {
             blocker.createStatement().execute("select pg_advisory_lock("+lock+")");
-            var body=new HashMap<String,Object>(submitBody(projectA,wsA));body.put("tenantId",tenant);
-            var pending=pool.submit(()->callScope(tenant,member,"POST",submitPath(tenant,projectA)+(incremental?"/incremental/submit":""),body));
+            var body=requestFor(incremental);
+            var pending=pool.submit(()->callScope(tenant,member,"POST",route(incremental),body));
             try {
                 long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(15);
                 while(count("select count(*) from pg_locks where locktype='advisory' and objid=? and not granted",lock)==0 && System.nanoTime()<deadline) Thread.sleep(20);
@@ -45,7 +66,7 @@ class IdentityScopeCorrectionsTest extends AccountResourceExecutionAcceptanceTes
                     assertEquals(jobs,count("select count(*) from render.render_job where tenant_id=?",tenant));
                     assertEquals(0,count("select count(*) from render.render_execution_context where tenant_id=?",tenant));
                 } else {
-                    assertEquals(200,result.statusCode(),result.body());
+                    assertEquals(201,result.statusCode(),result.body());
                     String job=jdbc.queryForObject("select id from render.render_job where tenant_id=?",String.class,tenant);var fixed=context.getBean(ExecutionContextQueries.class).get(tenant,projectA,job);
                     assertEquals(1,fixed.entitlementGrantVersion(),"Final owner admission uses extended version");
                     assertTrue(fixed.acceptedAt().isAfter(changedAt),"Repeated admission time must follow the extension");
@@ -57,7 +78,7 @@ class IdentityScopeCorrectionsTest extends AccountResourceExecutionAcceptanceTes
                 }
                 assertEquals(usage,count("select count(*) from entitlement.quota_usage_operation"));
             } finally { blocker.createStatement().execute("select pg_advisory_unlock("+lock+")"); }
-        } finally {jdbc.execute("drop trigger "+hook+" on render_job");jdbc.execute("drop function "+hook+"()");}
+        } finally {jdbc.execute("drop trigger "+hook+" on render.render_job");jdbc.execute("drop function "+hook+"()");}
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -68,7 +89,7 @@ class IdentityScopeCorrectionsTest extends AccountResourceExecutionAcceptanceTes
         "false,blankMode", "true,blankMode", "false,blankWorkspace", "true,blankWorkspace"})
     void correctionHttpContract(boolean incremental,String scenario) throws Exception {
         String grant=entitlement(tenant);
-        var body=new HashMap<String,Object>(submitBody(projectA,wsA));body.put("tenantId",tenant);
+        var body=requestFor(incremental);
         if(scenario.equals("valid"))body.remove("workspaceId");
         if(scenario.equals("omitted")){body.remove("workspaceId");body.remove("allocationMode");}
         if(scenario.equals("mode")||scenario.equals("both"))body.put("allocationMode","WORKSPACE_POOL");
@@ -81,10 +102,10 @@ class IdentityScopeCorrectionsTest extends AccountResourceExecutionAcceptanceTes
         long contexts=count("select count(*) from render.render_execution_context where tenant_id=?",tenant);
         long usage=count("select count(*) from entitlement.quota_usage_operation"),quota=count("select count(*) from entitlement.quota_usage");
         long commands=count("select count(*) from entitlement.entitlement_command_audit");
-        var result=callScope(tenant,member,"POST",submitPath(tenant,projectA)+(incremental?"/incremental/submit":""),body);
+        var result=callScope(tenant,member,"POST",route(incremental),body);
         boolean valid=Set.of("valid","canonical","omitted").contains(scenario);
         if(valid) {
-            assertEquals(200,result.statusCode(),result.body());
+            assertEquals(201,result.statusCode(),result.body());
             String job=jdbc.queryForObject("select id from render.render_job where tenant_id=?",String.class,tenant);
             var fixed=context.getBean(ExecutionContextQueries.class).get(tenant,projectA,job);
             assertEquals(wsA,fixed.workspaceId());assertEquals("TENANT_ORGANIZATION",fixed.allocationMode());
@@ -146,14 +167,14 @@ class IdentityScopeCorrectionsTest extends AccountResourceExecutionAcceptanceTes
         String hook="correction_fail_"+UUID.randomUUID().toString().replace("-","");
         jdbc.execute("create function "+hook+"() returns trigger language plpgsql as $$ begin raise exception 'controlled context failure'; end $$");
         jdbc.execute("create trigger "+hook+" before insert on render.render_execution_context for each row when (new.tenant_id='"+tenant+"') execute function "+hook+"()");
-        var body=new HashMap<String,Object>(submitBody(projectA,wsA));body.put("tenantId",tenant);
-        String path=submitPath(tenant,projectA)+(incremental?"/incremental/submit":"");
+        var body=requestFor(incremental);
+        String path=route(incremental);
         try {
             assertEquals(500,callScope(tenant,member,"POST",path,body).statusCode());
             assertEquals(jobs,count("select count(*) from render.render_job where tenant_id=?",tenant));
             assertEquals(0,count("select count(*) from render.render_execution_context where tenant_id=?",tenant));
             assertEquals(quota,count("select count(*) from entitlement.quota_usage_operation"));
-        } finally {jdbc.execute("drop trigger "+hook+" on render_execution_context");jdbc.execute("drop function "+hook+"()");}
+        } finally {jdbc.execute("drop trigger "+hook+" on render.render_execution_context");jdbc.execute("drop function "+hook+"()");}
         assertEquals(200,callScope(tenant,member,"POST",path,body).statusCode());
         assertEquals(jobs+1,count("select count(*) from render.render_job where tenant_id=?",tenant));
         assertEquals(1,count("select count(*) from render.render_execution_context where tenant_id=?",tenant));
@@ -167,7 +188,7 @@ class IdentityScopeCorrectionsTest extends AccountResourceExecutionAcceptanceTes
         jdbc.execute("create trigger "+hook+" before insert on render.render_execution_context for each row when (new.tenant_id='"+tenant+"') execute function "+hook+"()");
         try(var blocker=jdbc.getDataSource().getConnection();var pool=Executors.newFixedThreadPool(2)) {
             blocker.createStatement().execute("select pg_advisory_lock("+lock+")");
-            var pending=pool.submit(()->callScope(tenant,member,"POST",submitPath(tenant,projectA),submitBody(projectA,wsA)));
+            var pending=pool.submit(()->callScope(tenant,member,"POST",SUBMIT,submitBody(projectA)));
             try {
                 long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(15);
                 while(count("select count(*) from pg_locks where locktype='advisory' and objid=? and not granted",lock)==0 && System.nanoTime()<deadline) Thread.sleep(20);
@@ -180,16 +201,16 @@ class IdentityScopeCorrectionsTest extends AccountResourceExecutionAcceptanceTes
                 while(count(waiting)==0 && System.nanoTime()<deadline) Thread.sleep(20);
                 assertEquals(1,count(waiting),"Real grant UPDATE must wait for acceptance commit");
                 blocker.createStatement().execute("select pg_advisory_unlock("+lock+")");
-                String job=readId(pending.get(20,TimeUnit.SECONDS),"id");
+                String job=createdRender(pending.get(20,TimeUnit.SECONDS));
                 mutation.get(20,TimeUnit.SECONDS);
                 var fixed=context.getBean(ExecutionContextQueries.class).get(tenant,projectA,job);
                 assertEquals(0,fixed.entitlementGrantVersion());
                 assertEquals(1,count("select count(*) from entitlement.entitlement_grant where id=? and version=1 and grant_status='REVOKED'",grant));
-                assertEquals(403,callScope(tenant,member,"POST",submitPath(tenant,projectA),submitBody(projectA,wsA)).statusCode());
+                assertEquals(403,callScope(tenant,member,"POST",SUBMIT,submitBody(projectA)).statusCode());
                 assertEquals(fixed,context.getBean(ExecutionContextQueries.class).get(tenant,projectA,job));
                 assertEquals(1,count("select count(*) from render.render_job where tenant_id=?",tenant));
                 assertEquals(1,count("select count(*) from render.render_execution_context where tenant_id=?",tenant));
             } finally {blocker.createStatement().execute("select pg_advisory_unlock("+lock+")");}
-        } finally {jdbc.execute("drop trigger "+hook+" on render_execution_context");jdbc.execute("drop function "+hook+"()");}
+        } finally {jdbc.execute("drop trigger "+hook+" on render.render_execution_context");jdbc.execute("drop function "+hook+"()");}
     }
 }

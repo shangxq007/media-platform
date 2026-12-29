@@ -70,9 +70,9 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
     }
     String entitlement(String scope){Instant issued = Instant.now();String id="grant-"+UUID.randomUUID();context.getBean(EntitlementService.class).execute(new EntitlementGrantCommand(
             EntitlementCommandType.GRANT,PrincipalRef.tenantScoped(scope,PrincipalType.ORGANIZATION,scope),id,"render.job.create",null,"ADMIN","scope-test",UUID.randomUUID().toString(),"system:acceptance","test","scope-test",issued,issued.plusSeconds(600),0));return id;}
-    private static final String SUBMIT = "/api/render-jobs";
+    static final String SUBMIT = "/api/render-jobs";
 
-    private Map<String,Object> submitBody(String project) throws Exception {
+    final Map<String,Object> submitBody(String project) throws Exception {
         String scope = project.equals(projectA) ? tenant : tenantB;
         String author = project.equals(projectA) ? creator : ownerB;
         if (!initialized.containsKey(project)) {
@@ -87,7 +87,7 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
                 "extent", Map.of("startMillis", 0, "endMillis", 1000, "frameRateNumerator", 1, "frameRateDenominator", 1));
     }
 
-    private String createdRender(HttpResponse<String> response) throws Exception {
+    final String createdRender(HttpResponse<String> response) throws Exception {
         assertEquals(201, response.statusCode(), response.body());
         String id = json.readTree(response.body()).path("renderJobId").asText();
         assertFalse(id.isBlank());
