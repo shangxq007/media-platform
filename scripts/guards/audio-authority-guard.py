@@ -82,7 +82,8 @@ def check_mix(sources: dict[Path, str]) -> list[str]:
             continue
         # Track AudioMix parameters and local values, including an accessor used inline.
         names = re.findall(r"\bAudioMix\s+(\w+)\s*(?=[,)=;])", text)
-        names.extend(re.findall(r"\bvar\s+(\w+)\s*=\s*[^;{}]*\b(?:getAudioMix|audioMix)\s*\(", text))
+        names.extend(re.findall(
+            r"\bvar\s+(\w+)\s*=\s*(?:[\w.]+\.)?(?:getAudioMix|audioMix)\s*\(\s*\)\s*;", text))
         mix = r"\b(?:" + "|".join(["audioMix", "getAudioMix", "AudioMix", *names]) + r")\b"
         if re.search(r"(?:audioMixFingerprint|fingerprintAudioMix|audioMixDigest|hashAudioMix)", text, re.I) or re.search(
                 r"\b(?:digest|fingerprint|sha256|hashBytes|hashString)\s*\([^;{}]*?" + mix, text):
@@ -151,11 +152,15 @@ def main() -> int:
     if not args.h11:
         failures.extend(check(root))
     if args.self_test:
+        test_path = TIMELINE / "app/CompetingMix.java"
+        aggregate = "var doc = new TimelineDocument(source.getAudioMix()); return digester.digest(doc);"
+        if check_mix({**sources, test_path: aggregate}):
+            failures.append("whole-document digest confused with AudioMix fingerprint")
         for issue, declaration in (
             ("codec", "String encode(AudioMix mix) { return mapper.writeValueAsString(mix); }"),
             ("fingerprint", "byte[] stamp(AudioMix mix) { return digest(mix.toString()); }"),
+            ("fingerprint", "var mix = source.getAudioMix(); return digest(mix);"),
         ):
-            test_path = TIMELINE / "app/CompetingMix.java"
             negative = check_mix({**sources, test_path: declaration})
             if negative != [f"second AudioMix {issue}: {test_path}"]:
                 failures.append(f"second {issue} negative control failed")
