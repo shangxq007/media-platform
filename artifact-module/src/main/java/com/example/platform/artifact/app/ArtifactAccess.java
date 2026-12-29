@@ -10,6 +10,13 @@ public record ArtifactAccess(ArtifactId artifactId, URI accessUrl, Instant expir
     public ArtifactAccess {
         Objects.requireNonNull(artifactId, "artifactId");
         Objects.requireNonNull(accessUrl, "accessUrl");
-        if(accessUrl.isAbsolute() || !accessUrl.getPath().startsWith("/api/"))throw new IllegalArgumentException("authenticated local API route required");
+        String path = accessUrl.getPath();
+        if (accessUrl.isAbsolute() || accessUrl.getRawAuthority() != null
+                || accessUrl.getRawQuery() != null || accessUrl.getRawFragment() != null
+                || !accessUrl.getRawPath().startsWith("/api/") || !path.startsWith("/api/")
+                || path.indexOf('\\') >= 0 || path.chars().anyMatch(Character::isISOControl)
+                || java.util.Arrays.stream(path.split("/", -1)).anyMatch(s -> s.equals("..") || s.equals("."))) {
+            throw new IllegalArgumentException("authenticated local API route required");
+        }
     }
 }
