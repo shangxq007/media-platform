@@ -43,7 +43,7 @@ public class SearchReindexTaskHandler implements TaskHandler {
             throw new IllegalArgumentException("Invalid reindex intent", ex);
         }
         for (var key : java.util.List.of("reason", "status", "projectId", "tenantId", "assetId",
-                "digest", "capability", "updatedAt")) {
+                "digest", "assetType", "capability", "updatedAt")) {
             if (!intent.path(key).isTextual() || intent.get(key).textValue().isBlank())
                 throw new IllegalArgumentException("Missing reindex scope");
         }
@@ -55,7 +55,7 @@ public class SearchReindexTaskHandler implements TaskHandler {
             throw new IllegalArgumentException("Search intent scope mismatch");
         TenantGuard.assertSameTenant(job.tenantId());
         var current = observations.lockCompleted(job.tenantId(), job.projectId(), job.aggregateId(),
-                intent.get("digest").textValue(), intent.get("capability").textValue());
+                intent.get("digest").textValue(), intent.get("assetType").textValue(), intent.get("capability").textValue());
         if (!current.updatedAt().toString().equals(intent.get("updatedAt").textValue()))
             throw new IllegalStateException("Superseded search intent");
         projections.indexObservation(job.tenantId(), job.projectId(), current.assetId(),

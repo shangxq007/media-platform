@@ -59,7 +59,14 @@ class AssetObservationReaderTest {
             if (doc.equals(mixed)) assertEquals("speech", AssetObservationReader.searchText(parsed));
             assertEquals(1, parsed.embeddings().size());
         }
-        verify(repo, times(3)).findById("asset");
+        for (String uri : java.util.List.of("s3://bucket/a.png", "frames/a.png", "a.png", "file:///tmp/frame")) {
+            var row = new SemanticRow("asset", "digest", "COMPLETE", null,
+                    json.replace("/private/file", uri), null, null);
+            when(repo.findById("asset")).thenReturn(Optional.of(row));
+            assertEquals(PENDING, reader.status(entry));
+            assertEquals("", AssetObservationReader.searchText(AssetObservationReader.observation(entry, row).orElseThrow()));
+        }
+        verify(repo, times(7)).findById("asset");
         verifyNoMoreInteractions(repo);
     }
 }

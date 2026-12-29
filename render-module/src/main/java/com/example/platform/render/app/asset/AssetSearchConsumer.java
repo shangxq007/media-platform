@@ -30,13 +30,13 @@ public class AssetSearchConsumer {
     public void onAssetEnriched(AssetEnrichedEvent event) {
         com.example.platform.shared.web.TenantGuard.assertSameTenant(event.tenantId());
         var current = observations.lockCompleted(event.tenantId(), event.projectId(), event.assetId(),
-                event.assetVersion(), event.capabilities());
+                event.assetVersion(), event.assetType(), event.capabilities());
         if (!current.updatedAt().equals(event.updatedAt())) throw new IllegalArgumentException("Stale enrichment event");
         try {
             String payload = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(
                     new java.util.TreeMap<>(java.util.Map.of(
                             "assetId", event.assetId(), "tenantId", event.tenantId(), "projectId", event.projectId(),
-                            "digest", event.assetVersion(), "reason", "asset.enriched", "status", event.enrichmentStatus(),
+                            "digest", event.assetVersion(), "assetType", event.assetType(), "reason", "asset.enriched", "status", event.enrichmentStatus(),
                             "capability", event.capabilities(), "updatedAt", event.updatedAt().toString())));
             coordinationService.createJobWithTaskOnce(event.factKey(), JobType.SEARCH_REINDEX, "ASSET", event.assetId(),
                     event.tenantId(), event.projectId(), payload, "REINDEX", TaskCapability.REINDEX);

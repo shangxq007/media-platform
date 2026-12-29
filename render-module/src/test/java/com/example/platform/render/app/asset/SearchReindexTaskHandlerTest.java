@@ -52,14 +52,14 @@ class SearchReindexTaskHandlerTest {
                 "en", java.util.List.of(Transcript.of("test", "en", "current", 1, java.util.List.of())),
                 java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of(),
                 java.util.List.of(), now, now);
-        when(reader.lockCompleted("tenant", "project", "a1", digest, "ASR")).thenReturn(current);
+        when(reader.lockCompleted("tenant", "project", "a1", digest, "VIDEO", "ASR")).thenReturn(current);
         var payload = """
-                {"assetId":"a1","tenantId":"tenant","projectId":"project","digest":"%s",
+                {"assetId":"a1","tenantId":"tenant","projectId":"project","digest":"%s","assetType":"VIDEO",
                  "reason":"asset.enriched","status":"COMPLETE","updatedAt":"%s","capability":"ASR"}
                 """.formatted(digest, now);
         TenantContext.set("tenant");
         try {
-            assertThrows(IllegalArgumentException.class, () -> handler.execute(intent(payload.replace("project", "other"))));
+            assertThrows(IllegalArgumentException.class, () -> handler.execute(intent(payload.replace("\"project\"", "\"other\""))));
             assertThrows(IllegalArgumentException.class, () -> handler.execute(intent(payload.replace("COMPLETE", "FAILED"))));
             assertThrows(IllegalArgumentException.class, () -> handler.execute(intent(payload + "{}")));
             verifyNoInteractions(reader, projectionRepo);

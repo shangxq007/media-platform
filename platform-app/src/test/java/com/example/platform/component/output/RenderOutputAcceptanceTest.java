@@ -250,6 +250,11 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
                 fact.assetType(),fact.enrichmentStatus(),fact.capabilities(),fact.updatedAt());
         assertThrows(IllegalArgumentException.class, () -> context.getBean(
                 com.example.platform.render.app.asset.AssetSearchConsumer.class).onAssetEnriched(altered));
+        var wrongType = new com.example.platform.artifact.api.event.AssetEnrichedEvent(fact.factId(), fact.reference(),
+                "AUDIO", fact.enrichmentStatus(), fact.capabilities(), fact.updatedAt());
+        assertThrows(IllegalArgumentException.class, () -> context.getBean(
+                com.example.platform.render.app.asset.AssetSearchConsumer.class).onAssetEnriched(wrongType));
+        assertEquals(1L, jdbc.queryForObject("select count(*) from execution.platform_job where aggregate_id=?", Long.class, id));
         assertThrows(IllegalArgumentException.class,()->service.evaluate("ep04-tenant","wrong-project",id,digest,capability));
         TenantContext.set("foreign");assertThrows(IllegalArgumentException.class,()->service.evaluate("foreign","project",id,digest,capability));TenantContext.set("ep04-tenant");
         jdbc.update("update render.asset_semantic_metadata set asset_version='v4' where artifact_id='metadata-fact'");

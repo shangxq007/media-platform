@@ -54,7 +54,8 @@ public class AssetObservationReader {
 
     static boolean generatedOcr(DetectedText text) {
         return text.confidence() == 0.85 && text.startTimeMs() == 0 && text.endTimeMs() == 0
-                && text.text() != null && text.text().matches("OCR text extracted from (?:/|[a-z]+://).+");
+                && text.text() != null && text.text().startsWith("OCR text extracted from ")
+                && !text.text().substring("OCR text extracted from ".length()).isBlank();
     }
 
     static boolean generatedVision(AssetSemanticMetadata m) {
@@ -90,8 +91,11 @@ public class AssetObservationReader {
                 || m.embeddings().stream().anyMatch(e -> !generatedVector(e));
     }
 
-    AssetSemanticMetadata lockCompleted(String tenant, String project, String id, String digest, String capability) {
+    AssetSemanticMetadata lockCompleted(String tenant, String project, String id, String digest, String type, String capability) {
         var source = catalog.lockObservationSource(tenant, project, id, digest);
+        if (type == null || type.isBlank() || !type.equals(source.format())) {
+            throw new IllegalArgumentException("Observation source type changed");
+        }
         return repository.lock(id).flatMap(row -> observation(source, row))
                 .filter(m -> m.status() == COMPLETE && hasEvidence(m) && m.updatedAt() != null)
                 .filter(m -> switch (SemanticCapability.valueOf(capability)) {
