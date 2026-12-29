@@ -90,13 +90,7 @@ jobs:
           cache: gradle
 
       - name: Run PFIRR1 remediation gates
-        run: ./gradlew --no-daemon pfirr1RemediationCheck
-
-      - name: Compile production and test sources
-        run: ./gradlew --no-daemon compileJava compileTestJava
-
-      - name: Build boot jar smoke check
-        run: ./gradlew --no-daemon :platform-app:bootJar -x test
+        run: ./gradlew --no-daemon pfirr1RemediationCheck compileJava compileTestJava :platform-app:bootJar
 
       - name: Build docker image smoke check
         run: |
@@ -147,10 +141,17 @@ jobs:
         run: npm ci
 
       - name: Run linter
-        run: npm run lint --if-present
+        run: npm run lint
+
+      - name: Check TypeScript and frontend boundaries
+        run: |
+          set -euo pipefail
+          npm run typecheck
+          npm run architecture:guard
+          npm run architecture:guard:test
 
       - name: Run tests
-        run: npx vitest run
+        run: npm test
 
       - name: Verify committed bundle carries no test OIDC config
         working-directory: .
@@ -290,6 +291,7 @@ jobs:
             local required="$1"
             local result="$2"
             local job="$3"
+            [[ "$required" == true || "$required" == false ]] || return 1
             if [ "$required" = "true" ]; then
               test "$result" = "success" || {
                 echo "$job was required but result was $result" >&2

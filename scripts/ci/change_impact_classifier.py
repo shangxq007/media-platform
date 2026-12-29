@@ -374,7 +374,7 @@ def local_plan(root: Path, change: Classification, inventory):
             if module not in {prefix.rstrip("/") for prefix in LOCAL_GROUP_OWNERS} or "/src/test" in path:
                 broad = True
     if broad:
-        filters.update({p.parts[-4]: None for p in root.glob("*/src/test/java")})
+        filters.update({p.parts[-4]: None for p in root.glob("*/src/test/java") if any(p.rglob("*.java"))})
     classes, pg = {}, set()
     for module in sorted(set(filters) | set(exact)):
         base = root / module / "src/test/java"

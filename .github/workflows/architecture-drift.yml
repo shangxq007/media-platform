@@ -43,6 +43,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: change-impact
     if: needs.change-impact.outputs.architecture_drift == 'true'
+    outputs:
+      subject: ${{ steps.subject.outputs.commit }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -60,6 +62,12 @@ jobs:
 
       - name: Run architecture drift guard
         run: bash scripts/check-architecture-drift.sh
+      - name: Bind result to the tested commit
+        id: subject
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
   api-contract-gate-controls:
     runs-on: ubuntu-latest
@@ -68,6 +76,8 @@ jobs:
     # the gate/harness scripts into these two signals), so the four API contract gate controls can
     # never regress silently. A failure here fails the workflow run and blocks the merge.
     if: needs.change-impact.outputs.architecture_drift == 'true' || needs.change-impact.outputs.backend_ci == 'true'
+    outputs:
+      subject: ${{ steps.subject.outputs.commit }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -91,11 +101,19 @@ jobs:
 
       - name: Run API contract governance gate controls
         run: bash scripts/test/api-contract-governance-gate-controls.sh
+      - name: Bind result to the tested commit
+        id: subject
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
   foundation-verification:
     runs-on: ubuntu-latest
     needs: change-impact
     if: needs.change-impact.outputs.backend_ci == 'true'
+    outputs:
+      subject: ${{ steps.subject.outputs.commit }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -116,37 +134,48 @@ jobs:
         run: bash scripts/verify-pfirr1-jooq-authority-fail-closed.sh
 
       - name: Run bounded PFIRR1 gates
-        run: ./gradlew --no-daemon pfirr1RemediationCheck
-
-      - name: Compile production and test sources
-        run: ./gradlew --no-daemon compileJava compileTestJava
-
-      - name: Build boot jar smoke check
-        run: ./gradlew --no-daemon :platform-app:bootJar -x test
+        run: ./gradlew --no-daemon pfirr1RemediationCheck compileJava compileTestJava :platform-app:bootJar
+      - name: Bind result to the tested commit
+        id: subject
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
   foundation-policy-summary:
     runs-on: ubuntu-latest
     if: always()
-    needs: [change-impact, architecture-drift, authorization-guards, foundation-verification]
+    needs: [change-impact, architecture-drift, authorization-guards, foundation-verification, api-contract-gate-controls]
     steps:
       - name: Enforce selected Foundation policy
         env:
           CLASSIFIER_RESULT: ${{ needs.change-impact.result }}
           ARCH_REQUIRED: ${{ needs.change-impact.outputs.architecture_drift }}
+          ARCH_SUBJECT: ${{ needs['architecture-drift'].outputs.subject }}
           ARCH_RESULT: ${{ needs['architecture-drift'].result }}
           GUARDS_REQUIRED: ${{ needs.change-impact.outputs.architecture_drift == 'true' || needs.change-impact.outputs.backend_ci == 'true' }}
+          API_SUBJECT: ${{ needs['api-contract-gate-controls'].outputs.subject }}
+          API_RESULT: ${{ needs['api-contract-gate-controls'].result }}
+          GUARDS_SUBJECT: ${{ needs['authorization-guards'].outputs.subject }}
           GUARDS_RESULT: ${{ needs['authorization-guards'].result }}
           BACKEND_REQUIRED: ${{ needs.change-impact.outputs.backend_ci }}
+          BACKEND_SUBJECT: ${{ needs['foundation-verification'].outputs.subject }}
           BACKEND_RESULT: ${{ needs['foundation-verification'].result }}
         run: |
           set -euo pipefail
           test "$CLASSIFIER_RESULT" = success
           verify_result() {
-            if [ "$1" = true ]; then test "$2" = success; else test "$2" = skipped; fi
+            case "$1:$2" in
+              true:success) test -n "$GITHUB_SHA"
+                            test "$3" = "$GITHUB_SHA" ;;
+              false:skipped) test -z "$3" ;;
+              *) return 1 ;;
+            esac
           }
-          verify_result "$ARCH_REQUIRED" "$ARCH_RESULT"
-          verify_result "$GUARDS_REQUIRED" "$GUARDS_RESULT"
-          verify_result "$BACKEND_REQUIRED" "$BACKEND_RESULT"
+          verify_result "$GUARDS_REQUIRED" "$API_RESULT" "$API_SUBJECT"
+          verify_result "$ARCH_REQUIRED" "$ARCH_RESULT" "$ARCH_SUBJECT"
+          verify_result "$GUARDS_REQUIRED" "$GUARDS_RESULT" "$GUARDS_SUBJECT"
+          verify_result "$BACKEND_REQUIRED" "$BACKEND_RESULT" "$BACKEND_SUBJECT"
 
   # ── Authorization surface guards (artifact + timeline) ────────────────────
   # AUTH-INVENTORY-FIX-001: the Artifact source-scan enforcement test, the DB-backed
@@ -160,6 +189,8 @@ jobs:
     runs-on: ubuntu-24.04
     needs: change-impact
     if: needs.change-impact.outputs.architecture_drift == 'true' || needs.change-impact.outputs.backend_ci == 'true'
+    outputs:
+      subject: ${{ steps.subject.outputs.commit }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -194,13 +225,6 @@ jobs:
       - name: Run h7-v2 controller-authorization guard
         run: python3 scripts/guards/h7-v2-architecture-guard.py
 
-      - name: Run Artifact authorization guards
-        # Keep Gradle's mutable outputs outside the controlled launcher's
-        # before/after source manifest. Use one build root for both steps.
-        run: |
-          ./gradlew --no-daemon --project-cache-dir "$RUNNER_TEMP/pg-project-cache" \
-            -PbuildRoot="$RUNNER_TEMP/artifact-build" :artifact-module:test --tests '*ArtifactAuthorizationEnforcementTest'
-
       - name: Run CrossProjectIsolationTest on controlled PG18
         run: |
           set -euo pipefail
@@ -208,7 +232,15 @@ jobs:
           sudo apt-get install -y --no-install-recommends podman uidmap crun
           export ISOLATION_CP="$RUNNER_TEMP/artifact-classpath"
           build="$RUNNER_TEMP/artifact-build"
-          ./gradlew --no-daemon --project-cache-dir "$RUNNER_TEMP/pg-project-cache" -I scripts/ci/artifact-classpath.gradle -PbuildRoot="$build" :platform-app:artifactIsolationClasspath
+          test ! -e "$build"
+          ./gradlew --no-daemon --project-cache-dir "$RUNNER_TEMP/pg-project-cache" \
+            -I scripts/ci/artifact-classpath.gradle -PbuildRoot="$build" \
+            :artifact-module:test --rerun --tests '*ArtifactAuthorizationEnforcementTest' \
+            :identity-access-module:test --rerun --tests '*AuthPermissionVocabularyConsistencyTest' \
+            :platform-app:test --rerun --tests '*EffectiveAccessFactorVocabularyConsistencyTest' \
+              --tests '*EffectiveCapabilityProjectorTest' --tests '*EffectiveCapabilityArchitectureTest' \
+              --tests '*CommercialAuthorityDecisionAdapterTest' \
+            :platform-app:artifactIsolationClasspath
           # The fixed launcher resolves /usr/bin/java inside the read-only
           # /usr mount. Keep the exact setup-java distribution in that tree.
           jdk=/usr/lib/jvm/ci-temurin-25
@@ -219,12 +251,6 @@ jobs:
           sudo update-alternatives --set java "$jdk/bin/java"
           JAVA_HOME="$jdk" python3 -I -B scripts/ci/artifact-isolation.py "$RUNNER_TEMP/pg18" "$ISOLATION_CP" \
             "$build" "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1"
-
-      - name: Run permission-vocabulary consistency guard
-        run: ./gradlew --no-daemon :identity-access-module:test --tests '*AuthPermissionVocabularyConsistencyTest'
-
-      - name: Run effective-access factor naming guards
-        run: ./gradlew --no-daemon :platform-app:test --tests '*EffectiveAccessFactorVocabularyConsistencyTest' --tests '*EffectiveCapabilityProjectorTest' --tests '*EffectiveCapabilityArchitectureTest' --tests '*CommercialAuthorityDecisionAdapterTest'
 
       - name: Require completed authorization suites without skipped cases
         run: |
@@ -237,14 +263,24 @@ jobs:
                         'EffectiveAccessFactorVocabularyConsistencyTest', 'EffectiveCapabilityProjectorTest',
                         'EffectiveCapabilityArchitectureTest', 'CommercialAuthorityDecisionAdapterTest'):
               pattern = 'test-results/test/TEST-*.' + suite + '.xml'
-              if suite == 'ArtifactAuthorizationEnforcementTest':
-                  report, = (Path(os.environ['RUNNER_TEMP']) / 'artifact-build/_artifact-module').glob(pattern)
-              else:
-                  report, = Path('.').glob('*/build/' + pattern)
+              module = {'ArtifactAuthorizationEnforcementTest': '_artifact-module',
+                        'AuthPermissionVocabularyConsistencyTest': '_identity-access-module'}.get(suite, '_platform-app')
+              report, = (Path(os.environ['RUNNER_TEMP']) / 'artifact-build' / module).glob(pattern)
               root = ElementTree.parse(report).getroot()
               count = int(root.attrib['tests'])
+              if not root.attrib['name'].endswith('.' + suite) or any(
+                      not case.attrib['classname'].endswith('.' + suite) or
+                      any(case.find(tag) is not None for tag in ('failure', 'error', 'skipped'))
+                      for case in root.findall('testcase')):
+                  raise SystemExit('Incorrect authorization result ' + suite)
               if count < 1 or len(root.findall('testcase')) != count or any(
                       int(root.attrib[k]) for k in ('skipped', 'errors', 'failures')):
                   raise SystemExit('Incomplete authorization suite ' + suite)
               print(suite, count, 'passed')
           PYTHON
+      - name: Bind result to the tested commit
+        id: subject
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"

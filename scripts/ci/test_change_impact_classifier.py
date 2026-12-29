@@ -164,17 +164,13 @@ def assert_workflow_contract(
     if any(item in foundation_backend for item in hosted_forbidden):
         raise AssertionError("Foundation hosted backend retains delegated runtime validation")
     standard_hosted_required = (
-        "./gradlew --no-daemon pfirr1RemediationCheck",
-        "./gradlew --no-daemon compileJava compileTestJava",
-        "./gradlew --no-daemon :platform-app:bootJar -x test",
+        "./gradlew --no-daemon pfirr1RemediationCheck compileJava compileTestJava :platform-app:bootJar",
         "docker build -t media-platform:ci .",
     )
     foundation_hosted_required = (
         "bash -n scripts/verify-pfirr1-jooq-authority-fail-closed.sh && bash -n scripts/ci/setup-test-runtime.sh",
         "bash scripts/verify-pfirr1-jooq-authority-fail-closed.sh",
-        "./gradlew --no-daemon pfirr1RemediationCheck",
-        "./gradlew --no-daemon compileJava compileTestJava",
-        "./gradlew --no-daemon :platform-app:bootJar -x test",
+        "./gradlew --no-daemon pfirr1RemediationCheck compileJava compileTestJava :platform-app:bootJar",
     )
     if any(item not in standard_backend for item in standard_hosted_required):
         raise AssertionError("Standard hosted backend lost bounded compile/build validation")
@@ -445,7 +441,7 @@ def main() -> None:
         ("semgrep-policy-enforcement-removed", standard.replace('          require_result "$SEMGREP_REQUIRED" "$SEMGREP_RESULT" semgrep\n', "", 1), foundation),
         ("conditional-skip-contract-weakened", standard.replace('test "$result" = "skipped"', 'test "$result" = "success"', 1), foundation),
         ("standard-runtime-setup-restored", standard.replace("      - name: Run PFIRR1 remediation gates\n", "      - run: bash scripts/ci/setup-test-runtime.sh\n\n      - name: Run PFIRR1 remediation gates\n", 1), foundation),
-        ("standard-compile-removed", standard.replace("      - name: Compile production and test sources\n        run: ./gradlew --no-daemon compileJava compileTestJava\n\n", "", 1), foundation),
+        ("standard-compile-removed", standard.replace("compileJava compileTestJava ", "", 1), foundation),
         ("foundation-full-test-restored", standard, foundation.replace("      - name: Build boot jar smoke check\n", "      - run: ./gradlew --no-daemon test\n\n      - name: Build boot jar smoke check\n", 1)),
         ("foundation-jooq-proof-removed", standard, foundation.replace("      - name: Prove jOOQ authority verification is fail-closed\n        run: bash scripts/verify-pfirr1-jooq-authority-fail-closed.sh\n\n", "", 1)),
         ("standalone-semgrep-restored", standard, foundation, True),
@@ -594,6 +590,40 @@ def main() -> None:
     )
 
 
+def assert_summary_outcomes():
+    import subprocess
+    import textwrap
+    foundation = FOUNDATION_CI.read_text()
+    summary = foundation.split("\n  foundation-policy-summary:\n", 1)[1].split("\n  authorization-guards:", 1)[0]
+    assert "api-contract-gate-controls" in summary.split("needs: [", 1)[1].split("]", 1)[0]
+    assert "needs['api-contract-gate-controls'].result" in summary
+    command = textwrap.dedent(summary.split("        run: |\n", 1)[1].split("\n  #", 1)[0])
+    assert "verify_result" in command
+    def success(env):
+        return subprocess.run(["/bin/bash", "-se"], input=command, text=True,
+                              env=env, capture_output=True).returncode == 0
+    env = dict(GITHUB_SHA="a"*40, CLASSIFIER_RESULT="success")
+    for key in ("API", "GUARDS", "ARCH", "BACKEND"):
+        env[key+"_SUBJECT"] = env["GITHUB_SHA"]
+        env[key+"_RESULT"] = "success"
+        if key != "API":
+            env[key+"_REQUIRED"] = "true"
+    assert success(env)
+    for key in ("API", "GUARDS", "ARCH", "BACKEND"):
+        for result in ("", "failure", "cancelled", "skipped"):
+            assert not success({**env, key+"_RESULT": result})
+        assert not success({**env, key+"_SUBJECT": "b"*40})
+    assert not success({**env, "GUARDS_REQUIRED": ""})
+    for key in ("API", "GUARDS", "ARCH", "BACKEND"):
+        env[key+"_RESULT"] = "skipped"
+        env[key+"_SUBJECT"] = ""
+        if key != "API":
+            env[key+"_REQUIRED"] = "false"
+    assert success(env)
+    assert not success({**env, "API_RESULT": "success"})
+    print("Foundation summary: required, skipped, missing, failed, cancelled and wrong-subject controls passed")
+
+
 def assert_authority_test_selection() -> None:
     import subprocess
     import tempfile
@@ -673,4 +703,5 @@ def assert_authority_test_selection() -> None:
 
 if __name__ == "__main__":
     main()
+    assert_summary_outcomes()
     assert_authority_test_selection()
