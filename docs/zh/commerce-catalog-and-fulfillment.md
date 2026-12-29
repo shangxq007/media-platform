@@ -1,191 +1,27 @@
-# 商品目录与结账履约
+# 历史履约与账务排查
 
-> 索引：[docs/zh/README.md](README.md) · 路线图：[platform-guide/10-roadmap.md](platform-guide/10-roadmap.md)
+从[开发导航第 10 组](../architecture/current/current-module-status.md#10-用量成本与商业功能)进入。普通上传和渲染的准入由成员身份、授权、额度和预算决定。排查时先带上已认证的租户与工作区、主体、原操作键和请求时间，在各自的授权范围内核对。无须先创建订单。
 
-## 设计原则
+## 为什么已有付款记录，订单仍在等待？
 
-```text
-Catalog 定义可售组合 → Billing 记录合同与计量 → Entitlement 合并后裁决访问
-支付成功只驱动状态迁移，不直接当权限真相
-```
+按原交易沿以下顺序查找最后一条已提交的事实。保留未决结果和原幂等键，避免重复扣款、重复发放或跳过待投递事件。
 
-## 模块边界
+1. 在 [PaymentWebhookAdapter.handle](../../payment-module/src/main/java/com/example/platform/payment/infrastructure/PaymentWebhookAdapter.java) 核对原支付渠道、签名校验及解析结果，再看 [PaymentTransactionAuthority.applyWebhook](../../payment-module/src/main/java/com/example/platform/payment/app/PaymentTransactionAuthority.java) 的交易状态、版本及事件身份。退款、争议和不确定的结果需要保留原始审计依据。
+2. 在 [PaymentOutboxDispatcher.dispatchNext](../../payment-module/src/main/java/com/example/platform/payment/app/PaymentOutboxDispatcher.java) 核对结算事件是否已投递。[PaymentSettledCheckoutProjectionHandler.onPaymentSettled](../../platform-app/src/main/java/com/example/platform/payment/PaymentSettledCheckoutProjectionHandler.java) 使用事件的租户范围进入订单处理，退出时恢复之前的上下文。
+3. [CheckoutOrchestrator.confirmCheckout](../../commerce-module/src/main/java/com/example/platform/commerce/app/CheckoutOrchestrator.java) 从已保存的结账会话取得主体。主体缺失或范围不符时应拒绝。逐一核对订单、价格版本、币种及最小货币单位金额。
+4. [PurchaseFulfillmentService.fulfill](../../platform-app/src/main/java/com/example/platform/commerce/PurchaseFulfillmentService.java) 按原订单处理基础合同、附加合同或钱包入账。套餐权益还要核对有效期和发放命令。席位包缺少明确的工作区分配合同时会拒绝。该服务写入的零金额 `PURCHASE` 账目只标记履约，实付金额应查原交易与订单快照。
 
-| 模块 | 职责 |
-|------|------|
-| `commerce-module` | 平台自有 SKU（`CanonicalProduct`）、结账会话、订单事件 |
-| `billing-module` | 订阅合同（BASE / ADD_ON）、钱包充值、合并配额 |
-| `entitlement-module` | tier、grant、工作区席位池 |
-| `platform-app` | `PurchaseFulfillmentService` 实现 `PurchaseFulfillmentPort` |
+[CommercePaymentPortIntegrationTest](../../platform-app/src/test/java/com/example/platform/payment/CommercePaymentPortIntegrationTest.java) 覆盖下游失败后保留事件、重试只生成一张订单、拒绝匿名归属以及已退出的写入口未挂载。这里的下游履约使用测试替身，实际合同变更须另查合同记录。
 
-## 商品行类型（`ProductLineType`）
+## 如何核对合同、额度与账本？
 
-| 类型 | 含义 | 履约动作 |
-|------|------|----------|
-| `BASE_SUBSCRIPTION` | 主套餐月订 | `setTier` + BASE 合同（替换旧 BASE） |
-| `ADD_ON_SUBSCRIPTION` | 增值包月订 | ADD_ON 合同 + `EntitlementGrant` |
-| `CREDIT_PACK` | 预付费加油包 | `CreditWalletService.credit` |
-| `SEAT_PACK` | 席位/池扩容 | `WorkspaceEntitlementPool`（首期创建池） |
+- [MeBillingController](../../platform-app/src/main/java/com/example/platform/web/MeBillingController.java) 提供当前套餐、合同、包含量、余额、交易与历史读取。区分组织合同和个人钱包。订单发生过、合同有效、资源可访问是三个独立判断。
+- [SubscriptionBillingService](../../billing-module/src/main/java/com/example/platform/billing/app/SubscriptionBillingService.java) 通过持久化记录读取有效合同。按主体、租户、合同版本及命令键追查原始结果。[SubscriptionCommandAuthorityPostgresTest](../../billing-module/src/test/java/com/example/platform/billing/app/SubscriptionCommandAuthorityPostgresTest.java) 覆盖重复命令、跨租户拒绝、过期、并发和替换失败回滚。
+- [UsageMeteringService.meter](../../billing-module/src/main/java/com/example/platform/billing/app/UsageMeteringService.java) 从观测产生计量事实。按计量表、数量单位、规则版本和时点查 [PricingRuleService](../../billing-module/src/main/java/com/example/platform/billing/app/PricingRuleService.java)。基础金额由 [PricingRule.baseAmount](../../billing-module/src/main/java/com/example/platform/billing/domain/PricingRule.java) 计算。[RatingEngine](../../billing-module/src/main/java/com/example/platform/billing/app/RatingEngine.java) 保存计价记录，报价中的覆盖价与折扣应单独核对。
+- [UsageBillingController.getLedger](../../billing-module/src/main/java/com/example/platform/billing/api/UsageBillingController.java) 读取历史账本。旧 `USAGE_CYCLE` 记录保留原引用、主体、金额与币种。核对历史账目无需重跑周期扣费。[BillingCycleServiceTest](../../billing-module/src/test/java/com/example/platform/billing/app/BillingCycleServiceTest.java) 保留超量与包含量内的金额检查，并验证历史账目重读不会新增钱包交易。
 
-## 目录 API
+## 已退出的入口和仍需保留的职责
 
-```http
-GET /api/v1/commerce/products
-POST /api/v1/commerce/checkout-sessions
-POST /api/v1/commerce/checkout-sessions/{sessionId}/confirm
-```
+商城、购物车、新结账、公开取消付费订阅、手工周期扣费和批量到期扣费入口已经退出。既有结账会话的取消与付费订阅取消是两种不同操作。订单查询、历史支付验证、受保护回调、退款、结算事件、既得权益与钱包记录仍有独立职责。恢复销售前需要重新确认履约归属、金额与币种、真实渠道配置、签名、重放保护、对账及未结事件处理。
 
-确认结账时可选 body：`{ "userId": "user-1" }`。未传则使用创建会话时的 `userId`，再回退为 `{tenantId}-billing-owner`。
-
-## 计费 API（多合同）
-
-```http
-GET /api/v1/billing/subscriptions/current?tenantId=&userId=
-GET /api/v1/billing/subscriptions/active?tenantId=&userId=
-GET /api/v1/billing/subscriptions/effective-quota?tenantId=&userId=
-```
-
-- **current**：仅 `BASE` 主订。
-- **active**：所有未过期 ACTIVE 合同（含 add-on）。
-- **effective-quota**：各合同 `includedQuota` 按 meter **相加**。
-
-## 演进阶段
-
-| 阶段 | 状态 | 内容 |
-|------|------|------|
-| P0 | 已落地 | 扩展目录、confirm 履约、钱包加油包 SKU |
-| P1 | 已落地 | 固定 add-on（GPU/AI）、多合同并存、合并配额 API |
-| P2 | 已落地 | 支付 webhook、席位池、`/billing/me/*`、Stripe HTTP（可配置）、计量周期、购物车 |
-| P2+ | 部分落地 | Hyperswitch HTTP（Payment Link）、周期任务调度、发票 PDF |
-| P3 | 部分 | 企业协议价（`CustomPricingRule` 已在 `previewPricing` 生效） |
-
-## 支付 webhook → 履约（P2）
-
-创建结账会话时（`platform-app` 装配了 `CheckoutPaymentPort`）会同步在支付模块登记 `checkoutSessionId` 绑定。
-
-```http
-POST /api/v1/webhooks/payments/stripe
-Content-Type: application/json
-
-{
-  "type": "payment.succeeded",
-  "checkoutSessionId": "chk_xxx",
-  "tenantId": "tenant-1",
-  "userId": "user-1"
-}
-```
-
-Webhook 解析成功后调用 `PaymentSucceededPort` → `CheckoutOrchestrator.confirmCheckout` → `PurchaseFulfillmentService`。
-
-开发环境也可直接：
-
-```http
-POST /api/v1/commerce/checkout-sessions/{sessionId}/confirm
-```
-
-## 购物车（P2）
-
-```http
-POST /api/v1/commerce/carts
-POST /api/v1/commerce/carts/{cartId}/lines
-POST /api/v1/commerce/carts/{cartId}/checkout-sessions
-```
-
-确认结账后按行逐项履约（主订 + add-on + 加油包可同单）。
-
-## 计量账单周期（P2）
-
-```http
-POST /api/v1/billing/usage/record
-POST /api/v1/billing/cycles/run?tenantId=&userId=
-POST /api/v1/billing/cycles/process-due
-```
-
-`BillingCycleService`：汇总用量 → 扣减订阅 `includedQuota` → 对超量按 `PricingRule` + `CustomPricingRule` 计价 → 记账/扣钱包。
-
-## Stripe（可选）
-
-```yaml
-platform.payment.stripe.enabled: true
-STRIPE_SECRET_KEY: sk_test_...
-```
-
-启用后 `StripeHttpPaymentProvider` 替代 Noop，创建 Checkout Session 并回写 `checkout_session_id` 元数据。
-
-## 购物车（P3）
-
-```http
-POST /api/v1/commerce/carts
-POST /api/v1/commerce/carts/{cartId}/lines
-POST /api/v1/commerce/carts/{cartId}/checkout-sessions
-```
-
-确认结账后按行逐项履约（主订 + add-on + 加油包可同单）。
-
-## 计量与账单周期（P2+）
-
-```http
-POST /api/v1/billing/usage/record
-POST /api/v1/billing/cycles/run?tenantId=&userId=
-POST /api/v1/billing/cycles/process-due
-```
-
-`BillingCycleService`：汇总用量 → 扣减订阅包含量 → 对超量按 `PricingRule` + `CustomPricingRule` 计价 → 写 ledger / 尝试扣钱包。
-
-## Stripe（可选生产）
-
-```yaml
-platform.payment.stripe.enabled: true
-STRIPE_SECRET_KEY: sk_live_...
-```
-
-启用后 `StripeHttpPaymentProvider` 替代 Noop，创建 Checkout Session；未配置时仍为 Noop。
-
-## Hyperswitch（可选）
-
-Profile：`application-hyperswitch.yml`。商品码含 `hs` 时路由至 Hyperswitch（与 `PaymentGatewayService` 规则一致）。
-
-```yaml
-platform.payment.hyperswitch.enabled: true
-HYPERSWITCH_API_KEY: snd_...
-HYPERSWITCH_BASE_URL: https://sandbox.hyperswitch.io  # 生产: https://api.hyperswitch.io
-HYPERSWITCH_PROFILE_ID: pro_...   # 可选
-```
-
-启用后 `HyperswitchHttpPaymentProvider` 调用 `POST /payments`（`payment_link: true`），回写 `checkout_session_id` / `tenant_id` 元数据；未启用时为 `NoopHyperswitchPaymentProvider`。
-
-## 用户门户 API
-
-```http
-GET /api/v1/billing/me/plan
-GET /api/v1/billing/me/subscriptions
-GET /api/v1/billing/me/effective-quota
-GET /api/v1/billing/me/credits
-GET /api/v1/billing/me/history
-GET /api/v1/billing/me/upgrades
-```
-
-## 联调示例
-
-```bash
-# 列出可售商品
-curl -s http://localhost:8080/api/v1/commerce/products | jq .
-
-# 创建 Pro 结账会话并确认（开发环境，无真实支付）
-SESSION=$(curl -s -X POST http://localhost:8080/api/v1/commerce/checkout-sessions \
-  -H 'Content-Type: application/json' \
-  -d '{"tenantId":"tenant-1","productCode":"pro_monthly","userId":"user-1","successUrl":"https://example.com/ok"}' \
-  | jq -r .checkoutSessionId)
-curl -s -X POST "http://localhost:8080/api/v1/commerce/checkout-sessions/${SESSION}/confirm" \
-  -H 'Content-Type: application/json' -d '{"userId":"user-1"}'
-
-# 叠加 GPU add-on
-# productCode: addon_gpu_monthly
-```
-
-## 相关代码
-
-- `platform/commerce-module/.../CommerceCatalogService.java`
-- `platform/commerce-module/.../CheckoutOrchestrator.java`
-- `platform/platform-app/.../PurchaseFulfillmentService.java`
-- `platform/billing-module/.../SubscriptionBillingService.java`
+返回[中文索引](README.md)。

@@ -26,7 +26,7 @@
 | [temporal-production-namespace.md](../temporal-production-namespace.md) | Temporal 生产 namespace 创建与验收 |
 | [authentik-oidc-resource-server.md](../authentik-oidc-resource-server.md) | Authentik 自托管、OIDC Resource Server 选型与部署 |
 | [authentik-property-mapping-and-migration.md](../authentik-property-mapping-and-migration.md) | Property Mapping 示例与 user-1 迁移 |
-| [commerce-catalog-and-fulfillment.md](../commerce-catalog-and-fulfillment.md) | 商品目录、结账履约、多合同订阅 |
+| [commerce-catalog-and-fulfillment.md](../commerce-catalog-and-fulfillment.md) | 历史订单履约、既有合同和用量核对 |
 | [secrets-management.md](../secrets-management.md) | 密钥管理 |
 | [delivery-subsystem.md](../delivery-subsystem.md) | 交付子系统 |
 | [prompt-platform.md](../prompt-platform.md) | 提示词平台 |
