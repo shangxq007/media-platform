@@ -11,7 +11,7 @@ class CommercePublicBoundaryTest {
         if (payment && (source.contains("com.example.platform.commerce.app.")
                 || source.contains("com.example.platform.commerce.infrastructure."))) return true;
         boolean foreign = !path.startsWith("commerce-module/") && !path.startsWith("typed-schema-module/");
-        return foreign && (source.matches("(?is).*\\b(?:insert\\s+into|update|delete\\s+from)\\s+(?:commerce_product|commercial_offering|product_catalog_command)\\b.*")
+        return foreign && (source.matches("(?is).*\\b(?:insert\\s+into|update|delete\\s+from)\\s+(?:commerce\\.)?(?:commerce_product|commercial_offering|product_catalog_command)\\b.*")
                 || source.matches("(?s).*\\.(?:insertInto|update|deleteFrom)\\((?:[\\w.]*)(?:COMMERCE_PRODUCT|COMMERCIAL_OFFERING|PRODUCT_CATALOG_COMMAND)\\b.*")
                 || source.contains("com.example.platform.commerce.infrastructure.ProductCatalogJdbcRepository"));
     }

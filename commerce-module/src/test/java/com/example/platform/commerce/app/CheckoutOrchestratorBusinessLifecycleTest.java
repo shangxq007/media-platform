@@ -1,95 +1,50 @@
 package com.example.platform.commerce.app;
 
-import static org.junit.jupiter.api.Assertions.*;
-
-import com.example.platform.commerce.api.dto.CheckoutSessionResponse;
-import com.example.platform.commerce.api.dto.CreateCheckoutSessionRequest;
-import com.example.platform.commerce.domain.*;
+import com.example.platform.commerce.domain.CheckoutSession;
+import com.example.platform.commerce.infrastructure.CheckoutSessionRepository;
+import com.example.platform.commerce.infrastructure.PurchaseOrderRepository;
+import com.example.platform.shared.web.PlatformException;
+import com.example.platform.shared.web.TenantContext;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import org.junit.jupiter.api.BeforeEach;
+import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class CheckoutOrchestratorBusinessLifecycleTest {
+    private final CheckoutSessionRepository sessions = mock(CheckoutSessionRepository.class);
+    private final PurchaseOrderRepository orders = mock(PurchaseOrderRepository.class);
+    private final PurchaseFulfillmentPort fulfillment = mock(PurchaseFulfillmentPort.class);
+    private final CheckoutOrchestrator service = new CheckoutOrchestrator(CatalogTestFixtures.catalog(),
+            mock(CommerceCartService.class), sessions, orders, fulfillment, new SimpleMeterRegistry());
 
-    private CommerceCatalogService catalogService;
-    private CheckoutOrchestrator orchestrator;
+    @AfterEach void clear() { TenantContext.clear(); }
 
-    @BeforeEach
-    void setUp() {
-        catalogService = CatalogTestFixtures.catalog();
-        CommerceCartService cartService = new CommerceCartService(catalogService);
-        orchestrator = new CheckoutOrchestrator(catalogService, cartService, null, null, null, null, new SimpleMeterRegistry());
-    }
-
-    @Test
-    void completeCheckoutWorkflow() {
-        CreateCheckoutSessionRequest request = new CreateCheckoutSessionRequest(
-                "tenant-1", "pro_monthly", null, "subscription",
-                "https://example.com/success", "https://example.com/cancel");
-        CheckoutSessionResponse response = orchestrator.createSession(request);
-
-        assertNotNull(response.checkoutSessionId());
-        assertEquals(1, orchestrator.getActiveSessionsCount());
-
-        PurchaseOrderCreatedEvent event = orchestrator.confirmCheckout(response.checkoutSessionId());
-
+    @Test void cancellationUsesOnlyTheOwnedPendingSession() {
+        var item = CatalogTestFixtures.offering("basic_monthly");
+        var session = new CheckoutSession("session", "tenant-1", item.productCode(), item.productId(),
+                item.offeringId(), item.offeringVersion(), item.commercialPriceReference(), item.priceSnapshot(),
+                "owner", null, "PENDING");
+        when(sessions.lockForSettlement("session")).thenReturn(Optional.of(session));
+        TenantContext.set("tenant-2");
+        assertThrows(PlatformException.class, () -> service.cancelCheckout("session"));
+        verifyNoInteractions(orders);
+        TenantContext.set("tenant-1");
+        var event = service.cancelCheckout("session");
         assertNotNull(event.orderId());
-        assertEquals("CONFIRMED", event.orderStatus());
-        assertEquals(9999, orchestrator.getTotalRevenueForTenant("tenant-1"));
-        assertTrue(orchestrator.getActiveSessionsCount() < 1);
+        assertEquals("CANCELLED", event.orderStatus());
+        assertEquals(0, event.orderValueMinor());
+        assertEquals(0, event.amountMinorSnapshot());
+        verify(sessions).closePending("session", "CANCELLED");
+        verifyNoInteractions(fulfillment);
     }
 
-    @Test
-    void cancelWorkflow() {
-        CreateCheckoutSessionRequest request = new CreateCheckoutSessionRequest(
-                "tenant-1", "basic_monthly", null, "subscription",
-                "https://example.com/success", "https://example.com/cancel");
-        CheckoutSessionResponse response = orchestrator.createSession(request);
-
-        PurchaseOrderCreatedEvent cancelledEvent = orchestrator.cancelCheckout(response.checkoutSessionId());
-
-        assertNotNull(cancelledEvent.orderId());
-        assertEquals("CANCELLED", cancelledEvent.orderStatus());
-        assertEquals(0, cancelledEvent.orderValueMinor());
-        assertEquals(0, orchestrator.getTotalRevenueForTenant("tenant-1"));
-    }
-
-    @Test
-    void multipleTenantIsolation() {
-        orchestrator.createSession(new CreateCheckoutSessionRequest(
-                "tenant-1", "pro_monthly", null, "subscription", "https://example.com/success", null));
-        CheckoutIntent intent1 = new CheckoutIntent("tenant-1", "pro_monthly", "subscription",
-                "https://example.com/success", null);
-        CheckoutSession session1 = orchestrator.createCheckoutSession(intent1);
-        orchestrator.confirmCheckout(session1.checkoutSessionId());
-
-        orchestrator.createSession(new CreateCheckoutSessionRequest(
-                "tenant-2", "basic_monthly", null, "subscription", "https://example.com/success", null));
-        CheckoutIntent intent2 = new CheckoutIntent("tenant-2", "basic_monthly", "subscription",
-                "https://example.com/success", null);
-        CheckoutSession session2 = orchestrator.createCheckoutSession(intent2);
-        orchestrator.confirmCheckout(session2.checkoutSessionId());
-
-        assertEquals(9999, orchestrator.getTotalRevenueForTenant("tenant-1"));
-        assertEquals(2999, orchestrator.getTotalRevenueForTenant("tenant-2"));
-        assertTrue(orchestrator.getRecentEvents("tenant-1", 10).size() >= 1);
-        assertTrue(orchestrator.getRecentEvents("tenant-2", 10).size() >= 1);
-    }
-
-    @Test
-    void businessRuleValidation() {
-        // Enterprise is now available to any non-blank tenant — no longer throws for "unauthorized-tenant"
-        // Subscription without success URL should still throw
-        assertThrows(IllegalArgumentException.class, () -> orchestrator.createSession(
-                new CreateCheckoutSessionRequest(
-                        "tenant-1", "basic_monthly", null, "subscription", null, "https://example.com/cancel")));
-    }
-
-    @Test
-    void creditPackDoesNotRequireSuccessUrl() {
-        CreateCheckoutSessionRequest request = new CreateCheckoutSessionRequest(
-                "tenant-1", "credit_pack_50", null, null, null, null);
-        CheckoutSessionResponse response = orchestrator.createSession(request);
-        assertNotNull(response.checkoutSessionId());
+    @Test void tenantIsolationAlsoAppliesWithoutTheController() {
+        TenantContext.set("tenant-1");
+        assertThrows(PlatformException.class, () -> service.getTotalRevenueForTenant("tenant-2"));
+        assertThrows(PlatformException.class, () -> service.getRecentEvents("tenant-2", 10));
+        assertThrows(PlatformException.class, () -> service.getActiveSessionsCount("tenant-2"));
+        verifyNoInteractions(orders, sessions);
     }
 }

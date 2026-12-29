@@ -16,11 +16,6 @@ audit-compliance-module.AuditAlertService.alertPublisher|OPTIONAL_CONSTRUCTOR_OR
 audit-compliance-module.AuditService.alertService|OPTIONAL_CONSTRUCTOR_OR_PARAMETER|Optional bean: AuditAlertService may not be configured
 billing-module.BillingProjectionService.subscriptionContractRepository|OPTIONAL_CONSTRUCTOR_OR_PARAMETER|Optional bean: SubscriptionContractRepository may not be configured
 billing-module.BillingProjectionService.billingInvoiceRepository|OPTIONAL_CONSTRUCTOR_OR_PARAMETER|Optional bean: BillingInvoiceRepository may not be configured
-commerce-module.CheckoutOrchestrator.checkoutSessionRepository|OPTIONAL_CONSTRUCTOR_OR_PARAMETER|Optional bean: CheckoutSessionRepository may not be configured
-commerce-module.CheckoutOrchestrator.purchaseOrderRepository|OPTIONAL_CONSTRUCTOR_OR_PARAMETER|Optional bean: PurchaseOrderRepository may not be configured
-commerce-module.CheckoutOrchestrator.fulfillmentPort|OPTIONAL_CONSTRUCTOR_OR_PARAMETER|Optional bean: PurchaseFulfillmentPort may not be configured
-commerce-module.CheckoutOrchestrator.checkoutPaymentPort|OPTIONAL_CONSTRUCTOR_OR_PARAMETER|Optional bean: CheckoutPaymentPort may not be configured
-commerce-module.CommerceCartService.cartRepository|OPTIONAL_CONSTRUCTOR_OR_PARAMETER|Optional bean: CommerceCartRepository may not be configured
 entitlement-module.EntitlementBundleService.bundleRepository|OPTIONAL_CONSTRUCTOR_OR_PARAMETER|Optional bean: EntitlementBundleRepository may not be configured
 entitlement-module.EntitlementOverrideService.overrideRepository|OPTIONAL_CONSTRUCTOR_OR_PARAMETER|Optional bean: EntitlementOverrideRepository may not be configured
 entitlement-module.QuotaProfileService.quotaProfileRepository|OPTIONAL_CONSTRUCTOR_OR_PARAMETER|Optional bean: QuotaProfileRepository may not be configured
@@ -68,7 +63,6 @@ workflow-module.TemporalWorkerStartupVerifier.workerFactory|OPTIONAL_CONSTRUCTOR
 billing-module.BillingLedgerService|MULTI_CONSTRUCTOR_SELECTOR|Has no-arg + @Autowired constructors; @Autowired selects DI constructor
 billing-module.CreditWalletService|MULTI_CONSTRUCTOR_SELECTOR|Has no-arg + @Autowired constructors; @Autowired selects DI constructor
 billing-module.SubscriptionBillingService|MULTI_CONSTRUCTOR_SELECTOR|Has no-arg + @Autowired constructors; @Autowired selects DI constructor
-commerce-module.CommerceCartService|MULTI_CONSTRUCTOR_SELECTOR|Has 2 constructors; @Autowired selects DI constructor
 entitlement-module.AccessDecisionService|MULTI_CONSTRUCTOR_SELECTOR|Has 2 constructors; @Autowired selects DI constructor
 user-analytics-module.QueryHistoryService|MULTI_CONSTRUCTOR_SELECTOR|Has no-arg + @Autowired constructors; @Autowired selects DI constructor
 user-analytics-module.ReportDefinitionService|MULTI_CONSTRUCTOR_SELECTOR|Has 2 constructors; @Autowired selects DI constructor

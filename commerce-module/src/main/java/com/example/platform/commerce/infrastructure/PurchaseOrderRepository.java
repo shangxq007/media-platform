@@ -17,8 +17,7 @@ import org.jooq.impl.DSL;
 /**
  * Persistence repository for purchase orders.
  *
- * <p>Only created when a {@link DSLContext} bean is available.
- * Falls back to in-memory storage when not available.</p>
+ * Settlement and historical reads require the tenant-scoped database.
  */
 @Repository
 

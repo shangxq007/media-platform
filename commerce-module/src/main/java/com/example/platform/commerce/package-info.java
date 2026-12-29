@@ -2,7 +2,6 @@
         displayName = "Commerce",
         allowedDependencies = {
             "shared",
-            "payment :: commerce",
             "billing :: app",
             "billing :: domain",
             "entitlement :: app",

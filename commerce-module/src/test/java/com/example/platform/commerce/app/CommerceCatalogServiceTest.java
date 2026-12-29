@@ -25,26 +25,15 @@ class CommerceCatalogServiceTest {
     }
 
     @Test
-    void listsBaseAddonAndCreditProducts() {
+    void historicalProductsKeepTheirOwnContract() {
         var scope = com.example.platform.commerce.domain.CatalogReadScope.tenant("tenant-1");
-        assertTrue(catalog.listProducts(scope, "GLOBAL").size() >= 8);
-        assertTrue(catalog.findProduct(scope, "GLOBAL", "pro_monthly").isPresent());
-        assertTrue(catalog.findProduct(scope, "GLOBAL", "addon_gpu_monthly").isPresent());
-        assertTrue(catalog.findProduct(scope, "GLOBAL", "credit_pack_50").isPresent());
-    }
-
-    @Test
-    void proMonthlyIsBaseSubscription() {
-        var product = catalog.requireProduct(com.example.platform.commerce.domain.CatalogReadScope.tenant("tenant-1"), "GLOBAL", "pro_monthly");
-        assertEquals(ProductLineType.BASE_SUBSCRIPTION, product.lineType());
-        assertEquals(PurchaseMode.SUBSCRIPTION, product.purchaseMode());
-        assertEquals("pro_monthly", product.planKey());
-    }
-
-    @Test
-    void enterpriseRestrictedToAllowlistedTenants() {
-        var product = catalog.requireProduct(com.example.platform.commerce.domain.CatalogReadScope.tenant("tenant-1"), "GLOBAL", "enterprise_monthly");
-        // Enterprise is available to any non-blank tenant
-        assertNotNull(product);
+        var pro = CommerceCatalogService.project(catalog.requireHistorical(scope, "offer-pro_monthly", 1));
+        assertEquals(ProductLineType.BASE_SUBSCRIPTION, pro.lineType());
+        assertEquals(PurchaseMode.SUBSCRIPTION, pro.purchaseMode());
+        assertEquals("pro_monthly", pro.planKey());
+        assertEquals(ProductLineType.ADD_ON_SUBSCRIPTION, CommerceCatalogService.project(
+                catalog.requireHistorical(scope, "offer-addon_gpu_monthly", 1)).lineType());
+        assertEquals(5000L, CommerceCatalogService.project(
+                catalog.requireHistorical(scope, "offer-credit_pack_50", 1)).creditAmountMinor());
     }
 }

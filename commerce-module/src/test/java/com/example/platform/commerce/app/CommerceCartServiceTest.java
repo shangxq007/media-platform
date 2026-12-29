@@ -1,26 +1,37 @@
 package com.example.platform.commerce.app;
 
-import org.junit.jupiter.api.BeforeEach;
+import com.example.platform.commerce.domain.*;
+import com.example.platform.commerce.infrastructure.CommerceCartRepository;
+import com.example.platform.shared.web.TenantContext;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class CommerceCartServiceTest {
+    private final CommerceCartRepository carts = mock(CommerceCartRepository.class);
+    private final CommerceCartService service = new CommerceCartService(CatalogTestFixtures.catalog(), carts);
+    @AfterEach void clear() { TenantContext.clear(); }
 
-    private CommerceCartService cartService;
-
-    @BeforeEach
-    void setUp() {
-        cartService = new CommerceCartService(CatalogTestFixtures.catalog());
+    private CartLineItem line(String code, int count) {
+        var item = CatalogTestFixtures.offering(code);
+        return new CartLineItem(code, count, item.productId(), item.offeringId(), item.offeringVersion(),
+                item.commercialPriceReference(), item.priceSnapshot().amountMinor(), item.priceSnapshot().currency());
     }
 
-    @Test
-    void addLinesAndComputeTotal() {
-        var cart = cartService.createCart("tenant-1", "user-1");
-        cartService.addLine(cart.cartId(), "basic_monthly", 1);
-        cartService.addLine(cart.cartId(), "credit_pack_50", 1);
-        assertEquals(2, cartService.getCart(cart.cartId()).lines().size());
-        assertTrue(cartService.cartTotalMinor(cart.cartId()) > 0);
-        assertEquals(2, cartService.resolveLines(cart.cartId()).size());
+    @Test void historicalCartPreservesQuantityAmountAndRecipient() {
+        TenantContext.set("tenant-1");
+        var cart = new CommerceCart("cart", "tenant-1", "user-1",
+                List.of(line("basic_monthly", 2), line("credit_pack_50", 1)), Instant.EPOCH, Instant.EPOCH);
+        when(carts.findById("cart")).thenReturn(Optional.of(cart));
+        var products = service.resolveLines("cart", "user-1");
+        assertEquals(3, products.size());
+        assertEquals(10998, products.stream().mapToLong(CanonicalProduct::priceMinor).sum());
+        assertThrows(IllegalStateException.class, () -> service.resolveLines("cart", "other"));
+        TenantContext.set("foreign");
+        assertThrows(com.example.platform.shared.web.PlatformException.class, () -> service.resolveLines("cart", "user-1"));
     }
 }

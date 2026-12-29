@@ -15,13 +15,30 @@ class CatalogReadScopeTest {
         try {
             TenantContext.set("t");
             for (var tenant : List.of("other", " ", "GLOBAL")) {
-                assertThrows(PlatformException.class, () -> api.listProducts(tenant, "GLOBAL"));
+                assertThrows(PlatformException.class, () -> api.getRecentEvents(tenant, 10));
             }
             verifyNoInteractions(orders);
-            assertEquals(List.of(), api.listProducts("t", "US"));
-            verify(orders).listCatalogProducts("t", "US");
+            assertEquals(List.of(), api.getRecentEvents("t", 10));
+            verify(orders).getRecentEvents("t", 10);
+            assertThrows(PlatformException.class, () -> api.getTotalRevenueForTenant("foreign"));
+            assertThrows(PlatformException.class, () -> api.getActiveSessionsCount("foreign"));
+            TenantContext.clear();
+            assertThrows(PlatformException.class, () -> api.getRecentEvents("t", 10));
+            assertThrows(PlatformException.class, () -> api.cancelCheckout("x"));
+            verifyNoMoreInteractions(orders);
         } finally {
             TenantContext.clear();
+        }
+    }
+
+    @Test void salesEntrypointsAreAbsent() {
+        for (var type : List.of(CommerceController.class, CheckoutOrchestrator.class,
+                com.example.platform.commerce.app.CommerceCartService.class)) {
+            for (var method : type.getDeclaredMethods()) {
+                assertFalse(List.of("listProducts", "listCatalogProducts", "createSession", "createCheckoutSession",
+                        "createCart", "addLine", "removeLine").contains(method.getName()));
+                assertFalse(method.getName().equals("confirmCheckout") && method.getParameterCount() != 1);
+            }
         }
     }
 }

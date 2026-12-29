@@ -1,12 +1,8 @@
 package com.example.platform.commerce.api;
 
-import com.example.platform.commerce.api.dto.CanonicalProductResponse;
-import com.example.platform.commerce.domain.CanonicalProduct;
 import com.example.platform.commerce.domain.PurchaseOrderCreatedEvent;
 import com.example.platform.commerce.app.CheckoutOrchestrator;
-import com.example.platform.shared.web.CommonErrorCode;
-import com.example.platform.shared.web.PlatformException;
-import com.example.platform.shared.web.TenantContext;
+import com.example.platform.shared.web.TenantGuard;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -20,59 +16,29 @@ public class CommerceController {
         this.checkoutOrchestrator = checkoutOrchestrator;
     }
 
-    @GetMapping("/products")
-    public List<CanonicalProductResponse> listProducts(@RequestParam String tenantId,
-            @RequestParam(defaultValue = "GLOBAL") String market) {
-        if (tenantId.isBlank() || "GLOBAL".equals(tenantId) || market.isBlank()) {
-            throw new PlatformException(CommonErrorCode.INVALID_REQUEST, "Concrete catalog scope required");
-        }
-        String current = TenantContext.get();
-        if (!tenantId.equals(current)) {
-            throw new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Catalog scope unavailable");
-        }
-        return checkoutOrchestrator.listCatalogProducts(current, market).stream()
-                .map(CommerceController::toProductResponse)
-                .toList();
-    }
-
     @GetMapping("/events/recent/{tenantId}")
     public List<PurchaseOrderCreatedEvent> getRecentEvents(
             @PathVariable String tenantId,
             @RequestParam(defaultValue = "10") int limit) {
+        TenantGuard.assertSameTenant(tenantId);
         return checkoutOrchestrator.getRecentEvents(tenantId, limit);
     }
 
     @GetMapping("/revenue/{tenantId}")
     public long getTotalRevenueForTenant(@PathVariable String tenantId) {
+        TenantGuard.assertSameTenant(tenantId);
         return checkoutOrchestrator.getTotalRevenueForTenant(tenantId);
     }
 
     @GetMapping("/sessions/active-count/{tenantId}")
     public long getActiveSessionsCount(@PathVariable String tenantId) {
+        TenantGuard.assertSameTenant(tenantId);
         return checkoutOrchestrator.getActiveSessionsCount(tenantId);
     }
 
     @PostMapping("/checkout-sessions/{sessionId}/cancel")
     public PurchaseOrderCreatedEvent cancelCheckout(@PathVariable String sessionId) {
-        com.example.platform.shared.web.TenantGuard.requireTenantId();
+        TenantGuard.requireTenantId();
         return checkoutOrchestrator.cancelCheckout(sessionId);
-    }
-
-    private static CanonicalProductResponse toProductResponse(CanonicalProduct product) {
-        return new CanonicalProductResponse(
-                product.productCode(),
-                product.purchaseModeName(),
-                product.lineType().name(),
-                product.featureBundleCode(),
-                product.quotaProfileCode(),
-                product.planKey(),
-                product.tierKey(),
-                product.bundleKey(),
-                product.creditAmountMinor(),
-                product.includedSeats(),
-                product.seatFeatureKey(),
-                product.priceMinor(),
-                product.currencyCode(),
-                product.displayName());
     }
 }

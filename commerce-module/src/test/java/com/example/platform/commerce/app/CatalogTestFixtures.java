@@ -6,19 +6,13 @@ import static org.mockito.Mockito.*;
 import com.example.platform.commerce.domain.*;
 import com.example.platform.shared.commercial.Money;
 import java.time.Instant;
-import java.util.List;
 
 final class CatalogTestFixtures {
     static CommerceCatalogService catalog() {
         CommerceCatalogService service = mock(CommerceCatalogService.class);
-        when(service.requireOffering(any(), anyString(), anyString(), any())).thenAnswer(i -> offering(i.getArgument(2)));
         when(service.requireHistorical(any(), anyString(), anyLong())).thenAnswer(i -> offeringById(i.getArgument(1)));
-        when(service.requireProduct(any(), anyString(), anyString())).thenAnswer(i -> CommerceCatalogService.project(offering(i.getArgument(2))));
-        when(service.findProduct(any(), anyString(), anyString())).thenAnswer(i -> java.util.Optional.of(CommerceCatalogService.project(offering(i.getArgument(2)))));
-        when(service.listProducts(any(), anyString())).thenReturn(codes().stream().map(CatalogTestFixtures::offering).map(CommerceCatalogService::project).toList());
         return service;
     }
-    static List<String> codes() { return List.of("basic_monthly","pro_monthly","team_monthly","enterprise_monthly","addon_gpu_monthly","addon_ai_monthly","credit_pack_50","credit_pack_200","seat_pack_5"); }
     static CommercialOffering offeringById(String id) { return offering(id.replace("offer-", "")); }
     static CommercialOffering offering(String code) {
         PurchaseMode mode = code.startsWith("credit") ? PurchaseMode.CREDIT_PACK : code.startsWith("seat") ? PurchaseMode.SEAT_PACK : PurchaseMode.SUBSCRIPTION;
