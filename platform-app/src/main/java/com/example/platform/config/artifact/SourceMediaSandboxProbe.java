@@ -175,16 +175,21 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
         return field.isTextual() && !field.asText().equals("unknown") && !field.asText().equals("N/A") ? field.asText() : null;
     }
 
-    private static JsonNode decodedFrames(Path workspace, Path source) {
+    private static JsonNode decodedFrames(Path workspace, Path source) throws java.io.IOException {
         var args = List.of("ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe", "-err_detect", "explode",
                 "-max_alloc", "67108864", "-threads", "2", "-show_frames", "-show_entries",
                 "frame=stream_index,pict_type,pts,nb_samples,duration,pkt_duration,sample_rate", "-of", "json", source.toString());
-        try {
-            var result = LocalSandboxProcess.execute(args, workspace, workspace, Set.of(source),
+        var result = LocalSandboxProcess.execute(args, workspace, workspace, Set.of(source),
                     Map.of("PATH", "/usr/bin:/bin", "LANG", "C", "LC_ALL", "C",
                             "LD_LIBRARY_PATH", "/usr/lib/x86_64-linux-gnu/blas:/usr/lib/x86_64-linux-gnu/lapack:/usr/lib/x86_64-linux-gnu"),
                     Duration.ofSeconds(15), 8 * 1024 * 1024, SandboxCancellation.never());
-            if (!cleanedUp(result) || result.failure().isPresent() || result.exitCode().orElse(-1) != 0
+        return decodedFrameOutput(result);
+    }
+
+    static JsonNode decodedFrameOutput(com.example.platform.sandbox.SandboxExecutionResult result) {
+        requireCleanup(result);
+        try {
+            if (result.failure().isPresent() || result.exitCode().orElse(-1) != 0
                     || result.stdout().truncated() || result.stderr().truncated() || !result.stderr().utf8().isBlank()) {
                 return null;
             }
@@ -196,15 +201,15 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
         }
     }
 
-    private static boolean cleanedUp(com.example.platform.sandbox.SandboxExecutionResult result) {
+    private static void requireCleanup(com.example.platform.sandbox.SandboxExecutionResult result) {
         var observation = result.observation();
-        return observation != null && observation.cleanup() != null && observation.cleanup().completed();
+        if (observation == null || observation.cleanup() == null || !observation.cleanup().completed()) {
+            throw new IllegalStateException("source probe cleanup unverified");
+        }
     }
 
     static JsonNode verifiedOutput(com.example.platform.sandbox.SandboxExecutionResult result) {
-        if (!cleanedUp(result)) {
-            throw new IllegalStateException("source probe cleanup unverified");
-        }
+        requireCleanup(result);
         // The launcher classifies all nonzero child exits as PROCESS_CRASHED.
         // Recognize FFprobe's invalid input response without hiding isolation,
         // startup, resource or cleanup failures behind a user input error.

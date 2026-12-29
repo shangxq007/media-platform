@@ -98,6 +98,19 @@ class SourceMediaSandboxProbeTest {
         assertThrows(IllegalArgumentException.class, () -> SourceMediaSandboxProbe.stillImage(ARTIFACT, output));
     }
 
+    @Test void optionalFrameEvidenceNeverMasksUnverifiedCleanup() {
+        var output = new BoundedCapture("{\"frames\":[]}".getBytes(java.nio.charset.StandardCharsets.UTF_8), false);
+        var empty = new BoundedCapture(new byte[0], false);
+        for (var observation : new SandboxExecutionObservation[] {null, observed(false)}) {
+            for (int exit : new int[] {0, 1}) {
+                assertThrows(IllegalStateException.class, () -> SourceMediaSandboxProbe.decodedFrameOutput(
+                        new SandboxExecutionResult(OptionalInt.of(exit), output, empty, Optional.empty(), observation)));
+            }
+        }
+        assertEquals(0, SourceMediaSandboxProbe.decodedFrameOutput(
+                new SandboxExecutionResult(OptionalInt.of(0), output, empty, Optional.empty(), observed(true))).size());
+    }
+
     @Test void distinguishesRejectedInputFromSandboxFailureWithTheSameExitCode() {
         byte[] diagnostic = "source.bin: Invalid data found when processing input".getBytes(java.nio.charset.StandardCharsets.UTF_8);
         var output = new BoundedCapture(new byte[0], false);

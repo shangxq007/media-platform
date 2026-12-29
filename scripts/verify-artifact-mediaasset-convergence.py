@@ -45,6 +45,15 @@ def source_contracts(code: str):
     if not ("assetId" in code or "assetVersionId" in code):
         return
     tokens = re.findall(r'"""[\s\S]*?"""|"(?:\\.|[^"\\])*"|[a-zA-Z_$]\w*|[{}();,=]', code)
+    property_names = set()
+    for start, name in enumerate(tokens):
+        if name != "JsonProperty" or tokens[start + 1:start + 2] != ["("]:
+            continue
+        for pos in range(start + 2, len(tokens)):
+            if tokens[pos] == ")":
+                break
+            if tokens[pos].startswith('"') and (pos == start + 2 or tokens[pos - 2:pos] == ["value", "="]):
+                property_names.add(pos)
     depth, declarations = 0, []
     for i, token in enumerate(tokens):
         if token in ("class", "record", "interface") and i + 1 < len(tokens) and tokens[i + 1].isidentifier():
@@ -58,8 +67,7 @@ def source_contracts(code: str):
         elif declarations:
             base, fields = declarations[-1]
             if depth <= base + 1:
-                if token.startswith('"') and (tokens[max(0, i - 2):i] == ["JsonProperty", "("]
-                                              or tokens[max(0, i - 4):i] == ["JsonProperty", "(", "value", "="]):
+                if i in property_names:
                     fields.add(token[1:-1])
                 elif i + 1 < len(tokens) and tokens[i + 1] in {",", ";", ")", "="}:
                     fields.add(token)
@@ -207,8 +215,11 @@ def timeline_source_validation_failures(root: Path) -> list[str]:
         # tests exercise the outcome, stream and range branches with real facts.
         code = re.sub(r'"(?:\\.|[^"\\])*"', '""', executable(text))
         compact = re.sub(r"\s+", "", code)
-        if re.search(r"ValidationResultvalidate(?:RoutedVideo)?\([^)]*\)\{return(?:valid\(\)|newValidationResult\(true,)", compact):
-            failures.append(f"unconditional Timeline source success: {path}")
+        # Reject both direct shortcuts and a success assigned to a local
+        # before the entry point delegates to the scoped validation path.
+        for entry in re.finditer(r"ValidationResultvalidate(?:RoutedVideo)?\([^)]*\)\{([^{}]*)", compact):
+            if re.search(r"(?:return|=)(?:valid\(\)|newValidationResult\(true,)", entry[1]):
+                failures.append(f"unconditional Timeline source success: {path}")
         for required in ("ArtifactSourcePinAuthority", "ArtifactSourceFactsQuery",
                          "=pins.resolvePin(tenant,project,binding.artifactId(),binding.contentDigest())",
                          "switch(resolution.outcome())", "caseRESOLVED->null",
