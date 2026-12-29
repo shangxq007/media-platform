@@ -66,6 +66,8 @@ class HealthControllerTest extends PostgresTestContainerSupport {
   String admin=token(true), tenantAdmin=token(false), namespace="config-"+UUID.randomUUID();
   String path="/api/configs?namespace="+namespace;
   String json="{\"namespaceKey\":\""+namespace+"\",\"configKey\":\"mode\",\"valueJson\":\"1\"}";
+  assertEquals(403,get("/api/datasources",tenantAdmin).statusCode());
+  assertEquals(200,get("/api/datasources",admin).statusCode());
   assertEquals(403,get(path,tenantAdmin).statusCode());
   assertEquals(403,store(tenantAdmin,json).statusCode());
   assertEquals(400,store(admin,json.replace("}",",\"key\":\"other\"}")).statusCode());

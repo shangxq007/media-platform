@@ -43,7 +43,8 @@ public class DataSourceConfiguration {
     }
 
     @Bean
-    @ConditionalOnMissingBean(DSLContext.class)
+    @org.springframework.context.annotation.Primary
+    @ConditionalOnMissingBean(name = "dslContext")
     public DSLContext dslContext(DataSource dataSource, org.springframework.transaction.PlatformTransactionManager manager) throws java.sql.SQLException {
         // GCR-2 T7 (PIN_REGISTRATION_FAILURE_ROLLBACK_V1): jOOQ must participate in
         // Spring-managed transactions (@Transactional rollback). A bare DataSource

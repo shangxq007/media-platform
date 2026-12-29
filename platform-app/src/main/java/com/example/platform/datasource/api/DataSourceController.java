@@ -23,7 +23,10 @@ public class DataSourceController {
     }
 
     @GetMapping
-    public Map<String, Object> list() {
+    public Map<String, Object> list(jakarta.servlet.http.HttpServletRequest request) {
+        if (!Boolean.TRUE.equals(request.getAttribute("identity.platformAdministrator"))) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN);
+        }
         return Map.of(
                 "dataSources", namedDataSourceRegistry.all().keySet(),
                 "dslContexts", dslContextRegistry.all().keySet()

@@ -1,6 +1,7 @@
 package com.example.platform.datasource;
 
 import com.example.platform.shared.test.PostgresTestContainerSupport;
+import org.jooq.DSLContext;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -17,6 +18,26 @@ class DataSourceConfigurationTest extends PostgresTestContainerSupport {
     @BeforeAll
     static void setUp() {
         postgresUrl = jdbcUrl();
+    }
+
+    @Test
+    void aSeparatelyQualifiedConnectionDoesNotSuppressTheDefault() {
+        try (var context = new org.springframework.context.annotation.AnnotationConfigApplicationContext()) {
+            var named = org.jooq.impl.DSL.using(org.jooq.SQLDialect.POSTGRES);
+            context.registerBean("named", DSLContext.class, () -> named);
+            var ds = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                    postgresUrl, username(), password());
+            context.registerBean(DataSource.class, () -> ds);
+            context.registerBean(org.springframework.jdbc.datasource.DataSourceTransactionManager.class,
+                    () -> new org.springframework.jdbc.datasource.DataSourceTransactionManager(ds));
+            context.register(DataSourceConfiguration.class);
+            context.refresh();
+            assertThat(context.getBeansOfType(DSLContext.class)).containsOnlyKeys("named", "dslContext");
+            var actual = context.getBean(DSLContext.class);
+            assertThat(actual).isNotSameAs(named);
+            assertThat(actual.fetchValue("select 1")).isEqualTo(1);
+            assertThat(context.getBean("named")).isSameAs(named);
+        }
     }
 
     private AppDataSourceProperties buildProperties(String name, String url, String dialect, boolean primary) {

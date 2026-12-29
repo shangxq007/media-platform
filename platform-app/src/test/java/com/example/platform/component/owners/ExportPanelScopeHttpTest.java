@@ -4,6 +4,15 @@ import com.example.platform.entitlement.api.EntitlementDecisionQuery;
 import com.example.platform.entitlement.domain.AccessCheckRequest;
 import com.example.platform.render.api.ExportOptionQuery;
 import com.example.platform.shared.authorization.CanonicalActor;
+import com.example.platform.timeline.api.revision.TimelineRevisionCommands;
+import com.example.platform.timeline.api.revision.TimelineMutationContext;
+import com.example.platform.timeline.canonical.TimelineDocument;
+import com.example.platform.timeline.canonical.TimelineMetadata;
+import com.example.platform.timeline.canonical.TimelineTrack;
+import com.example.platform.timeline.canonical.TrackType;
+import com.example.platform.artifact.app.ArtifactPinService;
+import com.example.platform.shared.digest.ContentDigest;
+import com.example.platform.shared.identity.ArtifactId;
 import java.util.*;
 import java.net.*;
 import java.net.http.*;
@@ -30,10 +39,11 @@ class ExportPanelScopeHttpTest extends AuthenticatedOwnerReadsHttpTest {
  String workspace(Actor a)throws Exception{var r=http(a,"POST","/api/product/workspace",Map.of("name","Correction regression"),null);assertEquals(200,r.statusCode(),r.body());return json.readTree(r.body()).get("workspaceId").asText();}
  List<AccessCheckRequest> requests(){return mockingDetails(decisions).getInvocations().stream().filter(i->i.getMethod().getName().equals("evaluate")).map(i->(AccessCheckRequest)i.getArgument(0)).toList();}
  Actor sameTenant(Actor a){String id=UUID.randomUUID().toString();db.update("insert into identity.\"user\"(id,tenant_id,username,email,role,status,created_at) values (?,?,?,?,'MEMBER','ACTIVE',now())",id,a.tenant(),id,id+"@test.invalid");var op=CanonicalActor.system("system:identity-provisioning",a.tenant());String account=accounts.provisionVerifiedAccount(op,"urn:media-platform:local-hmac",id);accounts.linkMembership(op,account,a.tenant(),id);String token=io.jsonwebtoken.Jwts.builder().subject(id).claim("tenantId",a.tenant()).claim("roles",List.of("ADMIN")).expiration(new Date(System.currentTimeMillis()+600000)).signWith(io.jsonwebtoken.security.Keys.hmacShaKeyFor("owner-scope-http-key-at-least-256-bits".getBytes(java.nio.charset.StandardCharsets.UTF_8))).compact();return new Actor(id,a.tenant(),token);}
- void grantRead(Actor a,String p){
+ void grantRead(Actor a,String p){grant(a,p,"READ");}
+ void grant(Actor a,String p,String action){
   String id="r-"+UUID.randomUUID();db.update("insert into identity.role(id,role_key,name,scope,created_at) values (?,?,?,'WORKSPACE',now())",id,id,id);
-  db.update("insert into identity.permission(id,permission_key,name,created_at) values (?,'READ','Read',now()) on conflict(permission_key) do nothing",id);
-  String permission=db.queryForObject("select id from identity.permission where permission_key='READ'",String.class);
+  db.update("insert into identity.permission(id,permission_key,name,created_at) values (?,?,?,now()) on conflict(permission_key) do nothing",id,action,action);
+  String permission=db.queryForObject("select id from identity.permission where permission_key=?",String.class,action);
   db.update("insert into identity.role_permission(id,role_id,permission_id,created_at) values (?,?,?,now())",id,id,permission);
   db.update("insert into identity.user_role_assignment(id,tenant_id,project_id,user_id,role_id,created_at) values (?,?,?,?,?,now())",id,a.tenant(),p,a.id(),id);
  }
@@ -66,6 +76,53 @@ class ExportPanelScopeHttpTest extends AuthenticatedOwnerReadsHttpTest {
    snapshot.put(table,db.queryForList("select * from "+table+" order by id"));
   return snapshot;
  }
+ @Test void failedPinRollsBackRevisionThenFreshConnectionSeesSuccessfulRetry() throws Exception {
+  var a=actor();
+  var project=project(a,workspace(a));
+  grant(a,project,"WRITE");
+  var owner=context.getBean(TimelineRevisionCommands.class);
+  var pins=context.getBean(ArtifactPinService.class);
+  var dsl=context.getBean(org.jooq.DSLContext.class);
+  assertEquals(1,context.getBeansOfType(org.jooq.DSLContext.class).size());
+  assertEquals(org.jooq.conf.RenderNameCase.AS_IS,dsl.configuration().settings().getRenderNameCase());
+  var transaction=new org.springframework.transaction.support.TransactionTemplate(
+          context.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+  var actor=CanonicalActor.user(a.id(),a.tenant(),Set.of("MEMBER"),"verified-test");
+  var mutation=new TimelineMutationContext(a.tenant(),project,actor);
+  var document=new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
+          List.of(new TimelineTrack("v1","Video",TrackType.VIDEO,List.of())),TimelineMetadata.empty());
+  var attempted=new java.util.concurrent.atomic.AtomicBoolean();
+  com.example.platform.shared.web.TenantContext.set(a.tenant());
+  try {
+   var failure=assertThrows(RuntimeException.class,()->transaction.executeWithoutResult(tx->{
+    var revision=owner.saveRevision(mutation,null,document);
+    assertEquals(1,db.queryForObject("select count(*) from timeline.timeline_revision where id=?",Integer.class,revision.revisionId()));
+    attempted.set(true);
+    pins.registerRevisionPinsTx(dsl,project,revision.revisionId(),a.tenant(),List.of(
+        new ArtifactPinService.ArtifactPin(new ArtifactId("absent-"+UUID.randomUUID()),ContentDigest.sha256("a".repeat(64)))));
+   }));
+   if(!attempted.get())throw failure;
+   Throwable root=failure;
+   while(root.getCause()!=null)root=root.getCause();
+   assertEquals("23503",assertInstanceOf(java.sql.SQLException.class,root).getSQLState());
+   try(var connection=PROVIDER.openConnection()){
+    for(String table:List.of("timeline.timeline_revision","timeline.timeline_revision_ref",
+            "timeline.timeline_snapshot","artifacts.artifact_pin")){
+     try(var query=connection.prepareStatement("select count(*) from "+table+" where tenant_id=? and project_id=?")){
+      query.setString(1,a.tenant());query.setString(2,project);
+      try(var rows=query.executeQuery()){assertTrue(rows.next());assertEquals(0,rows.getInt(1),table);}
+     }
+    }
+   }
+   var saved=owner.saveRevision(mutation,null,document);
+   try(var connection=PROVIDER.openConnection();var q=connection.prepareStatement(
+       "select count(*) from timeline.timeline_revision_ref where tenant_id=? and project_id=? and head_revision_id=?")){
+    q.setString(1,a.tenant());q.setString(2,project);q.setString(3,saved.revisionId());
+    try(var rows=q.executeQuery()){assertTrue(rows.next());assertEquals(1,rows.getInt(1));}
+   }
+  } finally {com.example.platform.shared.web.TenantContext.clear();}
+ }
+
  @Test void validatedWorkspaceReachesTheDecisionOwnerAndFreeDefaultsAreReadOnly() throws Exception {
   var a=actor();String ws=workspace(a),p=project(a,ws);
   var expected=durableState();

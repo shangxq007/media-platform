@@ -85,7 +85,8 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
-        if (path.equals("/metrics/summary")) return false;
+        if (path.equals("/metrics/summary") || path.equals("/api/configs")
+                || path.equals("/api/datasources")) return false;
         if (path.matches("/api/assets/[^/]+/workspace")) return false;
         // Existing Media HTTP contracts use owner authorization after authentication.
         if (path.equals("/api/preview/media") || path.matches("/api/projects/[^/]+/assets(?:/.*)?")
