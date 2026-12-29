@@ -1,115 +1,71 @@
 package com.example.platform.component.taxonomy;
 
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
+import com.example.platform.render.app.EffectPackCatalogService;
+import com.example.platform.render.app.dto.EffectPackDtos.EffectPackEffectDto;
+import com.example.platform.render.infrastructure.EffectMappingService;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.springframework.jdbc.core.JdbcTemplate;
+import com.example.platform.shared.test.PostgresTestContainerSupport;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import com.example.platform.shared.test.PostgresTestContainerSupport;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.TestPropertySource;
-
-import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@Disabled("Disabled for CI stabilization - Spring context loading issues")
-@SpringBootTest
+@SpringBootTest(properties = "app.outbox.dispatcher-enabled=false")
 @ActiveProfiles("test")
-@TestPropertySource(properties = {
-        "spring.ai.openai.api-key=test-key",
-        "app.security.enabled=false",
-        "app.identity.api-key-auth-enabled=false",
-        "app.outbox.dispatch-interval-ms=999999999",
-        "spring.flyway.enabled=false",
-        "spring.sql.init.mode=always"
-})
 class EffectTaxonomyVerificationTest extends PostgresTestContainerSupport {
 
     @Autowired
-    private JdbcTemplate jdbcTemplate;
+    private EffectPackCatalogService catalog;
 
-    @BeforeEach
-    void setUp() {
-        try {
-            jdbcTemplate.execute("ALTER TABLE render.effect_pack_effect ADD COLUMN IF NOT EXISTS taxonomy_category VARCHAR(50)");
-            jdbcTemplate.execute("ALTER TABLE render.effect_pack_effect ADD COLUMN IF NOT EXISTS is_effect BOOLEAN DEFAULT TRUE");
-        } catch (Exception e) {
-            // Columns may already exist
-        }
-
-        insertEffectIfNotExists("video.fade_in", "Fade In", "temporal", true);
-        insertEffectIfNotExists("video.blur", "Blur", "filter", true);
-        insertEffectIfNotExists("video.brightness", "Brightness", "color", true);
-        insertEffectIfNotExists("video.watermark", "Watermark", "composite", true);
-        insertEffectIfNotExists("video.dash_drm", "DASH DRM", "packaging", false);
-    }
-
-    private void insertEffectIfNotExists(String effectKey, String displayName, String category, boolean isEffect) {
-        try {
-            Integer count = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM render.effect_pack_effect WHERE effect_key = ?", Integer.class, effectKey);
-            if (count == null || count == 0) {
-                jdbcTemplate.update(
-                    "INSERT INTO render.effect_pack_effect (id, pack_row_id, effect_key, display_name, category, sort_order, taxonomy_category, is_effect) " +
-                    "VALUES (?, ?, ?, ?, ?, 0, ?, ?)",
-                    "test-" + effectKey, "test-pack", effectKey, displayName, "video", category, isEffect);
-            } else {
-                jdbcTemplate.update(
-                    "UPDATE render.effect_pack_effect SET taxonomy_category = ?, is_effect = ? WHERE effect_key = ?",
-                    category, isEffect, effectKey);
-            }
-        } catch (Exception e) {
-            // Table may not exist yet
-        }
+    private Map<String, EffectPackEffectDto> effects() {
+        var pack = catalog.getPack("builtin-core", "2.0.0", "viewer").orElseThrow();
+        assertTrue(pack.builtin());
+        assertFalse(pack.effects().isEmpty());
+        return pack.effects().stream().collect(Collectors.toMap(EffectPackEffectDto::effectKey, e -> e));
     }
 
     @Test
-    void verifyEffectPackEffectSchema() {
-        try {
-            jdbcTemplate.queryForList(
-                "SELECT taxonomy_category, is_effect FROM render.effect_pack_effect LIMIT 1");
-        } catch (Exception e) {
-            fail("taxonomy_category or is_effect column missing: " + e.getMessage());
-        }
+    void verifyEffectPackEffectSchema(@Autowired JdbcTemplate jdbc) {
+        assertTrue(jdbc.queryForObject("""
+                SELECT count(*) FROM render.effect_pack_effect
+                WHERE taxonomy_category IS NOT NULL AND is_effect IS NOT NULL
+                """, Integer.class) > 0);
     }
 
     @Test
-    void verifyDataBackfill() {
-        Integer totalEffects = jdbcTemplate.queryForObject(
-            "SELECT COUNT(*) FROM render.effect_pack_effect", Integer.class);
-        assertNotNull(totalEffects, "Should have effect pack effects");
-        assertTrue(totalEffects > 0, "Should have at least one effect pack effect");
-
-        Map<String, Object> fadeIn = jdbcTemplate.queryForMap(
-            "SELECT effect_key, taxonomy_category, is_effect FROM render.effect_pack_effect WHERE effect_key = 'video.fade_in'");
-        assertEquals("temporal", fadeIn.get("taxonomy_category"));
-        assertEquals(true, fadeIn.get("is_effect"));
+    void verifyDataBackfill(@Autowired EffectMappingService registry) {
+        var fade = effects().get("video.fade_in");
+        assertEquals("temporal", fade.taxonomyCategory());
+        assertEquals(Boolean.TRUE, fade.isEffect());
+        assertEquals("temporal", registry.getDescriptor("video.fade_in").orElseThrow().taxonomyCategory());
+        assertFalse(effects().get("video.vignette").allowedTiers().contains("FREE"));
     }
 
     @Test
     void verifyAllTaxonomyCategories() {
-        List<Map<String, Object>> categories = jdbcTemplate.queryForList(
-            "SELECT DISTINCT taxonomy_category, COUNT(*) as count " +
-            "FROM render.effect_pack_effect " +
-            "WHERE taxonomy_category IS NOT NULL " +
-            "GROUP BY taxonomy_category " +
-            "ORDER BY taxonomy_category"
-        );
-
-        assertFalse(categories.isEmpty(), "Should have at least one taxonomy category");
+        var rows = effects();
+        assertEquals("temporal", rows.get("video.fade_out").taxonomyCategory());
+        assertEquals("filter", rows.get("video.blur").taxonomyCategory());
+        for (var row : rows.values()) {
+            assertNotNull(row.taxonomyCategory(), row::effectKey);
+            assertNotEquals("unsupported", row.taxonomyCategory(), row::effectKey);
+        }
     }
 
     @Test
-    void verifyNonEffectOperations() {
-        List<Map<String, Object>> nonEffects = jdbcTemplate.queryForList(
-            "SELECT effect_key, taxonomy_category, is_effect " +
-            "FROM render.effect_pack_effect " +
-            "WHERE is_effect = false"
-        );
-
-        assertFalse(nonEffects.isEmpty(), "Should have non-effect operations");
+    void verifyNonEffectOperations(@Autowired EffectMappingService registry) {
+        var rows = effects();
+        for (var key : Set.of("video.dash_drm", "video.shotstack_template", "video.remotion_template",
+                "video.blender_scene")) {
+            var row = rows.get(key);
+            assertEquals("video.dash_drm".equals(key) ? "packaging" : "cloud_rendering", row.taxonomyCategory());
+            assertEquals(Boolean.FALSE, row.isEffect());
+            assertEquals(Boolean.FALSE, registry.getDescriptor(key).orElseThrow().isEffect());
+        }
     }
 }
