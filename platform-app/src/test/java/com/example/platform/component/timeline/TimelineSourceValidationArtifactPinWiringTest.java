@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.example.platform.PlatformApplication;
 import com.example.platform.artifact.app.ArtifactSourcePinAuthority;
-import com.example.platform.media.api.MediaAssets;
 import com.example.platform.operation.application.TimelineMediaClipOperationService;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.timeline.api.composition.TimelineSourceValidation;
@@ -44,7 +43,10 @@ class TimelineSourceValidationArtifactPinWiringTest extends PostgresTestContaine
         assertThat(context.getBeanNamesForType(ArtifactSourcePinAuthority.class)).hasSize(1);
         assertThat(context.getBeanNamesForType(TimelineMediaClipOperationService.class)).hasSize(1);
 
-        assertThat(context.getBeanNamesForType(MediaAssets.class)).isEmpty();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                Class.forName("com.example.platform.media.api.MediaAssets", false, context.getClassLoader()))
+                .isInstanceOf(ClassNotFoundException.class);
+        assertThat(context.containsBean("mediaAssets")).isFalse();
         assertThat(context.containsBean("jooqMediaStreamRepository")).isFalse();
     }
 }

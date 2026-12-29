@@ -7,7 +7,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class MediaAuthorityBoundaryTest {
     static boolean prohibitedRenderSource(String source) {
-        return source.contains("com.example.platform.media.app.")
+        return source.contains("com.example.platform.media.api.MediaAssets")
+                || source.contains("com.example.platform.media.api.Asset")
+                || source.contains("com.example.platform.media.app.")
                 || source.contains("com.example.platform.media.infrastructure.")
                 || source.matches("(?s).*(?:insertInto|update|deleteFrom)\\s*\\(\\s*MEDIA_ASSET\\b.*")
                 || source.matches("(?is).*\\b(?:insert\\s+into|update|delete\\s+from)\\s+media_asset\\b.*");
@@ -28,10 +30,14 @@ class MediaAuthorityBoundaryTest {
                 "jdbc.update(\"delete from media_asset where id=?\")", "import com.example.platform.media.app.MediaAssetRepository;",
                 "import com.example.platform.media.infrastructure.persistence.JooqMediaAssetRepository;"))
             assertTrue(prohibitedRenderSource(source),source);
-        assertFalse(prohibitedRenderSource("import com.example.platform.media.api.MediaAssets;"));
+        assertTrue(prohibitedRenderSource("import com.example.platform.media.api.MediaAssets;"));
+        assertTrue(prohibitedRenderSource("import com.example.platform.media.api.Asset;"));
+        assertFalse(prohibitedRenderSource("import com.example.platform.media.domain.stream.MediaStreamId;"));
     }
     static boolean foreignMediaImplementation(String source) {
-        return source.contains("com.example.platform.media.app.") || source.contains("com.example.platform.media.infrastructure.");
+        return source.contains("com.example.platform.media.api.MediaAssets")
+                || source.contains("com.example.platform.media.api.Asset")
+                || source.contains("com.example.platform.media.app.") || source.contains("com.example.platform.media.infrastructure.");
     }
     @Test void timelineDependsOnlyOnPublishedMediaContracts() throws Exception {
         Path root=Path.of(System.getProperty("user.dir")).toAbsolutePath();
@@ -43,7 +49,7 @@ class MediaAuthorityBoundaryTest {
         assertTrue(foreignMediaImplementation("import com.example.platform.media.app.MediaAssetRepository;"));
         assertTrue(foreignMediaImplementation("import com.example.platform.media.app.MediaStreamRepository;"));
         assertFalse(foreignMediaImplementation("import com.example.platform.media.domain.stream.MediaStream;"));
-        for (String type : List.of("api.MediaStreamQueries", "app.MediaStreamRepository",
+        for (String type : List.of("api.Asset", "api.MediaAssets", "api.MediaStreamQueries", "app.MediaStreamRepository",
                 "infrastructure.persistence.JooqMediaStreamRepository"))
             assertThrows(ClassNotFoundException.class, () -> Class.forName("com.example.platform.media." + type));
     }

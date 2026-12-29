@@ -1,7 +1,8 @@
 package com.example.platform.render.app.asset;
 
 import com.example.platform.render.domain.asset.semantic.*;
-import com.example.platform.render.domain.asset.search.AssetSearchResult;
+import com.example.platform.artifact.domain.ArtifactCatalogEntry;
+import com.example.platform.render.domain.asset.AssetGovernanceMetadata;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.LinkedHashMap;
@@ -23,69 +24,37 @@ public class AssetJsonLdExporter {
         }
     }
 
-    public static Map<String, Object> buildProjection(String assetId, String assetVersion,
-                                                        String assetType, String storageUri,
-                                                        String checksum, String classification,
-                                                        String license, boolean aiGenerated) {
+    /** Internal projection of already authorized catalog facts. Never infer a version or a storage URI. */
+    public static Map<String, Object> buildProjection(ArtifactCatalogEntry source, AssetGovernanceMetadata rights,
+                                                      List<ArtifactCatalogEntry> parents, String workflow, String run,
+                                                      ProbeMetadata probe) {
+        requirePin(source);
         Map<String, Object> ld = new LinkedHashMap<>();
         ld.put("@context", buildContext());
-        ld.put("@id", "asset:" + assetId);
-        ld.put("@type", "MediaAsset");
-        ld.put("asset:id", assetId);
-        ld.put("asset:version", assetVersion);
-        ld.put("asset:type", assetType);
-        ld.put("asset:storageUri", storageUri);
-        ld.put("asset:checksum", checksum);
-        ld.put("governance:classification", classification);
-        ld.put("governance:license", license);
-        ld.put("governance:aiGenerated", aiGenerated);
-        return ld;
-    }
-
-    public static Map<String, Object> buildProjectionWithLineage(String assetId, String assetVersion,
-                                                                   String assetType, String storageUri,
-                                                                   List<String> derivedFromIds,
-                                                                   String workflowId, String runId) {
-        Map<String, Object> ld = buildProjection(assetId, assetVersion, assetType, storageUri,
-                null, null, null, false);
-        if (derivedFromIds != null && !derivedFromIds.isEmpty()) {
-            ld.put("lineage:derivedFrom", derivedFromIds.stream().map(id -> "asset:" + id).toList());
+        ld.put("@id", "artifact:" + source.id());
+        ld.put("@type", "Artifact");
+        ld.put("asset:id", source.id());
+        ld.put("asset:checksum", source.checksum());
+        ld.put("asset:type", source.format());
+        if (rights != null) {
+            ld.put("governance:classification", rights.classification());
+            ld.put("governance:license", rights.license());
+            ld.put("governance:retentionPolicy", rights.retentionPolicy());
+            ld.put("governance:securityLevel", rights.securityLevel());
+            ld.put("governance:containsPii", rights.containsPii());
+            ld.put("governance:aiGenerated", rights.aiGenerated());
         }
-        if (workflowId != null) ld.put("lineage:workflowId", workflowId);
-        if (runId != null) ld.put("lineage:runId", runId);
-        return ld;
-    }
-
-    public static Map<String, Object> buildProjectionWithSemantic(String assetId, String assetVersion,
-                                                                    String assetType, String storageUri,
-                                                                    AssetSemanticMetadata semantic) {
-        Map<String, Object> ld = buildProjection(assetId, assetVersion, assetType, storageUri,
-                null, null, null, false);
-        if (semantic != null) {
-            if (semantic.transcripts() != null && !semantic.transcripts().isEmpty()) {
-                ld.put("semantic:transcripts", semantic.transcripts().stream()
-                        .map(t -> Map.of("provider", t.provider(), "language", t.language(),
-                                "confidence", t.confidence(), "text", t.text())).toList());
-            }
-            if (semantic.scenes() != null && !semantic.scenes().isEmpty()) {
-                ld.put("semantic:scenes", semantic.scenes().stream()
-                        .map(s -> Map.of("label", s.label(), "confidence", s.confidence())).toList());
-            }
-            if (semantic.objects() != null && !semantic.objects().isEmpty()) {
-                ld.put("semantic:objects", semantic.objects().stream()
-                        .map(o -> Map.of("label", o.label(), "confidence", o.confidence())).toList());
-            }
-            if (semantic.status() != null) ld.put("semantic:enrichmentStatus", semantic.status().name());
+        if (!parents.isEmpty()) {
+            ld.put("lineage:derivedFrom", parents.stream().map(parent -> {
+                requirePin(parent);
+                if (!source.projectId().equals(parent.projectId())) throw new IllegalArgumentException("Foreign parent");
+                return Map.of("@id", "artifact:" + parent.id(), "asset:checksum", parent.checksum());
+            }).toList());
         }
-        return ld;
-    }
-
-    public static Map<String, Object> buildProjectionWithProbe(String assetId, String assetVersion,
-                                                                 String assetType, String storageUri,
-                                                                 ProbeMetadata probe) {
-        Map<String, Object> ld = buildProjection(assetId, assetVersion, assetType, storageUri,
-                null, null, null, false);
+        if (workflow != null) ld.put("lineage:workflowId", workflow);
+        if (run != null) ld.put("lineage:runId", run);
         if (probe != null) {
+            if (!probe.isValid()) throw new IllegalArgumentException("Invalid probe");
             ld.put("semantic:probe", Map.of(
                     "durationSec", probe.durationSec(), "fps", probe.fps(),
                     "width", probe.width(), "height", probe.height(),
@@ -95,21 +64,11 @@ public class AssetJsonLdExporter {
         return ld;
     }
 
-    public static Map<String, Object> buildSearchProjection(AssetSearchResult result) {
-        Map<String, Object> ld = new LinkedHashMap<>();
-        ld.put("@context", buildContext());
-        ld.put("@id", "asset:" + result.assetId());
-        ld.put("@type", "MediaAsset");
-        ld.put("asset:id", result.assetId());
-        ld.put("asset:version", result.assetVersion());
-        ld.put("asset:type", result.assetType());
-        ld.put("search:score", result.score());
-        if (result.matchedFields() != null) {
-            ld.put("search:matchedFields", result.matchedFields().stream()
-                    .map(m -> Map.of("field", m.field(), "value", m.value(), "score", m.scoreContribution()))
-                    .toList());
-        }
-        return ld;
+    private static void requirePin(ArtifactCatalogEntry source) {
+        if (source == null || source.id() == null || source.id().isBlank() || !source.isUsable()
+                || source.tombstonedAt() != null || source.projectId() == null || source.projectId().isBlank()
+                || source.checksum() == null || !source.checksum().matches("[0-9a-f]{64}"))
+            throw new IllegalArgumentException("Exact Artifact pin required");
     }
 
     private static Map<String, String> buildContext() {
@@ -119,7 +78,7 @@ public class AssetJsonLdExporter {
         ctx.put("lineage", "https://open-media.org/xmp/lineage/1.0/");
         ctx.put("governance", "https://open-media.org/xmp/governance/1.0/");
         ctx.put("semantic", "https://open-media.org/xmp/semantic/1.0/");
-        ctx.put("MediaAsset", "asset:MediaAsset");
+        ctx.put("Artifact", "asset:Artifact");
         return ctx;
     }
 }
