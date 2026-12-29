@@ -195,7 +195,8 @@ public class TimelineRevisionSaveService implements TimelineRevisionCommands {
         authorizeMutation(context, "operation-apply");
         var source = verifiedRestoreSource(targetRef.projectId(), targetRef.tenantId(), sourceRevisionId)
                 .orElseThrow(() -> new IllegalArgumentException("Historical revision unavailable in the target Timeline"));
-        if (!source.timelineDigest().equals(candidateHash)) {
+        // The verifier checked the original commitment. Planning uses the current projection.
+        if (!contentDigester.digest(source.document()).equals(candidateHash)) {
             throw new IllegalArgumentException("Historical Timeline differs from the confirmed candidate");
         }
         SaveOutcome outcome = saveRevisionInternal(targetRef.tenantId(), targetRef.projectId(), expectedCurrentRevisionId,
@@ -730,27 +731,8 @@ public class TimelineRevisionSaveService implements TimelineRevisionCommands {
         String productId = context.projectId();
         String canonicalAuthor = context.authorUserId();
         requireOwnedProject(tenantId, productId);
-        String contentHash = dsl.select(TIMELINE_REVISION.CONTENT_HASH)
-                .from(TIMELINE_REVISION)
-                .where(TIMELINE_REVISION.ID.eq(historicalRevisionId))
-                .and(TIMELINE_REVISION.PROJECT_ID.eq(productId))
-                .and(TIMELINE_REVISION.TENANT_ID.eq(tenantId))
-                .fetchOne(TIMELINE_REVISION.CONTENT_HASH);
-
-        if (contentHash == null) {
-            throw new IllegalArgumentException("Historical revision not found: " + historicalRevisionId);
-        }
-
-        String schemaVersion = dsl.select(TIMELINE_REVISION.SCHEMA_VERSION)
-                .from(TIMELINE_REVISION)
-                .where(TIMELINE_REVISION.ID.eq(historicalRevisionId))
-                .and(TIMELINE_REVISION.PROJECT_ID.eq(productId))
-                .and(TIMELINE_REVISION.TENANT_ID.eq(tenantId))
-                .fetchOne(TIMELINE_REVISION.SCHEMA_VERSION);
-
         String revisionId = UUID.randomUUID().toString();
         final String schemaVersionFinal = TimelineDocument.CURRENT_SCHEMA_VERSION;
-        final String contentHashFinal = contentHash;
 
         // R4-D1 (CHECKPOINT_A Round 4): the WHOLE restore write — snapshot
         // copy, revision insert, head update, artifact-pin copy for the NEW
@@ -766,21 +748,9 @@ public class TimelineRevisionSaveService implements TimelineRevisionCommands {
             // complete historical semantic closure verified BEFORE any new
             // persisted transition state — no temporary rows are created
             // before historical corruption is discovered.
-            com.example.platform.timeline.version.TimelineRevisionSemanticContext historicalContext0 =
-                    revisionSemanticContextStore.findByRevisionId(
-                            tx.dsl(), productId, tenantId, historicalRevisionId).orElseThrow(
-                            () -> new IllegalStateException(
-                                    "RESTORE FAIL CLOSED (RST3): historical revision '"
-                                            + historicalRevisionId + "' has no revision semantic context"));
-            String historicalSnapshotId0 = tx.dsl().select(TIMELINE_REVISION.SNAPSHOT_ID)
-                    .from(TIMELINE_REVISION)
-                    .where(TIMELINE_REVISION.ID.eq(historicalRevisionId))
-                    .and(TIMELINE_REVISION.PROJECT_ID.eq(productId))
-                    .and(TIMELINE_REVISION.TENANT_ID.eq(tenantId))
-                    .fetchOne(TIMELINE_REVISION.SNAPSHOT_ID);
-            HistoricalRevisionRestoreVerifier.VerifiedHistoricalRevision verified =
-                    restoreVerifier.verify(tx.dsl(), productId, tenantId,
-                            historicalSnapshotId0, contentHashFinal, historicalContext0);
+            var verified = verifiedRestoreSource(tx.dsl(), productId, tenantId, historicalRevisionId)
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "Historical revision not found: " + historicalRevisionId));
 
             InternalTimelineValidationService.verifyPersistedEditorialState(productId, verified.document());
 
@@ -789,9 +759,6 @@ public class TimelineRevisionSaveService implements TimelineRevisionCommands {
             // payload/document — one read, one verify, one reissue. There is NO
             // post-verification reread of the historical snapshot
             // (RESTORE_POST_VERIFICATION_HISTORICAL_REREAD_COUNT = 0).
-            if (!java.util.Objects.equals(schemaVersion, verified.timelineSchemaVersion())) {
-                throw new IllegalStateException("Historical revision and snapshot versions disagree");
-            }
             String snapshotId = timelineSnapshotService.saveTx(
                     tx.dsl(), productId, tenantId,
                     TimelineDocumentJsonSerializer.serializeWithCaptions(verified.document()),
@@ -991,8 +958,13 @@ public class TimelineRevisionSaveService implements TimelineRevisionCommands {
         OwnedRevisionRow row = readOwnedRevisionRow(readDsl, revisionId, tenantId, Objects.requireNonNull(projectId, "projectId"));
         if (row == null) return Optional.empty();
         var context = revisionSemanticContextStore.findByRevisionId(readDsl, projectId, tenantId, revisionId)
-                .orElseThrow(() -> new IllegalStateException("Historical revision semantic context is unavailable"));
-        return Optional.of(restoreVerifier.verify(readDsl, projectId, tenantId, row.snapshotId(), row.contentHash(), context));
+                .orElseThrow(() -> new IllegalStateException(
+                        "RESTORE FAIL CLOSED (RST3): historical revision '" + revisionId + "' has no revision semantic context"));
+        var verified = restoreVerifier.verify(readDsl, projectId, tenantId, row.snapshotId(), row.contentHash(), context);
+        if (!Objects.equals(row.schemaVersion(), verified.timelineSchemaVersion())) {
+            throw new IllegalStateException("Historical revision and snapshot versions disagree");
+        }
+        return Optional.of(verified);
     }
 
     /** The authoritative revision row read as ONE ownership-validated unit (R3). */

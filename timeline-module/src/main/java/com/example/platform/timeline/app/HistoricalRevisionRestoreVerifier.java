@@ -94,7 +94,8 @@ public final class HistoricalRevisionRestoreVerifier {
         // hydration; malformed payload FAILS CLOSED)
         TimelineDocument document;
         try {
-            document = TimelineDocumentJsonSerializer.deserialize(snapshot.payloadJson());
+            document = TimelineDocumentJsonSerializer.deserialize(snapshot.payloadJson(),
+                    Objects.requireNonNull(snapshot.schemaVersion(), "historical snapshot version"));
         } catch (Exception e) {
             throw new IllegalStateException(
                     "RESTORE FAIL CLOSED (RST9): historical Timeline payload cannot be "

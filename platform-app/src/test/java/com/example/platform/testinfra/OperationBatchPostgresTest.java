@@ -1303,6 +1303,56 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void predecessorRestoreVerifiesTheStoredDigestThenCommitsTheProjectedDocumentOnce() {
+        var source = revisionWithEffect(null, "4");
+        var base = revisionWithEffect(source.revisionId(), "99");
+        var id = BatchRevisionFixture.predecessor(dsl, TENANT, PROJECT, source, 100,
+                "timeline-1.0", "timeline-1.0", true);
+        var prior = saveService.findById(TENANT, id);
+        assertNotEquals(hash(source), hash(prior));
+        String sql = """
+                select r.content_hash, r.schema_version, s.payload_json, s.schema_version as snapshot_version
+                from timeline.timeline_revision r join timeline.timeline_snapshot s on r.snapshot_id=s.id
+                where r.id=? and r.tenant_id=? and r.project_id=?
+                """;
+        var original = jdbc.queryForMap(sql, id, TENANT, PROJECT);
+        var request = restoreRequest("restore-predecessor", base, prior);
+        var actor = mutation().actor();
+        var preview = batch.preview(request, OperationBatchContext.preview(actor, "prior"));
+        assertFalse(preview.noOp());
+        assertEquals(hash(source), preview.finalCandidateHash());
+        var confirmation = OperationBatchContext.apply(request.batchId(), actor, null, "prior", preview.batchDigest());
+        var applied = batch.commit(request, confirmation);
+        var restored = saveService.findById(TENANT, applied.newRevisionId());
+        assertEquals(TimelineDocument.CURRENT_SCHEMA_VERSION, restored.timelineSchemaVersion());
+        assertEquals(source.semanticContext(), restored.semanticContext());
+        assertEquals(base.revisionId(), parentOf(head()));
+        assertEquals(restored.revisionId(), head());
+        var replay = batch.commit(request, confirmation);
+        assertTrue(replay.replayed());
+        assertEquals(restored.revisionId(), replay.newRevisionId());
+        assertEquals(1, count("timeline.apply_command"));
+        assertEquals(1, eventCount("timeline.restored"));
+        assertEquals(original, jdbc.queryForMap(sql, id, TENANT, PROJECT));
+        assertEquals(prior.semanticContext(), saveService.findById(TENANT, id).semanticContext());
+    }
+
+    @Test
+    void mismatchedOrUnboundHistoricalPayloadCannotBecomeARestoreSource() {
+        var source = revisionWithEffect(null, "4");
+        String previous = "timeline-1.0", current = TimelineDocument.CURRENT_SCHEMA_VERSION;
+        String wrongRow = BatchRevisionFixture.predecessor(dsl, TENANT, PROJECT, source, 101, current, previous, true);
+        String wrongPayload = BatchRevisionFixture.predecessor(dsl, TENANT, PROJECT, source, 102, current, current, true);
+        String unbound = BatchRevisionFixture.predecessor(dsl, TENANT, PROJECT, source, 103, previous, previous, false);
+        for (var id : List.of(wrongRow, wrongPayload, unbound)) {
+            assertThrows(IllegalStateException.class, () -> saveService.findRestoreSource(PROJECT, TENANT, id));
+        }
+        assertEquals(source.revisionId(), head());
+        assertEquals(0, count("timeline.apply_command"));
+        assertEquals(0, eventCount("timeline.restored"));
+    }
+
+    @Test
     void restoreEffectOnlyChangeAndReplayPublishExactlyOneScopedFact() {
         TimelineRevision a = revisionWithEffect(null, "4");
         TimelineRevision b = revisionWithEffect(a.revisionId(), "99");

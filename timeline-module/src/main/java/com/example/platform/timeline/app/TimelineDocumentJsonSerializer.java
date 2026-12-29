@@ -91,6 +91,10 @@ public final class TimelineDocumentJsonSerializer {
      * are ignored because they are derived from the TimelineDocument itself.
      */
     public static TimelineDocument deserialize(String payloadJson) {
+        return deserialize(payloadJson, null);
+    }
+
+    static TimelineDocument deserialize(String payloadJson, String storedVersion) {
         if (payloadJson == null || payloadJson.isBlank()) {
             throw new IllegalArgumentException("timeline payload must not be blank");
         }
@@ -99,7 +103,11 @@ public final class TimelineDocumentJsonSerializer {
             if (!(payload instanceof ObjectNode root)) {
                 throw new IllegalArgumentException("Invalid timeline payload");
             }
-            boolean historical = "timeline-1.0".equals(root.path("schemaVersion").asText());
+            String version = root.path("schemaVersion").textValue();
+            if (storedVersion != null && !storedVersion.equals(version)) {
+                throw new IllegalArgumentException("Timeline snapshot and payload versions disagree");
+            }
+            boolean historical = "timeline-1.0".equals(version);
             for (JsonNode track : root.path("tracks")) {
                 for (JsonNode item : track.path("clips")) {
                     if (!(item instanceof ObjectNode clip)) throw new IllegalArgumentException("Invalid clip");
