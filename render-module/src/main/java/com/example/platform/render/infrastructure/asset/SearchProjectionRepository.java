@@ -21,6 +21,21 @@ public class SearchProjectionRepository {
         this.dsl = dsl;
     }
 
+    /** Only update derived observation text. Never replace catalog labels, rights or publication state. */
+    public void indexObservation(String tenant, String project, String id, String text) {
+        var t = SEARCH_PROJECTION;
+        var now = LocalDateTime.now();
+        var empty = encode(List.of());
+        int rows = dsl.insertInto(t)
+                .set(t.ARTIFACT_ID, id).set(t.TENANT_ID, tenant).set(t.PROJECT_ID, project)
+                .set(t.TRANSCRIPT_TEXT, text).set(t.UPDATED_AT, now)
+                .set(t.SCENE_LABELS, empty).set(t.OBJECTS, empty).set(t.PEOPLE, empty).set(t.BRANDS, empty)
+                .onConflict(t.ARTIFACT_ID).doUpdate()
+                .set(t.TRANSCRIPT_TEXT, text).set(t.UPDATED_AT, now).setNull(t.SEARCH_VECTOR)
+                .where(t.TENANT_ID.eq(tenant), t.PROJECT_ID.eq(project)).execute();
+        if (rows != 1) throw new IllegalStateException("Observation scope mismatch");
+    }
+
     public void upsert(SearchProjection proj) {
         upsert(proj, false);
     }

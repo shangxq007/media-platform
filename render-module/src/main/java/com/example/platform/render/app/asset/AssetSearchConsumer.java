@@ -4,8 +4,6 @@ import com.example.platform.outbox.coordination.PlatformCoordinationService;
 import com.example.platform.outbox.coordination.JobType;
 import com.example.platform.sandbox.execution.TaskCapability;
 import com.example.platform.artifact.api.event.AssetEnrichedEvent;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
@@ -19,20 +17,31 @@ import org.springframework.stereotype.Component;
 @Component
 public class AssetSearchConsumer {
 
-    private static final Logger log = LoggerFactory.getLogger(AssetSearchConsumer.class);
     private final PlatformCoordinationService coordinationService;
+    private final AssetObservationReader observations;
 
-    public AssetSearchConsumer(PlatformCoordinationService coordinationService) {
+    public AssetSearchConsumer(PlatformCoordinationService coordinationService, AssetObservationReader observations) {
         this.coordinationService = coordinationService;
+        this.observations = observations;
     }
 
     @EventListener
+    @org.springframework.transaction.annotation.Transactional
     public void onAssetEnriched(AssetEnrichedEvent event) {
+        com.example.platform.shared.web.TenantGuard.assertSameTenant(event.tenantId());
+        var current = observations.lockCompleted(event.tenantId(), event.projectId(), event.assetId(),
+                event.assetVersion(), event.capabilities());
+        if (!current.updatedAt().equals(event.updatedAt())) throw new IllegalArgumentException("Stale enrichment event");
         try {
-            String payload=new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(new java.util.TreeMap<>(java.util.Map.of(
-                "assetId",event.assetId(),"tenantId",event.tenantId(),"projectId",event.projectId(),"reason","asset.enriched")));
-            coordinationService.createJobWithTaskOnce(event.factKey(),JobType.SEARCH_REINDEX,"ASSET",event.assetId(),
-                event.tenantId(),event.projectId(),payload,"REINDEX",TaskCapability.REINDEX);
-        } catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new IllegalArgumentException("Invalid search intent",e);}
+            String payload = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(
+                    new java.util.TreeMap<>(java.util.Map.of(
+                            "assetId", event.assetId(), "tenantId", event.tenantId(), "projectId", event.projectId(),
+                            "digest", event.assetVersion(), "reason", "asset.enriched", "status", event.enrichmentStatus(),
+                            "capability", event.capabilities(), "updatedAt", event.updatedAt().toString())));
+            coordinationService.createJobWithTaskOnce(event.factKey(), JobType.SEARCH_REINDEX, "ASSET", event.assetId(),
+                    event.tenantId(), event.projectId(), payload, "REINDEX", TaskCapability.REINDEX);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
+            throw new IllegalArgumentException("Invalid search intent", invalid);
+        }
     }
 }

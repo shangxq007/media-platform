@@ -6,8 +6,8 @@ import static org.mockito.Mockito.*;
 import com.example.platform.outbox.coordination.TaskExecutionContext;
 import com.example.platform.outbox.coordination.*;
 import com.example.platform.sandbox.execution.TaskCapability;
-import com.example.platform.media.api.MediaAssets;
-import com.example.platform.render.infrastructure.asset.AssetSemanticMetadataRepository;
+import com.example.platform.render.domain.asset.semantic.*;
+import com.example.platform.shared.web.TenantContext;
 import com.example.platform.render.infrastructure.asset.SearchProjectionRepository;
 import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
@@ -15,17 +15,15 @@ import org.junit.jupiter.api.Test;
 
 class SearchReindexTaskHandlerTest {
 
-    private MediaAssets assetRepository;
-    private AssetSemanticMetadataRepository semanticRepo;
+    private AssetObservationReader reader;
     private SearchProjectionRepository projectionRepo;
     private SearchReindexTaskHandler handler;
 
     @BeforeEach
     void setUp() {
-        assetRepository = mock(MediaAssets.class);
-        semanticRepo = mock(AssetSemanticMetadataRepository.class);
+        reader = mock(AssetObservationReader.class);
         projectionRepo = mock(SearchProjectionRepository.class);
-        handler = new SearchReindexTaskHandler(assetRepository, semanticRepo, projectionRepo);
+        handler = new SearchReindexTaskHandler(reader, projectionRepo);
     }
 
     @Test
@@ -44,17 +42,41 @@ class SearchReindexTaskHandlerTest {
         TaskExecutionContext ctx = TaskExecutionContext.of(job, task);
 
         assertThrows(IllegalArgumentException.class, () -> handler.execute(ctx));
-        verifyNoInteractions(assetRepository, projectionRepo);
+        verifyNoInteractions(reader, projectionRepo);
     }
     @Test
-    void delayedPublicationReindexReadsCurrentLockedOwnerFacts() {
-        var asset=mock(com.example.platform.media.api.Asset.class);
-        when(asset.id()).thenReturn("a1");when(asset.tenantId()).thenReturn("tenant");when(asset.projectId()).thenReturn("project");
-        when(asset.filename()).thenReturn("asset");when(asset.mediaType()).thenReturn("VIDEO");when(asset.publishStatus()).thenReturn("ARCHIVED");
-        when(assetRepository.publicationSnapshot("tenant","project","a1")).thenReturn(asset);
-        var job=new PlatformJob("j1",JobType.SEARCH_REINDEX,"ASSET","a1","tenant","project",JobStatus.RUNNING,1,0,0,1,0,0,
-                "{\"assetId\":\"a1\",\"tenantId\":\"tenant\",\"projectId\":\"project\",\"reason\":\"marketplace.listing.published\"}",null,Instant.now(),Instant.now(),null);
-        handler.execute(new TaskExecutionContext("j1","t1",TaskCapability.REINDEX,job,null,job.payloadJson()));
-        verify(projectionRepo).upsert(argThat(p->p.publishStatus().equals("ARCHIVED")&&p.tenantId().equals("tenant")&&p.projectId().equals("project")));
+    void delayedIntentRequiresTheExactLockedCurrentObservation() {
+        String digest = "a".repeat(64);
+        var now = Instant.now();
+        var current = new AssetSemanticMetadata("a1", digest, AssetSemanticMetadata.EnrichmentStatus.COMPLETE,
+                "en", java.util.List.of(Transcript.of("test", "en", "current", 1, java.util.List.of())),
+                java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of(),
+                java.util.List.of(), now, now);
+        when(reader.lockCompleted("tenant", "project", "a1", digest, "ASR")).thenReturn(current);
+        var payload = """
+                {"assetId":"a1","tenantId":"tenant","projectId":"project","digest":"%s",
+                 "reason":"asset.enriched","status":"COMPLETE","updatedAt":"%s","capability":"ASR"}
+                """.formatted(digest, now);
+        TenantContext.set("tenant");
+        try {
+            assertThrows(IllegalArgumentException.class, () -> handler.execute(intent(payload.replace("project", "other"))));
+            assertThrows(IllegalArgumentException.class, () -> handler.execute(intent(payload.replace("COMPLETE", "FAILED"))));
+            assertThrows(IllegalArgumentException.class, () -> handler.execute(intent(payload + "{}")));
+            verifyNoInteractions(reader, projectionRepo);
+            assertThrows(IllegalStateException.class, () -> handler.execute(intent(payload.replace(now.toString(), "old"))));
+            verifyNoInteractions(projectionRepo);
+            handler.execute(intent(payload));
+            verify(projectionRepo).indexObservation("tenant", "project", "a1", "current");
+        } finally {
+            TenantContext.clear();
+        }
+    }
+
+    private TaskExecutionContext intent(String payload) {
+        var job = new PlatformJob("j1", JobType.SEARCH_REINDEX, "ASSET", "a1", "tenant", "project",
+                JobStatus.RUNNING, 1, 0, 0, 1, 0, 0, payload, null, Instant.now(), Instant.now(), null);
+        var task = new PlatformTask("t1", "j1", "REINDEX", TaskCapability.REINDEX, null,
+                TaskStatus.PENDING, 0, 3, null, null, null, 0, null, null, null, null);
+        return TaskExecutionContext.of(job, task);
     }
 }

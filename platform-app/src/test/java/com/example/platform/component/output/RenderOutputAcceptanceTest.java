@@ -220,6 +220,20 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
         assertEquals("ep04-tenant",jdbc.queryForObject("select tenant_id from execution.platform_job where aggregate_id='metadata-fact'",String.class));
         assertEquals("project",jdbc.queryForObject("select project_id from execution.platform_job where aggregate_id='metadata-fact'",String.class));
         assertEquals(1L,jdbc.queryForObject("select count(*) from notification.notification_event where subject_id='metadata-fact'",Long.class));
+        var jobId = jdbc.queryForObject("select id from execution.platform_job where aggregate_id=?", String.class, id);
+        var job = context.getBean(com.example.platform.outbox.coordination.PlatformJobRepository.class)
+                .findById(jobId).orElseThrow();
+        var task = context.getBean(com.example.platform.outbox.coordination.PlatformTaskRepository.class)
+                .listByJob(jobId).getFirst();
+        var handler = context.getBean(com.example.platform.render.app.asset.SearchReindexTaskHandler.class);
+        handler.execute(com.example.platform.outbox.coordination.TaskExecutionContext.of(job, task));
+        assertEquals("spoken fixture", jdbc.queryForObject(
+                "select transcript_text from analytics.search_projection where artifact_id=?", String.class, id));
+        var altered = new com.example.platform.artifact.api.event.AssetEnrichedEvent(fact.factId(),
+                new com.example.platform.artifact.api.event.AssetMetadataReference(tenant,id,"b".repeat(64),"project"),
+                fact.assetType(),fact.enrichmentStatus(),fact.capabilities(),fact.updatedAt());
+        assertThrows(IllegalArgumentException.class, () -> context.getBean(
+                com.example.platform.render.app.asset.AssetSearchConsumer.class).onAssetEnriched(altered));
         assertThrows(IllegalArgumentException.class,()->service.evaluate("ep04-tenant","wrong-project",id,digest,capability));
         TenantContext.set("foreign");assertThrows(IllegalArgumentException.class,()->service.evaluate("foreign","project",id,digest,capability));TenantContext.set("ep04-tenant");
         jdbc.update("update render.asset_semantic_metadata set asset_version='v4' where artifact_id='metadata-fact'");

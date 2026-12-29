@@ -90,6 +90,20 @@ public class AssetObservationReader {
                 || m.embeddings().stream().anyMatch(e -> !generatedVector(e));
     }
 
+    AssetSemanticMetadata lockCompleted(String tenant, String project, String id, String digest, String capability) {
+        var source = catalog.lockObservationSource(tenant, project, id, digest);
+        return repository.lock(id).flatMap(row -> observation(source, row))
+                .filter(m -> m.status() == COMPLETE && hasEvidence(m) && m.updatedAt() != null)
+                .filter(m -> switch (SemanticCapability.valueOf(capability)) {
+                    case ASR -> m.transcripts().stream().anyMatch(t -> t.text() != null && !t.text().isBlank());
+                    case OCR -> m.detectedTexts().stream().anyMatch(t -> !generatedOcr(t));
+                    case VISION -> !generatedVision(m) && !(m.objects().isEmpty() && m.scenes().isEmpty()
+                            && m.brands().isEmpty() && m.people().isEmpty());
+                    case EMBEDDING -> m.embeddings().stream().anyMatch(e -> !generatedVector(e));
+                    case PROBE -> false;
+                }).orElseThrow(() -> new IllegalStateException("Verified observation required"));
+    }
+
     static Optional<AssetSemanticMetadata> observation(ArtifactCatalogEntry source, SemanticRow row) {
         if (!source.id().equals(row.assetId()) || !source.checksum().equals(row.assetVersion()) || row.semanticJson() == null) return Optional.empty();
         try {

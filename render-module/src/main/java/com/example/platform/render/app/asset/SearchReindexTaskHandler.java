@@ -1,139 +1,64 @@
 package com.example.platform.render.app.asset;
 
-import com.example.platform.outbox.coordination.TaskHandler;
+import com.example.platform.outbox.coordination.JobType;
 import com.example.platform.outbox.coordination.TaskExecutionContext;
-import com.example.platform.sandbox.execution.TaskCapability;
-import com.example.platform.render.domain.asset.search.SearchProjection;
-import com.example.platform.media.api.MediaAssets;
-import com.example.platform.render.infrastructure.asset.AssetSemanticMetadataRepository;
+import com.example.platform.outbox.coordination.TaskHandler;
 import com.example.platform.render.infrastructure.asset.SearchProjectionRepository;
+import com.example.platform.sandbox.execution.TaskCapability;
+import com.example.platform.shared.web.TenantGuard;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.util.*;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
-import org.springframework.context.annotation.Profile;
+import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Task handler for search reindex operations.
- * Rebuilds and persists the search projection for an asset.
- */
 @Component
-@Profile("legacy-media-disabled")
 public class SearchReindexTaskHandler implements TaskHandler {
+    private final AssetObservationReader observations;
+    private final SearchProjectionRepository projections;
+    private static final ObjectMapper JSON = new ObjectMapper()
+            .enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+            .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
-    private static final Logger log = LoggerFactory.getLogger(SearchReindexTaskHandler.class);
-    private final MediaAssets assetRepository;
-    private final AssetSemanticMetadataRepository semanticRepo;
-    private final SearchProjectionRepository projectionRepo;
-    private final ObjectMapper mapper = new ObjectMapper();
-
-    public SearchReindexTaskHandler(MediaAssets assetRepository,
-                                      AssetSemanticMetadataRepository semanticRepo,
-                                      SearchProjectionRepository projectionRepo) {
-        this.assetRepository = assetRepository;
-        this.semanticRepo = semanticRepo;
-        this.projectionRepo = projectionRepo;
+    public SearchReindexTaskHandler(AssetObservationReader observations, SearchProjectionRepository projections) {
+        this.observations = observations;
+        this.projections = projections;
     }
 
-    @Override
-    public TaskCapability capability() {
-        return TaskCapability.REINDEX;
-    }
+    @Override public TaskCapability capability() { return TaskCapability.REINDEX; }
 
     @Override
-    @org.springframework.transaction.annotation.Transactional
+    @Transactional
     public void execute(TaskExecutionContext context) {
-        String payload = context.payload();
-        String assetId = extractField(payload, "assetId");
-        String tenantId = extractField(payload, "tenantId");
-        String projectId = extractField(payload, "projectId");
-        String reason = extractField(payload, "reason");
-        log.info("SearchReindexHandler: rebuilding projection for asset={} tenant={} reason={}", assetId, tenantId, reason);
-
-        if(context.job()==null || tenantId==null || projectId==null
-                || !tenantId.equals(context.job().tenantId()) || !projectId.equals(context.job().projectId())
-                || !java.util.Objects.equals(assetId,context.job().aggregateId()))
+        var job = context.job();
+        var task = context.task();
+        if (job == null || task == null || job.jobType() != JobType.SEARCH_REINDEX
+                || !"ASSET".equals(job.aggregateType()) || !"REINDEX".equals(task.taskType())
+                || !job.id().equals(context.jobId()) || !job.id().equals(task.jobId())
+                || !task.id().equals(context.taskId()) || task.capability() != capability()
+                || context.capability() != capability() || job.payloadJson() == null
+                || !job.payloadJson().equals(context.payload())) throw new IllegalArgumentException("Invalid reindex job");
+        com.fasterxml.jackson.databind.JsonNode intent;
+        try {
+            intent = JSON.readTree(context.payload());
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            throw new IllegalArgumentException("Invalid reindex intent", ex);
+        }
+        for (var key : java.util.List.of("reason", "status", "projectId", "tenantId", "assetId",
+                "digest", "capability", "updatedAt")) {
+            if (!intent.path(key).isTextual() || intent.get(key).textValue().isBlank())
+                throw new IllegalArgumentException("Missing reindex scope");
+        }
+        if (!"asset.enriched".equals(intent.get("reason").textValue())
+                || !"COMPLETE".equals(intent.get("status").textValue())
+                || !intent.get("tenantId").textValue().equals(job.tenantId())
+                || !intent.get("projectId").textValue().equals(job.projectId())
+                || !intent.get("assetId").textValue().equals(job.aggregateId()))
             throw new IllegalArgumentException("Search intent scope mismatch");
-        // The Media owner holds a shared row lock until this projection write commits.
-        // Publication cannot interleave an old read with a new state and a late stale write.
-        var current=assetRepository.publicationSnapshot(tenantId,projectId,assetId);
-
-        SearchProjection projection = buildProjection(current);
-        projectionRepo.upsert(projection);
-        log.info("Search projection refreshed from current owner facts: asset={} tenant={}",assetId,tenantId);
-    }
-
-    private SearchProjection buildProjection(com.example.platform.media.api.Asset asset) {
-        List<String> transcripts = new ArrayList<>();
-        List<String> scenes = new ArrayList<>();
-        List<String> objects = new ArrayList<>();
-
-        semanticRepo.findById(asset.id()).ifPresent(row -> {
-            if (row.semanticJson() != null) {
-                extractTextualFields(row.semanticJson(), transcripts, scenes, objects);
-            }
-        });
-
-        String searchText = buildSearchText(asset.filename(), transcripts, scenes, objects);
-
-        return new SearchProjection(
-                asset.id(), asset.tenantId(), asset.projectId(),
-                asset.filename(), asset.mediaType(),
-                String.join(" ", transcripts),
-                scenes, objects, List.of(), List.of(),
-                asset.classification(), asset.license(),
-                asset.publishStatus(), searchText, 0);
-    }
-
-    private String buildSearchText(String filename, List<String> transcripts,
-                                     List<String> scenes, List<String> objects) {
-        StringBuilder sb = new StringBuilder();
-        if (filename != null) sb.append(filename).append(" ");
-        sb.append(String.join(" ", transcripts)).append(" ");
-        sb.append(String.join(" ", scenes)).append(" ");
-        sb.append(String.join(" ", objects));
-        return sb.toString().toLowerCase();
-    }
-
-    private String extractField(String payload, String field) {
-        try {
-            var map = mapper.readValue(payload, Map.class);
-            Object val = map.get(field);
-            return val != null ? val.toString() : null;
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private void extractTextualFields(String semanticJson,
-                                        List<String> transcripts,
-                                        List<String> scenes,
-                                        List<String> objects) {
-        try {
-            var root = mapper.readValue(semanticJson, Map.class);
-            if (root.containsKey("transcripts")) {
-                var txList = (List<Map<String, Object>>) root.get("transcripts");
-                for (var t : txList) {
-                    Object text = t.get("text");
-                    if (text != null) transcripts.add(text.toString());
-                }
-            }
-            if (root.containsKey("scenes")) {
-                var scList = (List<Map<String, Object>>) root.get("scenes");
-                for (var s : scList) {
-                    Object label = s.get("label");
-                    if (label != null) scenes.add(label.toString());
-                }
-            }
-            if (root.containsKey("objects")) {
-                var objList = (List<Map<String, Object>>) root.get("objects");
-                for (var o : objList) {
-                    Object label = o.get("label");
-                    if (label != null) objects.add(label.toString());
-                }
-            }
-        } catch (Exception ignored) {
-        }
+        TenantGuard.assertSameTenant(job.tenantId());
+        var current = observations.lockCompleted(job.tenantId(), job.projectId(), job.aggregateId(),
+                intent.get("digest").textValue(), intent.get("capability").textValue());
+        if (!current.updatedAt().toString().equals(intent.get("updatedAt").textValue()))
+            throw new IllegalStateException("Superseded search intent");
+        projections.indexObservation(job.tenantId(), job.projectId(), current.assetId(),
+                AssetObservationReader.searchText(current));
     }
 }
