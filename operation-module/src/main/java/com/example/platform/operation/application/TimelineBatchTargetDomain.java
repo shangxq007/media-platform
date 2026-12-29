@@ -458,9 +458,13 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
     java.util.Optional<TimelineDocument> completedBatchDocument(OperationBatchRequest request, OperationBatchContext context) {
         var target = request.target();
         var ref = new RevisionRef(target.tenantId(), target.projectId(), target.refId());
-        return revisions.completedCommandRevision(ref, context.applyCommandId(), BATCH_COMMAND_DOMAIN,
+        return revisions.completedCommand(ref, context.applyCommandId(), BATCH_COMMAND_DOMAIN,
                         request.baseRevisionId(), context.expectedBatchDigest())
-                .map(id -> requireRestoreRevision(request, id).document());
+                .map(receipt -> {
+                    // Only a scoped completed NO_OP can reuse the unchanged base for old defaults.
+                    String id = receipt.revisionId() == null ? receipt.parentRevisionId() : receipt.revisionId();
+                    return requireRestoreRevision(request, id).document();
+                });
     }
 
     private void requireEditingBranchHistory(OperationBatchRequest batch, String sourceRevisionId) {
@@ -481,8 +485,9 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             var step = BatchCommitProvenance.readSingleStep(revision.changeSummaryJson()).orElse(null);
             if (step == null || !step.baseRevisionId().equals(revision.parentRevisionId())
                     || !step.finalCandidateHash().equals(revision.contentHash())
-                    || !id.equals(revisions.completedCommandRevision(ref, step.batchId(), BATCH_COMMAND_DOMAIN,
-                            step.baseRevisionId(), step.batchDigest()).orElse(null))) break;
+                    || !id.equals(revisions.completedCommand(ref, step.batchId(), BATCH_COMMAND_DOMAIN,
+                            step.baseRevisionId(), step.batchDigest())
+                            .map(TimelineRevisionCommands.RevisionWriteResult::revisionId).orElse(null))) break;
             var restore = OperationDefinition.V3.RESTORE_REVISION;
             if (step.restoredFrom() == null && (matches(step, OperationDefinition.V3.REPLACE_VOICEOVER)
                     || matches(step, OperationDefinition.V3.SET_SUBTITLE_CUE))) {
@@ -988,13 +993,14 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                                       OperationBatchContext context) {
         var target = batch.target();
         var ref = new RevisionRef(target.tenantId(), target.projectId(), target.refId());
-        var completed = revisions.completedCommandRevision(ref, context.applyCommandId(), BATCH_COMMAND_DOMAIN,
+        var completed = revisions.completedCommand(ref, context.applyCommandId(), BATCH_COMMAND_DOMAIN,
                 plan.baseRevisionId(), plan.batchDigest()).orElseThrow(() ->
                 new BatchException(BatchErrorCode.COMMAND_ID_CONFLICT, null, "No completed command for this confirmation"));
         // A completed command is immutable. The canonical writer's existing replay branch also
         // checks the full actor-bound fingerprint before returning its stored result.
         var result = commit(batch, plan, context);
-        if (!result.replayed() || !completed.equals(result.newRevisionId())) {
+        if (!result.replayed() || !Objects.equals(completed.revisionId(), result.newRevisionId())
+                || !completed.timelineContentHash().equals(plan.finalCandidateHash())) {
             throw new BatchException(BatchErrorCode.PERSISTENCE_FAILURE, null, "Completed command receipt changed");
         }
         return result;

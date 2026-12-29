@@ -103,8 +103,9 @@ RevisionWriteResult saveRestoreForCommand(TimelineMutationContext context, Revis
             String expectedCurrentRevisionId, String sourceRevisionId, String candidateHash,
             RevisionWriteCommand command, RevisionProvenance provenance);
 
-/** An immutable result reference for reconstructing a prior plan. The writer still checks the full fingerprint. */
-Optional<String> completedCommandRevision(RevisionRef ref, String commandId, String domain,
+/** Scoped completed receipt for planning. A NO_OP has a parent and no new revision.
+ * The writer still checks the full actor-bound fingerprint before accepting replay. */
+Optional<RevisionWriteResult> completedCommand(RevisionRef ref, String commandId, String domain,
         String expectedHead, String planDigest);
 
 String findEditingRefHead(RevisionRef ref);

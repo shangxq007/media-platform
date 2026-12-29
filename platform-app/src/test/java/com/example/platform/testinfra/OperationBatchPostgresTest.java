@@ -1273,6 +1273,19 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void noOpCannotClaimACommandForAnotherTenant() {
+        var base = saveRevision(twoClipDocument());
+        var ref = com.example.platform.timeline.revisioncommand.RevisionRef.main(TENANT, PROJECT);
+        var wrong = new com.example.platform.timeline.api.revision.TimelineRevisionCommands.RevisionWriteCommand(
+                "foreign-no-op", "a".repeat(64), "b".repeat(64), "OPERATION_BATCH", "another-tenant");
+        var rejection = assertThrows(IllegalArgumentException.class, () ->
+                saveService.recordNoOpCommand(mutation(), ref, base.revisionId(), hash(base), wrong));
+        assertTrue(rejection.getMessage().contains("target tenant"));
+        assertEquals(0, count("timeline.apply_command"));
+        assertEquals(1, count("timeline.timeline_revision"));
+    }
+
+    @Test
     void semanticNoOpReplayReturnsTheCompletedNoOpCommand() {
         TimelineRevision base = saveRevision(twoClipDocument());
         String batchId = "batch-noop-replay";
@@ -1927,6 +1940,49 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
         assertEquals(BatchErrorCode.PLAN_CHANGED, assertThrows(BatchException.class,
                 () -> b.commit(changedBody, confirm)).code());
         assertEquals(2, count("timeline.timeline_revision"));
+    }
+
+    @Test
+    void unchangedSubtitleReplaysItsBaseWithoutInventingANewRevision() {
+        var base = saveRevision(new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION, List.of(),
+                TimelineMetadata.forSubtitleLanguage("zh-Hans")));
+        String old = "noto-sc-color-emoji-v1", next = "noto-serif-sc-color-emoji-v1";
+        var initial = applyPrepared(subtitleRequest(base, "seed-noop", "cue", old, "Keep"));
+        var current = saveService.findById(TENANT, initial.newRevisionId());
+        var previous = new CanonicalBatchInvocationService(domain, authorization,
+                new SubtitleFontPolicy(old + "," + next, old, "zh-Hans=" + old));
+        var changedPolicy = new CanonicalBatchInvocationService(domain, authorization,
+                new SubtitleFontPolicy(next, next, "zh-Hans=" + next));
+        var request = subtitleRequest(current, "unchanged-cue", "cue", null, "Keep");
+        var actor = mutation().actor();
+        var preview = previous.preview(request, OperationBatchContext.preview(actor, "unchanged"));
+        assertTrue(preview.noOp());
+        var confirmation = OperationBatchContext.apply(request.batchId(), actor, null, "unchanged", preview.batchDigest());
+        var first = previous.commit(request, confirmation);
+        assertEquals(BatchCommitResult.NO_OP, first.status());
+        assertFalse(first.replayed());
+        assertNull(first.newRevisionId());
+        var repeated = changedPolicy.commit(request, confirmation);
+        assertTrue(repeated.replayed());
+        assertEquals(BatchCommitResult.NO_OP, repeated.status());
+        assertNull(repeated.newRevisionId());
+        assertEquals(current.revisionId(), repeated.baseRevisionId());
+        assertEquals(hash(current), repeated.newContentHash());
+        assertEquals(repeated, changedPolicy.replayCompleted(request, confirmation));
+        var altered = subtitleRequest(current, request.batchId(), "cue", null, "Changed");
+        assertEquals(BatchErrorCode.PLAN_CHANGED, assertThrows(BatchException.class,
+                () -> changedPolicy.commit(altered, confirmation)).code());
+        var other = OperationBatchContext.apply(request.batchId(),
+                CanonicalActor.user("other-editor", TENANT, Set.of("EDITOR"), "test"), null,
+                "unchanged", preview.batchDigest());
+        assertEquals(BatchErrorCode.COMMAND_ID_CONFLICT, assertThrows(BatchException.class,
+                () -> changedPolicy.commit(request, other)).code());
+        assertEquals(2, count("timeline.timeline_revision"));
+        assertEquals(2, count("timeline.apply_command"));
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from timeline.apply_command where apply_command_id = ?
+                  and result_revision_id is null and result_status = 'NO_OP'
+                """, Integer.class, request.batchId()));
     }
 
     @Test

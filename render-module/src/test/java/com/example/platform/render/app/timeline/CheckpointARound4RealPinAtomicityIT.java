@@ -180,6 +180,44 @@ class CheckpointARound4RealPinAtomicityIT extends PostgresTestContainerSupport {
     }
 
     @Test
+    void repeatedArtifactMustHaveOneDigestAndCreatesOnlyOnePin() {
+        String productId = "prod-repeat-" + java.util.UUID.randomUUID();
+        insertProduct(productId);
+        String id = "art-repeat";
+        insertArtifact(id, DIGEST_HEX);
+        var query = mock(ArtifactQueryService.class);
+        when(query.getArtifact(anyString(), any())).thenReturn(Optional.of(new Artifact(new ArtifactId(id),
+                TENANT, ContentDigest.sha256(DIGEST_HEX), 1024L, ArtifactMediaType.VIDEO,
+                ArtifactKind.SOURCE_MEDIA, ArtifactState.AVAILABLE, 1, java.time.Instant.EPOCH)));
+        saveService = new TimelineRevisionSaveService(dsl, currentRevisionService,
+                new TimelineContentDigester(), snapshotService, new TimelineArtifactPinValidator(query), pinService,
+                effectAuthority(), revisionSemanticContextStore(), new DefaultTimelineRevisionPersistence(),
+                new TimelineRevisionRefHeadUpdateAdapter(currentRevisionService),
+                com.example.platform.render.testsupport.TimelineMutationTestSupport.ALLOW_ALL,
+                mock(com.example.platform.outbox.app.OutboxEventService.class));
+        var first = pinnedDoc(id, DIGEST_HEX).getTracks().getFirst().clips().getFirst();
+        java.util.function.Function<String, TimelineDocument> repeated = digest -> {
+            var second = new TimelineClip("c2", "stream-2", id, digest, MediaTime.ofTicks(30, 1),
+                    MediaTime.ofTicks(60, 1), MediaTime.ZERO, MediaTime.ofTicks(30, 1), "MEDIA_STREAM", null);
+            return new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
+                    List.of(new TimelineTrack("v1", "v1", TrackType.VIDEO, List.of(first, second))),
+                    TimelineMetadata.empty());
+        };
+        var failure = assertThrows(com.example.platform.timeline.api.composition.TimelineCanonicalRejectionException.class,
+                () -> com.example.platform.render.testsupport.TimelineMutationTestSupport.save(saveService,
+                        TENANT, productId, null, repeated.apply("b".repeat(64)), RenderTestSchemaFixture.SERVER_ACTOR));
+        assertTrue(failure.getMessage().contains("conflicting content digests"));
+        assertEquals(0, dsl.fetchCount(TIMELINE_REVISION, TIMELINE_REVISION.PROJECT_ID.eq(productId)));
+        var pins = com.example.platform.typedschema.jooq.generated.artifacts.tables.ArtifactPin.ARTIFACT_PIN;
+        assertEquals(0, dsl.fetchCount(pins, pins.PROJECT_ID.eq(productId)));
+        var saved = com.example.platform.render.testsupport.TimelineMutationTestSupport.save(saveService,
+                TENANT, productId, null, repeated.apply(DIGEST_HEX), RenderTestSchemaFixture.SERVER_ACTOR);
+        assertEquals(1, dsl.fetchCount(pins, pins.PROJECT_ID.eq(productId)));
+        assertEquals(DIGEST_HEX, dsl.select(pins.CONTENT_DIGEST).from(pins)
+                .where(pins.REVISION_ID.eq(saved.revisionId())).fetchSingle(pins.CONTENT_DIGEST));
+    }
+
+    @Test
     void realPinRepositoryFkViolationRollsBackWholeSave() {
         // R5-C6 (CORRECTED): the validator MUST return VALID — the failure must
         // occur at the REAL ArtifactPinRepository INSERT inside the save

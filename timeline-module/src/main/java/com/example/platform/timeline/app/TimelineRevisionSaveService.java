@@ -232,6 +232,9 @@ public class TimelineRevisionSaveService implements TimelineRevisionCommands {
         Objects.requireNonNull(targetRef, "targetRef");
         Objects.requireNonNull(command, "command");
         requireContextMatchesRef(context, targetRef);
+        if (!command.tenantId().equals(targetRef.tenantId())) {
+            throw new IllegalArgumentException("no-op command must belong to the target tenant");
+        }
         authorizeMutation(context, "operation-no-op");
         return dsl.transactionResult(tx -> {
             SaveOutcome replay = claimOrReplayCommand(
@@ -361,17 +364,12 @@ public class TimelineRevisionSaveService implements TimelineRevisionCommands {
         // R5-C: the pin boundary is REQUIRED BY CONSTRUCTION (non-null
         // dependencies); zero pins in the document is a normal no-op, a
         // missing dependency is not — there is no nullable skip.
-        java.util.List<TimelineArtifactPinExtractor.ArtifactPin> pins = java.util.Collections.emptyList();
-        pins = extractPinsFromDocument(document);
+        var pins = extractPinsFromDocument(document);
         if (!pins.isEmpty()) {
             TimelineArtifactPinValidator.ValidationResult pinValidation =
                     artifactPinValidator.validate(tenantId, pins);
             if (!pinValidation.valid()) {
-                throw new TimelineCanonicalRejectionException(
-                        new TimelineCanonicalRejectionException.AdapterDiagnostic(
-                                TimelineCanonicalRejectionException.Code.TIMELINE_SOURCE_REF_INVALID,
-                                com.example.platform.timeline.canonicalmodel.TimelineModelPath.root().field("sourceBinding"),
-                                "Artifact pin reference-integrity: " + String.join("; ", pinValidation.violations())));
+                throw invalidSourcePin(String.join("; ", pinValidation.violations()));
             }
         }
 
@@ -387,7 +385,6 @@ public class TimelineRevisionSaveService implements TimelineRevisionCommands {
         // back (no visible dangling revision), even when this service is invoked
         // directly (ITs, non-proxied wiring).
         String revisionId = UUID.randomUUID().toString();
-        final java.util.List<TimelineArtifactPinExtractor.ArtifactPin> pinsToRegister = pins;
         return dsl.transactionResult(tx -> {
             if(!additionalParents.isEmpty() && (mergeBaseRevisionId==null || !tx.dsl().fetchExists(
                     tx.dsl().selectOne().from(TIMELINE_REVISION).where(TIMELINE_REVISION.ID.eq(mergeBaseRevisionId))
@@ -465,10 +462,10 @@ public class TimelineRevisionSaveService implements TimelineRevisionCommands {
             // assumed through Spring proxy participation.
             // R5-C: no nullable skip — pin persistence authority is required
             // by construction; zero pins is a normal no-op.
-            if (!pinsToRegister.isEmpty()) {
+            if (!pins.isEmpty()) {
                 artifactPinService.registerRevisionPinsTx(tx.dsl(), productId, revisionId,
                         tenantId,
-                        pinsToRegister.stream()
+                        pins.stream()
                                 .map(p -> new com.example.platform.artifact.app.ArtifactPinService.ArtifactPin(
                                         p.artifactId(), p.contentDigest()))
                                 .toList());
@@ -620,15 +617,22 @@ public class TimelineRevisionSaveService implements TimelineRevisionCommands {
 
     @Override
     @Transactional(readOnly = true)
-    public Optional<String> completedCommandRevision(RevisionRef ref, String commandId, String domain,
+    public Optional<RevisionWriteResult> completedCommand(RevisionRef ref, String commandId, String domain,
             String expectedHead, String planDigest) {
         var row = dsl.fetchOne("""
-                select result_revision_id from timeline.apply_command
+                select result_status, result_revision_id, result_content_hash from timeline.apply_command
                 where apply_command_id = ? and tenant_id = ? and project_id = ?
                   and command_domain = ? and target_ref_id = ? and expected_head_revision_id = ?
                   and plan_digest = ? and status = 'COMPLETED' and result_status = expected_result_status
                 """, commandId, ref.tenantId(), ref.projectId(), domain, ref.refId(), expectedHead, planDigest);
-        return row == null ? Optional.empty() : Optional.of(row.get("result_revision_id", String.class));
+        if (row == null) return Optional.empty();
+        var revision = row.get("result_revision_id", String.class);
+        var hash = row.get("result_content_hash", String.class);
+        boolean noOp = "NO_OP".equals(row.get("result_status", String.class));
+        if (noOp != (revision == null) || hash == null || hash.isBlank()) {
+            throw new TimelineRevisionCommandConflictException("invalid completed command result");
+        }
+        return Optional.of(new RevisionWriteResult(revision, expectedHead, hash, true));
     }
 
     private static void requireSavedShotLabelVersion(
@@ -881,10 +885,14 @@ public class TimelineRevisionSaveService implements TimelineRevisionCommands {
         }
     }
 
-    /**
-     * Contract P: persist the governed snapshot payload through the sole existing
-     * authority ({@link TimelineSnapshotService}) inside the current transaction.
-     */
+    private static TimelineCanonicalRejectionException invalidSourcePin(String reason) {
+        return new TimelineCanonicalRejectionException(
+                new TimelineCanonicalRejectionException.AdapterDiagnostic(
+                        TimelineCanonicalRejectionException.Code.TIMELINE_SOURCE_REF_INVALID,
+                        com.example.platform.timeline.canonicalmodel.TimelineModelPath.root().field("sourceBinding"),
+                        "Artifact pin reference-integrity: " + reason));
+    }
+
     /** CHECKPOINT_A: typed pin extraction straight from the canonical document
      *  (no JSON-format coupling; document carries artifactId/contentDigest per clip). */
     private static java.util.List<TimelineArtifactPinExtractor.ArtifactPin> extractPinsFromDocument(
@@ -896,16 +904,20 @@ public class TimelineRevisionSaveService implements TimelineRevisionCommands {
                 String artifactId = clip.getArtifactId();
                 String digest = clip.getContentDigest();
                 if (artifactId != null && !artifactId.isBlank() && digest != null && !digest.isBlank()) {
-                    distinct.putIfAbsent(artifactId, new TimelineArtifactPinExtractor.ArtifactPin(
+                    var pin = new TimelineArtifactPinExtractor.ArtifactPin(
                             new com.example.platform.shared.identity.ArtifactId(artifactId),
-                            new com.example.platform.shared.digest.ContentDigest(
-                                    com.example.platform.shared.digest.ContentDigest.DigestAlgorithm.SHA_256, digest)));
+                            com.example.platform.shared.digest.ContentDigest.sha256(digest));
+                    var prior = distinct.putIfAbsent(artifactId, pin);
+                    if (prior != null && !prior.equals(pin)) {
+                        throw invalidSourcePin("conflicting content digests for the same Artifact");
+                    }
                 }
             }
         }
         return java.util.List.copyOf(distinct.values());
     }
 
+    /** Persist the governed payload through the snapshot authority in the current transaction. */
     private String persistSnapshotPayload(org.jooq.DSLContext tx, String productId,
                                           String tenantId, TimelineDocument document) {
         return timelineSnapshotService.saveTx(
