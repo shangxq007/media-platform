@@ -140,8 +140,26 @@ storage_object_id_uri_parse_count() {
 }
 
 storage_object_id_provider_bucket_key_inference_count() {
-  count_java_matches '[Ss]torageObjectId[^;]*(provider|bucket|objectKey)' \
-    "$1/artifact-module/src/main" "$1/platform-app/src/main"
+  python3 -IB - "$1" <<'H6_PY'
+import re
+import sys
+from pathlib import Path
+
+# Three separate typed parameters or their unchanged forwarding arguments convey
+# independent facts. Keep the object token visible for any expression that follows.
+plain = re.compile(
+    r"\b(?:StorageObjectId\s+storageObjectId\s*,\s*StorageReplicaId\s+storageReplicaId\s*,\s*StorageProviderId\s+"
+    r"|storageObjectId\s*,\s*storageReplicaId\s*,\s*)providerId(?=\s*[,)]\s*)")
+inference = re.compile(
+    r"[Ss]torageObjectId[^;\n]*(?:provider|bucket|objectKey)"
+    r"|[Ss]torageObjectId\s*(?:\(\s*\)\s*)?(?:\.\s*value\s*\(\s*\)\s*)?\.\s*(?:provider|bucket|objectKey|split|substring)"
+    r"|(?:infer|parse|extract|derive)(?:Provider|Bucket|ObjectKey)\w*\s*\([^;]*?[Ss]torageObjectId")
+count = 0
+for module in ("artifact-module", "platform-app"):
+    for source in (Path(sys.argv[1]) / module / "src/main").rglob("*.java"):
+        count += len(inference.findall(plain.sub("storageObjectId", source.read_text())))
+print(count)
+H6_PY
 }
 
 artifact_placement_authority_count() {
@@ -235,6 +253,18 @@ run_negative_controls() {
     '  void index(){ try { dsl.select(RENDER_JOB.ARTIFACT_URI, DELIVERY_JOB.SOURCE_URI); } catch (Exception ignored) {} }' \
     '}' \
     > "$mutation_root/platform-app/src/main/java/com/example/platform/web/media/KnownStorageUriIndexService.java"
+  local opaque_fixture="$mutation_root/artifact-module/src/main/java/com/example/platform/artifact/app/OpaqueIdentity.java"
+  printf '%s\n' \
+    'StorageObjectId storageObjectId, StorageReplicaId storageReplicaId, StorageProviderId providerId,' \
+    'this(storageObjectId, storageReplicaId, providerId, role);' > "$opaque_fixture"
+  [[ "$(storage_object_id_provider_bucket_key_inference_count "$mutation_root")" -eq 0 ]]
+  printf '%s\n' \
+    'inferProvider(' '    binding.storageObjectId());' \
+    'binding.storageObjectId().value()' '    .split("/");' \
+    'forward(storageObjectId, storageReplicaId, providerId, objectKey);' \
+    'use(storageObjectId, storageReplicaId, providerId.substring(1));' >> "$opaque_fixture"
+  [[ "$(storage_object_id_provider_bucket_key_inference_count "$mutation_root")" -eq 4 ]]
+  : > "$opaque_fixture"
   printf '%s\n' \
     'class OpaqueIdentityViolation {' \
     '  // StorageObjectId is a physical coordinate with provider bucket objectKey.' \
@@ -275,6 +305,11 @@ run_negative_controls() {
   [[ "$(storage_object_id_provider_bucket_key_inference_count "$mutation_root")" -gt 0 ]]
   [[ "$(artifact_placement_authority_count "$mutation_root")" -gt 0 ]]
   [[ "$(artifact_id_only_destructive_mutation_count "$mutation_root")" -gt 0 ]]
+  local original_count
+  original_count="$(artifact_id_only_destructive_mutation_count "$mutation_root")"
+  printf '%s\n' 'class Extra { public boolean markDeleting(String artifactId) { return true; } }' \
+    > "$mutation_root/artifact-module/src/main/java/com/example/platform/artifact/infrastructure/Extra.java"
+  [[ "$(artifact_id_only_destructive_mutation_count "$mutation_root")" -eq $((original_count + 1)) ]]
   [[ "$(artifact_destructive_without_tenant_ownership_predicate_count "$mutation_root")" -gt 0 ]]
   [[ "$(ambient_tenant_fallback_count "$mutation_root")" -gt 0 ]]
   [[ "$(invented_tenant_literal_count "$mutation_root")" -gt 0 ]]
