@@ -27,8 +27,6 @@ public record NormalizedMediaProbe(
         if (artifactId == null) {
             throw new IllegalArgumentException("artifactId must not be null");
         }
-        if (streams == null) {
-            streams = List.of();
-        }
+        streams = streams == null ? List.of() : List.copyOf(streams);
     }
 }

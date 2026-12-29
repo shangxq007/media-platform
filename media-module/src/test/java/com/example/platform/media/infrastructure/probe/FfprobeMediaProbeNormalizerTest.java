@@ -94,7 +94,41 @@ class FfprobeMediaProbeNormalizerTest {
                 new ArtifactId("asset-1"));
         var video = probe.streams().get(0);
         assertThat(video.isVfr()).isTrue();
+        assertThat(probe.isVfr()).isTrue();
         assertThat(video.nominalFrameRate()).isNull(); // no fake nominal rate
+    }
+
+    @Test
+    void onlyVideoContributesToTheAggregateMarkerAndSnapshotsCannotBeMutated() throws Exception {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var media = json.readTree(SAMPLE);
+        var video = (com.fasterxml.jackson.databind.node.ObjectNode) media.at("/streams/0");
+        var audio = (com.fasterxml.jackson.databind.node.ObjectNode) media.at("/streams/1");
+        var id = new ArtifactId("mixed");
+        video.put("index", 7);
+        audio.put("index", 2).put("r_frame_rate", "0/0").put("avg_frame_rate", "0/0");
+        var constant = normalizer.normalizeSource(media, id);
+        assertThat(constant.isVfr()).isFalse();
+        assertThat(constant.streams()).noneMatch(stream -> stream.isVfr());
+        video.put("r_frame_rate", "0/0");
+        assertThat(normalizer.normalizeSource(media, id).isVfr()).isFalse();
+        video.put("avg_frame_rate", "0/0");
+        var variable = normalizer.normalizeSource(media, id);
+        assertThat(variable.isVfr()).isTrue();
+        assertThat(variable.streams()).extracting(stream -> stream.isVfr()).containsExactly(true, false);
+        ((com.fasterxml.jackson.databind.node.ArrayNode) media.get("streams")).remove(0);
+        var sound = normalizer.normalizeSource(media, id);
+        assertThat(sound.isVfr()).isFalse();
+        assertThat(sound.streams().getFirst().nominalFrameRate()).isNull();
+        assertThat(sound.streams().getFirst().audio().sampleRate()).isEqualTo(48000);
+        org.junit.jupiter.api.Assertions.assertThrows(UnsupportedOperationException.class,
+                () -> sound.streams().clear());
+        var warnings = new java.util.ArrayList<>(List.of("retained"));
+        var observation = new MediaProbeObservation("ffprobe", SAMPLE, true, true, false, warnings, null);
+        warnings.clear();
+        assertThat(observation.warnings()).containsExactly("retained");
+        org.junit.jupiter.api.Assertions.assertThrows(UnsupportedOperationException.class,
+                () -> observation.warnings().clear());
     }
 
     @Test

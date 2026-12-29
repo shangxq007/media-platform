@@ -22,6 +22,10 @@ public record MediaProbeObservation(
         List<String> warnings,
         String error) implements Serializable {
 
+    public MediaProbeObservation {
+        if (warnings != null) warnings = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(warnings));
+    }
+
     public static MediaProbeObservation failed(String provider, String error) {
         return new MediaProbeObservation(provider, "", false, false, true,
                 List.of(), error);

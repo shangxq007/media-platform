@@ -29,10 +29,14 @@ public final class MediaProbeNormalizer {
 
     private static final Pattern RATIONAL = Pattern.compile("^(-?\\d+)\\s*/\\s*(\\d+)$");
 
+    private static final ObjectMapper MAPPER = new ObjectMapper()
+            .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
+
     /** Normalize real sandbox output with explicit stream indices, never a guessed source pin. */
     public NormalizedMediaProbe normalizeSource(JsonNode source, ArtifactId artifactId) {
         validateStreams(source, true);
-        return normalize(parse(source), artifactId, false, false);
+        return normalize(source, artifactId, false, false);
     }
 
     private static void validateStreams(JsonNode source, boolean sandbox) {
@@ -61,7 +65,7 @@ public final class MediaProbeNormalizer {
         try {
             JsonNode source = MAPPER.readTree(observation.rawPayload());
             validateStreams(source, false);
-            return normalize(parse(source), artifactId,
+            return normalize(source, artifactId,
                     observation.clientExportCompatible(), observation.normalizeRequired());
         } catch (java.io.IOException | IllegalArgumentException malformed) {
             return new NormalizedMediaProbe(artifactId, null, null, false,
@@ -69,102 +73,62 @@ public final class MediaProbeNormalizer {
         }
     }
 
-    private NormalizedMediaProbe normalize(RawProbe parsed, ArtifactId artifactId,
-                                            boolean compatible, boolean required) {
-        MediaTime duration = parsed.durationSeconds;
-        List<MediaStream> streams = new ArrayList<>();
-        for (RawStream s : parsed.streams) {
-            StreamKind kind = mapKind(s.codecType);
-            FrameRate rate = s.frameRate != null ? FrameRate.of(s.frameRate[0], s.frameRate[1]) : null;
-            TimeBase tb = TimeBase.of(s.timeBase[0], s.timeBase[1]);
-            SourceVideoDescription video = kind == StreamKind.VIDEO
-                    ? new SourceVideoDescription(s.width, s.height, s.pixelFormat, null) : null;
-            SourceAudioDescription audio = kind == StreamKind.AUDIO
-                    ? new SourceAudioDescription(s.sampleRate, s.channels, s.channelLayout, s.sampleFormat, null) : null;
-            SourceColorDescription color = new SourceColorDescription(
-                    s.colorPrimaries, s.colorTransfer, s.colorMatrix, s.colorRange, null, null);
-            streams.add(new MediaStream(
-                    MediaStreamId.of(artifactId.value() + ":s" + s.index),
-                    s.index, kind, s.codecName, tb, rate, s.isVfr,
-                    video, audio, color, s.codecType));
+    private static NormalizedMediaProbe normalize(JsonNode source, ArtifactId artifactId,
+                                                   boolean compatible, boolean required) {
+        JsonNode format = source.path("format");
+        String seconds = textOrNull(format, "duration");
+        MediaTime duration = seconds == null ? null
+                : com.example.platform.shared.time.ExactDecimalSeconds.toMediaTime(seconds);
+        var streams = new ArrayList<MediaStream>();
+        boolean variable = false;
+        for (JsonNode raw : source.path("streams")) {
+            MediaStream stream = stream(raw, artifactId, raw.path("index").asInt(streams.size()));
+            variable |= stream.isVfr();
+            streams.add(stream);
         }
-        return new NormalizedMediaProbe(artifactId, duration, parsed.container,
-                parsed.isVfr, compatible, required, streams);
+        return new NormalizedMediaProbe(artifactId, duration, textOrNull(format, "format_name"),
+                variable, compatible, required, streams);
     }
 
-    private record RawProbe(String container, boolean isVfr, MediaTime durationSeconds, List<RawStream> streams) {}
+    private static MediaStream stream(JsonNode raw, ArtifactId artifactId, int index) {
+        String type = textOrNull(raw, "codec_type");
+        StreamKind kind = mapKind(type);
+        Matcher time = fraction(textOrNull(raw, "time_base"));
+        if (time == null) throw new IllegalArgumentException("Missing or invalid source time base");
+        TimeBase base = TimeBase.of(Long.parseLong(time.group(1)), Long.parseLong(time.group(2)));
+        String nominal = textOrNull(raw, "r_frame_rate");
+        Matcher rate = fraction(nominal);
+        FrameRate frameRate = rate == null ? null
+                : FrameRate.of(Long.parseLong(rate.group(1)), Long.parseLong(rate.group(2)));
+        // Preserve the legacy video marker without synthesizing a nominal rate.
+        boolean variable = kind == StreamKind.VIDEO && "0/0".equals(nominal)
+                && "0/0".equals(textOrNull(raw, "avg_frame_rate"));
+        var video = kind == StreamKind.VIDEO ? new SourceVideoDescription(
+                raw.hasNonNull("width") ? raw.get("width").asInt() : null,
+                raw.hasNonNull("height") ? raw.get("height").asInt() : null, textOrNull(raw, "pix_fmt"), null) : null;
+        var audio = kind == StreamKind.AUDIO ? new SourceAudioDescription(
+                sampleRate(raw), raw.hasNonNull("channels") ? raw.get("channels").asInt() : null,
+                textOrNull(raw, "channel_layout"), textOrNull(raw, "sample_fmt"), null) : null;
+        var color = new SourceColorDescription(textOrNull(raw, "color_primaries"), textOrNull(raw, "color_transfer"),
+                textOrNull(raw, "color_space"), textOrNull(raw, "color_range"), null, null);
+        return new MediaStream(MediaStreamId.of(artifactId.value() + ":s" + index), index, kind,
+                textOrNull(raw, "codec_name"), base, frameRate, variable, video, audio, color, type);
+    }
 
-    private record RawStream(int index, String codecType, String codecName, Integer width, Integer height,
-                             String pixelFormat, long[] frameRate, long[] timeBase,
-                             Integer sampleRate, Integer channels, String channelLayout, String sampleFormat,
-                             boolean isVfr, String colorPrimaries, String colorTransfer, String colorMatrix,
-                             String colorRange) {}
+    private static Matcher fraction(String value) {
+        if (value == null || "0/0".equals(value)) return null;
+        Matcher match = RATIONAL.matcher(value.trim());
+        return match.matches() ? match : null;
+    }
 
-    private static final ObjectMapper MAPPER = new ObjectMapper()
-            .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-            .enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
-
-    private RawProbe parse(JsonNode root) {
-        String container = null;
-        boolean isVfr = false;
-        MediaTime duration = null;
-        List<RawStream> streams = new ArrayList<>();
-        if (root == null || !root.isObject()) throw new IllegalArgumentException("Expected probe object");
-        JsonNode fmt = root.path("format");
-        if (!fmt.isMissingNode()) {
-            container = textOrNull(fmt, "format_name");
-            String dur = textOrNull(fmt, "duration");
-            if (dur != null) {
-                duration = com.example.platform.shared.time.ExactDecimalSeconds.toMediaTime(dur);
-            }
+    private static Integer sampleRate(JsonNode raw) {
+        String rate = textOrNull(raw, "sample_rate");
+        if (rate == null) return null;
+        try {
+            return Integer.valueOf(rate.trim());
+        } catch (NumberFormatException unknown) {
+            return null;
         }
-        JsonNode arr = root.path("streams");
-        if (arr.isArray()) {
-            int i = 0;
-            for (JsonNode s : arr) {
-                String codecType = textOrNull(s, "codec_type");
-                long[] rate = null;
-                String rfr = textOrNull(s, "r_frame_rate");
-                if (rfr != null && !"0/0".equals(rfr)) {
-                    Matcher m = RATIONAL.matcher(rfr.trim());
-                    if (m.matches()) {
-                        rate = new long[]{Long.parseLong(m.group(1)), Long.parseLong(m.group(2))};
-                    }
-                }
-                long[] timeBase = null;
-                String tb = textOrNull(s, "time_base");
-                if (tb != null) {
-                    Matcher m = RATIONAL.matcher(tb.trim());
-                    if (m.matches()) {
-                        timeBase = new long[]{Long.parseLong(m.group(1)), Long.parseLong(m.group(2))};
-                    }
-                }
-                if (timeBase == null) throw new IllegalArgumentException("Missing or invalid source time base");
-                Integer sampleRate = null;
-                String sr = textOrNull(s, "sample_rate");
-                if (sr != null) {
-                    try {
-                        sampleRate = Integer.parseInt(sr.trim());
-                    } catch (NumberFormatException ignored) {
-                        sampleRate = null;
-                    }
-                }
-                boolean vfr = "0/0".equals(textOrNull(s, "avg_frame_rate"))
-                        && "0/0".equals(textOrNull(s, "r_frame_rate"));
-                streams.add(new RawStream(s.path("index").asInt(i), codecType, textOrNull(s, "codec_name"),
-                        s.hasNonNull("width") ? s.get("width").asInt() : null,
-                        s.hasNonNull("height") ? s.get("height").asInt() : null,
-                        textOrNull(s, "pix_fmt"), rate, timeBase, sampleRate,
-                        s.hasNonNull("channels") ? s.get("channels").asInt() : null,
-                        textOrNull(s, "channel_layout"), textOrNull(s, "sample_fmt"),
-                        vfr, textOrNull(s, "color_primaries"),
-                        textOrNull(s, "color_transfer"),
-                        textOrNull(s, "color_space"),
-                        textOrNull(s, "color_range")));
-                i++;
-            }
-        }
-        return new RawProbe(container, isVfr, duration, streams);
     }
 
     private static String textOrNull(JsonNode node, String field) {
@@ -176,7 +140,7 @@ public final class MediaProbeNormalizer {
         if (codecType == null) {
             return StreamKind.DATA;
         }
-        return switch (codecType.toLowerCase()) {
+        return switch (codecType.toLowerCase(java.util.Locale.ROOT)) {
             case "video" -> StreamKind.VIDEO;
             case "audio" -> StreamKind.AUDIO;
             case "subtitle" -> StreamKind.SUBTITLE;
