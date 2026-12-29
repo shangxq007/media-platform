@@ -25,15 +25,10 @@ import java.time.Instant;
 import java.util.List;
 import javax.sql.DataSource;
 import org.jooq.DSLContext;
-import org.jooq.SQLDialect;
-import org.jooq.conf.RenderNameCase;
-import org.jooq.conf.Settings;
-import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * DB-backed cover-image artifact tests through the canonical ArtifactCommitService only.
@@ -72,9 +67,7 @@ class JooqArtifactCommitServiceCoverOfTest extends PostgresTestContainerSupport 
     @BeforeAll
     static void setUpDatabase() {
         dataSource = createDataSource();
-        ArtifactSchemaFixture.createCanonicalTables(new JdbcTemplate(dataSource));
-        dsl = DSL.using(dataSource, SQLDialect.POSTGRES,
-                new Settings().withRenderNameCase(RenderNameCase.LOWER));
+        dsl = ArtifactSchemaFixture.migrated(dataSource);
         commitService = new JooqArtifactCommitService(
                 new ArtifactRepository(dsl), new ArtifactRelationRepository(dsl), dsl);
     }

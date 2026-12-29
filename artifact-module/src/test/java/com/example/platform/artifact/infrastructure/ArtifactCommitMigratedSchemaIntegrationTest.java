@@ -13,47 +13,23 @@ import com.example.platform.artifact.domain.ProvenanceValidator;
 import com.example.platform.artifact.domain.ReplicaRole;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
+import com.example.platform.artifact.testutil.ArtifactSchemaFixture;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.storage.contract.StorageObjectId;
 import com.example.platform.storage.contract.StorageProviderId;
 import com.example.platform.storage.contract.StorageReplicaId;
-import com.zaxxer.hikari.HikariConfig;
-import com.zaxxer.hikari.HikariDataSource;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.Statement;
 import java.time.Instant;
-import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
-import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.jooq.DSLContext;
-import org.jooq.SQLDialect;
-import org.jooq.conf.MappedSchema;
-import org.jooq.conf.RenderNameCase;
-import org.jooq.conf.RenderMapping;
-import org.jooq.conf.Settings;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
 
-/**
- * PLATFORM-ARTIFACT-COMMIT-001: canonical commit against the <em>fully migrated</em> canonical schema.
- *
- * <p>This is the scenario that exposed D4 and D7: the artifact-module fixture schema is a subset, so
- * only a database carrying the complete canonical migration set (V1–V21, including
- * {@code V18__artifact_media_authority_convergence.sql}) can prove that the canonical insert satisfies
- * {@code artifact.workspace_id NOT NULL} and that the provenance edge identity fits
- * {@code artifact_relation.id varchar(64)} for real {@code art-<uuid>} identities.
- *
- * <p>Migrations are applied verbatim from the canonical directory into a per-class isolated schema of
- * the shared Testcontainers PostgreSQL runtime.
- */
+/** PLATFORM-ARTIFACT-COMMIT-001. Check the real workspace and edge columns after the full
+ * controlled migration chain, including the constraints consolidated into canonical V1. */
 class ArtifactCommitMigratedSchemaIntegrationTest extends PostgresTestContainerSupport {
 
     private static final String TENANT = "tenant-migrated-schema";
@@ -69,33 +45,17 @@ class ArtifactCommitMigratedSchemaIntegrationTest extends PostgresTestContainerS
     private static JooqArtifactCommitService commitService;
 
     @BeforeAll
-    static void applyCanonicalMigrations() throws Exception {
-        String schema = isolatedSchemaName();
-        try (Connection admin = DriverManager.getConnection(
-                jdbcUrl() + "&currentSchema=public", username(), password());
-             Statement statement = admin.createStatement()) {
-            statement.execute("create schema " + schema);
-        }
-        dataSource = schemaPinnedDataSource(schema);
-        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
-        Path migrations = canonicalMigrationDirectory();
-        List<Path> ordered;
-        try (Stream<Path> files = Files.list(migrations)) {
-            ordered = files.filter(path -> path.getFileName().toString().endsWith(".sql"))
-                    // Flyway applies by version, not by file name: V1 must precede V16.
-                    .sorted(Comparator.comparingInt(
-                            path -> migrationVersion(path.getFileName().toString())))
-                    .toList();
-        }
-        for (Path migration : ordered) {
-            jdbc.execute(Files.readString(migration));
-        }
-        // Generated jOOQ tables are schema-qualified with "public"; map them onto the isolated schema
-        // that carries the canonical migrations (the connection's currentSchema resolves untyped SQL).
-        dsl = DSL.using(dataSource, SQLDialect.POSTGRES, new Settings()
-                .withRenderNameCase(RenderNameCase.LOWER)
-                .withRenderMapping(new RenderMapping().withSchemata(
-                        new MappedSchema().withInput("public").withOutput(schema))));
+    static void useMigratedDatabase() {
+        dataSource = createDataSource();
+        dsl = ArtifactSchemaFixture.migrated(dataSource);
+        assertThat(dsl.fetchOne("""
+                select is_nullable from information_schema.columns
+                where table_schema='artifacts' and table_name='artifact' and column_name='workspace_id'
+                """).get(0, String.class)).isEqualTo("NO");
+        assertThat(dsl.fetchOne("""
+                select character_maximum_length from information_schema.columns
+                where table_schema='artifacts' and table_name='artifact_relation' and column_name='id'
+                """).get(0, Integer.class)).isEqualTo(64);
         commitService = new JooqArtifactCommitService(
                 new ArtifactRepository(dsl), new ArtifactRelationRepository(dsl), dsl);
     }
@@ -103,43 +63,6 @@ class ArtifactCommitMigratedSchemaIntegrationTest extends PostgresTestContainerS
     @AfterAll
     static void tearDownDatabase() {
         closeDataSource(dataSource);
-    }
-
-    private static DataSource schemaPinnedDataSource(String schema) {
-        HikariConfig config = new HikariConfig();
-        config.setJdbcUrl(jdbcUrl() + "&currentSchema=" + schema);
-        config.setUsername(username());
-        config.setPassword(password());
-        config.setDriverClassName(driverClassName());
-        config.setMaximumPoolSize(MANUAL_MAX_POOL_SIZE);
-        config.setMinimumIdle(MANUAL_MIN_IDLE);
-        return new HikariDataSource(config);
-    }
-
-    /** Leading {@code V<number>__} version, applied in numeric order exactly like Flyway. */
-    private static int migrationVersion(String fileName) {
-        java.util.regex.Matcher matcher =
-                java.util.regex.Pattern.compile("^V(\\d+)__").matcher(fileName);
-        if (!matcher.find()) {
-            throw new IllegalStateException("unrecognized migration file name: " + fileName);
-        }
-        return Integer.parseInt(matcher.group(1));
-    }
-
-    /** The canonical platform-app migration directory (same resolution rule as other PG fixtures). */
-    private static Path canonicalMigrationDirectory() {
-        Path workingDirectory = Path.of("").toAbsolutePath().normalize();
-        for (Path candidate : new Path[] {
-                workingDirectory.resolve("../platform-app/src/main/resources/db/migration"),
-                workingDirectory.resolve("platform-app/src/main/resources/db/migration")}) {
-            Path normalized = candidate.normalize();
-            if (Files.isRegularFile(normalized.resolve("V1__baseline.sql"))) {
-                return normalized;
-            }
-        }
-        throw new IllegalStateException(
-                "canonical platform-app Flyway migration directory is unavailable from "
-                        + workingDirectory);
     }
 
     private static ArtifactCommitRequest request(

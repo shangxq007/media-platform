@@ -3,7 +3,6 @@ package com.example.platform.artifact.app;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.mock;
 
 import com.example.platform.artifact.domain.ArtifactCatalogEntry;
 import com.example.platform.artifact.domain.ArtifactCommitRequest;
@@ -13,19 +12,14 @@ import com.example.platform.artifact.domain.ArtifactStatus;
 import com.example.platform.artifact.domain.ReplicaRole;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
+import com.example.platform.artifact.testutil.ArtifactSchemaFixture;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.shared.web.PlatformException;
 import org.jooq.DSLContext;
-import org.jooq.SQLDialect;
-import org.jooq.conf.RenderNameCase;
-import org.jooq.conf.Settings;
-import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.List;
 import java.time.Instant;
@@ -48,20 +42,7 @@ class ArtifactLifecycleServiceTest extends PostgresTestContainerSupport {
     @BeforeAll
     static void setUpDatabase() {
         dataSource = createDataSource();
-        var jdbc = new JdbcTemplate(dataSource);
-
-        // GCR-2: canonical Artifact schema (artifact + artifact_replica + artifact_pin)
-        com.example.platform.artifact.testutil.ArtifactSchemaFixture.createCanonicalTables(jdbc);
-        jdbc.execute("CREATE TABLE IF NOT EXISTS artifacts.artifact_relation ("
-                + "id varchar(64) primary key,"
-                + "source_artifact_id varchar(64) not null,"
-                + "target_artifact_id varchar(64) not null,"
-                + "relation_type varchar(64) not null,"
-                + "created_at timestamp not null"
-                + ")");
-
-        var settings = new Settings().withRenderNameCase(RenderNameCase.LOWER);
-        dsl = DSL.using(dataSource, SQLDialect.POSTGRES, settings);
+        dsl = ArtifactSchemaFixture.migrated(dataSource);
         repository = new ArtifactCatalogRepository(dsl);
         relationRepository = new ArtifactRelationRepository(dsl);
         com.example.platform.artifact.infrastructure.ArtifactRepository canonicalRepo =
@@ -72,7 +53,6 @@ class ArtifactLifecycleServiceTest extends PostgresTestContainerSupport {
                 new com.example.platform.artifact.infrastructure.JooqArtifactCommitService(
                         canonicalRepo, relationRepository, dsl);
         catalogService = new ArtifactCatalogService(repository, relationRepository);
-        ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
         lifecycleService = new ArtifactLifecycleService(
                 catalogService, canonicalRepo, pinRepo);
     }

@@ -22,15 +22,10 @@ import java.time.Instant;
 import java.util.List;
 import javax.sql.DataSource;
 import org.jooq.DSLContext;
-import org.jooq.SQLDialect;
-import org.jooq.conf.RenderNameCase;
-import org.jooq.conf.Settings;
-import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * GCR2-CORRECTION-V1 (ARTIFACT_QUERY_TENANT_ARGUMENT_IS_SEMANTIC_NOT_DECORATIVE_V1):
@@ -54,17 +49,7 @@ class JooqArtifactQueryServiceTenantIsolationTest extends PostgresTestContainerS
     @BeforeAll
     static void createDataSourceFixture() {
         dataSource = createDataSource();
-        var settings = new Settings().withRenderNameCase(RenderNameCase.LOWER);
-        dsl = DSL.using(dataSource, SQLDialect.POSTGRES, settings);
-        ArtifactSchemaFixture.createCanonicalTables(new JdbcTemplate(dataSource));
-        // artifact_relation table with FK constraints matching canonical V1.
-        dsl.execute("CREATE TABLE IF NOT EXISTS artifacts.artifact_relation ("
-                + "id varchar(64) primary key,"
-                + "source_artifact_id varchar(64) not null,"
-                + "target_artifact_id varchar(64) not null,"
-                + "relation_type varchar(64) not null,"
-                + "created_at timestamp not null"
-                + ")");
+        dsl = ArtifactSchemaFixture.migrated(dataSource);
     }
 
     @AfterAll
@@ -106,10 +91,12 @@ class JooqArtifactQueryServiceTenantIsolationTest extends PostgresTestContainerS
     @Test
     void lineageFiltersBothEndpointsByStoredWorkspaceAndTenant() {
         var root = new ArtifactId("root");
-        for (String id : List.of("root", "parent", "child", "other")) seedArtifact(id, TENANT_A, DIGEST);
-        seedArtifact("foreign", TENANT_B, DIGEST_B);
-        dsl.execute("update artifacts.artifact set project_id = 'p', workspace_id = 'ws'");
-        dsl.execute("update artifacts.artifact set workspace_id = 'outside' where id = 'other'");
+        for (String id : List.of("root", "parent", "child", "other", "foreign")) {
+            var artifact = new Artifact(new ArtifactId(id), id.equals("foreign") ? TENANT_B : TENANT_A,
+                    DIGEST, 1024L, ArtifactMediaType.VIDEO, ArtifactKind.RENDER_MASTER,
+                    ArtifactState.AVAILABLE, 1, Instant.EPOCH);
+            artifactRepository.insert(artifact, "p", null, id.equals("other") ? "outside" : "ws");
+        }
         seedRelation("a", "parent", "root", "GENERATED_FROM");
         seedRelation("b", "root", "child", "GENERATED_FROM");
         seedRelation("c", "root", "other", "GENERATED_FROM");

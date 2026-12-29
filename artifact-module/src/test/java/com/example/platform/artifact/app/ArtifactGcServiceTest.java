@@ -1,7 +1,6 @@
 package com.example.platform.artifact.app;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
@@ -14,21 +13,15 @@ import com.example.platform.artifact.infrastructure.ArtifactRepository;
 import com.example.platform.auditcontract.api.AuditPort;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
+import com.example.platform.artifact.testutil.ArtifactSchemaFixture;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 import javax.sql.DataSource;
 import org.jooq.DSLContext;
-import org.jooq.SQLDialect;
-import org.jooq.conf.RenderNameCase;
-import org.jooq.conf.Settings;
-import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.context.ApplicationEventPublisher;
 
 /**
  * GCR-2: Artifact GC respects historical pin protection — pinned artifacts are
@@ -49,17 +42,8 @@ class ArtifactGcServiceTest extends PostgresTestContainerSupport {
     @BeforeAll
     static void createDataSourceFixture() {
         dataSource = createDataSource();
-        var settings = new Settings().withRenderNameCase(RenderNameCase.LOWER);
-        dsl = DSL.using(dataSource, SQLDialect.POSTGRES, settings);
-        com.example.platform.artifact.testutil.ArtifactSchemaFixture.createCanonicalTables(
-                new org.springframework.jdbc.core.JdbcTemplate(dataSource));
-        dsl.execute("CREATE TABLE IF NOT EXISTS artifacts.artifact_relation ("
-                + "id varchar(64) primary key,"
-                + "source_artifact_id varchar(64) not null,"
-                + "target_artifact_id varchar(64) not null,"
-                + "relation_type varchar(64) not null,"
-                + "created_at timestamp not null"
-                + ")");
+        dsl = ArtifactSchemaFixture.migrated(dataSource);
+        ArtifactSchemaFixture.seedRevision(dsl, TENANT, PROJECT, "trev_1");
     }
 
     @AfterAll
@@ -78,12 +62,8 @@ class ArtifactGcServiceTest extends PostgresTestContainerSupport {
                 new com.example.platform.artifact.app.ArtifactCatalogRepository(dsl);
         com.example.platform.artifact.app.ArtifactRelationRepository relationRepo =
                 new com.example.platform.artifact.app.ArtifactRelationRepository(dsl);
-        com.example.platform.artifact.infrastructure.JooqArtifactCommitService commitService =
-                new com.example.platform.artifact.infrastructure.JooqArtifactCommitService(
-                        artifactRepository, relationRepo, dsl);
         ArtifactCatalogService catalog =
                 new ArtifactCatalogService(catalogRepo, relationRepo);
-        ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
         ArtifactLifecycleService lifecycle = new ArtifactLifecycleService(
                 catalog, artifactRepository, pinRepository);
         AuditPort auditPort = mock(AuditPort.class);
@@ -122,7 +102,9 @@ class ArtifactGcServiceTest extends PostgresTestContainerSupport {
         assertEquals(0, result.purged());
         assertEquals(1, result.skipped());
         // Pinned artifact must remain present (not deleted).
-        assertTrue(artifactRepository.findById(TENANT, new ArtifactId("art_pinned")).isPresent());
+        assertEquals(ArtifactState.DELETING,
+                artifactRepository.findById(TENANT, new ArtifactId("art_pinned")).orElseThrow().state());
+        assertTrue(pinRepository.isPinned(TENANT, "art_pinned"));
     }
 
     @Test

@@ -12,15 +12,12 @@ import com.example.platform.artifact.infrastructure.ArtifactPinRepository;
 import com.example.platform.artifact.infrastructure.ArtifactRepository;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
+import com.example.platform.artifact.testutil.ArtifactSchemaFixture;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.shared.web.PlatformException;
 import java.time.Instant;
 import javax.sql.DataSource;
 import org.jooq.DSLContext;
-import org.jooq.SQLDialect;
-import org.jooq.conf.RenderNameCase;
-import org.jooq.conf.Settings;
-import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -54,24 +51,8 @@ class ArtifactPinProtectionTest extends PostgresTestContainerSupport {
     @BeforeAll
     static void createDataSourceFixture() {
         dataSource = createDataSource();
-        var settings = new Settings().withRenderNameCase(RenderNameCase.LOWER);
-        dsl = DSL.using(dataSource, SQLDialect.POSTGRES, settings);
-        // Use the migrated V1 graph. A pin must have a valid revision owner even in
-        // the negative Artifact cases, so an unrelated revision FK cannot pass them.
-        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(dataSource);
-        jdbc.update("insert into identity.tenant(id,name,status,created_at) values (?,?,'ACTIVE',now())",
-                TENANT, "Pin test");
-        jdbc.update("insert into identity.project(id,tenant_id,name,created_at) values ('proj-1',?,?,now())",
-                TENANT, "Pin project");
-        jdbc.update("""
-                insert into timeline.timeline_snapshot(id,tenant_id,project_id,payload_json,schema_version)
-                values ('snapshot-1',?,'proj-1','{"schemaVersion":"timeline-2.0","tracks":[]}', 'timeline-2.0')
-                """, TENANT);
-        jdbc.update("""
-                insert into timeline.timeline_revision(id,tenant_id,project_id,revision_number,snapshot_id,
-                    content_hash,schema_version,source,created_at)
-                values ('trev-hist-1',?,'proj-1',1,'snapshot-1',?,'timeline-2.0','pin-test',now())
-                """, TENANT, "c".repeat(64));
+        dsl = ArtifactSchemaFixture.migrated(dataSource);
+        ArtifactSchemaFixture.seedRevision(dsl, TENANT, "proj-1", "trev-hist-1");
     }
 
     @AfterAll

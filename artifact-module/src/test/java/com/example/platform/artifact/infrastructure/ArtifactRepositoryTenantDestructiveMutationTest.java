@@ -12,6 +12,7 @@ import com.example.platform.artifact.domain.ArtifactState;
 import com.example.platform.artifact.domain.ReplicaRole;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
+import com.example.platform.artifact.testutil.ArtifactSchemaFixture;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.storage.contract.StorageObjectId;
 import com.example.platform.storage.contract.StorageProviderId;
@@ -20,10 +21,6 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import javax.sql.DataSource;
 import org.jooq.DSLContext;
-import org.jooq.SQLDialect;
-import org.jooq.conf.RenderNameCase;
-import org.jooq.conf.Settings;
-import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,10 +39,7 @@ class ArtifactRepositoryTenantDestructiveMutationTest extends PostgresTestContai
     @BeforeAll
     static void createDataSourceFixture() {
         dataSource = createDataSource();
-        dsl = DSL.using(dataSource, SQLDialect.POSTGRES,
-                new Settings().withRenderNameCase(RenderNameCase.LOWER));
-        com.example.platform.artifact.testutil.ArtifactSchemaFixture.createCanonicalTables(
-                new org.springframework.jdbc.core.JdbcTemplate(dataSource));
+        dsl = ArtifactSchemaFixture.migrated(dataSource);
     }
 
     @AfterAll

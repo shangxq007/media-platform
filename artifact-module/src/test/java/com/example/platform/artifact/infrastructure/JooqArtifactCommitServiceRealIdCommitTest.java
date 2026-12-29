@@ -27,15 +27,11 @@ import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.jooq.DSLContext;
-import org.jooq.SQLDialect;
-import org.jooq.conf.RenderNameCase;
-import org.jooq.conf.Settings;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * PLATFORM-ARTIFACT-COMMIT-001: real-identity commit tests through the canonical ArtifactCommitService.
@@ -70,9 +66,7 @@ class JooqArtifactCommitServiceRealIdCommitTest extends PostgresTestContainerSup
     @BeforeAll
     static void setUpDatabase() {
         dataSource = createDataSource();
-        ArtifactSchemaFixture.createCanonicalTables(new JdbcTemplate(dataSource));
-        dsl = DSL.using(dataSource, SQLDialect.POSTGRES,
-                new Settings().withRenderNameCase(RenderNameCase.LOWER));
+        dsl = ArtifactSchemaFixture.migrated(dataSource);
         commitService = new JooqArtifactCommitService(
                 new ArtifactRepository(dsl), new ArtifactRelationRepository(dsl), dsl);
     }

@@ -25,17 +25,12 @@ import java.util.HashSet;
 import java.util.Set;
 import javax.sql.DataSource;
 import org.jooq.DSLContext;
-import org.jooq.SQLDialect;
-import org.jooq.conf.RenderNameCase;
-import org.jooq.conf.Settings;
-import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
@@ -75,9 +70,7 @@ class CrossProjectIsolationTest extends PostgresTestContainerSupport {
     @BeforeAll
     static void createDataSourceFixture() {
         dataSource = createDataSource();
-        dsl = DSL.using(dataSource, SQLDialect.POSTGRES,
-                new Settings().withRenderNameCase(RenderNameCase.LOWER));
-        ArtifactSchemaFixture.createCanonicalTables(new JdbcTemplate(dataSource));
+        dsl = ArtifactSchemaFixture.migrated(dataSource);
     }
 
     @AfterAll
