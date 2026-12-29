@@ -20,11 +20,13 @@ import com.example.platform.storage.contract.write.WriteSessionResult;
 import com.example.platform.storage.contract.write.WriteSessionState;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.file.LinkOption;
+import java.nio.file.StandardOpenOption;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.EnumMap;
@@ -32,7 +34,6 @@ import java.util.HexFormat;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -46,7 +47,7 @@ import org.springframework.stereotype.Component;
  * {@code alreadyCommitted=true}). Mutations that this minimal provider does not implement fail closed.
  *
  * <p>This Storage-owned local implementation is shared by API reads and worker execution. The platform's {@code BlobStorage} write path used by
- * {@code StorageOutputPort} is untouched, and no Artifact identity is minted here. A platform-level
+ * {@code StorageOutputPort} remains separate. This provider never mints Artifact identity. A platform-level
  * StorageProvider implementation (S3/OpenDAL-backed, shared by every worker role) remains backlog.
  */
 @Component
@@ -68,10 +69,11 @@ public final class LocalObjectStoreStorageProvider implements StorageProvider {
         this.staging = this.root.resolve("staging");
         this.capabilities = new StorageProviderCapabilities(this.providerId, capabilityMap());
         try {
+            checkDirectories();
             Files.createDirectories(objects);
             Files.createDirectories(staging);
         } catch (IOException failure) {
-            throw new IllegalStateException("cannot initialize local object store at " + this.root, failure);
+            throw new IllegalStateException("cannot initialize local object store", failure);
         }
     }
 
@@ -106,22 +108,49 @@ public final class LocalObjectStoreStorageProvider implements StorageProvider {
     public StorageWriteSession beginWrite(
             String writeSessionId, StorageNamespace namespace, ContentDigest expectedDigest,
             long expectedLength) {
+        // The logical key stays stable. Concurrent attempts never append to or abort one another's bytes.
+        var session = new StorageWriteSession("stage-" + UUID.randomUUID(), writeSessionId, namespace,
+                expectedDigest, expectedLength, providerId, WriteSessionState.PENDING);
         try {
-            Files.createDirectories(staging);
-            Files.deleteIfExists(staging.resolve(writeSessionId));
+            Files.createFile(stage(session));
+            return session;
         } catch (IOException failure) {
             throw new IllegalStateException("cannot open local staging object", failure);
         }
-        return new StorageWriteSession(writeSessionId, writeSessionId, namespace, expectedDigest,
-                expectedLength, providerId, WriteSessionState.PENDING);
+    }
+
+    private void checkDirectories() {
+        for (Path part = root; part != null; part = part.getParent()) {
+            if (Files.isSymbolicLink(part)) throw new IllegalStateException("storage root unavailable");
+        }
+        if (Files.isSymbolicLink(objects) || Files.isSymbolicLink(staging))
+            throw new IllegalStateException("storage directory unavailable");
+    }
+
+    private Path stage(StorageWriteSession session) {
+        if (!providerId.equals(session.providerSelection()) || session.state() != WriteSessionState.PENDING
+                || !session.writeSessionId().matches("stage-[0-9a-f-]{36}"))
+            throw new IllegalArgumentException("invalid local write session");
+        checkDirectories();
+        Path file = staging.resolve(session.writeSessionId());
+        if (Files.isSymbolicLink(file)) throw new IllegalStateException("staging object unavailable");
+        return file;
     }
 
     @Override
     public void write(StorageWriteSession session, byte[] data, int offset, int length) {
-        Path staged = staging.resolve(session.writeSessionId());
-        try (OutputStream out = Files.newOutputStream(staged,
-                java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND)) {
-            out.write(data, offset, length);
+        Path staged = stage(session);
+        Path published = safeObject(objectIdFor(session.idempotencyKey()).value());
+        try (var out = FileChannel.open(staged, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+             var lock = out.tryLock()) {
+            if (lock == null || !Files.isRegularFile(staged, LinkOption.NOFOLLOW_LINKS)
+                    || (Files.exists(published, LinkOption.NOFOLLOW_LINKS) && Files.isSameFile(staged, published)))
+                throw new IllegalStateException("write session no longer available");
+            long size = out.size();
+            if (length > session.expectedLength() - size) throw new IllegalArgumentException("content exceeds declared length");
+            var chunk = ByteBuffer.wrap(data, offset, length);
+            out.position(size);
+            while (chunk.hasRemaining()) out.write(chunk);
         } catch (IOException failure) {
             throw new IllegalStateException("cannot write local staging object", failure);
         }
@@ -129,52 +158,44 @@ public final class LocalObjectStoreStorageProvider implements StorageProvider {
 
     @Override
     public WriteSessionResult completeWrite(StorageWriteSession session, ContentDigest actualDigest) {
-        StorageObjectId objectId = objectIdFor(session.idempotencyKey());
-        StorageReplicaId replicaId = new StorageReplicaId("rep-" + objectId.value());
-        Path published = objects.resolve(objectId.value());
-        if (Files.isRegularFile(published)) {
-            try {
-                if (Files.size(published) != session.expectedLength()
-                        || !digest(published).matches(session.expectedDigest())
-                        || !digest(published).matches(actualDigest)) {
-                    throw new IllegalStateException("existing object differs from exact publication intent");
+        Path staged = stage(session);
+        if (!session.expectedDigest().matches(actualDigest))
+            throw new IllegalStateException("reported digest differs from publication intent");
+        StorageObjectId id = objectIdFor(session.idempotencyKey());
+        Path published = safeObject(id.value());
+        boolean replay = Files.exists(published, LinkOption.NOFOLLOW_LINKS);
+        try {
+            if (!replay) {
+                try (var file = FileChannel.open(staged, StandardOpenOption.READ, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+                     var lock = file.tryLock()) {
+                    if (lock == null || file.size() != session.expectedLength() || !digest(file).matches(actualDigest))
+                        throw new IllegalStateException("staged content differs from publication intent");
+                    file.force(true);
+                    // A competing publication may win after our check. Link creation never replaces its object.
+                    try {
+                        Files.createLink(published, staged);
+                    } catch (java.nio.file.FileAlreadyExistsException wonElsewhere) {
+                        replay = true;
+                    }
+                    if (!replay) Files.delete(staged);
                 }
-                Files.deleteIfExists(staging.resolve(session.writeSessionId()));
-            } catch (IOException failure) {
-                throw new IllegalStateException("cannot validate existing publication", failure);
             }
-            return new WriteSessionResult(objectId, replicaId, true, session.idempotencyKey());
-        }
-        Path staged = staging.resolve(session.writeSessionId());
-        if (!Files.isRegularFile(staged)) {
-            throw new IllegalStateException("local staging object is missing: " + session.writeSessionId());
-        }
-        ContentDigest observed;
-        try {
-            observed = digest(staged);
-        } catch (IOException failure) {
-            throw new IllegalStateException("cannot read local staging object", failure);
-        }
-        if (!observed.matches(actualDigest)) {
-            throw new IllegalStateException("staged bytes do not match the reported content digest");
-        }
-        try {
-            Files.createDirectories(objects);
-            try {
-                Files.move(staged, published, StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
-                Files.move(staged, published, StandardCopyOption.REPLACE_EXISTING);
+            if (replay) {
+                var stored = stat(id).orElseThrow(() -> new IllegalStateException("publication unavailable"));
+                if (stored.length() != session.expectedLength() || !stored.digest().matches(actualDigest))
+                    throw new IllegalStateException("existing object differs from exact publication intent");
+                Files.deleteIfExists(staged);
             }
+            return new WriteSessionResult(id, new StorageReplicaId("rep-" + id.value()), replay, session.idempotencyKey());
         } catch (IOException failure) {
             throw new IllegalStateException("cannot publish local object", failure);
         }
-        return new WriteSessionResult(objectId, replicaId, false, session.idempotencyKey());
     }
 
     @Override
     public void abortWrite(StorageWriteSession session) {
         try {
-            Files.deleteIfExists(staging.resolve(session.writeSessionId()));
+            Files.deleteIfExists(stage(session));
         } catch (IOException failure) {
             throw new IllegalStateException("cannot abort local staging object", failure);
         }
@@ -187,7 +208,7 @@ public final class LocalObjectStoreStorageProvider implements StorageProvider {
      */
     private Path safeObject(String id) {
         if(id==null||!id.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,127}"))throw new IllegalArgumentException("invalid storage identity");
-        if(Files.isSymbolicLink(root)||Files.isSymbolicLink(objects))throw new IllegalStateException("storage root unavailable");
+        checkDirectories();
         Path result=objects.resolve(id);
         if(Files.isSymbolicLink(result))throw new IllegalStateException("storage object unavailable");
         return result;
@@ -241,14 +262,12 @@ public final class LocalObjectStoreStorageProvider implements StorageProvider {
     @Override
     public StorageReplicaId copy(
             StorageObjectId source, StorageObjectId target, StorageNamespace targetNamespace) {
-        Path from = objects.resolve(source.value());
-        Path to = objects.resolve(target.value());
-        if (!Files.isRegularFile(from)) {
-            throw new IllegalArgumentException("source object is unavailable: " + source.value());
-        }
+        Path from = safeObject(source.value());
+        Path to = safeObject(target.value());
+        if (!Files.isRegularFile(from, LinkOption.NOFOLLOW_LINKS))
+            throw new IllegalArgumentException("source object is unavailable");
         try {
-            Files.createDirectories(objects);
-            Files.copy(from, to, StandardCopyOption.REPLACE_EXISTING);
+            Files.copy(from, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING, LinkOption.NOFOLLOW_LINKS);
         } catch (IOException failure) {
             throw new IllegalStateException("cannot copy local object", failure);
         }
@@ -279,21 +298,17 @@ public final class LocalObjectStoreStorageProvider implements StorageProvider {
                 idempotencyKey.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     }
 
-    private static ContentDigest digest(Path path) throws IOException {
+    private static ContentDigest digest(FileChannel file) throws IOException {
         MessageDigest sha256;
         try {
             sha256 = MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException("SHA-256 is unavailable", impossible);
         }
-        try (InputStream input = Files.newInputStream(path)) {
-            byte[] buffer = new byte[64 * 1024];
-            int read;
-            while ((read = input.read(buffer)) >= 0) {
-                if (read > 0) {
-                    sha256.update(buffer, 0, read);
-                }
-            }
+        var buffer = ByteBuffer.allocate(64 * 1024);
+        while (file.read(buffer) != -1) {
+            sha256.update(buffer.flip());
+            buffer.clear();
         }
         return ContentDigest.sha256(HexFormat.of().formatHex(sha256.digest()));
     }

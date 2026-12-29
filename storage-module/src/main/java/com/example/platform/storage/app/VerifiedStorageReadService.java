@@ -22,7 +22,7 @@ public class VerifiedStorageReadService implements VerifiedStorageRead {
         if(length<0||length>limit||limit>Integer.MAX_VALUE-1)throw new IllegalArgumentException("content exceeds bounded download limit");
         StorageProvider provider=Optional.ofNullable(providers.get(id)).orElseThrow(()->new IllegalStateException("content unavailable"));
         var stat=provider.stat(object).orElseThrow(()->new IllegalStateException("content unavailable"));
-        if(stat.length()!=length||!stat.digest().matches(expected))throw new IllegalStateException("content integrity mismatch");
+        if(!object.equals(stat.objectId()) || stat.length()!=length || !expected.matches(stat.digest()))throw new IllegalStateException("content integrity mismatch");
         try(InputStream in=provider.openRead(new StorageReadRequest(object,Optional.empty(),IntegrityRequirement.VERIFY_DIGEST)).orElseThrow(()->new IllegalStateException("content unavailable"))) {
             byte[] bytes=in.readNBytes(Math.toIntExact(length+1));
             var actual=ContentDigest.sha256(HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes)));

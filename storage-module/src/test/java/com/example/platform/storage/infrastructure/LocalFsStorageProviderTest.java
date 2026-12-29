@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 
 import com.example.platform.storage.domain.PutObjectCommand;
 import com.example.platform.storage.domain.StorageObjectRef;
-import java.io.IOException;
+import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -21,11 +21,10 @@ import org.junit.jupiter.api.Test;
 class LocalFsStorageProviderTest {
 
     private LocalFsStorageProvider provider;
-    private Path tempDir;
+    @TempDir Path tempDir;
 
     @BeforeEach
-    void setUp() throws Exception {
-        tempDir = Files.createTempDirectory("storage-test");
+    void setUp() {
         provider = new LocalFsStorageProvider(tempDir.toString());
     }
 
@@ -343,10 +342,34 @@ class LocalFsStorageProviderTest {
     }
 
     @Test
+    void invalidBucketAndArtifactSegmentsNeverResolveToTheRootOrParent() {
+        for (String segment : java.util.List.of(".", "..")) {
+            assertThrows(IllegalArgumentException.class, () -> provider.get(segment, "file.txt"));
+            assertThrows(IllegalArgumentException.class, () -> provider.delete(segment, "file.txt"));
+            assertThrows(IllegalArgumentException.class, () -> provider.listObjects(segment, "", 10));
+            assertThrows(IllegalArgumentException.class, () -> provider.saveArtifact(segment, new byte[]{1}, Map.of()));
+        }
+    }
+
+    @Test
+    void failedFileReplacementPreservesExistingContentAndLeavesNoPartialObject() throws Exception {
+        provider.put(new PutObjectCommand("b", "stable.txt", "before".getBytes(), "text/plain"));
+        var request = PutObjectCommand.fromPath("b", "stable.txt", tempDir.resolve("missing"), "text/plain");
+        assertThrows(IllegalStateException.class, () -> provider.put(request));
+        assertEquals("before", Files.readString(tempDir.resolve("b/stable.txt")));
+        try (var entries = Files.list(tempDir.resolve("b"))) { assertEquals(1, entries.count()); }
+        try (var root = Files.list(tempDir)) { assertEquals(1, root.count()); }
+    }
+
+    @Test
     void deleteBucketRootNotAllowed() {
         provider.put(new PutObjectCommand("b", "file.txt", new byte[0], "text/plain"));
         boolean result = provider.delete("b", "file.txt");
         assertTrue(result);
+        assertFalse(provider.delete("b", "."));
+        assertThrows(IllegalArgumentException.class,
+                () -> provider.put(new PutObjectCommand("b", ".", new byte[]{1}, "text/plain")));
+        assertTrue(Files.isDirectory(tempDir.resolve("b")));
     }
 
     @Test
@@ -358,6 +381,8 @@ class LocalFsStorageProviderTest {
     @Test
     void listObjectsPrefixTraversal() {
         assertEquals(0, provider.listObjects("b", "../evil/", 10).size());
+        provider.put(new PutObjectCommand("b", "file", new byte[]{1}, "text/plain"));
+        assertThrows(IllegalArgumentException.class, () -> provider.listObjects("b", "../evil/", 10));
     }
 
     @Test
@@ -472,11 +497,9 @@ class LocalFsStorageProviderTest {
         Path symlinkPath = bucketPath.resolve("evil-link");
         Path targetPath = tempDir.resolve("outside-target.txt");
         Files.writeString(targetPath, "outside-content");
-        try {
-            Files.createSymbolicLink(symlinkPath, targetPath);
-        } catch (UnsupportedOperationException | IOException e) {
-            return;
-        }
+        Files.createSymbolicLink(symlinkPath, targetPath);
+        assertFalse(provider.listObjects("b", "", 10).stream().anyMatch(file -> file.objectKey().equals("evil-link")));
+        assertThrows(IllegalArgumentException.class, () -> provider.listObjects("b", "evil-link", 10));
         assertThrows(IllegalArgumentException.class,
                 () -> provider.get("b", "evil-link"));
     }
@@ -488,11 +511,9 @@ class LocalFsStorageProviderTest {
         Path symlinkPath = bucketPath.resolve("evil-link");
         Path targetPath = tempDir.resolve("outside-target2.txt");
         Files.writeString(targetPath, "outside-content");
-        try {
-            Files.createSymbolicLink(symlinkPath, targetPath);
-        } catch (UnsupportedOperationException | IOException e) {
-            return;
-        }
+        Files.createSymbolicLink(symlinkPath, targetPath);
+        assertFalse(provider.listObjects("b", "", 10).stream().anyMatch(file -> file.objectKey().equals("evil-link")));
+        assertThrows(IllegalArgumentException.class, () -> provider.listObjects("b", "evil-link", 10));
         assertThrows(IllegalArgumentException.class,
                 () -> provider.delete("b", "evil-link"));
     }

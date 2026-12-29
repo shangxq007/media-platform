@@ -44,11 +44,19 @@ public class LocalFsStorageProvider implements BlobStorage {
     public StorageObjectRef put(PutObjectCommand command) {
         try {
             Path p = resolveSafePath(command.bucket(), command.objectKey());
+            if (p.equals(root.resolve(command.bucket()))) throw new IllegalArgumentException("Missing object key");
             Files.createDirectories(p.getParent());
-            if (command.isFileBased()) {
-                Files.copy(command.contentPath(), p, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            } else {
-                Files.write(p, command.content());
+            Path pending = Files.createTempFile(root, ".storage-", ".part");
+            try {
+                if (command.isFileBased()) {
+                    Files.copy(command.contentPath(), pending, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                } else {
+                    Files.write(pending, command.content());
+                }
+                Files.move(pending, p, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } finally {
+                Files.deleteIfExists(pending);
             }
             return new StorageObjectRef(code(), command.bucket(), command.objectKey());
         } catch (IOException e) {
@@ -72,34 +80,20 @@ public class LocalFsStorageProvider implements BlobStorage {
     @Override
     public List<StoredObject> listObjects(String bucket, String prefix, int maxKeys) {
         int limit = Math.max(1, maxKeys);
-        assertValidBucket(bucket);
-        Path base = root.resolve(bucket).normalize();
+        Path base = resolveSafePath(bucket, ".");
         if (!Files.isDirectory(base)) {
             return List.of();
         }
-        if (!base.startsWith(root)) {
-            return List.of();
-        }
         String normalizedPrefix = prefix == null ? "" : prefix.replace('\\', '/');
-        if (normalizedPrefix.startsWith("/")) {
-            normalizedPrefix = normalizedPrefix.substring(1);
-        }
-        Path start;
-        if (normalizedPrefix.isBlank()) {
-            start = base;
-        } else {
-            assertSafeObjectKey(normalizedPrefix);
-            start = base.resolve(normalizedPrefix).normalize();
-            if (!start.startsWith(base)) {
-                return List.of();
-            }
-        }
+        if (normalizedPrefix.startsWith("/")) normalizedPrefix = normalizedPrefix.substring(1);
+        Path start = normalizedPrefix.isBlank() ? base : resolveSafePath(bucket, normalizedPrefix);
         if (!Files.exists(start)) {
             return List.of();
         }
         List<StoredObject> objects = new ArrayList<>();
         try (Stream<Path> paths = Files.walk(start)) {
-            for (Path path : paths.filter(Files::isRegularFile).limit(limit).toList()) {
+            for (Path path : paths.filter(p -> Files.isRegularFile(p, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+                    .limit(limit).toList()) {
                 Path relative = base.relativize(path);
                 String key = relative.toString().replace('\\', '/');
                 long size = Files.size(path);
@@ -148,25 +142,14 @@ public class LocalFsStorageProvider implements BlobStorage {
     public StorageObjectRef saveArtifact(String artifactId, byte[] content, Map<String, Object> metadata) {
         String safeArtifactId = sanitizePathSegment(artifactId);
         String objectKey = safeArtifactId + "/output.mp4";
-        Path p = resolveSafePath("artifacts", objectKey);
-        try {
-            Files.createDirectories(p.getParent());
-            Files.write(p, content);
-            metadataStore.put(safeArtifactId, metadata);
-            return new StorageObjectRef(code(), "artifacts", objectKey);
-        } catch (IOException e) {
-            throw new IllegalStateException("failed to save artifact", e);
-        }
+        var ref = put(new PutObjectCommand("artifacts", objectKey, content, "video/mp4"));
+        metadataStore.put(safeArtifactId, metadata);
+        return ref;
     }
 
     public byte[] getArtifact(String artifactId) {
-        String safeArtifactId = sanitizePathSegment(artifactId);
-        Path p = resolveSafePath("artifacts", safeArtifactId + "/output.mp4");
-        try {
-            return Files.readAllBytes(p);
-        } catch (IOException e) {
-            throw new IllegalStateException("failed to read artifact", e);
-        }
+        return get("artifacts", sanitizePathSegment(artifactId) + "/output.mp4")
+                .orElseThrow(() -> new IllegalStateException("failed to read artifact"));
     }
 
     public Map<String, Object> getArtifactMetadata(String artifactId) {
@@ -183,6 +166,9 @@ public class LocalFsStorageProvider implements BlobStorage {
             throw new IllegalArgumentException("Object key escapes bucket directory");
         }
         // Do not follow a pre-existing symlink in an output's parent directories.
+        for (Path parent = root; parent != null; parent = parent.getParent()) {
+            if (Files.isSymbolicLink(parent)) throw new IllegalArgumentException("Storage root contains a symbolic link");
+        }
         Path cursor = root;
         for (Path segment : root.relativize(resolved)) {
             cursor = cursor.resolve(segment);
@@ -207,7 +193,7 @@ public class LocalFsStorageProvider implements BlobStorage {
         if (bucket == null || bucket.isBlank()) {
             throw new IllegalArgumentException("Bucket name cannot be null or blank");
         }
-        if (!bucket.matches(BUCKET_NAME_REGEX)) {
+        if (bucket.equals(".") || bucket.equals("..") || !bucket.matches(BUCKET_NAME_REGEX)) {
             throw new IllegalArgumentException(
                     "Bucket name contains illegal characters: only [a-zA-Z0-9._-] are allowed");
         }
@@ -261,7 +247,7 @@ public class LocalFsStorageProvider implements BlobStorage {
             throw new IllegalArgumentException("Path segment cannot contain null bytes");
         }
         String sanitized = decoded.replaceAll("[^a-zA-Z0-9._-]", "_");
-        if (sanitized.isBlank() || sanitized.replace("_", "").isBlank()) {
+        if (sanitized.equals(".") || sanitized.equals("..") || sanitized.isBlank() || sanitized.replace("_", "").isBlank()) {
             throw new IllegalArgumentException("Path segment contains no valid characters after sanitization");
         }
         return sanitized;

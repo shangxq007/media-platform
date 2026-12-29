@@ -31,6 +31,17 @@ class VerifiedStorageReadTest {
             assertThrows(IllegalStateException.class,()->new VerifiedStorageReadService(List.of(provider)).read(id,object,digest,3,10));assertTrue(in.closed);
         }
     }
+    @Test void metadataForAnotherObjectCannotAuthorizeReadingMatchingBytes() {
+        var provider = mock(StorageProvider.class);
+        var id = new StorageProviderId("local");
+        var object = new StorageObjectId("requested");
+        var digest = ContentDigest.sha256("a".repeat(64));
+        when(provider.providerId()).thenReturn(id);
+        when(provider.stat(object)).thenReturn(Optional.of(new StorageObjectMetadata(new StorageObjectId("other"), digest, 3)));
+        var service = new VerifiedStorageReadService(List.of(provider));
+        assertThrows(IllegalStateException.class, () -> service.read(id, object, digest, 3, 10));
+        verify(provider, never()).openRead(any());
+    }
     @Test void oversizedContentNeverTouchesProvider(){var p=mock(StorageProvider.class);var id=new StorageProviderId("local");when(p.providerId()).thenReturn(id);var service=new VerifiedStorageReadService(List.of(p));clearInvocations(p);assertThrows(IllegalArgumentException.class,()->service.read(id,new StorageObjectId("object"),ContentDigest.sha256("a".repeat(64)),11,10));verifyNoInteractions(p);}
     @Test void supportedIdentityComesOnlyFromTheRegisteredProviderSet() {
         var provider=mock(StorageProvider.class);var id=new StorageProviderId("registered");when(provider.providerId()).thenReturn(id);
