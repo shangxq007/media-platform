@@ -34,8 +34,6 @@ public final class OutputRecoveryFixture {
         context.registerBean(StorageOutputService.class,()->new StorageOutputService(backend,
             context.getBean(StorageWriteIntentRecovery.class),context.getBean(StorageObjectAuthorityRepository.class),
             context.getBean(StorageReferenceStore.class),root.toString(),new OutputStorageProperties(),new com.example.platform.storage.infrastructure.StorageS3Properties()));
-        context.registerBean(StorageFileService.class,()->new StorageFileService(backend,context.getBean(StorageReferenceStore.class),
-                root.toString(),context.getBean(StorageWriteIntentRecovery.class),context.getBean(StorageObjectAuthorityRepository.class),new StorageS3Properties()));
         return backend;
     }
 }

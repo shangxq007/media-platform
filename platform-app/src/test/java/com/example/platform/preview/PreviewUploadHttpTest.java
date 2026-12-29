@@ -1,7 +1,6 @@
 package com.example.platform.preview;
 
 import com.example.platform.shared.test.PostgresTestContainerSupport;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
 import java.net.http.*;
 import java.nio.file.*;
@@ -29,7 +28,6 @@ class PreviewUploadHttpTest extends PostgresTestContainerSupport {
     @LocalServerPort int port;
     @Autowired JdbcTemplate jdbc;
     final HttpClient http=HttpClient.newHttpClient();
-    final ObjectMapper json=new ObjectMapper();
     String tenant;
     @BeforeEach void scope(){
         tenant="prev-"+UUID.randomUUID();
@@ -56,28 +54,31 @@ class PreviewUploadHttpTest extends PostgresTestContainerSupport {
         if(tenantHeader!=null)request.header("X-Tenant-Id",tenantHeader);
         return http.send(request.POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray())).build(),HttpResponse.BodyHandlers.ofString());
     }
-    long count(String table){return jdbc.queryForObject("select count(*) from "+table+" where tenant_id=?",Long.class,tenant);}
-    @Test void realHttpUploadAndExplicitRetryKeepResponseAndOneProduct() throws Exception {
-        String key="request-"+UUID.randomUUID();var first=upload(key,token("preview-user"),media(),null);
-        assertEquals(200,first.statusCode(),first.body());assertEquals(key,first.headers().firstValue("Idempotency-Key").orElseThrow());
-        var response=json.readTree(first.body());Set<String> fields=new HashSet<>();response.fieldNames().forEachRemaining(fields::add);
-        assertEquals(Set.of("mediaId","size"),fields);assertEquals(Integer.toString(media().length),response.get("size").asText());
-        var replay=upload(key,token("preview-user"),media(),null);assertEquals(200,replay.statusCode(),replay.body());assertEquals(response,json.readTree(replay.body()));
-        assertEquals(1,count("product"));assertEquals(1,count("storage_write_intent"));assertEquals(0,count("media_asset"));
-        assertEquals("READY",jdbc.queryForObject("select status from render.product where tenant_id=?",String.class,tenant));
-        assertEquals(409,upload(key,token("preview-user"),new byte[]{1,2,3},null).statusCode());assertEquals(1,count("product"));
+    @Autowired org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping mappings;
+
+    private void assertRetired(String key, String bearer, byte[] content, String hint) throws Exception {
+        var response=upload(key,bearer,content,hint);
+        assertTrue(Set.of(401,403,404,405).contains(response.statusCode()),"unexpected retired route status " + response.statusCode());
+        assertTrue(response.headers().firstValue("Idempotency-Key").isEmpty());
+        assertFalse(response.body().contains("mediaId"));
+        assertEquals(0L,jdbc.queryForObject("select count(*) from storage.storage_write_intent where tenant_id=?",Long.class,tenant));
+        assertEquals(0L,jdbc.queryForObject("select count(*) from render.product where tenant_id=?",Long.class,tenant));
     }
+
+    @Test void noRegisteredUploadHandlerOrEvenAuthorizedWrite() throws Exception {
+        assertFalse(mappings.getHandlerMethods().keySet().stream()
+                .flatMap(m -> m.getPatternValues().stream()).anyMatch("/api/preview/media"::equals));
+        for(int i=0;i<2;i++) assertRetired("retry",token("preview-user"),media(),null);
+    }
+
     @Test void missingOrDeniedAuthenticationAndWrongTenantCannotWrite() throws Exception {
-        assertEquals(401,upload("missing",null,media(),null).statusCode());
-        assertEquals(403,upload("denied",token("denied"),media(),null).statusCode());
-        assertEquals(403,upload("foreign",token("preview-user"),media(),"another-tenant").statusCode());
-        assertEquals(0,count("storage_write_intent"));assertEquals(0,count("product"));
+        assertRetired("missing",null,media(),null);
+        assertRetired("denied",token("denied"),media(),null);
+        assertRetired("foreign",token("preview-user"),media(),"another-tenant");
     }
-    @Test void omittedKeyCreatesDistinctUploadsAndEmptyContentIsRejected() throws Exception {
-        var first=upload(null,token("preview-user"),media(),null);var second=upload(null,token("preview-user"),media(),null);
-        assertEquals(200,first.statusCode(),first.body());assertEquals(200,second.statusCode(),second.body());
-        assertNotEquals(first.headers().firstValue("Idempotency-Key"),second.headers().firstValue("Idempotency-Key"));
-        assertNotEquals(json.readTree(first.body()).get("mediaId"),json.readTree(second.body()).get("mediaId"));assertEquals(2,count("product"));
-        assertEquals(400,upload("empty",token("preview-user"),new byte[0],null).statusCode());assertEquals(2,count("storage_write_intent"));
+
+    @Test void missingKeyAndEmptyContentCannotRestoreTheRoute() throws Exception {
+        assertRetired(null,token("preview-user"),media(),null);
+        assertRetired("empty",token("preview-user"),new byte[0],null);
     }
 }

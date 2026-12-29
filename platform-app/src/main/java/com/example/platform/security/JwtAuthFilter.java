@@ -89,7 +89,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 || path.equals("/api/datasources")) return false;
         if (path.matches("/api/assets/[^/]+/workspace")) return false;
         // Existing Media HTTP contracts use owner authorization after authentication.
-        if (path.equals("/api/preview/media") || path.matches("/api/projects/[^/]+/assets(?:/.*)?")
+        if (path.matches("/api/projects/[^/]+/assets(?:/.*)?")
                 || path.equals("/api/render/media-probe")
                 || path.startsWith("/api/render/media-probe/")) return false;
         for (String prefix : WEB_API_PREFIXES) {

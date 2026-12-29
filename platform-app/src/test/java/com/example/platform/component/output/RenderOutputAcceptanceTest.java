@@ -1,5 +1,4 @@
 package com.example.platform.component.output;
-import com.example.platform.render.api.ProductEvidence;
 
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.shared.web.TenantContext;
@@ -40,7 +39,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-/** Real Storage recovery, owner facts and independent Product-preview acceptance, retained after legacy Render retirement. */
+/** Real Storage recovery, owner facts and project-scoped source recovery, retained after legacy Render retirement. */
 class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
     static final String SCHEMA=isolatedSchemaName();
     static AnnotationConfigApplicationContext context;
@@ -54,9 +53,6 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
     static OutboxEventService rawOutbox;
     static OutboxEventDispatcher dispatcher;
     static com.example.platform.notification.OutputNotifications notification;
-    static ProductEvidence previewProducts;
-    static boolean previewDenied;
-    static String previewActorTenant;
     @EnableTransactionManagement(proxyTargetClass=true) static class Transactions {}
     @BeforeAll static void setup() throws Exception {
         root=Files.createTempDirectory("ep04-output-");
@@ -103,22 +99,13 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
                 com.example.platform.render.app.asset.AssetSearchConsumer.class,
                 () -> new com.example.platform.render.app.asset.AssetSearchConsumer(
                         context.getBean(com.example.platform.outbox.coordination.PlatformCoordinationService.class)));
-        previewProducts = ProductEvidence.install(context);
-        context.registerBean(com.example.platform.render.app.product.ProductRuntimeService.class);
-        context.registerBean(com.example.platform.identity.api.authorization.CanonicalActorResolver.class,()->()->Optional.of(
-                com.example.platform.shared.authorization.CanonicalActor.user("preview-actor",previewActorTenant,Set.of("EDITOR"),"fixture")));
-        context.registerBean(com.example.platform.identity.api.authorization.AuthorizationDecisionPort.class,()->request->{
-            if(previewDenied)throw new SecurityException("preview denied");
-            assertEquals("ep04-tenant",request.resource().tenantId());
-            return com.example.platform.shared.authorization.AuthorizationDecision.allow("fixture");});
-        context.registerBean(com.example.platform.render.app.preview.PreviewMediaUploadService.class);
         context.refresh();
         jdbc.update("insert into identity.tenant(id,name,created_at) values ('ep04-tenant','test',now())");
         jdbc.update("insert into identity.project(id,tenant_id,name,created_at) values ('project','ep04-tenant','test',now())");
         dispatcher=context.getBean(OutboxEventDispatcher.class);
         output=context.getBean(StorageOutputPort.class); placements=context.getBean(StoragePlacementQuery.class);
     }
-    @BeforeEach void tenant(){TenantContext.set("ep04-tenant");reset(backend);reset(rawOutbox);notification.resetDelivery();previewProducts.reset();previewDenied=false;previewActorTenant="ep04-tenant";
+    @BeforeEach void tenant(){TenantContext.set("ep04-tenant");reset(backend);reset(rawOutbox);notification.resetDelivery();
     }
     @AfterAll static void close() throws Exception {
         if(context!=null)context.close();
@@ -156,9 +143,11 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
         try(var input=getClass().getResourceAsStream("/render-output-fixture.mp4")){return Objects.requireNonNull(input).readAllBytes();}
     }
 
-    com.example.platform.render.app.preview.PreviewMediaUploadService.Result preview(String key) throws Exception {
-        return context.getBean(com.example.platform.render.app.preview.PreviewMediaUploadService.class).upload(
-                new com.example.platform.render.api.request.PreviewUploadKey(key),previewBytes(),"video/mp4");
+    private static final StorageOwnershipScope PROJECT = new StorageOwnershipScope("ep04-tenant", "project");
+
+    private StorageOutputPort.WrittenOutput source(String key, byte[] bytes) {
+        return context.getBean(StorageSourceUploadPort.class).writeSource(PROJECT,
+                new IssuanceIdempotencyKey(key), new java.io.ByteArrayInputStream(bytes), bytes.length, "video/mp4");
     }
 
     @Test void originalReceiptReplayDoesNotOverrideCurrentStorageQuarantine() throws Exception {
@@ -266,86 +255,90 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
         assertEquals(1L,jdbc.queryForObject("select count(*) from execution.platform_job where aggregate_id='intent-asset'",Long.class));
     }
 
-    @Test void previewRealWriteReceiptProductAndDuplicateAreAcceptedWithoutCanonicalMediaClaims() throws Exception {
-        long products=count("render.product"),artifacts=count("artifacts.artifact"),events=count("infrastructure.outbox_events");
-        var result=preview("preview-real");var replay=preview("preview-real");
-        assertEquals(result,replay);assertEquals(previewBytes().length,result.size());assertEquals(products+1,count("render.product"));
-        var product=previewProducts.findByAsset(result.mediaId()).getFirst();
-        assertEquals(com.example.platform.render.domain.product.ProductStatus.READY,product.status());
-        assertEquals("ep04-tenant",product.tenantId());assertNull(product.projectId());
-        var reference=context.getBean(StorageReferenceStore.class).findById(product.storageReferenceId()).orElseThrow();
-        assertArrayEquals(previewBytes(),Files.readAllBytes(Path.of(reference.absolutePath())));
-        String object=reference.relativePath().split("/")[1];
+    @Test void sourceRetryReturnsTheSameReceiptWithoutClaimingProductOrArtifact() throws Exception {
+        long products=count("render.product"), artifacts=count("artifacts.artifact"), events=count("infrastructure.outbox_events");
+        var result=source("source-real",previewBytes());
+        assertEquals(result.issuance(),source("source-real",previewBytes()).issuance());
+        assertEquals(products,count("render.product"));
+        assertArrayEquals(previewBytes(),placements.read(PROJECT,new IssuanceIdempotencyKey("source-real")));
+        String object=result.issuance().objectId().value();
         assertEquals("CANONICAL_COMMITTED",jdbc.queryForObject("select intent_state from storage.storage_write_intent where object_id=?",String.class,object));
         assertEquals(1,jdbc.queryForObject("select count(*) from storage.storage_object_placement where object_id=? and placement_state='AVAILABLE'",Integer.class,object));
         assertEquals(artifacts,count("artifacts.artifact"));assertEquals(events,count("infrastructure.outbox_events"));
     }
 
-    @Test void previewProductRollbackRetainsPhysicalEvidenceAndRetryUsesSamePlacement() throws Exception {
-        long products=count("render.product"),intents=count("storage.storage_write_intent"),refs=count("storage.storage_reference");
-        previewProducts.failAfterReady();
-        assertThrows(IllegalStateException.class,()->preview("preview-product-failure"));
-        assertEquals(products,count("render.product"));assertEquals(intents+1,count("storage.storage_write_intent"));assertEquals(refs+1,count("storage.storage_reference"));
-        previewProducts.reset();var retry=preview("preview-product-failure");
-        assertEquals(products+1,count("render.product"));assertEquals(intents+1,count("storage.storage_write_intent"));assertEquals(refs+1,count("storage.storage_reference"));
-        assertEquals(retry,preview("preview-product-failure"));
+    @Test void downstreamRollbackPreservesSourceReceiptAndRetryUsesSamePlacement() throws Exception {
+        byte[] bytes=previewBytes();
+        var key=new IssuanceIdempotencyKey("source-rollback");
+        long intents=count("storage.storage_write_intent");
+        var failure=assertThrows(IllegalStateException.class,()->tx.executeWithoutResult(status->{
+            source(key.value(),bytes);
+            throw new IllegalStateException("after storage commit");
+        }));
+        assertEquals("after storage commit",failure.getMessage());
+        var before=placements.find(PROJECT,key).orElseThrow();
+        assertEquals(before,source(key.value(),bytes).issuance());
+        assertEquals(intents+1,count("storage.storage_write_intent"));
+        verify(backend,times(1)).put(any());
     }
 
-    @Test void previewIncompletePhysicalWriteRejectsAndResumesOnlyItsOwnIntent() throws Exception {
+    @Test void sourceIncompletePhysicalWriteRejectsAndResumesOnlyItsOwnIntent() throws Exception {
         long products=count("render.product");
         doAnswer(call->{var command=(PutObjectCommand)call.getArgument(0);
             com.example.platform.storage.OutputRecoveryFixture.local(root).put(new PutObjectCommand(command.bucket(),command.objectKey(),new byte[]{1},command.contentType()));
             throw new IllegalStateException("partial write fixture");}).when(backend).put(any());
-        assertThrows(IllegalStateException.class,()->preview("preview-partial"));assertEquals(products,count("render.product"));
-        reset(backend);var retry=preview("preview-partial");var product=previewProducts.findByAsset(retry.mediaId()).getFirst();
-        var ref=context.getBean(StorageReferenceStore.class).findById(product.storageReferenceId()).orElseThrow();
-        assertArrayEquals(previewBytes(),Files.readAllBytes(Path.of(ref.absolutePath())));
-        assertEquals(products+1,count("render.product"));
+        assertThrows(IllegalStateException.class,()->source("preview-partial",previewBytes()));assertEquals(products,count("render.product"));
+        reset(backend);
+        source("preview-partial",previewBytes());
+        assertArrayEquals(previewBytes(),placements.read(PROJECT,new IssuanceIdempotencyKey("preview-partial")));
+        assertEquals(products,count("render.product"));
     }
 
-    @Test void previewPlacementMismatchAndDigestMismatchNeverAcceptProduct() throws Exception {
+    @Test void sourcePlacementMismatchAndDigestMismatchReject() throws Exception {
         long products=count("render.product");
-        doAnswer(call->{call.callRealMethod();return new StorageObjectRef(backend.code(),"preview-media","unrelated");}).when(backend).put(any());
-        assertThrows(IllegalStateException.class,()->preview("preview-bad-placement"));assertEquals(products,count("render.product"));
+        doAnswer(call->{call.callRealMethod();return new StorageObjectRef(backend.code(),"artifacts","unrelated");}).when(backend).put(any());
+        assertThrows(IllegalStateException.class,()->source("preview-bad-placement",previewBytes()));assertEquals(products,count("render.product"));
         reset(backend);doAnswer(call->{var command=(PutObjectCommand)call.getArgument(0);
             return com.example.platform.storage.OutputRecoveryFixture.local(root).put(new PutObjectCommand(command.bucket(),command.objectKey(),new byte[]{7,8},command.contentType()));
         }).when(backend).put(any());
-        assertThrows(IllegalStateException.class,()->preview("preview-bad-digest"));assertEquals(products,count("render.product"));
-        reset(backend);preview("preview-bad-placement");preview("preview-bad-digest");assertEquals(products+2,count("render.product"));
+        assertThrows(IllegalStateException.class,()->source("preview-bad-digest",previewBytes()));assertEquals(products,count("render.product"));
+        reset(backend);source("preview-bad-placement",previewBytes());source("preview-bad-digest",previewBytes());assertEquals(products,count("render.product"));
     }
 
-    @Test void previewSameRequestDifferentBytesRejectsAndQuarantinedPlacementCannotReplay() throws Exception {
-        var accepted=preview("preview-integrity");long products=count("render.product");
-        var service=context.getBean(com.example.platform.render.app.preview.PreviewMediaUploadService.class);
-        assertThrows(com.example.platform.storage.OutputRecoveryFixture.issuanceConflict(),()->service.upload(new com.example.platform.render.api.request.PreviewUploadKey("preview-integrity"),new byte[]{2,3},"video/mp4"));
-        var product=previewProducts.findByAsset(accepted.mediaId()).getFirst();
-        var ref=context.getBean(StorageReferenceStore.class).findById(product.storageReferenceId()).orElseThrow();
-        jdbc.update("update storage.storage_object_placement set placement_state='QUARANTINED' where object_id=?",ref.relativePath().split("/")[1]);
-        assertThrows(IllegalStateException.class,()->preview("preview-integrity"));assertEquals(products,count("render.product"));
+    @Test void conflictingSourceRetryAndQuarantinedReadAreRefused() throws Exception {
+        var result=source("source-integrity",previewBytes());
+        assertThrows(com.example.platform.storage.OutputRecoveryFixture.issuanceConflict(),
+                ()->source("source-integrity",new byte[]{2,3}));
+        jdbc.update("update storage.storage_object_placement set placement_state='QUARANTINED' where object_id=?",
+                result.issuance().objectId().value());
+        assertThrows(IllegalStateException.class,()->placements.read(PROJECT,new IssuanceIdempotencyKey("source-integrity")));
     }
 
-    @Test void previewDeniedWrongActorAndInvalidScopeCreateNoEvidence() throws Exception {
-        long products=count("render.product"),intents=count("storage.storage_write_intent");
-        previewDenied=true;assertThrows(SecurityException.class,()->preview("denied-preview"));previewDenied=false;
-        previewActorTenant="foreign";assertThrows(org.springframework.web.server.ResponseStatusException.class,()->preview("wrong-preview"));previewActorTenant="ep04-tenant";
-        var files=context.getBean(StorageFilePort.class);
-        assertThrows(IllegalArgumentException.class,()->files.uploadPreview(new StorageOwnershipScope("ep04-tenant","project"),new IssuanceIdempotencyKey("wrong-scope"),previewBytes(),"video/mp4"));
-        assertThrows(IllegalArgumentException.class,()->files.uploadPreview(StorageOwnershipScope.tenant("ep04-tenant"),new IssuanceIdempotencyKey("empty"),new byte[0],"video/mp4"));
-        assertThrows(IllegalArgumentException.class,()->files.uploadPreview(StorageOwnershipScope.tenant("ep04-tenant"),new IssuanceIdempotencyKey("type"),previewBytes(),"text/plain"));
-        assertEquals(products,count("render.product"));assertEquals(intents,count("storage.storage_write_intent"));verify(backend,never()).put(any());
+    @Test void missingProjectEmptyBytesAndForeignTenantCannotStartSourceWrite() throws Exception {
+        long intents=count("storage.storage_write_intent");
+        var port=context.getBean(StorageSourceUploadPort.class);
+        byte[] bytes=previewBytes();
+        assertThrows(IllegalArgumentException.class,()->port.writeSource(StorageOwnershipScope.tenant("ep04-tenant"),
+                new IssuanceIdempotencyKey("missing-project"),new java.io.ByteArrayInputStream(bytes),bytes.length,"video/mp4"));
+        assertThrows(IllegalArgumentException.class,()->source("empty",new byte[0]));
+        TenantContext.set("foreign");
+        try { assertThrows(com.example.platform.shared.web.PlatformException.class,()->source("foreign",bytes)); }
+        finally { TenantContext.set("ep04-tenant"); }
+        assertEquals(intents,count("storage.storage_write_intent"));verify(backend,never()).put(any());
     }
 
-    @Test void previewProductConcurrentRetryHasOneLocalEffect() throws Exception {
-        String identity="f".repeat(64);
-        var ref=context.getBean(StorageFilePort.class).uploadPreview(StorageOwnershipScope.tenant("ep04-tenant"),
-                new IssuanceIdempotencyKey("preview:"+identity),previewBytes(),"video/mp4");
-        long products=count("render.product");var runtime=context.getBean(com.example.platform.render.app.product.ProductRuntimeService.class);
+    @Test void concurrentSourceReplayKeepsOnePlacement() throws Exception {
+        byte[] bytes=previewBytes();
+        var accepted=source("concurrent-source",bytes).issuance();
         try(var executor=java.util.concurrent.Executors.newFixedThreadPool(2)) {
-            var calls=List.of(executor.submit(()->{TenantContext.set("ep04-tenant");try{return runtime.registerPreview("ep04-tenant",identity,ref);}finally{TenantContext.clear();}}),
-                    executor.submit(()->{TenantContext.set("ep04-tenant");try{return runtime.registerPreview("ep04-tenant",identity,ref);}finally{TenantContext.clear();}}));
-            for(var call:calls)assertEquals("prod_preview_"+identity.substring(0,40),call.get().productId());
+            java.util.concurrent.Callable<StorageOutputPort.WrittenOutput> retry=()->{
+                TenantContext.set("ep04-tenant");
+                try {return source("concurrent-source",bytes);} finally {TenantContext.clear();}
+            };
+            for(var call:executor.invokeAll(List.of(retry,retry)))assertEquals(accepted,call.get().issuance());
         }
-        assertEquals(products+1,count("render.product"));
+        verify(backend,times(1)).put(any());
+        assertEquals(1,jdbc.queryForObject("select count(*) from storage.storage_object_placement where object_id=? and placement_state='AVAILABLE'",Integer.class,accepted.objectId().value()));
     }
     List<String> eventIds(String job){return jdbc.queryForList("select id from infrastructure.outbox_events where aggregate_id=? order by created_at,id",String.class,job);}
 }

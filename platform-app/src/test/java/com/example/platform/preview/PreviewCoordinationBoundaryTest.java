@@ -7,8 +7,13 @@ class PreviewCoordinationBoundaryTest {
             || source.contains("StorageReferenceRepository") || source.contains("ProductRepository") || source.contains("BlobStorage");}
     @Test void controllerDelegatesAndCannotReintroduceWriters() throws Exception {
         Path root=Path.of(System.getProperty("user.dir")).toAbsolutePath();if(!Files.isDirectory(root.resolve("render-module")))root=root.getParent();
-        String source=Files.readString(root.resolve("render-module/src/main/java/com/example/platform/render/api/RenderController.java"));
-        assertFalse(foreignMutation(source));assertTrue(source.contains("previewUploads.upload"));
+        String source=Files.readString(root.resolve("artifact-module/src/main/java/com/example/platform/artifact/api/SourceArtifactContentController.java"));
+        assertFalse(foreignMutation(source));assertTrue(source.contains("contents.readProjectSourceArtifact("));
+        assertTrue(source.indexOf("projectAuthorization.requireRead(")>=0);
+        assertTrue(source.indexOf("projectAuthorization.requireRead(")<source.indexOf("contents.readProjectSourceArtifact("));
+        assertFalse(source.contains("@PostMapping"));
+        assertThrows(ClassNotFoundException.class,()->Class.forName("com.example.platform.render.api.PreviewMediaUploadController"));
+        assertThrows(ClassNotFoundException.class,()->Class.forName("com.example.platform.render.app.preview.PreviewMediaUploadService"));
         assertTrue(foreignMutation("private ProductRuntimeService products;"));
         assertTrue(foreignMutation("private StorageReferenceRepository references;"));
         assertTrue(foreignMutation("private StorageFilePort files;"));

@@ -113,6 +113,11 @@ def authority_violations(code: str) -> set[str]:
         findings.add("dual media identity")
     if re.search(r"\b(?:[Mm]ediaAsset\w*|media_asset\w*|media-asset\w*)\b", code) and not findings:
         findings.add("legacy media asset dependency")
+    routes = re.sub(r'"\s*\+\s*"', '', code)
+    if (re.search(r"/api/preview/media\b|\bprod_preview_|\b(?:registerPreview|uploadPreview)\s*\(", routes)
+            or (re.search(r'@RequestMapping\b[^)]*"/api/preview/?"', routes)
+                and re.search(r'@(?:Post|Request)Mapping\b[^)]*"/?media/?"', routes))):
+        findings.add("retired independent preview registration")
     if "legacy-media-disabled" in code:
         findings.add("retired profile")
     if re.search(r"\b(?:media_asset|media_assets|media_asset_versions|media_asset_artifact)\b", code, re.I):

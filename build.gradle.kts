@@ -2531,8 +2531,21 @@ tasks.register("verifyUnifiedRenderExecutionRetirement") {
         require(read.contains("AcceptedRenderOutputQuery") && read.contains("content.read(scope") && !read.contains("render-output:")) {
             "FAIL: result read bypasses formal accepted-output or Artifact content authority"
         }
-        require(file("render-module/src/main/java/com/example/platform/render/api/PreviewMediaUploadController.java").exists()) {
-            "FAIL: independent Product preview upload ingress missing"
+        val preview = file("artifact-module/src/main/java/com/example/platform/artifact/api/SourceArtifactContentController.java").readText()
+        val authorize = preview.indexOf("projectAuthorization.requireRead(")
+        require(authorize >= 0 && authorize < preview.indexOf("contents.readProjectSourceArtifact(")
+                && !preview.contains("@PostMapping")) {
+            "FAIL: preview must authorize the project before reading source Artifact bytes"
+        }
+        val retiredPreview = listOf("/api/preview/media", "prod_preview_", "registerPreview(", "uploadPreview(")
+        for (project in rootProject.subprojects) {
+            val sources = project.fileTree("src/main") { include("**/*.java", "**/*.kt") }
+            for (source in sources) {
+                val text = source.readText()
+                require(retiredPreview.none { text.contains(it) }) {
+                    "FAIL: preview registration is retired in ${source.name}"
+                }
+            }
         }
         println("OK: R1E legacy source/schema retirement and retained authorities")
     }
