@@ -152,9 +152,9 @@ class RawMediaUploadApiIntegrationTest extends PostgresTestContainerSupport {
         Assertions.assertEquals(401,unauth.statusCode());
         var deniedRead=client.send(HttpRequest.newBuilder(listRequest.uri()).header("Authorization","Bearer "+token(tenantId,"denied")).GET().build(),HttpResponse.BodyHandlers.ofString());
         Assertions.assertEquals(403,deniedRead.statusCode());
-        Assertions.assertEquals(1, productRepository.findByAsset(asset.id()).stream()
-                .filter(p -> p.productType() == ProductType.RAW_MEDIA)
-                .count());
+        Assertions.assertEquals(1L, jdbc.queryForObject(
+                "select count(*) from render.product where owner_asset_id=? and product_type='RAW_MEDIA'",
+                Long.class, asset.id()));
     }
 
     private String createTenant(String name) {

@@ -114,6 +114,23 @@ class GraphRenderLifecycleIT {
             w.tx(() -> w.owner.complete(next, output));
             assertEquals("artifact-second", query.find(second).orElseThrow().value());
             assertEquals("artifact-final", query.find(first).orElseThrow().value());
+            var results = new com.example.platform.render.api.GraphRenderResultController(service, w.owner);
+            var result = results.result("tenant-a", "project-a", "job-a");
+            assertEquals("artifact-final", result.finalArtifactId());
+            assertEquals("COMPLETED", result.status());
+            assertEquals("artifact-second", results.result("tenant-a","project-a","job-a2").finalArtifactId());
+            var job = service.getByIdAndProject("tenant-a","project-a","job-a");
+            assertEquals("snapshot", job.timelineSnapshotId());
+            assertEquals("test", job.profile());
+            assertEquals("snapshot-2", service.getByIdAndProject("tenant-a","project-a","job-a2").timelineSnapshotId());
+            var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+            var fields = new HashSet<String>();
+            mapper.valueToTree(result).fieldNames().forEachRemaining(fields::add);
+            assertEquals(Set.of("renderJobId","status","attemptId","generation","finalArtifactId","failureCode"), fields);
+            for (String missing : List.of("absent", "job-b")) {
+                assertThrows(PlatformException.class, () -> results.result("tenant-a","project-a",missing));
+            }
+            assertThrows(PlatformException.class, () -> results.result("tenant-a","project-b","job-a"));
             w.tx(() -> {
                 service.requireIncrementalReference("tenant-a","project-a","job-a","revision-1");
                 service.requireIncrementalReference("tenant-a","project-a","job-a2","revision-2");

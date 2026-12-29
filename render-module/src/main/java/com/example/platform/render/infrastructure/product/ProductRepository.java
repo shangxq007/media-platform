@@ -51,38 +51,6 @@ public class ProductRepository {
         return r == null ? Optional.empty() : Optional.of(map(r));
     }
 
-    public List<Product> findByProject(String projectId, int limit) {
-        return dsl.select().from(PRODUCT)
-                .where(PRODUCT.PROJECT_ID.eq(projectId))
-                .orderBy(PRODUCT.CREATED_AT.desc()).limit(limit)
-                .fetch().map(ProductRepository::map);
-    }
-
-    public List<Product> findByAsset(String assetId) {
-        return dsl.select().from(PRODUCT)
-                .where(PRODUCT.OWNER_ASSET_ID.eq(assetId))
-                .orderBy(PRODUCT.CREATED_AT.desc())
-                .fetch().map(ProductRepository::map);
-    }
-
-    public Optional<Product> findLatest(String assetId, ProductType type) {
-        var r = dsl.select().from(PRODUCT)
-                .where(PRODUCT.OWNER_ASSET_ID.eq(assetId).and(PRODUCT.PRODUCT_TYPE.eq(type.name())))
-                .orderBy(PRODUCT.CREATED_AT.desc()).limit(1).fetchOne();
-        return r == null ? Optional.empty() : Optional.of(map(r));
-    }
-
-    /**
-     * Find products by source timeline revision ID.
-     * Used for render deduplication — no DB migration needed (column exists).
-     */
-    public List<Product> findBySourceTimelineRevisionId(String timelineRevisionId) {
-        return dsl.select().from(PRODUCT)
-                .where(PRODUCT.SOURCE_TIMELINE_REVISION_ID.eq(timelineRevisionId))
-                .orderBy(PRODUCT.CREATED_AT.desc())
-                .fetch().map(ProductRepository::map);
-    }
-
     private static Product map(Record r) {
         return new Product(
                 r.get(PRODUCT.PRODUCT_ID), r.get(PRODUCT.TENANT_ID),

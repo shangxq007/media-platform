@@ -72,7 +72,8 @@ class PreviewUploadHttpTest extends PostgresTestContainerSupport {
                 && route.getKey().getMethodsCondition().getMethods().contains(org.springframework.web.bind.annotation.RequestMethod.GET)
                 && route.getKey().getPatternValues().contains("/api/tenants/{tenantId}/projects/{projectId}/source-artifacts/{artifactId}/content")));
         assertFalse(routes.stream().flatMap(route -> route.getKey().getPatternValues().stream())
-                .anyMatch(path -> path.matches("/api/preview/media/?")));
+                .anyMatch(path -> path.matches("/api/preview/media/?")
+                        || path.matches("/api/(?:projects/[^/]+/|assets/[^/]+/)?products(?:/.*)?")));
         for(int i=0;i<2;i++) assertRetired("retry",token("preview-user"),media(),null);
     }
 

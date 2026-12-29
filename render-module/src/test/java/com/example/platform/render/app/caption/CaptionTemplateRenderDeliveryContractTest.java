@@ -173,10 +173,6 @@ class CaptionTemplateRenderDeliveryContractTest {
         InMemoryProductRepository() { super(null); }
         @Override public Product save(Product p) { store.put(p.productId(), p); return p; }
         @Override public Optional<Product> findById(String id) { return Optional.ofNullable(store.get(id)); }
-        @Override public List<Product> findByAsset(String a) { return store.values().stream().filter(p -> a.equals(p.ownerAssetId())).toList(); }
-        @Override public Optional<Product> findLatest(String a, ProductType t) { return findByAsset(a).stream().filter(p -> p.productType() == t).findFirst(); }
-        @Override public List<Product> findByProject(String pid, int lim) { return store.values().stream().filter(p -> pid.equals(p.projectId())).limit(lim).toList(); }
-        @Override public List<Product> findBySourceTimelineRevisionId(String r) { return store.values().stream().filter(p -> r.equals(p.sourceTimelineRevisionId())).toList(); }
     }
 
     static class InMemoryProductDependencyRepository extends ProductDependencyRepository {
