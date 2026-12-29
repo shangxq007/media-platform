@@ -38,9 +38,9 @@ Identity ProjectReadQuery is implemented by the existing TenantProjectService, u
 
 ### EP20 Notification ingress（稳定复用 outbox 组）
 
-`bash scripts/test-authority-modules.sh outbox` 包含全部 Notification、Outbox、Usage/Billing 直接消费者，以及平台 `OutboxNotificationCompositionTest` / `NotificationIngressPersistenceTest` / Modularity。无需另一通知测试框架。后者使用当前 Flyway V1、任务 JVM 独立 PostgreSQL Testcontainers、真实 Spring transaction / typed codec / dispatcher / listener，只有 provider effect 与模板 rendering 是隔离替身；不证明外部交付或 exactly-once。
+既有 outbox 组覆盖通知和事件消费者。数据库验证沿用 [受控 PG18 入口](../dev/verify.md)，以当前目标清单中的 `NotificationIngressPersistenceTest` 验证真实 Flyway 迁移、事务、编解码、派发与监听。资源事件缺少可信收件人，监听器保存零尝试的不可用结果。并发重复、事务回滚、失效租约和重启不会触发外发。具名投递另由 `SpringNotificationEventPublisherTest` 核对偏好、绑定、站内收件箱和受控渠道回执。预期的受控测试结果不能证明外部送达。
 
-公开入口为 `notification.api.ingress.NotificationEventPublisher.publish(NotificationInboundEvent, String idempotencyKey)`，当前 tenant 必须存在；载荷版本1三字段不变，扩展Map仅为模板数据。null key保留独立事件；非空key复用既有Outbox同scope pending/failed更新、processed去重语义，不把接收成功当发送成功。修改入口、catalog、codec、监听器事务、Notification provider contract或平台装配即使前次结果失效；Outbox/schema更改还需真实迁移与所有事件消费者。现有入口脚本改变按classifier要求选择所有authority组，不缩窄policy。Render读合同/前端未改时复用既有验收；选中的render-read组仍按当前policy执行。
+公开入口为 `notification.api.ingress.NotificationEventPublisher.publish(NotificationInboundEvent, String idempotencyKey)`，当前 tenant 必须存在。载荷版本1三字段不变，扩展Map不能指定收件人。null key保留独立事件。非空key复用既有Outbox同scope pending/failed更新、processed去重语义，不把接收成功当发送成功。修改入口、catalog、codec、监听器事务、Notification provider contract或平台装配即使前次结果失效；Outbox/schema更改还需真实迁移与所有事件消费者。现有入口脚本改变按classifier要求选择所有authority组，不缩窄policy。Render读合同/前端未改时复用既有验收；选中的render-read组仍按当前policy执行。
 
 ### EP29B 精确事件退休
 

@@ -95,7 +95,7 @@ public class NotificationController {
 
     @PostMapping("/tenants/{tenantId}/notifications/{notificationId}/retry")
     @Operation(summary = "Retry notification delivery",
-               description = "Retry delivery of a failed notification")
+               description = "Check the scoped notification and reject unsupported manual retries without queuing a send")
     @ApiResponses({
         @ApiResponse(responseCode = "409", description = "No supported safe retry"),
         @ApiResponse(responseCode = "403", description = "Cross-tenant access denied"),
@@ -230,7 +230,7 @@ public class NotificationController {
 
     @PostMapping("/me/notification-channels/{bindingId}/test")
     @Operation(summary = "Test channel binding",
-               description = "Send a test notification through a channel binding")
+               description = "Check binding ownership and verification, then reject unavailable test delivery")
     @ApiResponses({
         @ApiResponse(responseCode = "409", description = "Channel test unavailable"),
         @ApiResponse(responseCode = "401", description = "Unauthorized"),
@@ -501,7 +501,7 @@ public class NotificationController {
 
     @PostMapping("/admin/notifications/deliveries/{deliveryId}/retry")
     @Operation(summary = "Admin: Retry delivery",
-               description = "Retry a failed notification delivery (admin only)")
+               description = "Reject unsupported manual retries without queuing a delivery (admin only)")
     @ApiResponses({
         @ApiResponse(responseCode = "409", description = "No supported safe retry"),
         @ApiResponse(responseCode = "404", description = "Delivery not found")

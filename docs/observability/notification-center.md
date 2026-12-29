@@ -1,13 +1,13 @@
 # Notification Center
 
 > **Module:** `notification-module`, `outbox-event-module`, `shared-kernel`
-> **Last Updated:** 2026-12-29
+> **Last Updated:** 2026-12-30
 
 ## Architecture
 
-Domain events and Outbox records use NotificationEventHandler with a stable event identifier and server-owned tenant scope. The subject of a domain event can be a job, project or artifact. It cannot supply a subscriber identity. A stored event alone proves no delivery.
+Domain events and Outbox records use NotificationEventHandler with a stable event identifier and server-owned tenant scope. The subject of a domain event can be a job, project or artifact. It cannot supply a subscriber identity. Version 1 has no verified recipient. The listener persists the fact and one UNAVAILABLE outcome with NO_TRUSTED_RECIPIENT, channel NONE and zero attempts. A title, actor, resource ID or payload field cannot authorize a recipient. Dispatcher replay uses the same durable identity.
 
-SpringNotificationEventPublisher handles addressed notifications. It evaluates the event definition, subscription and user preferences. A local inbox item and an external transport have distinct receipts. The typed ingress and the addressed path still require separate verification for recipient resolution and restart behavior.
+SpringNotificationEventPublisher handles addressed notifications. It evaluates the event definition, subscription and user preferences. A local inbox item and an external transport have distinct receipts. A retry of an Outbox claim cannot cause an addressed send. Preserve any uncertain external receipt for reconciliation.
 
 ## Event Definition Catalog (25 Built-in Events)
 
@@ -231,28 +231,18 @@ public record NotificationDeliveryRecord(
 
 A verified external route may produce ACCEPTED when the service acknowledges a trigger, FAILED for a confirmed refusal, or UNCERTAIN when the reply is lost or unrecognized. UNAVAILABLE records zero transport attempts. Reconcile uncertain receipts before considering any retry. A notification receipt grants no access to private media.
 
-### Retry
+### Retry and verification
 
-Failed deliveries can be retried via:
-- Admin UI: "Retry" button on delivery log entries
-- API: `POST /admin/notifications/deliveries/{deliveryId}/retry`
-- API: `POST /tenants/{tenantId}/notifications/{notificationId}/retry`
+After scope and ownership checks, both retry routes return HTTP 409. They enqueue nothing and leave the receipt unchanged.
 
-The retry endpoint returns `{"status": "RETRY_QUEUED"}` (stub implementation).
+- `POST /admin/notifications/deliveries/{deliveryId}/retry`
+- `POST /tenants/{tenantId}/notifications/{notificationId}/retry`
+
+`POST /me/notification-channels/{bindingId}/verify` reads existing verification for the authenticated user. It requires an enabled tenant-level binding, the verified flag, VERIFIED status, a verification timestamp and no disabling reason. The request cannot establish control of a destination. The corresponding test route returns HTTP 409 for an otherwise eligible binding and makes no send attempt.
 
 ## Integration with Other Systems
 
-### Feature Flags
-
-Events can be gated by feature flags via `NotificationEventDefinition.featureFlagKey`. The `NotificationEventDefinitionPage` admin UI allows setting a feature flag key on each event definition.
-
-### Entitlements
-
-Events can require entitlements via `NotificationEventDefinition.requiredEntitlements`. The notification center checks entitlements during delivery.
-
-### Quota
-
-Notification delivery counts against quota. Error code `NOTIFICATION-429-001` ("Notification quota exceeded") is defined for quota enforcement. Quota events (`quota.usage.warning`, `quota.exceeded`) are built-in notification events.
+Event definitions can carry feature flags and entitlement metadata. The addressed publisher evaluates subscriptions and preferences. A delivery record cannot establish entitlement, quota consumption or a billing settlement.
 
 ### Billing
 
@@ -260,17 +250,7 @@ Billing events (`credits.low`, `billing.invoice.generated`, `billing.payment.fai
 
 ### Outbox Integration
 
-`OutboxBackedNotificationEventPublisher` (annotated `@Primary`) persists notification events to the outbox table with idempotency keys:
-
-| Event Type | Idempotency Key Pattern |
-|------------|------------------------|
-| `render.job.created` | `render.job.created:{renderJobId}` |
-| `render.job.status.changed` | `render.job.status.changed:{renderJobId}:{oldStatus}:{newStatus}` |
-| `render.job.completed` | `render.job.completed:{renderJobId}` |
-| `render.job.failed` | `render.job.failed:{renderJobId}` |
-| `artifact.created` | `artifact.created:{artifactId}` |
-
-The `OutboxEventDispatcher` processes outbox entries asynchronously (every 3 seconds by default).
+The durable ingress adapter `OutboxBackedNotificationEventPublisher` requires the current tenant. It forwards a nonblank caller key to the existing scoped Outbox and preserves independent events for a null key. A blank key is rejected. The listener uses the dispatched Outbox identity for replay. Domain listeners use their own fact keys.
 
 ### Domain Event Sources
 
@@ -297,7 +277,7 @@ The `NotificationEventHandler` listens to these Spring application events:
 | `NOTIFICATION_SUBSCRIPTION_UPDATED` | User updates subscription |
 | `NOTIFICATION_PREFERENCE_UPDATED` | User updates preferences |
 | `NOTIFICATION_CHANNEL_BOUND` | User binds a channel |
-| `NOTIFICATION_CHANNEL_VERIFIED` | Channel verified |
-| `NOTIFICATION_CHANNEL_TESTED` | Test notification sent |
+| `NOTIFICATION_CHANNEL_VERIFIED` | Historical verification record. A verification read creates no new proof. |
+| `NOTIFICATION_CHANNEL_TESTED` | Historical test record. The current test route does not send. |
 | `NOTIFICATION_CHANNEL_DISABLED` | Channel disabled |
 | `NOTIFICATION_CHANNEL_DELETED` | Channel deleted |

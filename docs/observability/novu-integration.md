@@ -1,11 +1,11 @@
 # Novu Integration
 
 > **Module:** `notification-module/src/main/java/com/example/platform/notification/infrastructure/NovuNotificationProvider.java`
-> **Last Updated:** 2026-12-29
+> **Last Updated:** 2026-12-30
 
 ## Overview
 
-For user notifications, the router uses one enabled, verified binding in the authenticated tenant. Workspace-specific bindings cannot authorize a tenant-wide message. If multiple eligible bindings remain, the router declines to select one. Configuring Novu alone does not authorize a recipient.
+For user notifications, the router uses one enabled, verified binding in the authenticated tenant. Workspace-specific bindings cannot authorize a tenant-wide message. If multiple eligible bindings remain, the router declines to select one. The trusted addressed publisher supplies the subscriber ID and the event definition supplies the workflow ID. A version 1 inbound resource event has no authorized recipient and cannot reach this transport. The binding verification endpoint only reads independent proof. A channel test or manual retry cannot trigger Novu.
 
 ### NovuNotificationProvider
 
@@ -91,7 +91,7 @@ export APP_NOTIFICATION_NOVU_BASE_URL="https://your-novu-instance.com/v1"
 Update each `NotificationEventDefinition` with the corresponding `novuWorkflowId`:
 
 ```sql
-UPDATE notification_event_definition
+UPDATE notification.notification_event_definition
 SET novu_workflow_id = 'your-workflow-id'
 WHERE event_key = 'render.job.completed';
 ```
@@ -108,7 +108,7 @@ Novu requires subscribers to be created before they can receive notifications. T
 
 ### 5. Verify Provider Status
 
-Check the admin notification page at `/admin/notifications/overview` → Providers tab to confirm Novu shows ACTIVE status.
+The administrative provider-status response reports configuration availability. Only an acknowledged trigger can establish ACCEPTED. It gives no evidence that a subscriber received the notification.
 
 ### 6. Docker Compose (Self-Hosted Novu)
 

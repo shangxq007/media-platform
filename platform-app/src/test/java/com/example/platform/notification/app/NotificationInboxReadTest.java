@@ -5,6 +5,7 @@ import org.flywaydb.core.Flyway;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.shared.web.TenantContext;
+import com.example.platform.shared.web.PlatformException;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.concurrent.CyclicBarrier;
@@ -107,9 +108,30 @@ class NotificationInboxReadTest extends PostgresTestContainerSupport {
                     && "NO_TRUSTED_RECIPIENT".equals(row.get("response_payload"))));
             var event = (String) rows.getFirst().get("event_id");
             assertEquals(java.util.List.of(rows.getFirst()), query.forEvent(event));
-            var controller = new NotificationController(null, query, null, null, null, null, null, null);
-            assertThrows(com.example.platform.shared.web.PlatformException.class, () -> controller.retry("alpha", event));
-            assertThrows(com.example.platform.shared.web.PlatformException.class, () -> controller.adminRetryDelivery("never-queued"));
+            var bindings = new NotificationChannelBindingService(db, audit,
+                    org.mockito.Mockito.mock(com.example.platform.notification.infrastructure.WebhookUrlValidator.class));
+            var controller = new NotificationController(null, query, null, bindings, null, null, null, null);
+            assertEquals(409, assertThrows(PlatformException.class,
+                    () -> controller.retry("alpha", event)).getErrorCode().status());
+            assertEquals(409, assertThrows(PlatformException.class,
+                    () -> controller.adminRetryDelivery("never-queued")).getErrorCode().status());
+            var request = new MockHttpServletRequest();
+            String binding = bindings.createBinding("owner", "EMAIL", "owner@example.com").bindingId();
+            assertEquals(401, assertThrows(PlatformException.class,
+                    () -> controller.verifyChannelBinding(request, binding)).getErrorCode().status());
+            request.setAttribute("jwt.subject", "owner");
+            assertEquals(409, assertThrows(PlatformException.class,
+                    () -> controller.verifyChannelBinding(request, binding)).getErrorCode().status());
+            assertFalse(bindings.findBinding(binding, "owner").orElseThrow().verified());
+            assertEquals(1, db.execute("UPDATE notification.notification_channel_binding "
+                    + "SET verified=true, verification_status='VERIFIED', last_verified_at=now() WHERE id=?", binding));
+            var verified = bindings.findBinding(binding, "owner").orElseThrow();
+            assertEquals(true, controller.verifyChannelBinding(request, binding).get("verified"));
+            assertEquals(409, assertThrows(PlatformException.class,
+                    () -> controller.testChannelBinding(request, binding)).getErrorCode().status());
+            assertEquals(verified, bindings.findBinding(binding, "owner").orElseThrow());
+            request.setAttribute("jwt.subject", "different");
+            assertThrows(PlatformException.class, () -> controller.testChannelBinding(request, binding));
             assertEquals(rows, query.listDeliveries());
             TenantContext.set("beta");
             assertEquals(1, audit.findByResource("sample", "one").size());
