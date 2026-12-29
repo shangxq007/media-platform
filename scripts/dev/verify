@@ -307,6 +307,8 @@ allprojects {
                             }
                         }
                     }
+                    // Gradle's JSON writer resolves its services through the build class loader.
+                    thread.contextClassLoader = prior
                     def dest = new File(System.getProperty('verify.xml'), task.project.name + '.json')
                     dest.setText(groovy.json.JsonOutput.toJson(methods), 'UTF-8')
                 } finally {

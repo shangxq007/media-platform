@@ -144,6 +144,9 @@ def assert_workflow_contract(
     if "policy-summary:" not in standard or "if: always()" not in standard:
         raise AssertionError("Standard CI policy summary is not unconditional")
     image_gate = "needs.change-impact.outputs.runtime_image_publish == 'true'"
+    proof = standard.partition('      - name: Verify Foundation before publication')[2].partition('        env:')[0]
+    if image_gate not in proof or "github.event_name == 'workflow_dispatch'" not in proof:
+        raise AssertionError("Foundation proof omitted for publication")
     for job in ('images', 'promote-production', 'deploy-staging'):
         gate = standard.split('\n  ' + job + ':\n', 1)[1].split('    permissions:', 1)[0]
         if "needs.policy-summary.result == 'success'" not in gate or 'needs:' not in gate:
@@ -495,7 +498,8 @@ def main() -> None:
         ("missing-manual-policy", standard.replace("needs.policy-summary.result == 'success' &&", "true &&", 1), foundation),
         ("old-path-authority", standard.replace("pull_request:\n", "pull_request:\n    paths-ignore:\n      - 'docs/**'\n", 1), foundation),
         ("backend-unconditional", standard.replace("if: needs.change-impact.outputs.backend_ci == 'true'", "if: always()", 1), foundation),
-        ("image-unconditional", standard.replace("needs.change-impact.outputs.runtime_image_publish == 'true'", "github.ref == 'refs/heads/main'", 1), foundation),
+        ("image-unconditional", standard.replace("needs.change-impact.outputs.runtime_image_publish == 'true' &&", "true &&", 1), foundation),
+        ("foundation-consumer-unconditional", standard.replace("needs.change-impact.outputs.runtime_image_publish == 'true'", "github.ref == 'refs/heads/main'", 1), foundation),
         ("shallow-checkout", standard.replace("fetch-depth: 0", "fetch-depth: 1", 1), foundation),
         ("foundation-coupled", standard, foundation.replace("if: needs.change-impact.outputs.backend_ci == 'true'", "if: needs.change-impact.outputs.architecture_drift == 'true'", 1)),
         ("semgrep-unconditional", standard.replace("if: needs.change-impact.outputs.semgrep_validation == 'true'", "if: always()", 1), foundation),
