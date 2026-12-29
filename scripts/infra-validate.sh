@@ -266,7 +266,9 @@ def check_backend_steps(build, runtime, module):
                 + " ".join(("&&", "rm", "-rf", "/var/lib/apt/lists/*"))).split(), "missing native compiler")
         runtime.check_order("FROM WORKDIR RUN RUN RUN USER COPY META ENTRYPOINT")
         check_preparation(runtime, [
-            install + "curl ffmpeg " + cleanup,
+            install + "curl ffmpeg bubblewrap && chmod 0755 /usr/bin/bwrap "
+            "&& test -x /usr/bin/ffprobe && test -x /usr/bin/ffmpeg "
+            "&& /usr/bin/bwrap --version " + cleanup,
             "groupadd --gid 10001 spring && useradd --uid 10001 --gid 10001 spring",
             "install -d -m 0750 -o spring -g spring /data/storage /data/platform",
         ])
