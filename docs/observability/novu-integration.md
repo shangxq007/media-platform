@@ -1,30 +1,11 @@
 # Novu Integration
 
 > **Module:** `notification-module/src/main/java/com/example/platform/notification/infrastructure/NovuNotificationProvider.java`
-> **Last Updated:** 2026-05-20
+> **Last Updated:** 2026-12-29
 
 ## Overview
 
-The Novu notification provider integrates with the [Novu](https://novu.co/) notification infrastructure platform. It enables production-grade multi-channel notification delivery (email, SMS, push, chat, in-app) through Novu's workflow engine.
-
-## Architecture
-
-```
-┌──────────────────────────────────────────────────────────────┐
-│                  Notification Provider Router                 │
-│                                                               │
-│  DeliveryCommand ──▶ route(command, channel)                  │
-│                       │                                       │
-│                       ├─ Novu enabled? ──Yes──▶ Novu Provider │
-│                       │                         (REST API)    │
-│                       │                                       │
-│                       └─ No ──▶ Lookup provider by channel    │
-│                                 │                             │
-│                                 ├─ Found ──▶ Channel Provider │
-│                                 │                             │
-│                                 └─ Not found ──▶ Mock Provider│
-└──────────────────────────────────────────────────────────────┘
-```
+For user notifications, the router uses one enabled, verified binding in the authenticated tenant. Workspace-specific bindings cannot authorize a tenant-wide message. If multiple eligible bindings remain, the router declines to select one. Configuring Novu alone does not authorize a recipient.
 
 ### NovuNotificationProvider
 
@@ -38,7 +19,7 @@ public interface NotificationProvider {
 }
 ```
 
-The provider is a Spring `@Component` that auto-configures itself based on the presence of an API key.
+Spring registers the component only when `app.notification.novu.enabled` is true. A nonblank key is also required for transport availability.
 
 ## Configuration
 
@@ -67,10 +48,10 @@ this.restClient = restClientBuilder.baseUrl(baseUrl).build();
 
 ## Send Flow
 
-When `NotificationProviderRouter.route()` determines Novu is enabled:
+When the verified binding selects Novu, the provider uses the following request flow.
 
 1. Extract `novuWorkflowId` from `command.metadata()`
-2. Extract `subscriberId` from `command.metadata()` (falls back to `command.subject()`)
+2. Extract `subscriberId` from `command.metadata()` and refuse a missing or blank subscriber
 3. Build Novu trigger payload:
    ```json
    {
@@ -80,54 +61,10 @@ When `NotificationProviderRouter.route()` determines Novu is enabled:
    }
    ```
 4. POST to `{baseUrl}/events/trigger` with `Authorization: ApiKey {apiKey}`
-5. Return `DeliveryResult("SENT", responseBody)` on success
-6. Return `DeliveryResult("FAILED", errorJson)` on `RestClientException`
+5. Require a boolean `data.triggered` in the response. A positive result records ACCEPTED. A negative result records FAILED. Missing evidence or a transport exception records UNCERTAIN.
+6. Retain the bounded transaction identifier when supplied. Keep raw error responses out of the receipt and audit messages.
 
-### Error Handling
-
-| Condition | Error Code | HTTP | Behavior |
-|-----------|-----------|------|----------|
-| API key not configured | `NOTIFICATION-NOVU-503-001` | 503 | Throws `PlatformException` |
-| Missing `novuWorkflowId` | `NOTIFICATION-NOVU-400-001` | 400 | Throws `PlatformException` |
-| REST client exception | — | — | Returns `DeliveryResult("FAILED", ...)` |
-
-## Local Provider Fallback
-
-When Novu is NOT configured (`app.notification.novu.api-key` is empty), the system falls back to local providers:
-
-1. `NotificationProviderRouter` checks `novuProvider.isEnabled()` → false
-2. Looks up provider by channel code in the `providerByCode` map
-3. Available local providers:
-   - `stub-email` (EMAIL channel)
-   - `stub-sms` (SMS channel)
-   - `local-webhook` (WEBHOOK channel)
-   - `mock-notification` (MOCK channel — fallback)
-4. If no specific provider matches → uses `MockNotificationProvider`
-
-### MockNotificationProvider
-
-The mock provider:
-- Logs the delivery attempt
-- Records the delivery in `notification_record` table via `NotificationDeliveryRepository`
-- Returns `DeliveryResult("SENT", "{\"accepted\":true,\"channel\":\"MOCK\"}")`
-
-## Current Status: Local-Only
-
-**The system currently operates in local-only mode.** The Novu provider is present and fully implemented, but without `app.notification.novu.api-key` configured, all notifications are delivered through local stub/mock providers.
-
-### What Works Today
-
-| Feature | Status |
-|---------|--------|
-| Event ingestion from domain events | ✅ Working |
-| Subscription/preference checking | ✅ Working |
-| In-app inbox delivery | ✅ Working |
-| Email delivery | 🔧 Stub (returns success, no actual email) |
-| SMS delivery | 🔧 Stub (returns success, no actual SMS) |
-| Webhook delivery | 🔧 Stub (returns success, no actual HTTP call) |
-| Novu delivery | 🔧 Implemented but requires API key |
-| Delivery record persistence | ✅ Working |
-| Admin delivery log viewing | ✅ Working |
+The local inbox records its own persisted item. There is no simulated production fallback. Missing transport configuration or a missing verified route cannot claim a successful send. Confirm outstanding effects independently before attempting recovery.
 
 ## Production Deployment Configuration
 

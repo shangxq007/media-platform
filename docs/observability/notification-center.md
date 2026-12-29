@@ -1,44 +1,13 @@
 # Notification Center
 
 > **Module:** `notification-module`, `outbox-event-module`, `shared-kernel`
-> **Last Updated:** 2026-05-20
+> **Last Updated:** 2026-12-29
 
 ## Architecture
 
-The notification center is a multi-channel event-driven system built on Spring application events, with support for in-app inbox, email, SMS, webhook, and third-party (Novu) delivery.
+Domain events and Outbox records use NotificationEventHandler with a stable event identifier and server-owned tenant scope. The subject of a domain event can be a job, project or artifact. It cannot supply a subscriber identity. A stored event alone proves no delivery.
 
-```
-┌──────────────────────────────────────────────────────────────────────┐
-│                        Notification Architecture                     │
-│                                                                      │
-│  ┌─────────────┐    ┌──────────────────┐    ┌────────────────────┐  │
-│  │  Domain      │    │  Spring           │    │  Notification      │  │
-│  │  Events      │───▶│  ApplicationEvent │───▶│  EventHandler      │  │
-│  │  (Render,    │    │  Publisher        │    │  (sync delivery)   │  │
-│  │   Artifact)  │    └──────────────────┘    └────────┬───────────┘  │
-│  └─────────────┘                                      │              │
-│                                                       ▼              │
-│  ┌─────────────────────────────────────────────────────────────┐    │
-│  │              SpringNotificationEventPublisher                │    │
-│  │  (publishToUser: subscription check → channel routing →      │    │
-│  │   preference check → inbox creation → provider delivery)     │    │
-│  └──────────────────────────┬──────────────────────────────────┘    │
-│                              │                                       │
-│              ┌───────────────┼───────────────┐                      │
-│              ▼               ▼               ▼                      │
-│  ┌──────────────┐ ┌──────────────┐ ┌──────────────────┐            │
-│  │ IN_APP       │ │ Novu Provider│ │ Local Providers  │            │
-│  │ (inbox)      │ │ (remote API) │ │ (email/sms/      │            │
-│  │              │ │              │ │  webhook/mock)   │            │
-│  └──────────────┘ └──────────────┘ └──────────────────┘            │
-│                                                                      │
-│  ┌─────────────────────────────────────────────────────────────┐    │
-│  │                    Outbox Integration                        │    │
-│  │  OutboxBackedNotificationEventPublisher (@Primary)           │    │
-│  │  Appends events to outbox table with idempotency keys        │    │
-│  └─────────────────────────────────────────────────────────────┘    │
-└──────────────────────────────────────────────────────────────────────┘
-```
+SpringNotificationEventPublisher handles addressed notifications. It evaluates the event definition, subscription and user preferences. A local inbox item and an external transport have distinct receipts. The typed ingress and the addressed path still require separate verification for recipient resolution and restart behavior.
 
 ## Event Definition Catalog (25 Built-in Events)
 
@@ -168,25 +137,13 @@ Delivered to the `notification_user_inbox` table. Users see notifications in:
 - `NotificationDropdown` component (floating panel)
 - `MyNotificationsPage` (full inbox at `/me/notifications`)
 
-### EMAIL
+### External channels
 
-`EmailNotificationProvider` — currently a stub that returns `{"accepted":true,"channel":"EMAIL"}`. Production requires SMTP/API provider integration.
+EMAIL, SMS and WEBHOOK are channel preferences. The former local stubs have been removed. For an addressed user, a single enabled and verified tenant-level binding must identify a registered transport. Unbound, ambiguous and unavailable routes cannot produce a send receipt. Novu also requires its configured workflow and an explicit subscriber. See [Novu integration](novu-integration.md).
 
-### SMS
+### Historical simulations
 
-`SmsNotificationProvider` — currently a stub that returns `{"accepted":true,"channel":"SMS"}`. Production requires Twilio/similar provider integration.
-
-### WEBHOOK
-
-`WebhookNotificationProvider` — currently a stub that returns `{"accepted":true,"channel":"WEBHOOK"}`. Production requires HTTP client dispatch with HMAC signing.
-
-### NOVU
-
-`NovuNotificationProvider` — full Novu API integration via REST client. See `novu-integration.md` for details.
-
-### MOCK (Local Fallback)
-
-`MockNotificationProvider` — records deliveries to `notification_record` table. Used as fallback when Novu is not configured and no specific provider matches the channel.
+Mock sends and the simulation writer exist only in test sources. The history endpoint returns simulated records joined to an event owned by the authenticated tenant. Unattributed rows are preserved outside current reads.
 
 ## Subscription and Preference Model
 
@@ -242,12 +199,8 @@ When `SpringNotificationEventPublisher.publishToUser()` is called:
 4. Determine target channels (from subscription override or event defaults)
 5. Filter by `preference.channelEnabled` → remove disabled channels
 6. Filter by `preference.eventEnabled` → remove disabled events (unless critical)
-7. For each effective channel:
-   - Create delivery record in `notification_delivery_record` (status: PENDING)
-   - Route via `NotificationProviderRouter.route(command, channel)`
-   - Update delivery record with SENT/FAILED status
-   - Record audit event (`NOTIFICATION_DELIVERY_CREATED`, `NOTIFICATION_DELIVERY_SENT`, or `NOTIFICATION_DELIVERY_FAILED`)
-8. If IN_APP is in effective channels, create inbox item via `NotificationInboxService`
+7. Deduplicate the supported channels. Persist a pending record for each channel.
+8. For IN_APP, record DELIVERED only after the inbox insert returns an item identifier. For external channels, route once using the verified binding and persist the observed outcome.
 
 ## Delivery and Retry Mechanism
 
@@ -262,7 +215,7 @@ public record NotificationDeliveryRecord(
     String userId,
     String channelType,
     String provider,
-    String status,           // PENDING, SENT, FAILED
+    String status,           // PENDING, UNAVAILABLE, ACCEPTED, DELIVERED, FAILED, UNCERTAIN and historical SENT
     int attempts,
     String payloadRedacted,
     String errorCode,
@@ -276,10 +229,7 @@ public record NotificationDeliveryRecord(
 
 ### Routing Logic
 
-`NotificationProviderRouter.route()`:
-1. If Novu is enabled (`novuProvider.isEnabled()`) → route to Novu
-2. Otherwise, look up provider by channel code
-3. If no provider found → fall back to `MockNotificationProvider`
+A verified external route may produce ACCEPTED when the service acknowledges a trigger, FAILED for a confirmed refusal, or UNCERTAIN when the reply is lost or unrecognized. UNAVAILABLE records zero transport attempts. Reconcile uncertain receipts before considering any retry. A notification receipt grants no access to private media.
 
 ### Retry
 
@@ -338,7 +288,10 @@ The `NotificationEventHandler` listens to these Spring application events:
 | Event Type | Trigger |
 |------------|---------|
 | `NOTIFICATION_DELIVERY_CREATED` | Delivery record created |
-| `NOTIFICATION_DELIVERY_SENT` | Provider returned SENT |
+| `NOTIFICATION_DELIVERY_ACCEPTED` | Trigger acknowledged |
+| `NOTIFICATION_DELIVERY_DELIVERED` | Local inbox item persisted |
+| `NOTIFICATION_DELIVERY_UNAVAILABLE` | No eligible transport |
+| `NOTIFICATION_DELIVERY_UNCERTAIN` | No definitive reply |
 | `NOTIFICATION_DELIVERY_FAILED` | Provider returned FAILED or exception |
 | `NOTIFICATION_SUBSCRIPTION_CREATED` | User subscribes to event |
 | `NOTIFICATION_SUBSCRIPTION_UPDATED` | User updates subscription |
