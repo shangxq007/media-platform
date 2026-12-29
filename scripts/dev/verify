@@ -5,6 +5,7 @@ Subcommands:
   preflight [--level l1|l2|l3]  Fast environment gate; never starts heavy builds.
   l1 --module <gradle module> [--tests <pattern> ...]
                                 Run one module's affected unit/contract tests.
+  affected --base <sha> --head <sha>  Merge selections and validate fresh results.
   guards                        Run architecture, instruction, document-guard self-test,
                                 jOOQ parity and OIDC guards.
   l2 --binding <json> --password-file <file> --classpath-file <file>
@@ -269,6 +270,114 @@ def write_manifest(run_dir: Path, kind: str, results: list[dict]) -> None:
     print(json.dumps({'manifest': str(run_dir / 'manifest.json'), 'results_pass': manifest['results_pass']}))
 
 
+def gradle_checks(run_dir, selection, timeout, pg=()):
+    """Use one fresh XML destination per task and force only the selected tests."""
+    import xml.etree.ElementTree as ET
+    from fnmatch import fnmatchcase
+    init = run_dir / 'reports.gradle'
+    if not selection or any(not re.fullmatch(r'[\w-]+', name) for name in selection):
+        raise ValueError('empty or invalid module selection')
+    exclude = sorted({name.partition('#')[0] for name in pg if '#' not in name})
+    methods = sorted(name.replace('#', '.') for name in pg if '#' in name)
+    init.write_text("""println "VERIFICATION_GRADLE " + gradle.gradleVersion
+allprojects {
+    tasks.withType(Test).configureEach {
+        reports.junitXml.required = true
+        reports.junitXml.outputLocation = new File(System.getProperty('verify.xml'), project.name)
+        %s
+    }
+}
+""" % '\n        '.join("filter.excludeTestsMatching('" + name + "')" for name in exclude + methods))
+    folder = run_dir / 'xml'
+    folder.mkdir()
+    command = [str(ROOT / 'gradlew'), '--no-daemon', '--max-workers=2', '--console=plain',
+               '--init-script', str(init), '-Dverify.xml=' + str(folder.resolve())]
+    for module, patterns in selection.items():
+        command.extend([':' + module + ':test', '--rerun'])
+        for pattern in dict.fromkeys(patterns or ()):
+            command.extend(['--tests', pattern])
+    result = run_command(command, run_dir, 'gradle', timeout)
+    result.update(requested=selection, executed={}, reports={})
+    try:
+        log = Path(result['stdout']).read_text()
+        version, = re.findall(r'^VERIFICATION_GRADLE ([\w.-]+)$', log, re.M)
+        result['gradle_version'] = version
+        if result['exit_code']:
+            return result
+        for module, required in selection.items():
+            cases = []
+            for path in sorted((folder / module).glob('TEST-*.xml')):
+                if path.is_symlink() or folder.resolve() not in path.resolve().parents:
+                    raise ValueError('untrusted report')
+                raw = path.read_bytes()
+                result['reports'][str(path.relative_to(folder))] = hashlib.sha256(raw).hexdigest()
+                suite = ET.fromstring(raw)
+                rows = suite.findall('testcase')
+                if (suite.tag != 'testsuite' or not rows or int(suite.attrib['tests']) != len(rows)
+                        or any(int(suite.attrib[key]) for key in ('skipped', 'failures', 'errors'))
+                        or any(row.find(tag) is not None for row in rows for tag in ('failure', 'error', 'skipped'))):
+                    raise ValueError('incomplete or failed report ' + path.name)
+                cases.extend((row.attrib['classname'], row.attrib['name']) for row in rows)
+            result['executed'][module] = cases
+            if not cases:
+                raise ValueError('no fresh test cases for ' + module)
+            for pattern in required or ():
+                if not any(fnmatchcase(token, pattern) for cls, method in cases for token in (
+                        cls, cls.split('$')[0], cls.rsplit('.', 1)[-1], cls + '.' + method,
+                        cls + '.' + method.split('(')[0], cls.rsplit('.', 1)[-1] + '.' + method.split('(')[0])):
+                    raise ValueError('missing required test ' + pattern)
+    except (OSError, KeyError, ValueError, ET.ParseError) as error:
+        result.update(exit_code=result['exit_code'] or 1, receipt_error=str(error))
+    return result
+
+
+def affected(args, run_dir):
+    import runpy
+    classifier = runpy.run_path(str(ROOT / 'scripts/ci/change_impact_classifier.py'))
+    suite = runpy.run_path(str(ROOT / 'scripts/dev/_local_validation/postgres_suite.py'))
+    results = []
+    try:
+        change = classifier['local_changes'](ROOT, args.base, args.head)
+        tasks, targets = classifier['local_plan'](ROOT, change, suite['inventory'](ROOT))
+        if not tasks and not targets:
+            raise ValueError('no eligible Java selection, use the owning verification entry')
+        report = preflight('l1')
+        if report['blockers']:
+            raise ValueError('L1 preflight blocked')
+        if tasks:
+            results.append(gradle_checks(run_dir, tasks, args.timeout, targets))
+        if targets:
+            if any(item['exit_code'] for item in results):
+                raise ValueError('PG18 blocked by failed prerequisite')
+            if not args.postgres_archive or not args.cache:
+                results.append(dict(name='pg18', requested=targets, exit_code=1,
+                                    receipt_error='controlled offline PG18 supply required'))
+            else:
+                output = run_dir / 'pg'
+                cmd = [sys.executable, '-IB', 'scripts/dev/first-render', '--output', str(output),
+                       '--offline', '--pg18-only', '--cache', str(args.cache),
+                       '--postgres-archive', str(args.postgres_archive), '--pg18-mode', 'targeted']
+                for target in targets:
+                    cmd.extend(['--pg18-target', target])
+                result = run_command(cmd, run_dir, 'pg18', args.timeout)
+                results.append(result)
+                if not result['exit_code']:
+                    data = json.loads((output/'04-tests/pg18/result.json').read_text())
+                    checks = data['targets']
+                    if (data['passed'] is not True or data['scope'] != 'targeted'
+                            or [row['target'] for row in checks] != targets
+                            or any(row['passed'] is not True or not row['cases'] for row in checks)
+                            or json.loads((output/'cleanup.json').read_text())['result'] != 'PASS'):
+                        raise ValueError('delegated PG18 evidence incomplete')
+                    result['executed'] = checks
+        if change.policy()['frontend_ci']:
+            results.append(dict(name='frontend', exit_code=1, receipt_error='separate frontend proof required'))
+    except (OSError, ValueError, RuntimeError, KeyError, subprocess.SubprocessError) as error:
+        results.append(dict(name='affected', exit_code=1, receipt_error=str(error)))
+    write_manifest(run_dir, 'affected', results)
+    return 0 if results and all(item['exit_code'] == 0 for item in results) else 1
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -282,6 +391,12 @@ def main() -> int:
     unit.add_argument('--module', required=True)
     unit.add_argument('--tests', action='append', default=[])
     unit.add_argument('--timeout', type=int, default=1800)
+    selection = sub.add_parser('affected')
+    selection.add_argument('--base', required=True)
+    selection.add_argument('--head', required=True)
+    selection.add_argument('--timeout', type=int, default=1800)
+    selection.add_argument('--postgres-archive', type=Path)
+    selection.add_argument('--cache', type=Path)
     sub.add_parser('guards')
     docs = sub.add_parser('docs')
     docs.add_argument('--base', default='main')
@@ -313,7 +428,7 @@ def main() -> int:
     if args.command != 'docs':
         import runpy
         outputs = [evidence_root]
-        if args.command in ('l1', 'guards'):
+        if args.command in ('l1', 'guards', 'affected'):
             # The wrapper cache and project-local Gradle outputs also write.
             outputs.extend([ROOT, Path(os.environ.get('GRADLE_USER_HOME', Path.home() / '.gradle'))])
         if args.command == 'e2e':
@@ -322,13 +437,12 @@ def main() -> int:
     run_dir = evidence_root / time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
     run_dir.mkdir(parents=True, exist_ok=False)
 
+    if args.command == 'affected':
+        return affected(args, run_dir)
     if args.command == 'l1':
-        results = []
-        command = [str(ROOT / 'gradlew'), f':{args.module}:cleanTest', f':{args.module}:test']
-        for pattern in args.tests:
-            command += ['--tests', pattern]
-        command += ['--no-daemon', '--max-workers=2']
-        results.append(run_command(command, run_dir, 'gradle', args.timeout))
+        if preflight('l1')['blockers']:
+            return 1
+        results = [gradle_checks(run_dir, {args.module: args.tests or None}, args.timeout)]
         results.append(run_command(['python3', '-IB', 'scripts/test-artifact-mediaasset-convergence-guard.py'],
                                    run_dir, 'artifact-convergence', 180))
         write_manifest(run_dir, 'l1', results)

@@ -2,18 +2,27 @@
 # Stable, bounded verification entry points; filters belong to the immediately preceding project.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+gradle_selection() {
+  if [[ "$describe" == true ]]; then
+    printf '%s\0' "$@"
+  else
+    ./gradlew "$@"
+  fi
+}
+describe=false
+if [[ "${1:-}" == --describe ]]; then describe=true; shift; fi
 case "${1:-}" in
   owner-events)
-    ./gradlew --no-daemon --console=plain \
+    gradle_selection --no-daemon --console=plain \
       :outbox-event-module:test :notification-module:test :audit-compliance-module:test \
       :identity-access-module:test --tests '*PermissionServiceTest' --tests '*RbacAuthorizationDecisionPortTest' --tests '*ProjectReadAuthorizationTest' \
       :render-module:test --tests '*SearchReindexTaskHandlerTest' --tests '*RenderOutboxEventsTest' \
-      :platform-app:test --tests '*SourceMediaUploadControllerTest' --tests '*MarketplaceMigrationTest' --tests '*MarketplaceRetirementMigrationTest' --tests '*TimelineReviewOwnerIntegrationTest' --tests '*TimelineEventBoundaryTest' --tests '*MediaOwnerIntegrationTest' --tests '*MediaAuthorityBoundaryTest' --tests '*JwtAuthFilterTest' --tests '*OutboxNotificationCompositionTest' --tests '*NotificationIngressPersistenceTest' --tests '*ModularityTest'
+      :platform-app:test --tests '*SourceMediaUploadControllerTest' --tests '*MarketplaceMigrationTest' --tests '*MarketplaceRetirementMigrationTest' --tests '*TimelineReviewOwnerIntegrationTest' --tests '*TimelineEventBoundaryTest' --tests '*TimelineSourceValidationArtifactPinWiringTest' --tests '*MediaAuthorityBoundaryTest' --tests '*JwtAuthFilterTest' --tests '*OutboxNotificationCompositionTest' --tests '*NotificationIngressPersistenceTest' --tests '*ModularityTest'
     ;;
   workflow)
     # Requires an isolated Temporal service (EP07_TEMPORAL_TARGET, default 127.0.0.1:17233)
     # and a Docker-compatible endpoint for disposable PostgreSQL Testcontainers.
-    ./gradlew --no-daemon --console=plain \
+    gradle_selection --no-daemon --console=plain \
       :workflow-module:test :operation-module:test \
       :identity-access-module:test --tests '*PermissionServiceTest' --tests '*RbacAuthorizationDecisionPortTest' --tests '*ProjectReadAuthorizationTest' \
       :extension-module:test --tests '*PluginRegistry*' --tests '*Capability*' \
@@ -25,7 +34,7 @@ case "${1:-}" in
       --tests '*WorkflowPlanTest' --tests '*PlanWalkSdkTest' --tests '*UserWorkflowNodeTypeVocabularyTest'
     ;;
   identity)
-    ./gradlew --no-daemon --console=plain \
+    gradle_selection --no-daemon --console=plain \
       :identity-access-module:test :delivery-module:test \
       :timeline-module:test --tests 'com.example.platform.timeline.app.*' --tests '*TimelineCanonicalProductionBoundaryTest' \
       :entitlement-module:test --tests '*EntitlementDecisionServiceCollaborationTest' --tests '*CommercialAdmissionServiceTest' \
@@ -34,62 +43,60 @@ case "${1:-}" in
         --tests '*H8OperationInvocationBoundaryGuardTest' --tests '*TimelineRevisionSaveServiceIntegrationTest' \
         --tests '*TimelineRevisionSaveServiceSnapshotIntegrationTest' \
       :social-publish-module:test --tests '*SocialAccountReadServiceTest' --tests '*SocialPostReadServiceTest' \
-      :platform-app:test --tests '*DeliverySecurityChainTest' --tests '*EnabledAdminSecurityTest' \
+      :platform-app:test --tests '*RealHttpSecurityBoundaryTest' --tests '*EnabledAdminSecurityTest' \
         --tests '*TimelineReviewOwnerIntegrationTest' --tests '*TimelineEventBoundaryTest' --tests '*H7V2CanonicalOwnershipInvariantTest' --tests '*TimelineAuthorityBoundaryTest' --tests '*TimelineReviewControllerTest' --tests '*TimelineWorkbenchControllerTest' \
         --tests '*TimelineProjectAuthorizationServiceTest' --tests '*CommercialAuthorityDecisionAdapterTest' \
         --tests '*IdentityAuthorizationDenialTransportTest' --tests '*ModularityTest'
     ;;
   observation)
-    ./gradlew --no-daemon --console=plain \
+    gradle_selection --no-daemon --console=plain \
       :observability-module:test :audit-compliance-module:test \
       :identity-access-module:test --tests '*ApiKeyAuthenticationContextTest' \
         --tests '*IdentityAccessServiceTest' --tests '*AuthorizationArchitectureGuardTest' \
       :platform-app:test --tests '*ObservationBoundaryTest' --tests '*JwtAuthFilterTest' \
-        --tests '*OAuth2RequestContextFilterTest' --tests '*DeliverySecurityChainTest' \
+        --tests '*OAuth2RequestContextFilterTest' --tests '*RealHttpSecurityBoundaryTest' \
         --tests '*EnabledAdminSecurityTest' --tests '*AdminAuditHelperTest' --tests '*ModularityTest'
     ;;
   billing)
-    ./gradlew --no-daemon --console=plain \
+    gradle_selection --no-daemon --console=plain \
       :billing-module:test --tests '*Usage*' --tests '*BillingConsumptionBoundaryTest' \
       :outbox-event-module:test --tests '*OutboxEventServiceTest' \
       :ai-module:test --tests '*AiUsageEmissionTest' \
-      :render-module:test --tests '*RenderUsageEmissionTest' \
+      :render-module:test --tests '*RenderLifecycleBoundaryTest' \
       :extension-module:test --tests '*RuntimeUsageEmitterTest' --tests '*RuntimeObservedUsageEmitterTest' \
         --tests '*PluginRuntimeRedMatrixTest' --tests '*PluginRuntimeArchitectureGuardTest' \
       :platform-app:test --tests '*BillingUsageCompositionTest' --tests '*SandboxRuntimeConvergenceTest' --tests '*ModularityTest'
     ;;
   execution)
-    ./gradlew --no-daemon --console=plain \
+    gradle_selection --no-daemon --console=plain \
       :bmf-provider-module:test :bmf-provider-plugin-module:test :provider-plugin-runtime-module:test \
       :worker-fabric-module:test --tests '*RuntimeClosedLoopConformanceTest' --tests '*RuntimeClosedLoopArchitectureGuardTest' \
       :remote-render-worker:test --tests '*RemoteRenderWorkerTest' \
       :outbox-event-module:test \
       :storage-module:test :media-module:test \
-      :artifact-module:test --tests '*ArtifactCommitServiceTest' --tests '*ArtifactApplicationServiceTest' --tests '*JooqArtifactCommitServiceProvenance*' \
-      :render-module:test --tests '*RenderArtifactStorageServiceTest' --tests '*RenderOutputRegistrationServiceTest' --tests '*PreviewArtifactQueryServiceTest' --tests 'com.example.platform.render.app.asset.*' --tests '*AssetServiceTest' --tests '*MediaAssetProbeServiceTest' --tests '*TimelineResolverRejectionTest' --tests '*TimelineSpecResolverTest' --tests '*TimelineScriptParserTest' --tests '*TimelineScriptParserEffectsTest' \
-        --tests '*RenderJobFailureInitiatorTest' --tests '*RenderJobFailureDurabilityIntegrationTest' --tests '*StaleRenderJobCompensatorTest' --tests '*RenderJobLeaseServiceTest' \
-        --tests '*RenderOrchestratorServiceCharacterizationTest' --tests '*RenderPipelineE2ECharacterizationTest' \
-        --tests '*RenderCacheHashInvalidationNotifierTest' --tests '*RenderInitiatorContractTest' --tests '*C1Cnm1Cr1RateContractTest' --tests '*FrameRateTest' --tests 'com.example.platform.render.ir.*' --tests '*OpenTimelineioAdapterTest' --tests '*OpenTimelineioAdapterMetadataTest' \
-      :platform-app:test --tests '*SourceMediaUploadControllerTest' --tests '*ProviderRuntimeExecutionCompositionTest' --tests '*RenderOutputAcceptanceTest' --tests '*RenderTimeBoundaryTest' --tests '*OtherDomainEventBoundaryTest' --tests '*PreviewUploadHttpTest' --tests '*PreviewCoordinationBoundaryTest' --tests '*MediaOwnerIntegrationTest' --tests '*MediaAuthorityBoundaryTest' --tests 'com.example.platform.ingest.*' --tests 'com.example.platform.web.assets.*' --tests '*ModularityTest'
+      :artifact-module:test --tests '*ArtifactApplicationControllerTest' --tests '*ArtifactOutputReadServiceTest' --tests '*ArtifactCommitServiceTest' --tests '*ArtifactApplicationServiceTest' --tests '*JooqArtifactCommitServiceProvenance*' \
+      :render-module:test --tests '*RenderCacheArtifactFetcherTest' --tests '*RenderLifecycleBoundaryTest' --tests '*AssetObservationReaderTest' --tests 'com.example.platform.render.app.asset.*' --tests '*AssetServiceTest' --tests '*TimelineAssetUriResolverTest' --tests '*TimelineMediaSemanticsValidatorTest' --tests '*TimelineSpecTest' --tests '*TimelineScriptParserTest' --tests '*TimelineScriptParserEffectsTest' \
+        --tests '*RenderJobInitiatorRepositoryTest' --tests '*RenderJobStateMachineErrorModelTest' --tests '*StaleRenderJobCompensatorTest' --tests '*RenderJobRepositoryTest' \
+        --tests '*RenderJobPlanTest' --tests '*SegmentPipelinePayloadBuilderTest' \
+        --tests '*RenderCacheContentHasherTest' --tests '*RenderInitiatorContractTest' --tests '*C1Cnm1Cr1RateContractTest' --tests '*FrameRateTest' --tests 'com.example.platform.render.ir.*' --tests '*OpenTimelineioAdapterTest' --tests '*OpenTimelineioAdapterMetadataTest' \
+      :platform-app:test --tests '*SourceMediaUploadControllerTest' --tests '*ProviderRuntimeExecutionCompositionTest' --tests '*RenderOutputAcceptanceTest' --tests '*RenderTimeBoundaryTest' --tests '*OtherDomainEventBoundaryTest' --tests '*PreviewUploadHttpTest' --tests '*PreviewCoordinationBoundaryTest' --tests '*TimelineSourceValidationArtifactPinWiringTest' --tests '*MediaAuthorityBoundaryTest' --tests 'com.example.platform.ingest.*' --tests 'com.example.platform.web.assets.*' --tests '*ModularityTest'
     ;;
   outbox)
-    ./gradlew --no-daemon --console=plain \
+    gradle_selection --no-daemon --console=plain \
       :outbox-event-module:test \
       :billing-module:test --tests '*Usage*' --tests '*CostObservationEmissionServiceTest' --tests '*BillingConsumptionBoundaryTest' \
       :notification-module:test :render-module:test --tests '*RenderOutboxEventsTest' --tests '*RenderLifecycleBoundaryTest' \
       :platform-app:test --tests '*BillingUsageCompositionTest' --tests '*OutboxNotificationCompositionTest' --tests '*NotificationIngressPersistenceTest' --tests '*ModularityTest'
     ;;
   render-read)
-    ./gradlew --no-daemon --console=plain \
+    gradle_selection --no-daemon --console=plain \
       :identity-access-module:test --tests '*ProjectReadAuthorizationTest' --tests '*MultiTenancyIsolationTest' --tests '*ProjectImportServiceTest' --tests '*ProjectExportServiceTest' \
-      :render-module:test --tests '*RenderJobServiceTest' --tests '*RenderJobReadAuthorizationTest' --tests '*RenderControllerContractTest' \
-      :platform-app:test --tests '*AuthenticatedOwnerReadsHttpTest' --tests '*ExportPanelScopeHttpTest' --tests '*RenderReadHttpTest' --tests '*RenderControllerTest' --tests '*ModularityTest'
+      :render-module:test --tests '*RenderJobServiceTest' --tests '*RenderJobReadAuthorizationTest' \
+      :platform-app:test --tests '*AuthenticatedOwnerReadsHttpTest' --tests '*ExportPanelScopeHttpTest' --tests '*RenderReadHttpTest' --tests '*RenderJobMutationProjectIsolationTest' --tests '*ModularityTest'
     ;;
   affected)
-    authority_selection=$(python3 scripts/ci/change_impact_classifier.py --base "${2:?base required}" --head "${3:?head required}" --json)
-    while read -r authority_group; do
-      [[ -z "$authority_group" ]] || bash scripts/test-authority-modules.sh "$authority_group"
-    done < <(printf '%s' "$authority_selection" | python3 -c 'import json,sys; print("\n".join(json.load(sys.stdin)["authority_test_groups"]))')
+    [[ "$describe" == false && "$#" == 3 ]] || exit 2
+    exec python3 -IB scripts/dev/verify affected --base "$2" --head "$3"
     ;;
   compile)
     ./gradlew --no-daemon --console=plain compileJava compileTestJava pfirr1RemediationCheck :platform-app:bootJar

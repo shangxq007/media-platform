@@ -10,6 +10,7 @@ W=Path(__file__).resolve().parents[2];HELP=W/'scripts/dev/_local_validation'
 p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path,required=True);p.add_argument('--gradle',type=Path,help='Optional existing Gradle9.1 executable; default uses committed wrapper');p.add_argument('--cache',type=Path,help='Read-only modules-2 dependency supply');p.add_argument('--offline',action='store_true');p.add_argument('--postgres-archive',type=Path,help='Local OCI archive containing postgres:18 for offline validation');p.add_argument('--temporal-archive',type=Path,help='Local OCI archive containing temporal:latest for offline validation');p.add_argument('--source-ffmpeg',type=Path,default=Path('/usr/bin/ffmpeg'),help='FFmpeg with libopenh264 for synthetic source media');p.add_argument('--provider',choices=['ffmpeg','bmf'],default='ffmpeg',help='Internal media provider selected for formal render binding (default stays ffmpeg)');p.add_argument('--scenario',choices=['default','single-video-no-audio','multi-clip-no-audio'],help='Product scenario; bmf requires single-video-no-audio or multi-clip-no-audio');p.add_argument('--bmf-runtime-root',type=Path,help='Verified BMF 0.2.0 runtime root; required by --provider bmf');p.add_argument('--build-only',action='store_true',help='Build and export the runtime without creating services or executing media');p.add_argument('--services-only',action='store_true',help='Verify API, Worker, database and Temporal without submitting media or render jobs');p.add_argument('--combined-smoke',action='store_true',help='Optional single-process COMBINED regression; default validates independent API and WORKER');p.add_argument('--timeline-operation-editing',action='store_true',help='Exercise authenticated source uploads and an Operation-produced revision');p.add_argument('--n19-inline-fonts',action='store_true',help='Verify inline subtitle font selection in Chrome and BMF');p.add_argument('--n18-font-profiles',action='store_true',help='Verify whole-cue font profiles in Chrome and formal BMF export');p.add_argument('--n17-raster-quality',action='store_true',help='Verify native subtitle raster quality and maximum-sized blocks');p.add_argument('--n16-motion',action='store_true',help='Verify per-frame diagonal motion in Chrome and formal BMF output');p.add_argument('--n15-subtitle',action='store_true',help='Run editable subtitle browser and formal export verification');p.add_argument('--n14-position',action='store_true',help='Run position, opacity and shared-cut browser/export verification');p.add_argument('--n13-dissolve',action='store_true',help='Run N12 opacity and shared-cut dissolve browser/export verification');p.add_argument('--n12-opacity', action='store_true', help='Exercise opacity keys with the formal multitrack provider');p.add_argument('--n02-branches',action='store_true',help='Run N01 plus the real editor editing-branch scenario');p.add_argument('--n01-history',action='store_true',help='Verify N01 read-only history and restore in the real editor on the Operation batch fixture');p.add_argument('--operation-batch',action='store_true',help='Exercise the ordered Timeline Operation batch (preview/apply -> one revision -> formal render)');p.add_argument('--timeline-split',action='store_true',help='Exercise Timeline Split (single Operation, Generic Batch and browser UI) plus a formal render');p.add_argument('--nle-workflow',action='store_true',help='Exercise the browser NLE workflow (Add/Move/Trim/Split/Delete, conflict, render)');p.add_argument('--nle-browser',action='store_true',help='Run real Chrome NLE flow in owned runtime');p.add_argument('--nle-multitrack',action='store_true',help='Exercise four canonical audio/video tracks and browser/worker output parity');p.add_argument('--pg18-target', action='append', default=None, help='Run only the named exact target from the existing PG18 manifest (repeatable)');p.add_argument('--replace-worker', action='store_true', help='Interrupt an admitted FFmpeg render and verify recovery on a replacement Worker');p.add_argument('--partial-render-streams', action='store_true', help='Exercise partial rendering with an ambiguous clip beyond the selected interval')
 p.add_argument('--image-store', type=Path, help='Optional sealed read-only VFS image supply')
 p.add_argument('--image-index-sha256', help='Approved digest of the sealed image and layer indexes')
+p.add_argument('--pg18-only', action='store_true', help='Run isolated PG18 shards without media or Temporal')
 p.add_argument('--pg18-mode', choices=('full','targeted','not_applicable'))
 p.add_argument('--pg18-impact', choices=('services-readiness','ui-rehearsal'))
 a=p.parse_args()
@@ -61,8 +62,13 @@ if a.provider=='bmf' and not a.bmf_runtime_root:p.error('provider bmf requires -
 if a.provider=='bmf' and (a.timeline_operation_editing or a.nle_browser):p.error('the bmf scenario does not exercise the operation-editing or browser NLE flow')
 if a.provider!='bmf' and a.bmf_runtime_root:p.error('--bmf-runtime-root requires --provider bmf')
 if a.services_only and (a.build_only or a.combined_smoke or a.timeline_operation_editing):p.error('services-only requires independent API/Worker and no media exercise')
-if bool(a.postgres_archive)!=bool(a.temporal_archive) or (a.offline and not a.postgres_archive):p.error('offline validation requires both explicit PostgreSQL and Temporal image archives')
-if not a.source_ffmpeg.is_absolute() or not a.source_ffmpeg.is_file() or a.source_ffmpeg.is_symlink() or not os.access(a.source_ffmpeg,os.X_OK):p.error('source FFmpeg must be an executable absolute nonsymlink file')
+if a.pg18_only:
+ if (not a.offline or not a.postgres_archive or a.temporal_archive or a.pg18_impact
+     or a.scenario!='default' or a.provider!='ffmpeg' or a.build_only or a.services_only or a.replace_worker
+     or a.timeline_operation_editing or a.nle_browser or a.combined_smoke):
+  p.error('PG18-only requires isolated offline database inputs and no application scenario')
+elif bool(a.postgres_archive)!=bool(a.temporal_archive) or (a.offline and not a.postgres_archive):p.error('offline validation requires both explicit PostgreSQL and Temporal image archives')
+if not a.pg18_only and (not a.source_ffmpeg.is_absolute() or not a.source_ffmpeg.is_file() or a.source_ffmpeg.is_symlink() or not os.access(a.source_ffmpeg,os.X_OK)):p.error('source FFmpeg must be an executable absolute nonsymlink file')
 raw=a.output.absolute()
 if '..' in raw.parts or any(x.is_symlink() for x in [raw,*raw.parents]):p.error('output traversal or symlink refused')
 R=raw.resolve()
@@ -196,6 +202,7 @@ try:
   loaded_images=[]
   for label,archive,image in [('pg',a.postgres_archive,'docker.io/library/postgres:18'),
                               ('temporal',a.temporal_archive,'docker.io/temporalio/temporal:latest')]:
+   if a.pg18_only and label=='temporal':continue
    if not archive.is_file() or archive.is_symlink():raise RuntimeError('image archive must be an existing nonsymlink file')
    if image_source:
     storage["immutable_images"](image_source,a.image_index_sha256)
@@ -205,7 +212,9 @@ try:
    command('verify-image-'+label,B+['image','exists',image],environment=E)
    image_id=command('verify-image-id-'+label,B+['image','inspect','--format','{{.Id}}',image],environment=E)
    loaded_images.append(image_id)
-  if tuple(loaded_images) not in accepted_images:raise RuntimeError('offline validation image pair mismatch')
+  if a.pg18_only:
+   if tuple(loaded_images) not in {(pg,) for pg,_ in accepted_images}:raise RuntimeError('unapproved PG18 image')
+  elif tuple(loaded_images) not in accepted_images:raise RuntimeError('offline validation image pair mismatch')
  else:
   for image in ['docker.io/library/postgres:18','docker.io/temporalio/temporal:latest']:command('pull-'+('pg' if 'postgres' in image else 'temporal'),B+['pull',image],environment=E)
  priv=R/'07-runtime/private-correction';pf=priv/'postgres-password';pf.write_text(secrets.token_urlsafe(32));pf.chmod(0o600);command('create-volume',B+['volume','create','--label','media-platform.f8-run='+run,volume],environment=E)
@@ -241,7 +250,8 @@ try:
  else:raise RuntimeError('PostgreSQL TLS restart readiness timeout')
  d=inspect(cid);pid=d['State']['Pid'];sys.path.insert(0,str(W/'scripts/testinfra'));from controlled_launch import birth
  c={'container_id':cid,'run':'canon','attempt':'a2','database':'mp_f8_canon_a2','role':'mp_test_canon_a2','pid':pid,'network_namespace':os.readlink('/proc/'+str(pid)+'/ns/net'),'user_namespace':os.readlink('/proc/'+str(pid)+'/ns/user'),'ca':str(priv/'ca.crt'),'password_file':str(pwf),'volume':volume};(R/'07-runtime/local-context.json').write_text(json.dumps(c));binding={k:c[k] for k in ['container_id','network_namespace','user_namespace','ca','run','attempt']};binding.update(identity=birth(pid),source=str(source_copy),runtime_dirs=[str(R/'03-build/outputs'),str(R/'03-build/gradle-home/caches/modules-2/files-2.1'),str(source_copy)],scratch=str(R/'04-tests'),launch='local-validation');bf=R/'07-runtime/binding.json';bf.write_text(json.dumps(binding));bf.chmod(0o600)
- tid=command('create-temporal',prefix+B+['run','-d','--pull=never','--name','f8-temporal-'+run,'--label','media-platform.f8-run='+run,'--network=container:'+cid,'--pids-limit=128','--ulimit=core=0:0','--env','GOMEMLIMIT=512MiB','--env','GOMAXPROCS=2','docker.io/temporalio/temporal:latest','server','start-dev','--ip','127.0.0.1','--namespace','f8-pg18-'+run,'--db-filename','/tmp/temporal.sqlite'],environment=E);(R/'07-runtime/temporal-id').write_text(tid)
+ if not a.pg18_only:
+  tid=command('create-temporal',prefix+B+['run','-d','--pull=never','--name','f8-temporal-'+run,'--label','media-platform.f8-run='+run,'--network=container:'+cid,'--pids-limit=128','--ulimit=core=0:0','--env','GOMEMLIMIT=512MiB','--env','GOMAXPROCS=2','docker.io/temporalio/temporal:latest','server','start-dev','--ip','127.0.0.1','--namespace','f8-pg18-'+run,'--db-filename','/tmp/temporal.sqlite'],environment=E);(R/'07-runtime/temporal-id').write_text(tid)
  sys.path.insert(0,str(HELP))
  from postgres_suite import run_postgres_suite
  pg18_suite_ok=run_postgres_suite(R, source_copy, binding, admin, E, command, a.pg18_target, a.pg18_mode, a.pg18_impact)
@@ -249,6 +259,11 @@ try:
  if pg18_suite_ok is False:
   (R/'pg18-failure.json').write_text(json.dumps({'executor_closed':True,'clients_started':False}))
   raise RuntimeError('PG18 failed before application startup')
+ if a.pg18_only:
+  if pg18_suite_ok is not True:raise RuntimeError('missing mandatory PG18 results')
+  from close_multitrack_runtime import close
+  close(B,E,R,run,volume,None,command)
+  raise SystemExit(0)
  command('migrate-application',['python3','-B',str(HELP/'migrate_database.py')])
  if not a.services_only:
   command('enroll-owned-worker',['python3','-B',str(HELP/'enroll_local_worker.py'),'COMBINED' if a.combined_smoke else 'WORKER'])

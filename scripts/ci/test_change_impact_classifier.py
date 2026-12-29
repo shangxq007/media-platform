@@ -620,7 +620,34 @@ def assert_authority_test_selection() -> None:
         broad = classifier.Classification.from_paths([path])
         assert broad.policy()["backend_ci"] and broad.authority_test_groups() == classifier.AUTHORITY_GROUPS
     runner = (ROOT / classifier.AUTHORITY_TEST_ENTRYPOINT).read_text()
-    assert 'change_impact_classifier.py --base' in runner and '["authority_test_groups"]' in runner
+    assert 'exec python3 -IB scripts/dev/verify affected' in runner
+    import runpy
+    inventory = runpy.run_path(str(ROOT/'scripts/dev/_local_validation/postgres_suite.py'))['inventory'](ROOT)
+    def plan(*paths):
+        return classifier.local_plan(ROOT, classifier.Classification.from_paths(paths, 'local'), inventory)
+    samples = {}
+    for name in ('ArtifactApplicationControllerTest', 'TimelineRevisionRepositoryMergeMetadataTest',
+                 'ArtifactCatalogConfiguration', 'JdbcEffectDefinitionVersionRegistry', 'AddMediaClipOperationTest'):
+        path, = ROOT.glob('*/src/*/java/**/' + name + '.java')
+        samples[name] = path.relative_to(ROOT).as_posix()
+        tasks, pg = plan(samples[name])
+        module = path.relative_to(ROOT).parts[0]
+        assert module in tasks
+        if name.endswith('Test') and tasks[module] is not None:
+            assert any(test.endswith('.' + name) for test in tasks[module])
+        for tests in tasks.values():
+            if tests is not None:
+                assert len(tests) == len(set(tests))
+    tasks, pg = plan(*samples.values())
+    assert tasks['artifact-module'] is None and tasks['timeline-module'] is None
+    assert len(pg) == len(set(pg)) and all(target in inventory for target in pg)
+    assert plan('scripts/dev/verify')[1] == inventory
+    for bad in ([], ['not-a-known-impact']):
+        try:
+            plan(*bad)
+        except ValueError:
+            continue
+        raise AssertionError('empty/unknown plan passed')
     for group in classifier.AUTHORITY_GROUPS:
         assert f"  {group})" in runner
     # Real Git statuses exercise added/deleted and both sides of a rename.
@@ -638,6 +665,9 @@ def assert_authority_test_selection() -> None:
         paths = classifier.changed_paths_from_git(root, base, head)
         assert set(paths) == {classifier.H8_GUARD_PATH, "docs/renamed.md", "unknown.rule", "frontend/new.ts"}
         assert classifier.Classification.from_paths(paths).policy()["full_ci"]
+        target.write_text("dirty")
+        (root/"untracked.java").write_text("new")
+        assert {"docs/renamed.md", "untracked.java"} <= set(classifier.local_changes(root, head, head).paths)
     print("AUTHORITY_TEST_SELECTION=PASS known/mixed/unknown/cross-cutting/add/delete/rename")
 
 

@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 from typing import Iterable
 
@@ -82,6 +83,20 @@ AUTHORITY_TEST_ENTRYPOINT = "scripts/test-authority-modules.sh"
 H8_GUARD_PATH = "scripts/guards/h8-operation-invocation-boundary-guard.py"
 H7_V2_GUARD_PATH = "scripts/guards/h7-v2-architecture-guard.py"
 KNOWN_BACKEND_VERIFICATION_PATHS = {AUTHORITY_TEST_ENTRYPOINT, H8_GUARD_PATH, H7_V2_GUARD_PATH}
+
+
+LOCAL_GROUPS = (
+    (("identity-access-module/", "delivery-module/", "workflow-module/"), ("identity",)),
+    (("observability-module/", "audit-compliance-module/"), ("observation",)),
+    (("billing-module/", "entitlement-module/", "ai-module/", "extension-module/"), ("billing",)),
+    (("bmf-provider-module/", "provider-plugin-runtime-module/", "worker-fabric-module/", "sandbox-isolation-module/"), ("execution",)),
+    (("outbox-event-module/", "notification-module/"), ("outbox",)),
+    (("artifact-module/", "storage-module/", "media-module/", "remote-render-worker/"), ("execution",)),
+    (("timeline-module/", "operation-module/"), ("identity", "execution")),
+    (("render-module/",), ("identity", "execution", "outbox", "render-read")),
+    (("platform-app/",), AUTHORITY_GROUPS),
+)
+LOCAL_GROUP_OWNERS = tuple(prefix for prefixes, _ in LOCAL_GROUPS for prefix in prefixes)
 
 
 def _under(path: str, prefix: str) -> bool:
@@ -247,16 +262,11 @@ class Classification:
                 selected.add("render-read")
             if path in {H8_GUARD_PATH, H7_V2_GUARD_PATH}:
                 selected.add("identity")
-            for prefixes, groups in (
-                (("identity-access-module/", "delivery-module/", "workflow-module/"), ("identity",)),
-                (("observability-module/", "audit-compliance-module/"), ("observation",)),
-                (("billing-module/", "entitlement-module/", "ai-module/", "extension-module/"), ("billing",)),
-                (("bmf-provider-module/", "provider-plugin-runtime-module/", "worker-fabric-module/", "sandbox-isolation-module/"), ("execution",)),
-                (("outbox-event-module/", "notification-module/"), ("outbox",)),
-                (("render-module/",), ("identity", "execution", "outbox", "render-read")),
-                (("platform-app/",), AUTHORITY_GROUPS),
-            ):
+            for prefixes, groups in LOCAL_GROUPS:
                 if path.startswith(prefixes): selected.update(groups)
+            if ("/src/" in path and not path.startswith("frontend/")
+                    and not any(path.startswith(prefix) for prefix in LOCAL_GROUP_OWNERS)):
+                return AUTHORITY_GROUPS
         return tuple(group for group in AUTHORITY_GROUPS if group in selected)
 
     def as_dict(self) -> dict[str, object]:
@@ -293,6 +303,98 @@ def changed_paths_from_git(root: Path, base: str, head: str) -> tuple[str, ...]:
         paths.extend(field.decode("utf-8", errors="surrogateescape") for field in fields[index:index + count])
         index += count
     return tuple(dict.fromkeys(paths))
+
+
+def local_changes(root: Path, base: str, head: str) -> Classification:
+    """Include both endpoints of renames, the index, unstaged and untracked files."""
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=root)
+    paths = list(changed_paths_from_git(root, base, head))
+    if git("rev-parse", "--verify", head + "^{commit}") != git("rev-parse", "HEAD"):
+        raise ValueError("the tested checkout must match head")
+    for data in (git("diff", "--no-renames", "--name-only", "-z", "HEAD", "--"),
+                 git("ls-files", "--others", "--exclude-standard", "-z")):
+        paths.extend(row.decode() for row in data.split(b"\0") if row)
+    if not paths:
+        raise ValueError("empty local diff cannot prove affected coverage")
+    return Classification.from_paths([_normalise_path(p) for p in paths], "local")
+
+
+def task_filters(root: Path, groups):
+    """Union class filters by task. A whole task dominates its individual filters."""
+    filters = {}
+    for group in groups:
+        if group not in AUTHORITY_GROUPS:
+            raise ValueError("unknown authority group")
+        raw = subprocess.check_output(["bash", AUTHORITY_TEST_ENTRYPOINT, "--describe", group], cwd=root)
+        args = raw.decode().split("\0")
+        if args[:2] != ["--no-daemon", "--console=plain"] or args[-1] or len(args) < 4:
+            raise ValueError("missing group command")
+        i = 2
+        while i < len(args) - 1:
+            match = re.fullmatch(r":([\w-]+):test", args[i])
+            if not match:
+                raise ValueError("unexpected task or context")
+            module, i = match[1], i + 1
+            patterns = set()
+            while args[i] == "--tests":
+                if not args[i+1]:
+                    raise ValueError("missing filter")
+                patterns.add(args[i+1])
+                i += 2
+            if not patterns:
+                filters[module] = None
+            elif filters.get(module, set()) is not None:
+                filters.setdefault(module, set()).update(patterns)
+    return filters
+
+
+def local_plan(root: Path, change: Classification, inventory):
+    """Return Gradle classes and distinct controlled shards without weakening hosted policy."""
+    if change.reason != "local" or not change.paths or "unknown" in change.categories:
+        raise ValueError("unresolved local impact requires full verification")
+    filters = task_filters(root, change.authority_test_groups())
+    exact = {}
+    broad = change.policy()["full_ci"] or "build_graph" in change.categories
+    for path in change.paths:
+        file = root / path
+        if not file.is_file() or file.is_symlink():
+            broad = True
+            continue
+        module = path.split("/")[0]
+        if path.startswith(("shared-kernel/", "typed-schema-module/", "contracts/", "frontend/src/contracts/")):
+            broad = True
+        elif "/src/" in path and module != "frontend":
+            if "/src/test/java/" in path and path.endswith(".java"):
+                name = path.split("/src/test/java/", 1)[1][:-5].replace("/", ".")
+                if re.search(r"@(?:\w+\.)*(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b", file.read_text()):
+                    exact.setdefault(module, set()).add(name)
+                    continue
+            filters[module] = None
+            if module not in {prefix.rstrip("/") for prefix in LOCAL_GROUP_OWNERS} or "/src/test" in path:
+                broad = True
+    if broad:
+        filters.update({p.parts[-4]: None for p in root.glob("*/src/test/java")})
+    classes, pg = {}, set()
+    for module in sorted(set(filters) | set(exact)):
+        base = root / module / "src/test/java"
+        available = {p.relative_to(base).with_suffix("").as_posix().replace("/", ".") for p in base.rglob("*.java")}
+        if not available:
+            raise ValueError("missing test sources: " + module)
+        patterns = filters.get(module, set())
+        selected = set(exact.get(module, ()))
+        for pattern in patterns or ():
+            hits = {name for name in available if fnmatchcase(name, pattern)}
+            if not hits:
+                raise ValueError("obsolete test selector: " + module + " " + pattern)
+            selected.update(hits)
+        if patterns is None:
+            selected.update(available)
+        delegated = {target for target in inventory if target.partition("#")[0] in selected}
+        pg.update(delegated)
+        classes[module] = (None if patterns is None else
+                           sorted(selected - {target.partition("#")[0] for target in delegated}))
+    return {m: v for m, v in classes.items() if v != []}, [t for t in inventory if t in pg]
 
 
 def write_github_output(path: Path, classification: Classification) -> None:
