@@ -63,13 +63,10 @@ class C1Cnm1RedBehavioralTest {
                 revisionRepository,
                 snapshotService,
                 mock(TimelineRevisionSaveService.class),
-                previewService,
                 new TimelineNonConflictingMergePlanner(previewService),
                 new TimelinePatchApplier(),
-                TimelineDocumentJsonSerializer.mapper(),
                 mock(com.example.platform.timeline.app.TimelineArtifactPinValidator.class),
-                mock(com.example.platform.artifact.app.ArtifactPinService.class),
-                mock(org.jooq.DSLContext.class));
+                mock(com.example.platform.artifact.app.ArtifactPinService.class));
     }
 
     private static TimelineClip clip(

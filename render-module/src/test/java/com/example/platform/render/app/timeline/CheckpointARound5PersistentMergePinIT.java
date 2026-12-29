@@ -22,7 +22,6 @@ import com.example.platform.render.testsupport.RenderTestSchemaFixture;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
-import com.example.platform.shared.time.MediaTime;
 import com.example.platform.shared.web.TenantContext;
 import com.example.platform.timeline.adapter.TimelineRevisionRepository;
 import com.example.platform.timeline.adapter.TimelineSnapshotService;
@@ -40,9 +39,10 @@ import com.example.platform.timeline.diff.application.TimelinePatchApplier;
 import com.example.platform.timeline.diff.merge.TimelineMergeConflictDetector;
 import com.example.platform.timeline.diff.merge.plan.TimelineNonConflictingMergePlanner;
 import com.example.platform.timeline.diff.merge.TimelineMergeRequest;
+import com.example.platform.timeline.diff.merge.TimelineResolutionIntent;
+import com.example.platform.timeline.diff.merge.TimelineConflictType;
 import com.example.platform.timeline.diff.merge.TimelineMergeResult;
 import com.example.platform.typedschema.jooq.generated.render.tables.Product;
-import java.util.List;
 import java.util.Optional;
 import javax.sql.DataSource;
 import org.jooq.DSLContext;
@@ -283,13 +283,10 @@ class CheckpointARound5PersistentMergePinIT extends PostgresTestContainerSupport
                 new TimelineRevisionRepository(dsl),
                 snapshotService,
                 canonicalSave,
-                preview,
                 new TimelineNonConflictingMergePlanner(preview),
                 new TimelinePatchApplier(),
-                InternalTimelineJson.mapper(),
                 pinValidator,
-                pinService,
-                dsl);
+                pinService);
     }
 
     private static String canonicalPayload(String projectId, String importPayload) {
@@ -478,6 +475,63 @@ class CheckpointARound5PersistentMergePinIT extends PostgresTestContainerSupport
         var reloaded = TimelineDocumentJsonSerializer.deserialize(snapshot.payloadJson());
         assertEquals(new TimelineMetadata(requested.title(), requested.description(), edited, aspect),
                 reloaded.getMetadata());
+    }
+
+    @Test
+    void chooseSourceOnceForBothMetadataOperations() {
+        resolveTitle(true);
+    }
+
+    @Test
+    void chooseTargetOnceForBothMetadataOperations() {
+        resolveTitle(false);
+    }
+
+    private void resolveTitle(boolean chooseSource) {
+        String project = "prod-choice-" + java.util.UUID.randomUUID();
+        insertProduct(project);
+        insertArtifact("art-1", DIGEST_HEX);
+        buildServices(queryReturning(artifactFor("art-1", DIGEST_HEX)));
+        var doc = TimelineDocumentJsonSerializer.deserialize(canonicalPayload(project,
+                internalPayload(InternalTimelineJson.mapper(), "tl-1", 1000L, "art-1", DIGEST_HEX)));
+        int number = 0;
+        for (String title : List.of("base", "source", "target")) {
+            var branch = new TimelineDocument(doc.getSchemaVersion(), doc.getTracks(),
+                    new TimelineMetadata(title, "", java.util.Map.of()));
+            persistDocument(title, project, number == 0 ? null : "base", ++number,
+                    TimelineDocumentJsonSerializer.serialize(branch));
+        }
+        var ref = com.example.platform.timeline.revisioncommand.RevisionRef.main(TENANT, project);
+        assertTrue(currentRevisionService.bootstrap(dsl, ref, "target"));
+        var request = com.example.platform.render.testsupport.TimelineMutationTestSupport
+                .mergeRequest(project, TENANT, "base", "source", "target",
+                        RenderTestSchemaFixture.SERVER_ACTOR, "merge");
+        var pending = mergeEngine.merge(request);
+        assertEquals(TimelineMergeResult.MergeStatus.CONFLICTS, pending.status());
+        assertEquals(1, pending.conflicts().size());
+        var conflict = pending.conflicts().getFirst();
+        var entity = conflict.entityRef();
+        assertEquals("timeline.metadata", entity.id());
+        assertEquals(TimelineConflictType.METADATA_CONFLICT, conflict.conflictType());
+        var wrong = TimelineResolutionIntent.useSource(entity, TimelineConflictType.CLIP_RANGE_CONFLICT);
+        assertEquals(TimelineMergeResult.MergeStatus.CONFLICTS,
+                mergeEngine.merge(request, java.util.Map.of(entity.id(), wrong)).status());
+        assertEquals(3, countRevisions(project));
+        assertEquals("target", currentRevisionService.currentHead(dsl, ref));
+
+        var choice = chooseSource ? TimelineResolutionIntent.useSource(entity, conflict.conflictType())
+                : TimelineResolutionIntent.useTarget(entity, conflict.conflictType());
+        var result = mergeEngine.merge(request, java.util.Map.of(chooseSource ? entity.id() : entity.key(), choice));
+        assertEquals(TimelineMergeResult.MergeStatus.MERGED, result.status());
+        assertEquals(4, countRevisions(project));
+        assertEquals(result.mergedRevisionId(), currentRevisionService.currentHead(dsl, ref));
+        var row = new TimelineRevisionRepository(dsl)
+                .findOwnedById(result.mergedRevisionId(), project, TENANT).orElseThrow();
+        var snapshot = snapshotService.findOwnedById(project, TENANT, row.snapshotId()).orElseThrow();
+        assertEquals(chooseSource ? "source" : "target",
+                TimelineDocumentJsonSerializer.deserialize(snapshot.payloadJson()).getMetadata().title());
+        assertEquals(1, dsl.fetchCount(DSL.selectFrom(ARTIFACT_PIN)
+                .where(ARTIFACT_PIN.REVISION_ID.eq(result.mergedRevisionId()))));
     }
 
     private long countRevisions(String productId) {

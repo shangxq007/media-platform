@@ -10,7 +10,6 @@ import com.example.platform.timeline.diff.merge.plan.TimelineNonConflictingMerge
 import com.example.platform.timeline.diff.merge.TimelineMergeRequest;
 import com.example.platform.timeline.diff.merge.TimelineMergeResult;
 import com.example.platform.shared.web.TenantContext;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -57,13 +56,14 @@ class TimelineRepeatedMergeStabilityTest {
         TimelineMergePreviewService previewService = new TimelineMergePreviewService(
                 new com.example.platform.timeline.diff.merge.TimelineMergeConflictDetector());
         TimelineNonConflictingMergePlanner planner = new TimelineNonConflictingMergePlanner(previewService);
-        engine = new TimelineMergeEngine(revisionRepository, snapshotService, mock(TimelineRevisionSaveService.class),
-                previewService, planner,
+        engine = new TimelineMergeEngine(
+                revisionRepository,
+                snapshotService,
+                mock(TimelineRevisionSaveService.class),
+                planner,
                 new com.example.platform.timeline.diff.application.TimelinePatchApplier(),
-                mapper,
                 org.mockito.Mockito.mock(com.example.platform.timeline.app.TimelineArtifactPinValidator.class),
-                org.mockito.Mockito.mock(com.example.platform.artifact.app.ArtifactPinService.class),
-                mock(org.jooq.DSLContext.class));
+                org.mockito.Mockito.mock(com.example.platform.artifact.app.ArtifactPinService.class));
     }
 
     @AfterEach

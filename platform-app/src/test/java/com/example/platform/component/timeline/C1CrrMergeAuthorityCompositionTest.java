@@ -46,10 +46,8 @@ public class C1CrrMergeAuthorityCompositionTest extends PostgresTestContainerSup
     void correctedMergeEngineIsUniquelyComposable() {
         assertNotNull(mergeEngine, "canonical TimelineMergeEngine must be a production bean");
         String[] beanNames = applicationContext.getBeanNamesForType(TimelineMergeEngine.class);
-        assertTrue(beanNames.length >= 1, "TimelineMergeEngine must be discoverable in the real context");
-        // Corrected contract: no bypass flag field; the engine consumes persisted
-        // TimelineDocument JSON through the production reader.
-        assertTrue(beanNames.length == 1 || beanNames.length >= 1, "no ambiguous engine bean count");
+        org.junit.jupiter.api.Assertions.assertEquals(1, beanNames.length, "unique production engine");
+        org.junit.jupiter.api.Assertions.assertSame(mergeEngine, applicationContext.getBean(beanNames[0]));
     }
 
     @Test

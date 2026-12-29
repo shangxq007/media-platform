@@ -25,8 +25,4 @@ public record TimelineMergeRequest(
     public String tenantId() {
         return mutationContext.tenantId();
     }
-
-    public String effectiveTenant() {
-        return mutationContext.tenantId();
-    }
 }

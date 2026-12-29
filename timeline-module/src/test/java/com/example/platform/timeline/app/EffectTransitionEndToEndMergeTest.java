@@ -1,6 +1,5 @@
 package com.example.platform.timeline.app;
 import com.example.platform.timeline.api.revision.TimelineSnapshotView;
-import com.example.platform.timeline.api.serialization.InternalTimelineJson;
 import com.example.platform.timeline.api.composition.TimelineImportRequest;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -21,11 +20,8 @@ import com.example.platform.timeline.api.composition.TimelineImportRequest.Impor
 import com.example.platform.timeline.api.composition.TimelineImportRequest.ImportTrack;
 import com.example.platform.timeline.api.composition.TimelineImportRequest.ImportTransition;
 import com.example.platform.timeline.canonicalmodel.TimelineCandidate;
-import com.example.platform.timeline.canonicalmodel.TimelineCanonicalNormalizer;
-import com.example.platform.timeline.app.TimelineCanonicalizer;
 import com.example.platform.timeline.diff.merge.TimelineMergeResult;
 import com.example.platform.timeline.api.composition.TimelineCanonicalRejectionException;
-import com.example.platform.timeline.diff.merge.TimelineMergeRequest;
 import com.example.platform.timeline.canonicalmodel.TimelineCanonicalValidator;
 import com.example.platform.timeline.canonicalmodel.TimelineValidationResult;
 import com.example.platform.timeline.diff.application.TimelinePatchApplier;
@@ -221,21 +217,14 @@ class EffectTransitionEndToEndMergeTest {
         when(currentService.currentHead(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenReturn("tgt-rev");
         var previewService = new TimelineMergePreviewService(new TimelineMergeConflictDetector());
         var planner = new TimelineNonConflictingMergePlanner(previewService);
-        org.jooq.DSLContext dslMockEffe0 = org.mockito.Mockito.mock(org.jooq.DSLContext.class);
-org.jooq.Configuration cfgdslMockEffe0 = org.mockito.Mockito.mock(org.jooq.Configuration.class);
-        org.jooq.DSLContext txDsldslMockEffe0 = org.mockito.Mockito.mock(org.jooq.DSLContext.class, org.mockito.Answers.RETURNS_DEEP_STUBS);
-        org.mockito.Mockito.when(cfgdslMockEffe0.dsl()).thenReturn(txDsldslMockEffe0);
-        org.mockito.Mockito.when(dslMockEffe0.transactionResult(org.mockito.ArgumentMatchers.<org.jooq.TransactionalCallable<Object>>any()))
-                .thenAnswer(inv -> {
-                    org.jooq.TransactionalCallable<Object> callable = inv.getArgument(0);
-                    return callable.run(cfgdslMockEffe0);
-                });
-        TimelineMergeEngine engine = new TimelineMergeEngine(revisionRepo, snapshotService,
-                org.mockito.Mockito.mock(TimelineRevisionSaveService.class), previewService, planner, new TimelinePatchApplier(),
-                InternalTimelineJson.mapper(),
+        TimelineMergeEngine engine = new TimelineMergeEngine(
+                revisionRepo,
+                snapshotService,
+                org.mockito.Mockito.mock(TimelineRevisionSaveService.class),
+                planner,
+                new TimelinePatchApplier(),
                 org.mockito.Mockito.mock(com.example.platform.timeline.app.TimelineArtifactPinValidator.class),
-                org.mockito.Mockito.mock(com.example.platform.artifact.app.ArtifactPinService.class),
-                dslMockEffe0);
+                org.mockito.Mockito.mock(com.example.platform.artifact.app.ArtifactPinService.class));
         TimelineMergeResult result = engine.mergeSemantic(TestTimelineMutationContexts.mergeRequest(
                 "proj-1", "tenant-1", "base-rev", "src-rev", "tgt-rev", "user-1", "merge-1"));
         if (result.status() == TimelineMergeResult.MergeStatus.MERGED) {

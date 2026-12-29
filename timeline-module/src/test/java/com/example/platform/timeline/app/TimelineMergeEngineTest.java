@@ -47,21 +47,23 @@ class TimelineMergeEngineTest {
     private TimelineSnapshotService snapshots;
     private TimelineRevisionSaveService saveService;
     private TimelineMergeEngine engine;
+    private final com.example.platform.timeline.diff.merge.TimelineMergeConflictDetector detector =
+            org.mockito.Mockito.spy(new com.example.platform.timeline.diff.merge.TimelineMergeConflictDetector());
 
     @BeforeEach
     void setUp() {
         revisions = mock(TimelineRevisionRepository.class);
         snapshots = mock(TimelineSnapshotService.class);
         saveService = mock(TimelineRevisionSaveService.class);
-        var preview = new TimelineMergePreviewService(
-                new com.example.platform.timeline.diff.merge.TimelineMergeConflictDetector());
+        var preview = new TimelineMergePreviewService(detector);
         engine = new TimelineMergeEngine(
-                revisions, snapshots, saveService, preview,
+                revisions,
+                snapshots,
+                saveService,
                 new TimelineNonConflictingMergePlanner(preview),
-                new TimelinePatchApplier(), new com.fasterxml.jackson.databind.ObjectMapper(),
+                new TimelinePatchApplier(),
                 mock(TimelineArtifactPinValidator.class),
-                mock(com.example.platform.artifact.app.ArtifactPinService.class),
-                mock(org.jooq.DSLContext.class));
+                mock(com.example.platform.artifact.app.ArtifactPinService.class));
     }
 
     @Test
@@ -140,6 +142,38 @@ class TimelineMergeEngineTest {
         stubDocuments(doc, new TimelineDocument(doc.getSchemaVersion(), doc.getTracks(), one),
                 new TimelineDocument(doc.getSchemaVersion(), doc.getTracks(), two));
         assertEquals(TimelineMergeResult.MergeStatus.CONFLICTS, engine.mergeSemantic(request()).status());
+    }
+
+    @Test
+    void emptyBranchesRunOneAnalysisAndDoNotSave() {
+        var doc = document(0, 1_000);
+        stubDocuments(doc, doc, doc);
+        assertEquals(TimelineMergeResult.MergeStatus.NO_OP, engine.merge(request()).status());
+        verify(detector).analyze(any(), any(), any());
+        org.mockito.Mockito.verifyNoInteractions(saveService);
+    }
+
+    @Test
+    void analysisFailureIsNotAnEmptyMerge() {
+        var doc = document(0, 1_000);
+        stubDocuments(doc, document(100, 1_000), doc);
+        org.mockito.Mockito.doThrow(new IllegalStateException("internal detail"))
+                .when(detector).analyze(any(), any(), any());
+        assertEquals(TimelineMergeResult.MergeStatus.FAILED, engine.mergeSemantic(request()).status());
+        assertEquals(TimelineMergeResult.MergeStatus.FAILED, engine.merge(request()).status());
+        org.mockito.Mockito.verifyNoInteractions(saveService);
+    }
+
+    @Test
+    void blockedTrackCannotBeSilentlySkippedWhileSavingSafeChanges() {
+        var base = document(0, 1_000);
+        var source = new TimelineDocument(base.getSchemaVersion(),
+                List.of(new TimelineTrack("providerBindingPlanId", "Blocked", TrackType.VIDEO, List.of())),
+                new TimelineMetadata("safe title", "", Map.of()));
+        stubDocuments(base, source, base);
+        assertEquals(TimelineMergeResult.MergeStatus.FAILED, engine.mergeSemantic(request()).status());
+        assertEquals(TimelineMergeResult.MergeStatus.FAILED, engine.merge(request()).status());
+        org.mockito.Mockito.verifyNoInteractions(saveService);
     }
 
     private void stubDocuments(

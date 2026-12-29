@@ -345,7 +345,7 @@ public class TimelineMergeConflictDetector {
     }
 
     /** Derive the merge entity reference from a canonical path. */
-    private EntityRef entityRefFor(String path) {
+    public static EntityRef entityRefFor(String path) {
         if (path.contains(".clips.")) {
             return new EntityRef(EntityKind.CLIP, path);
         }

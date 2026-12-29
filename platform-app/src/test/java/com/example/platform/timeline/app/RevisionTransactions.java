@@ -8,7 +8,6 @@ import com.example.platform.timeline.adapter.TimelineRevisionRepository;
 import com.example.platform.timeline.adapter.TimelineSnapshotService;
 import com.example.platform.timeline.app.DefaultTimelineRevisionPersistence;
 import com.example.platform.timeline.app.TimelineArtifactPinValidator;
-import com.example.platform.timeline.app.TimelineDocumentJsonSerializer;
 import com.example.platform.timeline.app.TimelineMergeEngine;
 import com.example.platform.timeline.app.TimelinePatchApplicationService;
 import com.example.platform.timeline.app.TimelineRevisionDiffQuery;
@@ -55,13 +54,10 @@ public final class RevisionTransactions {
                 revisionRepository,
                 snapshotService,
                 saveService,
-                preview,
                 new TimelineNonConflictingMergePlanner(preview),
                 new TimelinePatchApplier(),
-                TimelineDocumentJsonSerializer.mapper(),
                 new TimelineArtifactPinValidator(ArtifactPinFixture.query(dsl)),
-                ArtifactPinFixture.pins(dsl),
-                dsl);
+                ArtifactPinFixture.pins(dsl));
     }
 
     public TimelineRevisionSaveService newSaveService(

@@ -22,14 +22,10 @@ import com.example.platform.timeline.diff.merge.plan.TimelineMergePlanOperationS
 import com.example.platform.timeline.diff.merge.plan.TimelineMergePlanRequest;
 import com.example.platform.timeline.diff.merge.plan.TimelineMergePlanRequestId;
 import com.example.platform.timeline.diff.merge.plan.TimelineMergePlanPolicy;
+import com.example.platform.timeline.diff.merge.plan.TimelineMergePlanStatus;
+import com.example.platform.timeline.diff.merge.TimelineMergeConflictDetector;
 import com.example.platform.timeline.diff.merge.plan.TimelineNonConflictingMergePlan;
 import com.example.platform.timeline.diff.merge.plan.TimelineNonConflictingMergePlanner;
-import com.example.platform.timeline.diff.merge.preview.TimelineMergePreviewRequest;
-import com.example.platform.timeline.diff.merge.preview.TimelineMergePreviewRequestId;
-import com.example.platform.timeline.diff.merge.preview.TimelineMergePreviewMode;
-import com.example.platform.timeline.diff.merge.preview.TimelineMergePreviewPolicy;
-import com.example.platform.timeline.diff.merge.preview.TimelineMergePreviewService;
-import com.example.platform.timeline.diff.merge.EntityKind;
 import com.example.platform.timeline.diff.merge.EntityRef;
 import com.example.platform.timeline.diff.merge.SemanticChange;
 import com.example.platform.timeline.diff.merge.SemanticChangeType;
@@ -39,18 +35,14 @@ import com.example.platform.timeline.diff.merge.TimelineMergeRequest;
 import com.example.platform.timeline.diff.merge.TimelineMergeResult;
 import com.example.platform.timeline.diff.merge.TimelineMergeSummary;
 import com.example.platform.timeline.diff.merge.TimelineResolutionIntent;
-import com.example.platform.timeline.version.TimelineConflictException;
 import com.example.platform.shared.web.ConfigurableErrorCode;
 import com.example.platform.shared.web.ErrorCode;
 import com.example.platform.shared.web.PlatformException;
 import com.example.platform.shared.web.TenantGuard;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
-import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -61,7 +53,7 @@ import java.util.Optional;
  *
  * <p>Single production Timeline semantic merge authority. Pipeline:
  * load base/source/target revisions -> canonical snapshots ->
- * {@link TimelineMergePreviewService} + {@link TimelineNonConflictingMergePlanner} ->
+ * {@link TimelineNonConflictingMergePlanner} (including its preview) ->
  * typed-path conflict detection -> {@link TimelinePatchApplier} (non-conflicting
  * operations from BOTH branches are MATERIALIZED) -> canonical Timeline validation ->
  * new immutable dual-parent {@code TimelineRevision}.</p>
@@ -84,56 +76,28 @@ public class TimelineMergeEngine implements TimelineMergeOperations {
     private final TimelineRevisionRepository revisionRepository;
     private final TimelineSnapshotService snapshotService;
     private final TimelineRevisionSaveService revisionSaveService;
-    private final TimelineMergePreviewService previewService;
     private final TimelineNonConflictingMergePlanner mergePlanner;
     private final TimelinePatchApplier patchApplier;
-    private final ObjectMapper objectMapper;
-    private final TimelineArtifactPinValidator artifactPinValidator;
-    private final com.example.platform.artifact.app.ArtifactPinService artifactPinService;
-    private final org.jooq.DSLContext dsl;
 
     /**
-     * R5-C (CHECKPOINT_A Round 5) + FINAL_CLOSURE_F1: the ONLY production
-     * constructor. The Timeline artifact-pin invariant boundary is REQUIRED BY
-     * CONSTRUCTION — every dependency is {@link Objects#requireNonNull}; there
-     * is NO constructor that permits a persistent merge with a null pin
-     * boundary. PERSISTENT_MERGE_WITHOUT_PIN_BOUNDARY =
-     * IMPOSSIBLE_BY_CONSTRUCTION.
-     *
-     * <p>CONSTRUCTOR_INJECTION_WITHOUT_EXPLICIT_AUTOWIRED_V1 (R5 addendum):
-     * exactly ONE public constructor, constructor injection, NO @Autowired
-     * (Spring 4.3+ injects the sole constructor automatically), no secondary
-     * test convenience constructor. Tests that need lighter wiring pass
-     * explicit mocks/fakes.
-     *
-     * <p>FINAL_CLOSURE_F1 (post-Round-5): {@code dsl} is the root DSLContext
-     * used ONLY to open the EXPLICIT jOOQ write transaction for the persistent
-     * merge phase (dsl.transactionResult) — the transaction's own DSLContext
-     * flows through snapshot/revision/pin/head writes. The persistent merge
-     * transaction boundary is therefore proxy-independent and mechanically
-     * inspectable (no reliance on Spring @Transactional self-invocation).
+     * The single constructor requires the pin boundary. TimelineRevisionSaveService
+     * owns the transaction that writes the snapshot, parents, pins and revision head.
      */
     public TimelineMergeEngine(
             TimelineRevisionRepository revisionRepository,
             TimelineSnapshotService snapshotService,
             TimelineRevisionSaveService revisionSaveService,
-            TimelineMergePreviewService previewService,
             TimelineNonConflictingMergePlanner mergePlanner,
             TimelinePatchApplier patchApplier,
-            ObjectMapper objectMapper,
             TimelineArtifactPinValidator artifactPinValidator,
-            com.example.platform.artifact.app.ArtifactPinService artifactPinService,
-            org.jooq.DSLContext dsl) {
+            com.example.platform.artifact.app.ArtifactPinService artifactPinService) {
         this.revisionRepository = Objects.requireNonNull(revisionRepository, "revisionRepository");
         this.snapshotService = Objects.requireNonNull(snapshotService, "snapshotService");
         this.revisionSaveService = Objects.requireNonNull(revisionSaveService, "revisionSaveService");
-        this.previewService = Objects.requireNonNull(previewService, "previewService");
         this.mergePlanner = Objects.requireNonNull(mergePlanner, "mergePlanner");
         this.patchApplier = Objects.requireNonNull(patchApplier, "patchApplier");
-        this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
-        this.artifactPinValidator = Objects.requireNonNull(artifactPinValidator, "artifactPinValidator");
-        this.artifactPinService = Objects.requireNonNull(artifactPinService, "artifactPinService");
-        this.dsl = Objects.requireNonNull(dsl, "dsl");
+        Objects.requireNonNull(artifactPinValidator, "artifactPinValidator");
+        Objects.requireNonNull(artifactPinService, "artifactPinService");
     }
 
     public TimelineMergeResult merge(TimelineMergeRequest request) {
@@ -149,211 +113,128 @@ public class TimelineMergeEngine implements TimelineMergeOperations {
      * mechanics (merge-base) are owned by RevisionGraphService, never here.
      */
     public TimelineMergeResult mergeSemantic(TimelineMergeRequest request) {
-        try {
-            String effectiveTenant = request.effectiveTenant();
-            requireNotBlank(effectiveTenant, "tenantId");
-            requireNotBlank(request.projectId(), "projectId");
-            requireNotBlank(request.baseRevisionId(), "baseRevisionId");
-            requireNotBlank(request.sourceRevisionId(), "sourceRevisionId");
+        var input = prepare(request);
+        if (!input.usable()) return failed(request, "Canonical merge planning failed");
+        var conflicts = conflicts(input.plan());
+        if (!conflicts.isEmpty()) return conflictResult(request, conflicts);
+        var operations = input.plan().operations().stream().map(TimelineMergePlanOperation::operation).toList();
+        if (operations.isEmpty()) return noOpResult(request);
+        var application = apply(request, input.base(), operations);
+        if (!applied(application)) return failed(request, "Canonical merge application failed");
+        String mergedPayload = TimelineDocumentJsonSerializer.serializeWithCaptions(
+                TimelineSnapshotConverter.toDocument(application.patchedSnapshot()));
+        return new TimelineMergeResult(TimelineMergeResult.MergeStatus.MERGED,
+                request.baseRevisionId(), request.sourceRevisionId(), request.targetRevisionId(),
+                null, List.of(), List.of(), TimelineMergeSummary.empty(), null, mergedPayload);
+    }
 
-            var baseRevision = loadRevision(request.baseRevisionId(), request.projectId(), effectiveTenant);
-            var sourceRevision = loadRevision(request.sourceRevisionId(), request.projectId(), effectiveTenant);
-            var targetRevision = loadRevision(request.targetRevisionId(), request.projectId(), effectiveTenant);
-
-            assertProjectAndTenant(request.projectId(), effectiveTenant, baseRevision);
-            assertProjectAndTenant(request.projectId(), effectiveTenant, sourceRevision);
-            assertProjectAndTenant(request.projectId(), effectiveTenant, targetRevision);
-
-            String basePayload = loadPayload(baseRevision, effectiveTenant);
-            String sourcePayload = loadPayload(sourceRevision, effectiveTenant);
-            String targetPayload = loadPayload(targetRevision, effectiveTenant);
-
-            CanonicalTimelineSnapshot baseSnapshot =
-                    canonicalSnapshot(basePayload, request.baseRevisionId());
-            CanonicalTimelineSnapshot sourceSnapshot =
-                    canonicalSnapshot(sourcePayload, request.sourceRevisionId());
-            CanonicalTimelineSnapshot targetSnapshot =
-                    canonicalSnapshot(targetPayload, request.targetRevisionId());
-
-            TimelineMergePreviewRequest previewRequest = new TimelineMergePreviewRequest(
-                    new TimelineMergePreviewRequestId("merge-" + request.baseRevisionId()
-                            + "-" + request.sourceRevisionId() + "-" + request.targetRevisionId()),
-                    baseSnapshot, sourceSnapshot, targetSnapshot,
-                    TimelineMergePreviewMode.DIFF_AND_CONFLICTS,
-                    TimelineMergePreviewPolicy.CONSERVATIVE, Map.of());
-            previewService.preview(previewRequest);
-
-            TimelineNonConflictingMergePlan plan = mergePlanner.plan(new TimelineMergePlanRequest(
-                    new TimelineMergePlanRequestId("plan-" + request.baseRevisionId()
-                            + "-" + request.sourceRevisionId() + "-" + request.targetRevisionId()),
-                    baseSnapshot, sourceSnapshot, targetSnapshot,
-                    TimelineMergePlanPolicy.CONSERVATIVE, Map.of()));
-
-            List<TimelineMergePlanOperation> allOps = plan.operations() != null ? plan.operations() : List.of();
-            List<TimelineMergePlanOperation> conflictOps = allOps.stream()
-                    .filter(op -> op.status() == TimelineMergePlanOperationStatus.CONFLICT_REQUIRES_MANUAL_REVIEW)
-                    .toList();
-            if (!conflictOps.isEmpty()) {
-                return conflictResult(request, toInternalConflicts(conflictOps));
-            }
-            List<TimelineChangeOperation> applyOps = allOps.stream()
-                    .filter(op -> op.status() == TimelineMergePlanOperationStatus.SAFE_TO_APPLY_LATER)
-                    .map(TimelineMergePlanOperation::operation)
-                    .toList();
-            if (applyOps.isEmpty()) {
-                return noOpResult(request);
-            }
-            TimelinePatch patch = new TimelinePatch(
-                    new TimelinePatchId("patch-" + request.baseRevisionId()),
-                    request.baseRevisionId(),
-                    List.copyOf(applyOps),
-                    null, Map.of());
-            TimelinePatchApplicationResult application = patchApplier.apply(baseSnapshot, patch);
-            if (application.status() != com.example.platform.timeline.diff.application.TimelinePatchApplicationStatus.APPLIED
-                    && application.status() != com.example.platform.timeline.diff.application.TimelinePatchApplicationStatus.NO_OP) {
-                return new TimelineMergeResult(TimelineMergeResult.MergeStatus.FAILED,
-                        request.baseRevisionId(), request.sourceRevisionId(), request.targetRevisionId(),
-                        null, List.of(), List.of(), TimelineMergeSummary.empty(),
-                        "Canonical merge application failed", null);
-            }
-            String mergedPayload = TimelineDocumentJsonSerializer.serializeWithCaptions(
-                    TimelineSnapshotConverter.toDocument(application.patchedSnapshot()));
-            return new TimelineMergeResult(TimelineMergeResult.MergeStatus.MERGED,
-                    request.baseRevisionId(), request.sourceRevisionId(), request.targetRevisionId(),
-                    null, List.of(), List.of(), TimelineMergeSummary.empty(), null, mergedPayload);
-        } catch (RuntimeException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new RuntimeException("semantic merge failed", e);
+    private record MergeInput(CanonicalTimelineSnapshot base, TimelineNonConflictingMergePlan plan) {
+        boolean usable() {
+            if (!plan.isReady() && plan.status() != TimelineMergePlanStatus.MANUAL_REVIEW_REQUIRED) return false;
+            if (plan.hasConflicts() != (plan.status() == TimelineMergePlanStatus.MANUAL_REVIEW_REQUIRED)) return false;
+            return plan.operations().stream().allMatch(op -> op.operation() != null
+                    && (op.status() == TimelineMergePlanOperationStatus.SAFE_TO_APPLY_LATER
+                        || op.status() == TimelineMergePlanOperationStatus.CONFLICT_REQUIRES_MANUAL_REVIEW));
         }
     }
 
-    /**
-     * FINAL_CLOSURE_F1 (post-Round-5): the persistent merge entrypoint. NO
-     * Spring @Transactional on this method — the persistent write phase opens
-     * an EXPLICIT jOOQ transaction ({@code dsl.transactionResult}) whose own
-     * DSLContext flows through snapshot/revision/pin/head writes. The
-     * transaction boundary is therefore proxy-independent and mechanically
-     * inspectable; {@code merge(request)} cannot bypass it via Spring
-     * self-invocation (PERSISTENT_MERGE_SELF_INVOCATION_TRANSACTION_BYPASS =
-     * 0).
-     */
+    private MergeInput prepare(TimelineMergeRequest request) {
+        String effectiveTenant = request.tenantId();
+        requireNotBlank(effectiveTenant, "tenantId");
+        requireNotBlank(request.projectId(), "projectId");
+        requireNotBlank(request.baseRevisionId(), "baseRevisionId");
+        requireNotBlank(request.sourceRevisionId(), "sourceRevisionId");
+        requireNotBlank(request.targetRevisionId(), "targetRevisionId");
+
+        var baseRevision = loadRevision(request.baseRevisionId(), request.projectId(), effectiveTenant);
+        var sourceRevision = loadRevision(request.sourceRevisionId(), request.projectId(), effectiveTenant);
+        var targetRevision = loadRevision(request.targetRevisionId(), request.projectId(), effectiveTenant);
+
+        assertProjectAndTenant(request.projectId(), effectiveTenant, baseRevision);
+        assertProjectAndTenant(request.projectId(), effectiveTenant, sourceRevision);
+        assertProjectAndTenant(request.projectId(), effectiveTenant, targetRevision);
+
+        String basePayload = loadPayload(baseRevision, effectiveTenant);
+        String sourcePayload = loadPayload(sourceRevision, effectiveTenant);
+        String targetPayload = loadPayload(targetRevision, effectiveTenant);
+
+        // H7 V2: all three persisted payloads are decoded by the sole
+        // TimelineDocument reader and projected into the semantic merge model.
+        CanonicalTimelineSnapshot baseSnapshot =
+                canonicalSnapshot(basePayload, request.baseRevisionId());
+        CanonicalTimelineSnapshot sourceSnapshot =
+                canonicalSnapshot(sourcePayload, request.sourceRevisionId());
+        CanonicalTimelineSnapshot targetSnapshot =
+                canonicalSnapshot(targetPayload, request.targetRevisionId());
+
+        TimelineNonConflictingMergePlan plan = mergePlanner.plan(new TimelineMergePlanRequest(
+                new TimelineMergePlanRequestId("plan-" + request.baseRevisionId()
+                        + "-" + request.sourceRevisionId() + "-" + request.targetRevisionId()),
+                baseSnapshot, sourceSnapshot, targetSnapshot,
+                TimelineMergePlanPolicy.CONSERVATIVE, Map.of()));
+
+        return new MergeInput(baseSnapshot, plan);
+    }
+
+    private TimelinePatchApplicationResult apply(TimelineMergeRequest request, CanonicalTimelineSnapshot base,
+                                                 List<TimelineChangeOperation> operations) {
+        var patch = new TimelinePatch(new TimelinePatchId("patch-" + request.baseRevisionId()),
+                request.baseRevisionId(), List.copyOf(operations), null, Map.of());
+        return patchApplier.apply(base, patch);
+    }
+
+    private static boolean applied(TimelinePatchApplicationResult result) {
+        return (result.status() == TimelinePatchApplicationStatus.APPLIED
+                || result.status() == TimelinePatchApplicationStatus.NO_OP) && result.patchedSnapshot() != null;
+    }
+
+    private static TimelineMergeResult failed(TimelineMergeRequest request, String message) {
+        return new TimelineMergeResult(TimelineMergeResult.MergeStatus.FAILED,
+                request.baseRevisionId(), request.sourceRevisionId(), request.targetRevisionId(),
+                null, List.of(), List.of(), TimelineMergeSummary.empty(), message, null);
+    }
+
+    /** Only the canonical revision save service can commit a resolved plan. */
     public TimelineMergeResult merge(
             TimelineMergeRequest request,
             Map<String, TimelineResolutionIntent> resolutions) {
         try {
-            String effectiveTenant = request.effectiveTenant();
-            requireNotBlank(effectiveTenant, "tenantId");
-            requireNotBlank(request.projectId(), "projectId");
-            requireNotBlank(request.baseRevisionId(), "baseRevisionId");
-            requireNotBlank(request.sourceRevisionId(), "sourceRevisionId");
-            requireNotBlank(request.targetRevisionId(), "targetRevisionId");
-
-            var baseRevision = loadRevision(request.baseRevisionId(), request.projectId(), effectiveTenant);
-            var sourceRevision = loadRevision(request.sourceRevisionId(), request.projectId(), effectiveTenant);
-            var targetRevision = loadRevision(request.targetRevisionId(), request.projectId(), effectiveTenant);
-
-            assertProjectAndTenant(request.projectId(), effectiveTenant, baseRevision);
-            assertProjectAndTenant(request.projectId(), effectiveTenant, sourceRevision);
-            assertProjectAndTenant(request.projectId(), effectiveTenant, targetRevision);
-
-            String basePayload = loadPayload(baseRevision, effectiveTenant);
-            String sourcePayload = loadPayload(sourceRevision, effectiveTenant);
-            String targetPayload = loadPayload(targetRevision, effectiveTenant);
-
-            // H7 V2: all three persisted payloads are decoded by the sole
-            // TimelineDocument reader and projected into the semantic merge model.
-            CanonicalTimelineSnapshot baseSnapshot =
-                    canonicalSnapshot(basePayload, request.baseRevisionId());
-            CanonicalTimelineSnapshot sourceSnapshot =
-                    canonicalSnapshot(sourcePayload, request.sourceRevisionId());
-            CanonicalTimelineSnapshot targetSnapshot =
-                    canonicalSnapshot(targetPayload, request.targetRevisionId());
-
-            // Canonical preview + plan: typed-path conflict detection over both branches.
-            TimelineMergePreviewRequest previewRequest = new TimelineMergePreviewRequest(
-                    new TimelineMergePreviewRequestId("merge-" + request.baseRevisionId()
-                            + "-" + request.sourceRevisionId() + "-" + request.targetRevisionId()),
-                    baseSnapshot, sourceSnapshot, targetSnapshot,
-                    TimelineMergePreviewMode.DIFF_AND_CONFLICTS,
-                    TimelineMergePreviewPolicy.CONSERVATIVE, Map.of());
-            previewService.preview(previewRequest);
-
-            TimelineNonConflictingMergePlan plan = mergePlanner.plan(new TimelineMergePlanRequest(
-                    new TimelineMergePlanRequestId("plan-" + request.baseRevisionId()
-                            + "-" + request.sourceRevisionId() + "-" + request.targetRevisionId()),
-                    baseSnapshot, sourceSnapshot, targetSnapshot,
-                    TimelineMergePlanPolicy.CONSERVATIVE, Map.of()));
-
-            List<TimelineMergePlanOperation> allOps = plan.operations() != null ? plan.operations() : List.of();
-            List<TimelineMergePlanOperation> conflictOps = allOps.stream()
-                    .filter(op -> op.status() == TimelineMergePlanOperationStatus.CONFLICT_REQUIRES_MANUAL_REVIEW)
-                    .toList();
-
-            List<TimelineConflict> conflicts = toInternalConflicts(conflictOps);
-            if (!conflicts.isEmpty() && (resolutions == null || resolutions.isEmpty())) {
-                return conflictResult(request, conflicts);
-            }
-
-            // Resolution-aware op selection: safe ops from both branches + resolved conflicts.
-            List<TimelineChangeOperation> applyOps = new ArrayList<>();
-            int sourceApplied = 0;
-            int targetApplied = 0;
-            List<TimelineConflict> remainingConflicts = new ArrayList<>();
-            for (TimelineMergePlanOperation op : allOps) {
-                if (op.status() == TimelineMergePlanOperationStatus.SAFE_TO_APPLY_LATER) {
-                    applyOps.add(op.operation());
-                    if (op.source() == TimelineMergePlanOperationSource.OURS) {
-                        sourceApplied++;
-                    } else {
-                        targetApplied++;
-                    }
-                } else if (op.status() == TimelineMergePlanOperationStatus.CONFLICT_REQUIRES_MANUAL_REVIEW) {
-                    TimelineResolutionIntent resolution = resolutionFor(resolutions, op);
-                    if (resolution == null) {
-                        remainingConflicts.add(toInternalConflict(op));
-                    } else if (resolution.resolutionMode() == TimelineResolutionIntent.ResolutionMode.USE_SOURCE
-                            && op.source() == TimelineMergePlanOperationSource.OURS) {
-                        applyOps.add(op.operation());
-                        sourceApplied++;
-                    } else if (resolution.resolutionMode() == TimelineResolutionIntent.ResolutionMode.USE_TARGET
-                            && op.source() == TimelineMergePlanOperationSource.THEIRS) {
-                        applyOps.add(op.operation());
-                        targetApplied++;
-                    } else {
-                        remainingConflicts.add(toInternalConflict(op));
-                    }
+            var input = prepare(request);
+            if (!input.usable()) return failed(request, "Canonical merge planning failed");
+            var plan = input.plan();
+            var conflicts = conflicts(plan);
+            var choices = new java.util.HashMap<String, TimelineMergePlanOperationSource>();
+            var unresolved = new ArrayList<TimelineConflict>();
+            for (var conflict : conflicts) {
+                var choice = choiceFor(resolutions, conflict);
+                if (choice == null || !hasBothSides(plan, conflict.entityRef().id())) {
+                    unresolved.add(conflict);
+                } else {
+                    choices.put(conflict.entityRef().id(), choice);
                 }
             }
+            if (!unresolved.isEmpty()) return conflictResult(request, unresolved);
 
-            if (!remainingConflicts.isEmpty()) {
-                return conflictResult(request, remainingConflicts);
+            List<TimelineChangeOperation> applyOps = new ArrayList<>();
+            int sourceApplied = 0;
+            for (var op : plan.operations()) {
+                if (op.status() == TimelineMergePlanOperationStatus.SAFE_TO_APPLY_LATER
+                        || choices.get(op.path()) == op.source()) {
+                    applyOps.add(op.operation());
+                    if (op.source() == TimelineMergePlanOperationSource.OURS) sourceApplied++;
+                }
             }
-
-            if (applyOps.isEmpty()) {
-                return noOpResult(request);
-            }
-
-            TimelinePatch patch = new TimelinePatch(
-                    new TimelinePatchId("patch-" + request.baseRevisionId()),
-                    request.baseRevisionId(),
-                    List.copyOf(applyOps),
-                    null, Map.of());
-            TimelinePatchApplicationResult application = patchApplier.apply(baseSnapshot, patch);
-            if (application.status() != com.example.platform.timeline.diff.application.TimelinePatchApplicationStatus.APPLIED
-                    && application.status() != com.example.platform.timeline.diff.application.TimelinePatchApplicationStatus.NO_OP) {
-                return new TimelineMergeResult(TimelineMergeResult.MergeStatus.FAILED,
-                        request.baseRevisionId(), request.sourceRevisionId(), request.targetRevisionId(),
-                        null, List.of(), List.of(), TimelineMergeSummary.empty(),
-                        "Canonical merge application failed", null);
-            }
+            if (applyOps.isEmpty()) return noOpResult(request);
+            int targetApplied = applyOps.size() - sourceApplied;
+            var application = apply(request, input.base(), applyOps);
+            if (!applied(application)) return failed(request, "Canonical merge application failed");
 
             CanonicalTimelineSnapshot mergedSnapshot = application.patchedSnapshot();
             TimelineDocument mergedDocument = TimelineSnapshotConverter.toDocument(mergedSnapshot);
             String mergedPayload = TimelineDocumentJsonSerializer.serializeWithCaptions(mergedDocument);
             String mergedPayloadHash = new TimelineContentDigester().digest(mergedDocument);
             Optional<TimelineRevisionRepository.RevisionRow> existing =
-                    findAcceptedDuplicate(request, mergedPayloadHash, effectiveTenant);
+                    findAcceptedDuplicate(request, mergedPayloadHash, request.tenantId());
             if (existing.isPresent()) {
                 return duplicateResult(request, existing.get());
             }
@@ -473,29 +354,18 @@ public class TimelineMergeEngine implements TimelineMergeOperations {
                 "No semantic changes to merge", null);
     }
 
-    private static List<TimelineConflict> toInternalConflicts(List<TimelineMergePlanOperation> ops) {
-        return ops.stream().map(TimelineMergeEngine::toInternalConflict).toList();
-    }
-
-    private static TimelineConflict toInternalConflict(TimelineMergePlanOperation op) {
-        EntityRef ref = toEntityRef(op);
-        return TimelineConflict.of(ref, TimelineConflictType.SAME_ENTITY_MODIFIED,
-                SemanticChange.of(SemanticChangeType.CLIP_RANGE_CHANGED, ref, op.path() + " (conflict)"),
-                SemanticChange.of(SemanticChangeType.CLIP_RANGE_CHANGED, ref, op.path() + " (conflict)"),
-                "Canonical conflict on " + op.path());
-    }
-
-    private static EntityRef toEntityRef(TimelineMergePlanOperation op) {
-        String path = op.path() != null ? op.path() : "";
-        String kind = path.startsWith("track") ? "track" : "clip";
-        return new EntityRef(EntityKind.valueOf(kind.toUpperCase()), op.operation() != null
-                ? op.operation().path().value() : path);
+    private static List<TimelineConflict> conflicts(TimelineNonConflictingMergePlan plan) {
+        return plan.operations().stream()
+                .filter(op -> op.status() == TimelineMergePlanOperationStatus.CONFLICT_REQUIRES_MANUAL_REVIEW)
+                .map(op -> op.relatedConflicts().stream()
+                        .filter(c -> c.entityRef() != null && op.path().equals(c.entityRef().id()))
+                        .findFirst().orElseGet(() -> TimelineConflict.of(toEntityRef(op.operation()),
+                                TimelineConflictType.SAME_ENTITY_MODIFIED, null, null, "Canonical path conflict")))
+                .distinct().toList();
     }
 
     private static EntityRef toEntityRef(TimelineChangeOperation op) {
-        String path = op != null && op.path() != null ? op.path().value() : "";
-        String kind = path.startsWith("track") ? "track" : "clip";
-        return new EntityRef(EntityKind.valueOf(kind.toUpperCase()), path);
+        return TimelineMergeConflictDetector.entityRefFor(op.path().value());
     }
 
     private static SemanticChangeType toSemanticChangeType(TimelineChangeOperation op) {
@@ -510,17 +380,33 @@ public class TimelineMergeEngine implements TimelineMergeOperations {
         };
     }
 
-    private static TimelineResolutionIntent resolutionFor(
-            Map<String, TimelineResolutionIntent> resolutions, TimelineMergePlanOperation op) {
-        if (resolutions == null || resolutions.isEmpty()) {
-            return null;
+    // A parent removal versus a child edit cannot be resolved by choosing a single path.
+    private static boolean hasBothSides(TimelineNonConflictingMergePlan plan, String path) {
+        boolean ours = false;
+        boolean theirs = false;
+        for (var op : plan.operations()) {
+            if (op.status() != TimelineMergePlanOperationStatus.CONFLICT_REQUIRES_MANUAL_REVIEW
+                    || !path.equals(op.path())) continue;
+            ours |= op.source() == TimelineMergePlanOperationSource.OURS;
+            theirs |= op.source() == TimelineMergePlanOperationSource.THEIRS;
         }
-        String key = op.operation() != null ? op.operation().path().value() : op.path();
-        TimelineResolutionIntent direct = resolutions.get(key);
-        if (direct != null) {
-            return direct;
-        }
-        EntityRef ref = toEntityRef(op);
-        return resolutions.get(ref.key());
+        return ours && theirs;
+    }
+
+    private static TimelineMergePlanOperationSource choiceFor(
+            Map<String, TimelineResolutionIntent> resolutions, TimelineConflict conflict) {
+        if (resolutions == null || resolutions.isEmpty()) return null;
+        var ref = conflict.entityRef();
+        var choice = resolutions.get(ref.id());
+        var qualified = resolutions.get(ref.key());
+        if (choice == null) choice = qualified;
+        if (choice == null || (qualified != null && !qualified.equals(choice))
+                || !ref.equals(choice.entityRef()) || conflict.conflictType() != choice.conflictType()
+                || choice.resolutionMode() == null) return null;
+        return switch (choice.resolutionMode()) {
+            case USE_SOURCE -> TimelineMergePlanOperationSource.OURS;
+            case USE_TARGET -> TimelineMergePlanOperationSource.THEIRS;
+            case MANUAL -> null;
+        };
     }
 }

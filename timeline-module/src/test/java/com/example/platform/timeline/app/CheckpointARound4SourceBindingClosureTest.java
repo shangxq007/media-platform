@@ -27,14 +27,11 @@ import com.example.platform.timeline.diff.merge.plan.TimelineNonConflictingMerge
 import com.example.platform.timeline.diff.merge.preview.TimelineMergePreviewService;
 import com.example.platform.timeline.diff.TimelinePatch;
 import com.example.platform.timeline.diff.TimelinePatchId;
-import com.example.platform.timeline.diff.merge.TimelineMergeRequest;
 import com.example.platform.timeline.diff.merge.TimelineMergeResult;
 import com.example.platform.timeline.semantics.clip.MediaClip;
 import com.example.platform.timeline.semantics.clip.MediaStreamSourceBinding;
 import com.example.platform.timeline.semantics.clip.TimelineSourceBinding;
 import com.example.platform.timeline.semantics.clip.TimelineSourceBindingCanonicalSemantics;
-import com.example.platform.timeline.semantics.temporal.FreezeTemporalMapping;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -407,20 +404,14 @@ class CheckpointARound4SourceBindingClosureTest {
         org.mockito.Mockito.when(pinValidator.validate(org.mockito.ArgumentMatchers.anyString(),
                         org.mockito.ArgumentMatchers.anyList()))
                 .thenReturn(new com.example.platform.timeline.app.TimelineArtifactPinValidator.ValidationResult(true, java.util.List.of()));
-        org.jooq.DSLContext dslMockChec0 = org.mockito.Mockito.mock(org.jooq.DSLContext.class);
-        org.jooq.Configuration cfgdslMockChec0 = org.mockito.Mockito.mock(org.jooq.Configuration.class);
-        org.jooq.DSLContext txDsldslMockChec0 = org.mockito.Mockito.mock(org.jooq.DSLContext.class, org.mockito.Answers.RETURNS_DEEP_STUBS);
-        org.mockito.Mockito.when(cfgdslMockChec0.dsl()).thenReturn(txDsldslMockChec0);
-        org.mockito.Mockito.when(dslMockChec0.transactionResult(org.mockito.ArgumentMatchers.<org.jooq.TransactionalCallable<Object>>any()))
-                .thenAnswer(inv -> {
-                    org.jooq.TransactionalCallable<Object> callable = inv.getArgument(0);
-                    return callable.run(cfgdslMockChec0);
-                });
-        return new TimelineMergeEngine(repo, snap, org.mockito.Mockito.mock(TimelineRevisionSaveService.class), pv,
-                new TimelineNonConflictingMergePlanner(pv), new TimelinePatchApplier(), mapper,
+        return new TimelineMergeEngine(
+                repo,
+                snap,
+                org.mockito.Mockito.mock(TimelineRevisionSaveService.class),
+                new TimelineNonConflictingMergePlanner(pv),
+                new TimelinePatchApplier(),
                 pinValidator,
-                org.mockito.Mockito.mock(com.example.platform.artifact.app.ArtifactPinService.class),
-                dslMockChec0);
+                org.mockito.Mockito.mock(com.example.platform.artifact.app.ArtifactPinService.class));
     }
 
     private TimelineRevisionRepository.RevisionRow row(String rev, String snapId) {

@@ -10,7 +10,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.example.platform.audio.domain.mix.AudioMix;
 import com.example.platform.fonttext.text.TextContent;
 import com.example.platform.fonttext.typography.FontRational;
 import com.example.platform.timeline.adapter.TimelineRevisionRepository;
@@ -22,7 +21,6 @@ import com.example.platform.timeline.api.composition.TimelineImportRequest.Impor
 import com.example.platform.timeline.canonical.TestTextElements;
 import com.example.platform.timeline.canonical.TextElement;
 import com.example.platform.timeline.canonical.TimelineDocument;
-import com.example.platform.timeline.canonical.TimelineMetadata;
 import com.example.platform.timeline.canonicalmodel.TimelineCandidate;
 import com.example.platform.timeline.canonicalmodel.TimelineCanonicalValidator;
 import com.example.platform.timeline.canonicalmodel.TimelineValidationResult;
@@ -30,7 +28,6 @@ import com.example.platform.timeline.diff.application.TimelinePatchApplier;
 import com.example.platform.timeline.diff.merge.TimelineMergeConflictDetector;
 import com.example.platform.timeline.diff.merge.preview.TimelineMergePreviewService;
 import com.example.platform.timeline.diff.merge.plan.TimelineNonConflictingMergePlanner;
-import com.example.platform.timeline.diff.merge.TimelineMergeRequest;
 import com.example.platform.timeline.diff.merge.TimelineMergeResult;
 import com.example.platform.shared.time.FrameRate;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -125,21 +122,14 @@ class TimedTextMergeEngineTest {
         when(currentService.currentHead(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenReturn("tgt-rev");
         var previewService = new TimelineMergePreviewService(new TimelineMergeConflictDetector());
         var planner = new TimelineNonConflictingMergePlanner(previewService);
-        org.jooq.DSLContext dslMockTime0 = org.mockito.Mockito.mock(org.jooq.DSLContext.class);
-org.jooq.Configuration cfgdslMockTime0 = org.mockito.Mockito.mock(org.jooq.Configuration.class);
-        org.jooq.DSLContext txDsldslMockTime0 = org.mockito.Mockito.mock(org.jooq.DSLContext.class, org.mockito.Answers.RETURNS_DEEP_STUBS);
-        org.mockito.Mockito.when(cfgdslMockTime0.dsl()).thenReturn(txDsldslMockTime0);
-        org.mockito.Mockito.when(dslMockTime0.transactionResult(org.mockito.ArgumentMatchers.<org.jooq.TransactionalCallable<Object>>any()))
-                .thenAnswer(inv -> {
-                    org.jooq.TransactionalCallable<Object> callable = inv.getArgument(0);
-                    return callable.run(cfgdslMockTime0);
-                });
-        TimelineMergeEngine engine = new TimelineMergeEngine(revisionRepo, snapshotService,
-                org.mockito.Mockito.mock(TimelineRevisionSaveService.class), previewService, planner, new TimelinePatchApplier(),
-                InternalTimelineJson.mapper(),
+        TimelineMergeEngine engine = new TimelineMergeEngine(
+                revisionRepo,
+                snapshotService,
+                org.mockito.Mockito.mock(TimelineRevisionSaveService.class),
+                planner,
+                new TimelinePatchApplier(),
                 org.mockito.Mockito.mock(com.example.platform.timeline.app.TimelineArtifactPinValidator.class),
-                org.mockito.Mockito.mock(com.example.platform.artifact.app.ArtifactPinService.class),
-                dslMockTime0);
+                org.mockito.Mockito.mock(com.example.platform.artifact.app.ArtifactPinService.class));
         TimelineMergeResult result = engine.mergeSemantic(TestTimelineMutationContexts.mergeRequest(
                 "proj-1", "tenant-1", "base-rev", "src-rev", "tgt-rev", "user-1", "merge-1"));
         if (result.status() == TimelineMergeResult.MergeStatus.MERGED) {
