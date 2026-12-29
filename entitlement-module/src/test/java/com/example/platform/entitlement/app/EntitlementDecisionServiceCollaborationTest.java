@@ -82,4 +82,41 @@ class EntitlementDecisionServiceCollaborationTest {
         assertEquals("DEFAULT_DENY", decision.reasonCode());
     }
 
+
+    @Test
+    void filterBeforeCheckingAmbiguityAndNeverInferPriority() {
+        var member = new PrincipalRef("t", PrincipalType.USER, "u", "ws", null);
+        var general = PrincipalRef.tenantScoped("t", PrincipalType.USER, "u");
+        var scoped = grant(member, "one", 7);
+        var other = grant(general, "two", 4);
+        for (var rows : List.of(List.of(scoped, other), List.of(other, scoped))) {
+            when(entitlementService.listGrants(member)).thenReturn(rows);
+            assertEquals("one", decisionService.evaluate(query(Map.of("requiredEntitlementVersion", "7"))).matchedGrantId());
+            assertTrue(!decisionService.evaluate(query(Map.of())).allowed());
+            assertEquals("one", decisionService.evaluate(query(Map.of("requestedGrantId", "one"))).matchedGrantId());
+            assertTrue(!decisionService.evaluate(query(Map.of("requestedGrantId", "unknown"))).allowed());
+        }
+        when(entitlementService.listGrants(member)).thenReturn(List.of(scoped, grant(member, "three", 7)));
+        assertTrue(!decisionService.evaluate(query(Map.of("requiredEntitlementVersion", "7"))).allowed());
+    }
+
+    @Test
+    void noForeignSubjectCanSupplyTheGrant() {
+        for (var foreign : List.of(new PrincipalRef("foreign", PrincipalType.USER, "u", "ws", null),
+                new PrincipalRef("t", PrincipalType.USER, "stranger", "ws", null),
+                new PrincipalRef("t", PrincipalType.USER, "u", "other", null))) {
+            when(entitlementService.listGrants(any())).thenReturn(List.of(grant(foreign, "one", 7)));
+            assertTrue(!decisionService.evaluate(query(Map.of())).allowed());
+        }
+    }
+
+    private static AccessCheckRequest query(Map<String,Object> context) {
+        return new AccessCheckRequest("t", "ws", "u", "USER", "u", "read", "workspace", "ws",
+                "render.job.create", null, null, "workspace-preview", null, context);
+    }
+
+    private static EntitlementGrantView grant(PrincipalRef member, String id, long version) {
+        return new EntitlementGrantView(id, member, "render.job.create", null, "TEST", "source",
+                "ACTIVE", java.time.Instant.EPOCH, null, version, member.workspaceId() != null);
+    }
 }

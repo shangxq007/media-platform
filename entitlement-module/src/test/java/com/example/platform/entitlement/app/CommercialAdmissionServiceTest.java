@@ -13,6 +13,11 @@ import com.example.platform.entitlement.api.commercial.CommercialDecisionReason;
 import com.example.platform.shared.commercial.PrincipalRef;
 import com.example.platform.shared.commercial.PrincipalType;
 import com.example.platform.entitlement.api.commercial.QuotaDecision;
+import com.example.platform.entitlement.domain.EntitlementGrantView;
+import com.example.platform.entitlement.infrastructure.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verifyNoInteractions;
 import java.time.Instant;
 import java.math.BigDecimal;
 import java.util.List;
@@ -89,5 +94,38 @@ class CommercialAdmissionServiceTest {
         return new QuotaDecision(PRINCIPAL, "render.job.create", 1, 100, 0,
                 allowed, allowed ? CommercialDecisionReason.ALLOWED : CommercialDecisionReason.QUOTA_EXCEEDED,
                 List.of(), "quota-v1", "trace-1", START);
+    }
+
+    @Test
+    void advisoryAndLockedGrantsAgreeRegardlessOfOrderingAndRefuseFreshRevocation() {
+        var repo = mock(EntitlementGrantRepository.class);
+        var workspace = mock(WorkspaceMemberEntitlementGrantRepository.class);
+        var reader = new EntitlementService(repo, workspace, mock(EntitlementCommandAuditRepository.class),
+                new InMemoryEntitlementCache());
+        var admission = new CommercialAdmissionService(reader, quota);
+        for (String feature : List.of("render.job.create", "artifact.source.upload")) {
+            var a = grant(feature, "a", "ACTIVE", null);
+            var b = grant(feature, "b", "ACTIVE", null);
+            var request = new CommercialAdmissionRequest(PRINCIPAL, feature, feature, feature, 1, START, END, "trace-1", START);
+            for (var rows : List.of(List.of(a,b), List.of(b,a))) {
+                when(repo.findActive(eq(PRINCIPAL), any())).thenReturn(rows);
+                when(repo.lockPrincipal(PRINCIPAL)).thenReturn(rows);
+                assertFalse(reader.checkFeature(PRINCIPAL, feature).allowed());
+                assertTrue(reader.getSnapshot(PRINCIPAL).featureCodes().isEmpty());
+                assertEquals(CommercialDecisionReason.NOT_ENTITLED, admission.decide(request).reason());
+                assertEquals(CommercialDecisionReason.NOT_ENTITLED, admission.decideForAcceptance(request).reason());
+            }
+            when(repo.findActive(eq(PRINCIPAL), any())).thenReturn(List.of(a));
+            assertTrue(reader.checkFeature(PRINCIPAL, feature).allowed());
+            when(repo.lockPrincipal(PRINCIPAL)).thenReturn(List.of(grant(feature, "a", "REVOKED", null),
+                    grant(feature, "b", "ACTIVE", Instant.now())));
+            assertEquals(CommercialDecisionReason.NOT_ENTITLED, admission.decideForAcceptance(request).reason());
+        }
+        verifyNoInteractions(quota);
+    }
+
+    private static EntitlementGrantView grant(String feature, String id, String status, Instant expiry) {
+        return new EntitlementGrantView(id, PRINCIPAL, feature, null, "TEST", "test", status,
+                Instant.EPOCH, expiry, 0, false);
     }
 }
