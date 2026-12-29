@@ -38,7 +38,14 @@ class MissingTenantAssignmentMigrationTest extends AccountResourceExecutionAccep
             assertTrue(roles.findUserRoleAssignmentsByUserId("u-" + key).isEmpty());
             assertEquals(before, row(key), "Restoring a tenant cannot classify an unresolved role");
         } else {
-            assertEquals(tenantState, jdbc.queryForObject("select status from identity.tenant where id=?", String.class, "t-" + key));
+            // INACTIVE is the inherited scenario name. SUSPENDED is the actual Tenant status.
+            String status = tenantState.equals("INACTIVE") ? "SUSPENDED" : tenantState;
+            assertEquals(status, jdbc.queryForObject("select status from identity.tenant where id=?", String.class, "t-" + key));
+            if (status.equals("SUSPENDED")) {
+                assertThrows(com.example.platform.shared.web.PlatformException.class, () ->
+                        accounts.createMembership(operator(), account, "t-" + key, "denied", "denied@test.invalid", "MEMBER"));
+                assertEquals(0, count("select count(*) from identity.\"user\" where tenant_id=? and account_id=?", "t-" + key, account));
+            }
         }
         assertEquals(!missing && scope.equals("workspace"),
                 permissions.hasPermission("u-" + key, "t-" + key, "w-" + key, "READ"));

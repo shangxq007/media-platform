@@ -15,18 +15,28 @@ class IdentityScopeCorrectionsTest extends AccountResourceExecutionAcceptanceTes
     private Map<String,Object> requestFor(boolean incremental) throws Exception {
         var body = new HashMap<String,Object>(submitBody(projectA));
         if (incremental) {
-            var reference = jdbc.queryForMap("""
-                    select j.id, j.timeline_revision_id
-                    from render.render_job j join render.render_graph_execution e on e.job_id=j.id
-                    join artifacts.artifact a on a.id=e.final_artifact_id and a.render_job_id=j.id
-                    where j.tenant_id=? and j.project_id=? and j.status='COMPLETED'
-                      and a.state='AVAILABLE' and j.timeline_revision_id is not null
-                    """, tenant, projectA);
-            body.put("targetRevisionId", body.remove("revisionId"));
-            body.put("referenceRevisionId", reference.get("timeline_revision_id"));
-            body.put("referenceRenderJobId", reference.get("id"));
+            // Same completion precondition as IncrementalReferencePostgresTest. This is
+            // an admission fixture, not evidence that a worker rendered an output.
+            String revision = (String) body.remove("revisionId");
+            String previous = "ref-" + UUID.randomUUID();
+            assertEquals(1, jdbc.update("""
+                    insert into render.render_job(id,project_id,tenant_id,timeline_snapshot_id,profile,status,
+                        initiator_type,initiator_id,initiator_tenant_id,created_at,timeline_revision_id)
+                    values (?,?,?,?,'default','COMPLETED','USER',?,?,now(),?)
+                    """, previous, projectA, tenant, revision, member, tenant, revision));
+            body.put("targetRevisionId", revision);
+            body.put("referenceRevisionId", revision);
+            body.put("referenceRenderJobId", previous);
         }
         return body;
+    }
+
+    private String assertSubmission(java.net.http.HttpResponse<String> result, Map<String,Object> body) throws Exception {
+        String job = createdRender(result);
+        assertEquals(body.get("referenceRenderJobId"), jdbc.queryForObject(
+                "select incremental_reference_job_id from render.render_job where id=? and tenant_id=? and project_id=?",
+                String.class, job, tenant, projectA));
+        return job;
     }
 
     private static String route(boolean incremental) {
@@ -40,6 +50,7 @@ class IdentityScopeCorrectionsTest extends AccountResourceExecutionAcceptanceTes
         String grant="grant-"+UUID.randomUUID(); Instant issued=Instant.now();
         context.getBean(EntitlementService.class).execute(new EntitlementGrantCommand(EntitlementCommandType.GRANT,
             PrincipalRef.tenantScoped(tenant,PrincipalType.ORGANIZATION,tenant),grant,"render.job.create",null,"ADMIN","scope-test",UUID.randomUUID().toString(),"system:acceptance","test","ir",issued,issued.plusSeconds(600),0));
+        var body = requestFor(incremental);
         long jobs=count("select count(*) from render.render_job where tenant_id=?",tenant);
         long usage=count("select count(*) from entitlement.quota_usage_operation");
         long lock=ThreadLocalRandom.current().nextLong(1000000,9999999);
@@ -48,7 +59,6 @@ class IdentityScopeCorrectionsTest extends AccountResourceExecutionAcceptanceTes
         jdbc.execute("create trigger "+hook+" before insert on render.render_job for each row when (new.tenant_id='"+tenant+"') execute function "+hook+"()");
         try(var blocker=jdbc.getDataSource().getConnection();var pool=Executors.newSingleThreadExecutor()) {
             blocker.createStatement().execute("select pg_advisory_lock("+lock+")");
-            var body=requestFor(incremental);
             var pending=pool.submit(()->callScope(tenant,member,"POST",route(incremental),body));
             try {
                 long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(15);
@@ -67,7 +77,7 @@ class IdentityScopeCorrectionsTest extends AccountResourceExecutionAcceptanceTes
                     assertEquals(0,count("select count(*) from render.render_execution_context where tenant_id=?",tenant));
                 } else {
                     assertEquals(201,result.statusCode(),result.body());
-                    String job=jdbc.queryForObject("select id from render.render_job where tenant_id=?",String.class,tenant);var fixed=context.getBean(ExecutionContextQueries.class).get(tenant,projectA,job);
+                    String job=assertSubmission(result, body);var fixed=context.getBean(ExecutionContextQueries.class).get(tenant,projectA,job);
                     assertEquals(1,fixed.entitlementGrantVersion(),"Final owner admission uses extended version");
                     assertTrue(fixed.acceptedAt().isAfter(changedAt),"Repeated admission time must follow the extension");
                     assertEquals(grant,fixed.entitlementGrantId());
@@ -83,6 +93,7 @@ class IdentityScopeCorrectionsTest extends AccountResourceExecutionAcceptanceTes
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({
+        "false,foreignRevision", "true,foreignRevision", "false,ownWorkspace", "true,ownWorkspace",
         "false,valid", "true,valid", "false,mode", "true,mode", "false,workspace", "true,workspace",
         "false,both", "true,both", "false,canonical", "true,canonical", "false,omitted", "true,omitted",
         "false,malformedMode", "true,malformedMode", "false,malformedWorkspace", "true,malformedWorkspace",
@@ -90,7 +101,11 @@ class IdentityScopeCorrectionsTest extends AccountResourceExecutionAcceptanceTes
     void correctionHttpContract(boolean incremental,String scenario) throws Exception {
         String grant=entitlement(tenant);
         var body=requestFor(incremental);
-        if(scenario.equals("valid"))body.remove("workspaceId");
+        if (scenario.equals("foreignRevision")) {
+            body.put(incremental ? "targetRevisionId" : "revisionId", submitBody(projectB).get("revisionId"));
+        }
+        if (scenario.equals("ownWorkspace")) body.put("workspaceId", wsA);
+        if (scenario.equals("valid")) body.remove("workspaceId");
         if(scenario.equals("omitted")){body.remove("workspaceId");body.remove("allocationMode");}
         if(scenario.equals("mode")||scenario.equals("both"))body.put("allocationMode","WORKSPACE_POOL");
         if(scenario.equals("workspace")||scenario.equals("both"))body.put("workspaceId",wsB);
@@ -106,14 +121,16 @@ class IdentityScopeCorrectionsTest extends AccountResourceExecutionAcceptanceTes
         boolean valid=Set.of("valid","canonical","omitted").contains(scenario);
         if(valid) {
             assertEquals(201,result.statusCode(),result.body());
-            String job=jdbc.queryForObject("select id from render.render_job where tenant_id=?",String.class,tenant);
+            String job=assertSubmission(result, body);
             var fixed=context.getBean(ExecutionContextQueries.class).get(tenant,projectA,job);
             assertEquals(wsA,fixed.workspaceId());assertEquals("TENANT_ORGANIZATION",fixed.allocationMode());
             assertEquals(grant,fixed.entitlementGrantId());assertEquals(0,fixed.entitlementGrantVersion());
             assertEquals(jobs+1,count("select count(*) from render.render_job where tenant_id=?",tenant));
             assertEquals(contexts+1,count("select count(*) from render.render_execution_context where tenant_id=?",tenant));
         } else {
-            assertEquals(Set.of("workspace","blankWorkspace").contains(scenario)?403:400,result.statusCode(),result.body());
+            // Unknown fields are rejected during decoding. A well-formed foreign
+            // revision must independently fail authenticated authorization.
+            assertEquals(scenario.equals("foreignRevision") ? 403 : 400, result.statusCode(), result.body());
             assertEquals(jobs,count("select count(*) from render.render_job where tenant_id=?",tenant));
             assertEquals(contexts,count("select count(*) from render.render_execution_context where tenant_id=?",tenant));
         }
@@ -161,12 +178,12 @@ class IdentityScopeCorrectionsTest extends AccountResourceExecutionAcceptanceTes
     @org.junit.jupiter.params.provider.ValueSource(booleans={false,true})
     void correctionContextFailureRollsBackBothPaths(boolean incremental) throws Exception {
         entitlement(tenant);
+        var body = requestFor(incremental);
         long jobs=count("select count(*) from render.render_job where tenant_id=?",tenant);
         long quota=count("select count(*) from entitlement.quota_usage_operation");
         String hook="correction_fail_"+UUID.randomUUID().toString().replace("-","");
         jdbc.execute("create function "+hook+"() returns trigger language plpgsql as $$ begin raise exception 'controlled context failure'; end $$");
         jdbc.execute("create trigger "+hook+" before insert on render.render_execution_context for each row when (new.tenant_id='"+tenant+"') execute function "+hook+"()");
-        var body=requestFor(incremental);
         String path=route(incremental);
         try {
             assertEquals(500,callScope(tenant,member,"POST",path,body).statusCode());
@@ -174,7 +191,7 @@ class IdentityScopeCorrectionsTest extends AccountResourceExecutionAcceptanceTes
             assertEquals(0,count("select count(*) from render.render_execution_context where tenant_id=?",tenant));
             assertEquals(quota,count("select count(*) from entitlement.quota_usage_operation"));
         } finally {jdbc.execute("drop trigger "+hook+" on render.render_execution_context");jdbc.execute("drop function "+hook+"()");}
-        assertEquals(200,callScope(tenant,member,"POST",path,body).statusCode());
+        assertSubmission(callScope(tenant,member,"POST",path,body), body);
         assertEquals(jobs+1,count("select count(*) from render.render_job where tenant_id=?",tenant));
         assertEquals(1,count("select count(*) from render.render_execution_context where tenant_id=?",tenant));
     }

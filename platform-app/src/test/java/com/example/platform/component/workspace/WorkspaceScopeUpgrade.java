@@ -102,7 +102,8 @@ public final class WorkspaceScopeUpgrade {
         boolean conflict = kind.equals("conflict");
         boolean collision = kind.equals("collision");
         if (!missing) {
-            db.update("insert into public.tenant(id,name,status,created_at) values (?,'Historical',?,now())", tenant, state);
+            db.update("insert into public.tenant(id,name,status,created_at) values (?,'Historical',?,now())",
+                    tenant, state.equals("INACTIVE") ? "SUSPENDED" : state);
         }
         db.update("insert into public.\"user\"(id,tenant_id,username,email,role,status,created_at) "
                 + "values (?,?,'history',?,'MEMBER','ACTIVE',now())", "u-" + key, tenant, key + "@test.invalid");
