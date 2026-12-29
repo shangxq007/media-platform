@@ -286,7 +286,7 @@ allprojects {
         reports.junitXml.outputLocation = new File(System.getProperty('verify.xml'), project.name)
         def events = new File(System.getProperty('verify.xml'), project.name + '.events')
         afterTest { test, result ->
-            events.append(groovy.json.JsonOutput.toJson([test.className, test.name,
+            events.append(groovy.json.JsonOutput.toJson([test.className, test.name, test.displayName,
                 result.resultType.toString()]) + System.lineSeparator(), 'UTF-8')
         }
         doFirst { task ->
@@ -355,16 +355,20 @@ allprojects {
                         or any(row.find(tag) is not None for row in rows for tag in ('failure', 'error', 'skipped'))):
                     raise ValueError('incomplete or failed report ' + path.name)
                 cases.extend((row.attrib['classname'], row.attrib['name']) for row in rows)
-            result['executed'][module] = cases
             if not cases:
                 raise ValueError('no fresh test cases for ' + module)
             events = folder / (module + '.events')
             if events.is_symlink() or events.resolve().parent != folder.resolve():
                 raise ValueError('untrusted event receipt')
             observed = [json.loads(line) for line in events.read_text().splitlines()]
-            if (len(set(cases)) != len(cases)
-                    or sorted(observed) != sorted([cls, name, 'SUCCESS'] for cls, name in cases)):
+            # Gradle XML uses display names, which may repeat or omit the method entirely.
+            invocations = [(cls, name) for cls, name, display, status in observed]
+            rendered = [(cls, display, status) for cls, name, display, status in observed]
+            if (len(set(invocations)) != len(invocations)
+                    or sorted(rendered) != sorted((cls, name, 'SUCCESS') for cls, name in cases)):
                 raise ValueError('duplicate or unmatched test invocation in ' + module)
+            cases = invocations
+            result['executed'][module] = cases
             result['reports'][events.name] = hashlib.sha256(events.read_bytes()).hexdigest()
             discovery = folder / (module + '.json')
             if discovery.is_symlink() or discovery.resolve().parent != folder.resolve():

@@ -661,14 +661,17 @@ def assert_summary_outcomes():
         def get(args, **kwargs):
             assert args[:2] == ['gh', 'api'] and args[2].startswith('repos/example/sample/actions/')
             requests.append(args[2])
-            if args[2].endswith(f'workflows/architecture-drift.yml/runs?head_sha={sha}&event=push'):
+            if args[2].endswith('actions/runs/77'):
+                return json.dumps(dict(event='workflow_dispatch', head_sha=sha, actor=dict(id=1),
+                                       created_at='2026-01-01T00:00:00Z'))
+            if args[2].endswith(f"workflows/architecture-drift.yml/runs?head_sha={sha}&event={env['GITHUB_EVENT_NAME']}"):
                 return json.dumps(dict(total_count=len(runs), workflow_runs=runs))
             assert args[2].endswith('runs/42/attempts/1/jobs?per_page=100')
             return json.dumps(dict(total_count=len(jobs), jobs=jobs))
         with patch.dict(os.environ, env, clear=True), patch('subprocess.check_output', get), patch('time.sleep'):
             try:
                 exec(script, {})
-                return len(requests) == 2
+                return len(requests) == (3 if env['GITHUB_EVENT_NAME'] == 'workflow_dispatch' else 2)
             except (SystemExit, ValueError, IndexError):
                 return False
     assert eligible([run], [job])
@@ -678,6 +681,21 @@ def assert_summary_outcomes():
     for bad in ([], [job, job], [dict(job, head_sha=base)], [dict(job, run_id=43)],
                 [dict(job, conclusion='skipped')], [dict(job, conclusion='cancelled')]):
         assert not eligible([run], bad)
+    env.update(GITHUB_EVENT_NAME='workflow_dispatch', GITHUB_RUN_ID='77', PUSH_BASE='',
+               MANUAL_TAG='git-'+sha[:12], MANUAL_REGISTRY='', MANUAL_ENV='production')
+    manual = dict(run, event='workflow_dispatch', display_title=f'Foundation workflow_dispatch {sha} from full',
+                  actor=dict(id=1), created_at='2026-01-01T00:00:01Z')
+    old = dict(manual, created_at='2025-12-31T00:00:00Z')
+    assert eligible([old, manual], [job])
+    assert not eligible([old], [job])
+    assert not eligible([dict(manual, actor=dict(id=2))], [job])
+    for tag in ('latest', 'git-'+base[:12], ''):
+        env['MANUAL_TAG'] = tag
+        assert not eligible([manual], [job])
+    env['MANUAL_ENV'] = 'staging'
+    assert eligible([manual], [job])
+    env['MANUAL_REGISTRY'] = 'unverified'
+    assert not eligible([manual], [job])
     print("Foundation summary: required, skipped, missing, failed, cancelled and wrong-subject controls passed")
 
 
@@ -751,7 +769,7 @@ def assert_authority_test_selection() -> None:
                 import json
                 (output.parent/'sample.json').write_text(json.dumps(expected))
                 (output.parent/'sample.events').write_text('\n'.join(
-                    json.dumps(['example.Sample', label, 'SUCCESS']) for label in invocations))
+                    json.dumps(['example.Sample', label, label, 'SUCCESS']) for label in invocations))
         return dict(exit_code=0, stdout=str(log))
     check.__globals__['run_command'] = record
     good = '<testsuite tests="1" errors="0" skipped="0" failures="0"><testcase classname="example.Sample" name="ok()"/></testsuite>'

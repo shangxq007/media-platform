@@ -318,6 +318,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PUSH_BASE: ${{ github.event.before }}
+          MANUAL_TAG: ${{ github.event.inputs.imageTag }}
+          MANUAL_REGISTRY: ${{ github.event.inputs.registry }}
+          MANUAL_ENV: ${{ github.event.inputs.environment }}
         shell: python
         run: |
           import json, os, subprocess, time
@@ -335,12 +338,25 @@ jobs:
           def get(path):
               return json.loads(subprocess.check_output(
                   ["gh", "api", f"repos/{repo}/actions/{path}"], timeout=30))
+          if event == "workflow_dispatch":
+              tag = os.environ["MANUAL_TAG"]
+              environment = os.environ["MANUAL_ENV"]
+              require(branch == "main" and environment in ("staging", "production"))
+              require(tag == "git-" + sha[:12] or (not tag and environment == "staging"))
+              require(os.environ["MANUAL_REGISTRY"] in ("", "ghcr.io/" + repo.split("/")[0]))
+              current = get("runs/" + os.environ["GITHUB_RUN_ID"])
+              require(current["head_sha"] == sha and current["event"] == event)
           # Never consume artifacts, PR results or a verdict from another comparison.
           for attempt in range(60):
               data = get(f"workflows/architecture-drift.yml/runs?head_sha={sha}&event={event}")
-              require(data["total_count"] == len(data["workflow_runs"]) <= 1)
-              if data["workflow_runs"]:
-                  run, = data["workflow_runs"]
+              runs = data["workflow_runs"]
+              require(data["total_count"] == len(runs))
+              if event == "workflow_dispatch":
+                  runs = [r for r in runs if r["created_at"] > current["created_at"]
+                          and r["actor"]["id"] == current["actor"]["id"]]
+              require(len(runs) <= 1)
+              if runs:
+                  run, = runs
                   require(run["head_sha"] == sha and run["head_branch"] == branch and
                           run["repository"]["full_name"] == run["head_repository"]["full_name"] == repo and
                           run["path"] == ".github/workflows/architecture-drift.yml" and
