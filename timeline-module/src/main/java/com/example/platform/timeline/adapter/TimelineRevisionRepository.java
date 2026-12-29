@@ -3,7 +3,6 @@ package com.example.platform.timeline.adapter;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import com.example.platform.shared.web.TenantGuard;
 import java.util.List;
 import java.util.Optional;
 import org.jooq.Condition;
@@ -23,18 +22,6 @@ public class TimelineRevisionRepository {
     public TimelineRevisionRepository(DSLContext dsl) {
         this.dsl = dsl;
     }
-
-
-
-    private static Condition tenantCondition() {
-        return TIMELINE_REVISION.TENANT_ID.eq(TenantGuard.requireTenantId());
-    }
-
-    private static Condition projectScope(String projectId) {
-        return TIMELINE_REVISION.PROJECT_ID.eq(projectId).and(tenantCondition());
-    }
-
-    // ---- CFRH-I2: explicit ownership-scoped read predicates (no ambient TenantGuard) ----
 
     private static Condition ownedScope(String projectId, String tenantId) {
         return TIMELINE_REVISION.PROJECT_ID.eq(projectId)
@@ -168,7 +155,7 @@ public class TimelineRevisionRepository {
                 .fetch()
                 .map(r -> new EditSessionRow(
                         r.get(TIMELINE_REVISION.EDIT_SESSION_ID),
-                        toOffsetDateTime(r.get(maxCreatedAtField)),
+                        r.get(maxCreatedAtField).atOffset(ZoneOffset.UTC),
                         r.get(revisionCountField, Integer.class)));
     }
 
@@ -190,29 +177,10 @@ public class TimelineRevisionRepository {
                 row.get(TIMELINE_REVISION.CHANGE_SUMMARY_JSON),
                 row.get(TIMELINE_REVISION.PATCH_OPS_JSON),
                 row.get(TIMELINE_REVISION.LABELS_JSON),
-                Boolean.TRUE.equals(row.get("is_merge", Boolean.class)),
+                Boolean.TRUE.equals(row.get(TIMELINE_REVISION.IS_MERGE)),
                 row.get(TIMELINE_REVISION.MERGE_PARENT_REVISION_IDS),
                 row.get(TIMELINE_REVISION.MERGE_BASE_REVISION_ID),
-                toOffsetDateTime(row.get(TIMELINE_REVISION.CREATED_AT)));
-    }
-
-    private static OffsetDateTime toOffsetDateTime(Object value) {
-        if (value == null) {
-            return LocalDateTime.now().atOffset(ZoneOffset.UTC);
-        }
-        if (value instanceof OffsetDateTime odt) {
-            return odt;
-        }
-        if (value instanceof java.time.Instant instant) {
-            return instant.atOffset(ZoneOffset.UTC);
-        }
-        if (value instanceof java.time.LocalDateTime ldt) {
-            return ldt.atOffset(ZoneOffset.UTC);
-        }
-        if (value instanceof java.sql.Timestamp ts) {
-            return ts.toInstant().atOffset(ZoneOffset.UTC);
-        }
-        return OffsetDateTime.parse(String.valueOf(value));
+                row.get(TIMELINE_REVISION.CREATED_AT, LocalDateTime.class).atOffset(ZoneOffset.UTC));
     }
 
     public record RevisionRow(

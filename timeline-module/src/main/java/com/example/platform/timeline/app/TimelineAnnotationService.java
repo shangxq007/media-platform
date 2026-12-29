@@ -20,11 +20,8 @@ public class TimelineAnnotationService implements TimelineAnnotations {
     @Transactional
     public Optional<RevisionInfo> updateAnnotation(
             String projectId, String tenantId, String revisionId, String message, List<String> labels) {
-        String trimmed = message == null ? "" : message.trim();
-        if (trimmed.length() > 512) {
-            trimmed = trimmed.substring(0, 512);
-        }
-        String labelsJson = TimelineRevisionLabelsJson.toJson(TimelineRevisionLabelsJson.normalize(labels));
+        String trimmed = TimelineRevisionLabelsJson.truncate(message == null ? "" : message.trim(), 512);
+        String labelsJson = TimelineRevisionLabelsJson.toJson(labels);
         if (!revisionRepository.updateOwnedAnnotation(
                 revisionId, projectId, tenantId, trimmed.isEmpty() ? null : trimmed, labelsJson)) {
             return Optional.empty();

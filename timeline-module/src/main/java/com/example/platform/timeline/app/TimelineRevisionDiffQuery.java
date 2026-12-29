@@ -1,6 +1,6 @@
 package com.example.platform.timeline.app;
 
-import com.example.platform.timeline.api.revision.TimelineSnapshotView;
+import com.example.platform.timeline.canonical.TimelineDocument;
 import com.example.platform.timeline.api.revision.TimelineRevisionDiff;
 import com.example.platform.timeline.api.revision.TimelineRevisionQueries;
 import com.example.platform.timeline.adapter.TimelineRevisionRepository;
@@ -40,15 +40,7 @@ public class TimelineRevisionDiffQuery {
         TimelineRevisionRepository.RevisionRow to = revisionRepository
                 .findOwnedById(toRevisionId, projectId, tenantId)
                 .orElseThrow(() -> new IllegalArgumentException("Revision not found: " + toRevisionId));
-        String fromPayload = snapshotService
-                .findOwnedById(projectId, tenantId, from.snapshotId())
-                .map(TimelineSnapshotView::payloadJson)
-                .orElseThrow(() -> new IllegalArgumentException("Snapshot missing: " + from.snapshotId()));
-        String toPayload = snapshotService
-                .findOwnedById(projectId, tenantId, to.snapshotId())
-                .map(TimelineSnapshotView::payloadJson)
-                .orElseThrow(() -> new IllegalArgumentException("Snapshot missing: " + to.snapshotId()));
-        TimelineRevisionDiff.DetailedCompare detailed = diffService.compare(fromPayload, toPayload);
+        var detailed = diffService.compareDocuments(document(from), document(to));
         // V2: compare output is derived solely from the requested from->to payloads.
         // Stored target patch metadata is never substituted as compare authority.
         List<PatchPathItem> patchPaths = detailed.entities().stream()
@@ -56,8 +48,8 @@ public class TimelineRevisionDiffQuery {
                 .toList();
 
         return new CompareResult(
-                toInfo(from),
-                toInfo(to),
+                TimelineRevisionQueryService.toInfo(from),
+                TimelineRevisionQueryService.toInfo(to),
                 detailed.summary(),
                 detailed.entities(),
                 patchPaths);
@@ -73,28 +65,10 @@ public class TimelineRevisionDiffQuery {
         return new PatchPathItem(op, "/" + change.kind() + "s/" + change.entityId());
     }
 
-    private static TimelineRevisionQueries.RevisionInfo toInfo(TimelineRevisionRepository.RevisionRow row) {
-        return new TimelineRevisionQueries.RevisionInfo(
-                row.id(),
-                row.projectId(),
-                row.tenantId(),
-                row.parentRevisionId(),
-                row.revisionNumber(),
-                row.snapshotId(),
-                row.internalRevision(),
-                row.contentHash(),
-                row.schemaVersion(),
-                row.source(),
-                row.authorUserId(),
-                row.editSessionId(),
-                row.message(),
-                TimelineRevisionLabelsJson.parse(row.labelsJson()),
-                row.changeSummaryJson(),
-                row.patchOpsJson(),
-                row.isMerge(),
-                row.mergeParentRevisionIds(),
-                row.mergeBaseRevisionId(),
-                row.createdAt() != null ? row.createdAt().toString() : null);
+    private TimelineDocument document(TimelineRevisionRepository.RevisionRow row) {
+        var snapshot = snapshotService.findOwnedById(row.projectId(), row.tenantId(), row.snapshotId())
+                .orElseThrow(() -> new IllegalArgumentException("Snapshot missing"));
+        return TimelineRevisionQueryService.verifiedDocument(row, snapshot);
     }
 
     public record PatchPathItem(String op, String path) {}

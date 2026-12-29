@@ -1,6 +1,6 @@
 package com.example.platform.timeline.app;
 
-import com.example.platform.timeline.app.TimelineRevisionLabelsJson;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -18,6 +18,18 @@ class TimelineRevisionLabelsJsonTest {
         assertTrue(normalized.contains("review"));
         assertTrue(
                 normalized.stream().allMatch(l -> l.length() <= TimelineRevisionLabelsJson.MAX_LABEL_LENGTH));
+    }
+
+    @Test
+    void preservesWholeCharactersAndRejectsUnrepresentableLabels() {
+        var labels = List.of("a".repeat(31) + "🎬", "🎬".repeat(16), "🎬".repeat(17));
+        assertEquals(List.of("a".repeat(31), "🎬".repeat(16)),
+                TimelineRevisionLabelsJson.parse(TimelineRevisionLabelsJson.toJson(labels)));
+        assertThrows(IllegalArgumentException.class,
+                () -> TimelineRevisionLabelsJson.toJson(List.of("x" + Character.MIN_HIGH_SURROGATE)));
+        var escaped = java.util.stream.IntStream.range(0, 8).mapToObj(i -> i + "\"".repeat(31)).toList();
+        assertThrows(IllegalArgumentException.class, () -> TimelineRevisionLabelsJson.toJson(escaped));
+        assertEquals(List.of(), TimelineRevisionLabelsJson.parse("["));
     }
 
     @Test

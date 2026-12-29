@@ -1,316 +1,139 @@
 package com.example.platform.timeline.app;
-import com.example.platform.timeline.api.revision.TimelineRevisionDiff;
 
+import com.example.platform.timeline.api.revision.TimelineRevisionDiff;
+import com.example.platform.timeline.canonical.TimelineDocument;
+import com.example.platform.timeline.semantics.relationship.RelationshipCanonicalSemantics;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.TreeSet;
 import org.springframework.stereotype.Service;
 
-/**
- * Entity-id-based diff summary between two canonical TimelineDocument payloads.
- */
+/** Summary and detail use the same pair of canonical documents and the same changes. */
 @Service
 public class TimelineRevisionDiffService implements TimelineRevisionDiff {
-
     private static final ObjectMapper MAPPER = TimelineDocumentJsonSerializer.mapper();
 
-    public ChangeSummary summarize(String parentInternalJson, String newInternalJson) {
+    @Override
+    public ChangeSummary summarize(String parentJson, String currentJson) {
+        if (parentJson != null && !parentJson.isBlank()) {
+            return compare(parentJson, currentJson).summary();
+        }
         try {
-            if (parentInternalJson == null || parentInternalJson.isBlank()) {
-                return summarizeInitial(newInternalJson);
-            }
-            JsonNode parent = parseCanonical(parentInternalJson);
-            JsonNode current = parseCanonical(newInternalJson);
-
-            Map<String, JsonNode> parentTracks = indexTracks(parent);
-            Map<String, JsonNode> currentTracks = indexTracks(current);
-            Map<String, JsonNode> parentClips = indexClips(parent);
-            Map<String, JsonNode> currentClips = indexClips(current);
-            Map<String, JsonNode> parentAssets = indexAssets(parent);
-            Map<String, JsonNode> currentAssets = indexAssets(current);
-
-            Set<String> trackIds = union(parentTracks.keySet(), currentTracks.keySet());
-            int tracksAdded = 0;
-            int tracksRemoved = 0;
-            int tracksModified = 0;
-            for (String id : trackIds) {
-                boolean inParent = parentTracks.containsKey(id);
-                boolean inCurrent = currentTracks.containsKey(id);
-                if (inParent && !inCurrent) {
-                    tracksRemoved++;
-                } else if (!inParent && inCurrent) {
-                    tracksAdded++;
-                } else if (inParent && clipSetChanged(parentTracks.get(id), currentTracks.get(id))) {
-                    tracksModified++;
-                }
-            }
-
-            Set<String> clipIds = union(parentClips.keySet(), currentClips.keySet());
-            int clipsAdded = 0;
-            int clipsRemoved = 0;
-            int clipsModified = 0;
-            for (String id : clipIds) {
-                boolean inParent = parentClips.containsKey(id);
-                boolean inCurrent = currentClips.containsKey(id);
-                if (inParent && !inCurrent) {
-                    clipsRemoved++;
-                } else if (!inParent && inCurrent) {
-                    clipsAdded++;
-                } else if (inParent && !clipNodesEqual(parentClips.get(id), currentClips.get(id))) {
-                    clipsModified++;
-                }
-            }
-
-            Set<String> assetIds = union(parentAssets.keySet(), currentAssets.keySet());
-            int assetsAdded = 0;
-            int assetsRemoved = 0;
-            for (String id : assetIds) {
-                if (parentAssets.containsKey(id) && !currentAssets.containsKey(id)) {
-                    assetsRemoved++;
-                } else if (!parentAssets.containsKey(id) && currentAssets.containsKey(id)) {
-                    assetsAdded++;
-                }
-            }
-
-            return new ChangeSummary(
-                    true,
-                    tracksAdded,
-                    tracksRemoved,
-                    tracksModified,
-                    clipsAdded,
-                    clipsRemoved,
-                    clipsModified,
-                    assetsAdded,
-                    assetsRemoved,
-                    0,
-                    0);
-        } catch (Exception e) {
+            var initial = index(TimelineDocumentJsonSerializer.deserialize(currentJson));
+            return new ChangeSummary(true, initial.tracks().size(), 0, 0, initial.clips().size(), 0, 0,
+                    initial.assets().size(), 0, 0, 0);
+        } catch (IllegalArgumentException invalid) {
             return ChangeSummary.unsupported();
         }
     }
 
-    public String summarizeJson(String parentInternalJson, String newInternalJson) {
+    @Override
+    public String summarizeJson(String parentJson, String currentJson) {
         try {
-            ChangeSummary summary = summarize(parentInternalJson, newInternalJson);
-            return MAPPER.writeValueAsString(summary);
-        } catch (Exception e) {
+            return MAPPER.writeValueAsString(summarize(parentJson, currentJson));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             return "{}";
         }
     }
 
-    public DetailedCompare compare(String fromInternalJson, String toInternalJson) {
-        ChangeSummary summary = summarize(fromInternalJson, toInternalJson);
-        if (!summary.supported()) {
-            return new DetailedCompare(false, summary, List.of());
-        }
+    @Override
+    public DetailedCompare compare(String fromJson, String toJson) {
         try {
-            JsonNode from = parseCanonical(fromInternalJson);
-            JsonNode to = parseCanonical(toInternalJson);
-            List<EntityChange> changes = new ArrayList<>();
-            diffEntityMap("track", indexTracks(from), indexTracks(to), changes, false);
-            diffEntityMap("clip", indexClips(from), indexClips(to), changes, true);
-            diffEntityMap("asset", indexAssets(from), indexAssets(to), changes, true);
-            diffEntityMap("transition", indexArray(from, "transitions", "transitionId"),
-                    indexArray(to, "transitions", "transitionId"), changes, true);
-            diffEntityMap("automation", indexArray(from, "automations", "automationId"),
-                    indexArray(to, "automations", "automationId"), changes, true);
-            diffEntityMap("textElement", indexArray(from, "textElements", "id"),
-                    indexArray(to, "textElements", "id"), changes, true);
-            diffEntityMap("relationship", indexRelationships(from), indexRelationships(to), changes, true);
-            diffEntityMap("audioMix", singleton(from, "audioMix"), singleton(to, "audioMix"), changes, true);
-            diffEntityMap("metadata", singleton(from, "metadata"), singleton(to, "metadata"), changes, true);
-            return new DetailedCompare(true, summary, changes);
-        } catch (Exception e) {
+            return compareDocuments(TimelineDocumentJsonSerializer.deserialize(fromJson),
+                    TimelineDocumentJsonSerializer.deserialize(toJson));
+        } catch (IllegalArgumentException invalid) {
             return new DetailedCompare(false, ChangeSummary.unsupported(), List.of());
         }
     }
 
-    private static void diffEntityMap(
-            String kind,
-            Map<String, JsonNode> fromMap,
-            Map<String, JsonNode> toMap,
-            List<EntityChange> out,
-            boolean deepEqual) {
-        Set<String> ids = union(fromMap.keySet(), toMap.keySet());
+    DetailedCompare compareDocuments(TimelineDocument from, TimelineDocument to) {
+        var a = index(from);
+        var b = index(to);
+        List<EntityChange> changes = new ArrayList<>();
+        var tracks = diff("track", a.tracks(), b.tracks(), changes);
+        var clips = diff("clip", a.clips(), b.clips(), changes);
+        var assets = diff("asset", a.assets(), b.assets(), changes);
+        diff("transition", a.transitions(), b.transitions(), changes);
+        diff("automation", a.automations(), b.automations(), changes);
+        diff("textElement", a.text(), b.text(), changes);
+        diff("relationship", a.relationships(), b.relationships(), changes);
+        diff("audioMix", Map.of("audioMix", from.getAudioMix()), Map.of("audioMix", to.getAudioMix()), changes);
+        diff("metadata", Map.of("metadata", from.getMetadata()), Map.of("metadata", to.getMetadata()), changes);
+        return new DetailedCompare(true, new ChangeSummary(true,
+                tracks.added(), tracks.removed(), tracks.modified(),
+                clips.added(), clips.removed(), clips.modified(),
+                assets.added(), assets.removed(), 0, 0), List.copyOf(changes));
+    }
+
+    private record Counts(int added, int removed, int modified) {}
+
+    private static Counts diff(String kind, Map<String, ?> before, Map<String, ?> after, List<EntityChange> out) {
+        var ids = new TreeSet<>(before.keySet());
+        ids.addAll(after.keySet());
+        int added = 0, removed = 0, modified = 0;
         for (String id : ids) {
-            boolean inFrom = fromMap.containsKey(id);
-            boolean inTo = toMap.containsKey(id);
-            if (inFrom && !inTo) {
+            if (!after.containsKey(id)) {
                 out.add(new EntityChange(kind, id, "removed"));
-            } else if (!inFrom && inTo) {
+                removed++;
+            } else if (!before.containsKey(id)) {
                 out.add(new EntityChange(kind, id, "added"));
-            } else if (inFrom && inTo) {
-                boolean equal = deepEqual
-                        ? clipNodesEqual(fromMap.get(id), toMap.get(id))
-                        : fromMap.get(id).equals(toMap.get(id));
-                if (!equal) {
-                    out.add(new EntityChange(kind, id, "modified"));
-                }
+                added++;
+            } else if (!before.get(id).equals(after.get(id))) {
+                out.add(new EntityChange(kind, id, "modified"));
+                modified++;
             }
         }
+        return new Counts(added, removed, modified);
     }
 
-    private static ChangeSummary summarizeInitial(String newInternalJson) throws Exception {
-        JsonNode current = parseCanonical(newInternalJson);
-        Map<String, JsonNode> tracks = indexTracks(current);
-        Map<String, JsonNode> clips = indexClips(current);
-        Map<String, JsonNode> assets = indexAssets(current);
-        return new ChangeSummary(
-                true,
-                tracks.size(),
-                0,
-                0,
-                clips.size(),
-                0,
-                0,
-                assets.size(),
-                0,
-                0,
-                0);
-    }
+    private record PositionedTrack(int position, JsonNode content) {}
+    private record Index(Map<String, PositionedTrack> tracks, Map<String, JsonNode> clips,
+                         Map<String, String> assets, Map<String, JsonNode> transitions,
+                         Map<String, JsonNode> automations, Map<String, JsonNode> text,
+                         Map<String, JsonNode> relationships) {}
 
-    private static JsonNode parseCanonical(String payload) {
-        return MAPPER.valueToTree(TimelineDocumentJsonSerializer.deserialize(payload));
-    }
-
-    private static Map<String, JsonNode> indexTracks(JsonNode root) {
-        Map<String, JsonNode> map = new LinkedHashMap<>();
-        JsonNode tracks = root.path("tracks");
-        if (tracks.isArray()) {
-            for (JsonNode track : tracks) {
-                String id = track.path("trackId").asText("");
-                if (!id.isBlank()) {
-                    map.put(id, track);
-                }
+    private static Index index(TimelineDocument document) {
+        var tracks = new LinkedHashMap<String, PositionedTrack>();
+        var clips = new LinkedHashMap<String, JsonNode>();
+        var assets = new LinkedHashMap<String, String>();
+        for (var track : document.getTracks()) {
+            // Use the governed wire representation. TimelineClip has no value equality.
+            JsonNode content = MAPPER.valueToTree(track);
+            unique(tracks, track.trackId(), new PositionedTrack(tracks.size(), content));
+            int position = 0;
+            for (var clip : track.clips()) {
+                unique(clips, clip.getClipId().value(), content.path("clips").required(position++));
+                String id = clip.getArtifactId();
+                if (id != null && !id.isBlank()) assets.put(id, id);
             }
         }
-        return map;
+        var transitions = new LinkedHashMap<String, JsonNode>();
+        var automations = new LinkedHashMap<String, JsonNode>();
+        var text = new LinkedHashMap<String, JsonNode>();
+        var relationships = new LinkedHashMap<String, JsonNode>();
+        for (var transition : document.getTransitions()) {
+            unique(transitions, transition.transitionId(), MAPPER.valueToTree(transition));
+        }
+        for (var curve : document.getAutomations()) {
+            unique(automations, curve.automationId(), MAPPER.valueToTree(curve));
+        }
+        for (var element : document.getTextElements()) {
+            unique(text, element.id().value(), MAPPER.valueToTree(element));
+        }
+        for (var relationship : document.getSemanticRelationships()) {
+            unique(relationships, RelationshipCanonicalSemantics.canonicalKey(relationship),
+                    MAPPER.valueToTree(relationship));
+        }
+        return new Index(tracks, clips, assets, transitions, automations, text, relationships);
     }
 
-    private static Map<String, JsonNode> indexClips(JsonNode root) {
-        Map<String, JsonNode> map = new LinkedHashMap<>();
-        JsonNode tracks = root.path("tracks");
-        if (tracks.isArray()) {
-            for (JsonNode track : tracks) {
-                JsonNode clips = track.path("clips");
-                if (!clips.isArray()) {
-                    continue;
-                }
-                for (JsonNode clip : clips) {
-                    String id = clip.path("clipId").asText("");
-                    if (!id.isBlank()) {
-                        map.put(id, clip);
-                    }
-                }
-            }
-        }
-        return map;
-    }
-
-    private static Map<String, JsonNode> indexAssets(JsonNode root) {
-        Map<String, JsonNode> map = new LinkedHashMap<>();
-        JsonNode tracks = root.path("tracks");
-        if (tracks.isArray()) {
-            for (JsonNode track : tracks) {
-                JsonNode clips = track.path("clips");
-                if (!clips.isArray()) {
-                    continue;
-                }
-                for (JsonNode clip : clips) {
-                    String assetId = clip.path("artifactId").asText("");
-                    if (!assetId.isBlank()) {
-                        map.putIfAbsent(assetId, clip.path("artifactId"));
-                    }
-                }
-            }
-        }
-        return map;
-    }
-
-    private static Map<String, JsonNode> indexArray(JsonNode root, String field, String idField) {
-        Map<String, JsonNode> map = new LinkedHashMap<>();
-        JsonNode values = root.path(field);
-        if (values.isArray()) {
-            for (JsonNode value : values) {
-                String id = textualIdentity(value.path(idField));
-                if (!id.isBlank()) {
-                    map.put(id, value);
-                }
-            }
-        }
-        return map;
-    }
-
-    private static Map<String, JsonNode> indexRelationships(JsonNode root) {
-        Map<String, JsonNode> map = new LinkedHashMap<>();
-        JsonNode values = root.path("semanticRelationships");
-        if (values.isArray()) {
-            for (JsonNode value : values) {
-                String id = textualIdentity(value.path("groupId"));
-                if (id.isBlank()) {
-                    id = value.path("kind").asText("") + ":"
-                            + textualIdentity(value.path("sourceElementId")) + ":"
-                            + textualIdentity(value.path("targetElementId"));
-                }
-                map.put(id, value);
-            }
-        }
-        return map;
-    }
-
-    private static Map<String, JsonNode> singleton(JsonNode root, String field) {
-        JsonNode value = root.path(field);
-        return value.isMissingNode() || value.isNull() ? Map.of() : Map.of(field, value);
-    }
-
-    private static String textualIdentity(JsonNode value) {
-        if (value.isTextual()) {
-            return value.asText();
-        }
-        if (value.isObject()) {
-            if (value.has("value")) return value.path("value").asText("");
-            if (value.has("id")) return value.path("id").asText("");
-        }
-        return "";
-    }
-
-    private static boolean clipSetChanged(JsonNode parentTrack, JsonNode currentTrack) {
-        Set<String> parentClipIds = new HashSet<>();
-        Set<String> currentClipIds = new HashSet<>();
-        JsonNode pClips = parentTrack.path("clips");
-        JsonNode cClips = currentTrack.path("clips");
-        if (pClips.isArray()) {
-            pClips.forEach(c -> parentClipIds.add(c.path("clipId").asText("")));
-        }
-        if (cClips.isArray()) {
-            cClips.forEach(c -> currentClipIds.add(c.path("clipId").asText("")));
-        }
-        return !parentClipIds.equals(currentClipIds);
-    }
-
-    private static boolean clipNodesEqual(JsonNode a, JsonNode b) {
-        try {
-            return a.equals(b);
-        } catch (Exception e) {
-            return false;
+    private static <T> void unique(Map<String, T> index, String id, T value) {
+        if (id == null || id.isBlank() || index.putIfAbsent(id, value) != null) {
+            throw new IllegalArgumentException("Missing or duplicate Timeline entity identity");
         }
     }
-
-    private static Set<String> union(Set<String> a, Set<String> b) {
-        Set<String> all = new java.util.TreeSet<>(a);
-        all.addAll(b);
-        return all;
-    }
-
-
-
-
-
-
 }

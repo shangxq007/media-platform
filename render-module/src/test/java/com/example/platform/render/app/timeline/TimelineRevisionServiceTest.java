@@ -131,6 +131,27 @@ class TimelineRevisionServiceTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void annotationLengthChecksPrecedeTheWriteAndPreserveHistory() throws Exception {
+        String id = saveRevision("notes", "ten-1", "sync", "alice", "session", "first");
+        String next = saveRevision("notes", "ten-1", "sync", "alice", "session", "second");
+        String prefix = "文".repeat(511);
+        var before = annotations.updateAnnotation("notes", "ten-1", next, prefix + "🎬", List.of("🎬")).orElseThrow();
+        assertEquals(prefix, before.message());
+        assertEquals(List.of("🎬"), before.labels());
+        var tooLarge = java.util.stream.IntStream.range(0, 8).mapToObj(i -> i + "\\".repeat(31)).toList();
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () ->
+                annotations.updateAnnotation("notes", "ten-1", next, "changed", tooLarge));
+        var history = revisionQueryService.getBranchHistory("notes", "ten-1", RevisionRef.MAIN_REF, 10).orElseThrow();
+        assertEquals(before, history.head());
+        assertEquals(List.of(next, id), history.history().stream().map(item -> item.id()).toList());
+        assertEquals(before, history.history().getFirst());
+        var session = revisionQueryService.listEditSessions("notes", "ten-1", 10).getFirst();
+        assertEquals(before.createdAt(), session.lastAt());
+        assertEquals(2, session.revisionCount());
+        assertTrue(revisionQueryService.getBranchHistory("notes", "foreign", RevisionRef.MAIN_REF, 10).isEmpty());
+    }
+
+    @Test
     void updateAnnotationIsOwnershipScoped() throws Exception {
         String headId = saveRevision("prj-note2", "ten-1", "sync", null, null, "before");
 
