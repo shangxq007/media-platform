@@ -74,6 +74,18 @@ class RevisionRenderPlanningApplicationServiceTest {
             renderJobService, revisionSaveService, revisionQueryService, artifactQueries, authority);
 
     @Test
+    void submissionRejectsAnInvisibleRevisionBeforeAnyJobOrSourceRead() {
+        var denied = org.junit.jupiter.api.Assertions.assertThrows(
+                com.example.platform.shared.web.PlatformException.class,
+                () -> service.projectIdForRevision(TENANT, REVISION));
+        assertThat(denied.getErrorCode()).isEqualTo(com.example.platform.shared.web.CommonErrorCode.INSUFFICIENT_PERMISSION);
+        assertThat(denied.getMessage()).doesNotContain(REVISION);
+        verify(revisionSaveService).findById(TENANT, REVISION);
+        org.mockito.Mockito.verifyNoMoreInteractions(revisionSaveService);
+        org.mockito.Mockito.verifyNoInteractions(renderJobService, revisionQueryService, artifactQueries, authority);
+    }
+
+    @Test
     void preparesIndependentIdsBoundedCapabilitiesAndAuthorityDeclarations() {
         stubRevision("art-1");
         when(artifactQueries.getArtifact(TENANT, new ArtifactId("art-1"))).thenReturn(java.util.Optional.of(mock(com.example.platform.artifact.domain.Artifact.class)));

@@ -44,6 +44,8 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
 
     @org.springframework.test.context.DynamicPropertySource
     static void storage(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        // API planning uses the real in-process declaration. No Worker or native bundle is started.
+        registry.add("platform.bmf-provider.enabled", () -> "true");
         registry.add("app.storage.local-root", () -> storageRoot.toString());
     }
 

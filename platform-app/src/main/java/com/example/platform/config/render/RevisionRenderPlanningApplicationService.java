@@ -75,7 +75,12 @@ public class RevisionRenderPlanningApplicationService {
     /** Resolves the owning project before creating an idempotency reservation. */
     public String projectIdForRevision(String tenantId, String revisionId) {
         TimelineRevision revision = timelineRevisionCommands.findById(tenantId, revisionId);
-        if (revision == null) throw new IllegalArgumentException("Timeline revision not found: " + revisionId);
+        // Submission cannot distinguish a foreign revision from one outside the visible inventory.
+        if (revision == null) {
+            throw new com.example.platform.shared.web.PlatformException(
+                    com.example.platform.shared.web.CommonErrorCode.INSUFFICIENT_PERMISSION,
+                    "Revision unavailable in the authenticated scope");
+        }
         return revision.productId();
     }
 
