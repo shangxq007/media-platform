@@ -59,4 +59,16 @@ class TsvectorBindingTest {
         TsvectorValue roundTripped = converter.from(dbObject);
         assertThat(roundTripped).isEqualTo(original);
     }
+
+    @Test void preparedNullKeepsItsSlotAndInlineTextIsQuoted() {
+        var dsl = org.jooq.impl.DSL.using(org.jooq.SQLDialect.POSTGRES);
+        var field = com.example.platform.typedschema.jooq.generated.analytics.tables.SearchProjection
+                .SEARCH_PROJECTION.SEARCH_VECTOR;
+        var empty = org.jooq.impl.DSL.val((TsvectorValue) null, field.getDataType());
+        var text = org.jooq.impl.DSL.val(new TsvectorValue("'clip':1"), field.getDataType());
+        assertThat(dsl.render(empty)).isEqualTo("?::tsvector");
+        assertThat(dsl.render(text)).isEqualTo("?::tsvector");
+        assertThat(dsl.renderInlined(empty)).isEqualTo("null::tsvector");
+        assertThat(dsl.renderInlined(text)).isEqualTo("'".repeat(3) + "clip'':1'::tsvector");
+    }
 }

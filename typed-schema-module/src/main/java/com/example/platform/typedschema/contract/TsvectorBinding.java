@@ -69,11 +69,13 @@ public final class TsvectorBinding implements Binding<Object, TsvectorValue> {
 
     @Override
     public void sql(BindingSQLContext<TsvectorValue> ctx) throws SQLException {
-        if (ctx.value() == null) {
-            ctx.render().visit(DSL.sql("null"));
+        // A bound null consumes the same JDBC position as a non-null vector.
+        if (ctx.render().paramType() == org.jooq.conf.ParamType.INLINED) {
+            ctx.render().visit(DSL.inline(ctx.value() == null ? null : ctx.value().value(), String.class));
         } else {
-            ctx.render().visit(DSL.sql("?::tsvector"));
+            ctx.render().sql(ctx.variable());
         }
+        ctx.render().sql("::tsvector");
     }
 
     @Override
