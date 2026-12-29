@@ -81,15 +81,25 @@ class AuthenticatedOwnerReadsHttpTest extends PostgresTestContainerSupport {
           "com.example.platform.cloudresource.CloudResourceConfiguration")){
    assertThrows(ClassNotFoundException.class,()->Class.forName(retired));
   }
-  for(var user:new Actor[]{null,actor()}){
+  var member = actor();
+  assertEquals(200, read(member,"/api/identity/session",false).statusCode());
+  for(var user:new Actor[]{null,member}){
+   var before = workCounts();
    var trigger=read(user,"/api/internal/scheduler/run/test",true);
    assertTrue(Set.of(401,403,404,405).contains(trigger.statusCode()));
    assertFalse(trigger.body().contains("TRIGGERED"));
-   for(String suffix:List.of("/missing/progress","/missing/download","/missing")){
-    var retired=read(user,"/api/render/client-exports"+suffix,suffix.endsWith("/progress"));
-    assertTrue(Set.of(401,403,404,405).contains(retired.statusCode()),suffix+" "+retired.statusCode());
+   assertEquals(before, workCounts(), "retired scheduler trigger changed durable work");
+   var scheduler = read(user,"/api/scheduler/overview",false);
+   assertTrue(Set.of(401,403,404,405).contains(scheduler.statusCode()));
+   record Route(String suffix, boolean post) {}
+   for(var action:List.of(new Route("",false), new Route("",true), new Route("/missing",false),
+           new Route("/missing/download",false), new Route("/missing/cancel",true),
+           new Route("/missing/fail",true), new Route("/missing/progress",true), new Route("/missing/upload",true))){
+    var retired=read(user,"/api/render/client-exports"+action.suffix(),action.post());
+    assertTrue(Set.of(401,403,404,405).contains(retired.statusCode()),action+" "+retired.statusCode());
     assertFalse(retired.body().contains("COMPLETED"));
     assertTrue(retired.headers().firstValue("content-disposition").isEmpty());
+    assertEquals(before, workCounts(), action.toString());
    }
    for(String path:List.of("/graphql","/graphiql","/api/federation/query/overview")){
     var response=read(user,path,path.equals("/graphql"));
@@ -97,6 +107,16 @@ class AuthenticatedOwnerReadsHttpTest extends PostgresTestContainerSupport {
     assertFalse(response.body().contains("__typename"));
    }
   }
+ }
+ private Map<String,Object> workCounts() {
+  return db.queryForMap("""
+          select (select count(*) from workflow.schedules) schedules,
+                 (select count(*) from execution.platform_job) jobs,
+                 (select count(*) from execution.platform_task) tasks,
+                 (select count(*) from render.render_job) renders,
+                 (select count(*) from render.client_export_session) exports,
+                 (select count(*) from infrastructure.outbox_events) events
+          """);
  }
  @Test void sameTemplateAcrossTenantsFiltersExecutionIdentityAndRecoversAfterMissing() throws Exception {
   var a=actor();var b=actor();var now=java.time.OffsetDateTime.now();
