@@ -46,6 +46,23 @@
 | OD-038 | Creators can author and resume workflows on the Web, independently or with help. A person can take over a proposed change and edit its reviewable difference. Keep manual editing independent. | ACTIVE · Owner approved | Web, page AI, personal Agent, MCP and HTTP use the same versioned definitions and permissions. Separate view layout, workflow control and rendering. | Use typed edits and optional templates with roles and parameters. Retire independent Recipes and programmable authoring languages. Keep creative choices in versioned content. |
 | OD-039 | Retire the independent Marketplace and cross-content Production Sets. Preserve private collections, team sharing and independent delivery by revision. | ACTIVE · Owner supersession | Preserve project-owned shots, camera setups, motion, storyboard occurrences, renditions and their exact dependencies under OD-033. Only confirmed operations change the edit. | A shared reference grants no additional rights to inspect, adapt, redistribute, pay, execute or publish. Rebind local permissions, credentials and budgets. |
 | OD-040 | [Materialized media](#od-040-materialized-media) use Artifact identity. | ACTIVE · Owner supersession | Supersedes separate MediaAsset and AssetVersion identity for materialized content. |
+| OD-041 | [Retirement and preservation](#od-041-retirement-and-preservation) | ACTIVE · Owner supersession | Internal pre-production formats, authorities and packaging | Preserve protected consumers, records and effects. |
+
+### OD-041 Retirement and preservation
+
+SUPERSEDES only the presumption of permanent support for internal development formats in earlier
+acceptance requirements. Apply OD-007 until the first supported production baseline. OD-040's
+historical verification rule still protects real pins, original bytes and unresolved references.
+Keep OD-020, all applied migrations, revision CAS, replay, undo, comparison, restore as new history,
+creative versions, scoped access and single settlement. A fresh empty store cannot prove absence.
+
+Keep OD-038 through OD-040. SUPERSEDES requirements to retain platform GraphQL, alternate
+Product or Producer writers, dedicated cluster paths or independent scheduler, cloud resource,
+composite resource, config and datasource projects. Preserve proven scheduling, recovery, retry
+and reference obligations at their owners. The application owns configuration and the default jOOQ
+context. Keep non-cluster Workers, real authentication, independent distribution boundaries and
+versioned creative assets. This decision sets scope. It does not certify implementation or delivery.
+Reintroduction needs a new explicit Owner decision.
 
 ### OD-040 Materialized media
 

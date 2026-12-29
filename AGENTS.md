@@ -121,9 +121,11 @@ paths, credentials or private environment dumps in public responses or evidence.
 2. Show the Owner the paths, symbols, consumers, tests and owners to reuse, exact changes, reasons for additions, risks and verification. Obtain explicit confirmation once per feature before edits. Existing approval covering that plan counts. Feature approval grants no publication, external action or inference. Reconfirm material changes to scope, authority, contracts or side effects.
 3. Change each fact at its owner. Never add a competing writer or shadow registry, extend a retired writer or hand-edit generated results. Preserve immutable history through forward migrations, regenerate affected projections and verify parity. Keep independent authorization, validation, idempotency and receipt checks.
 4. Reuse domain IDs and typed states and actions for closed sets. Keep open extension identifiers versioned and stable wire values at the boundary. Separate business decisions from translated labels, deployment values and prompts. Prefer existing generated jOOQ fields for ordinary access. Avoid universal constant holders and forwarding layers without a distinct responsibility.
-5. Isolate retired paths. Move affected callers only within scope, preserve compatibility and test refusals. Escalate unresolved ownership before touching that path. At handoff link evidence, distinguish local, reviewed, integrated, published and deployed results and refresh only authorized indexes.
-
+5. Apply OD-007 before the first supported production baseline. Keep one current format. A development fixture alone creates no compatibility duty. Name the consumer, evidence, scope and exit for each exception. Preserve supported contracts, actual history, applied migrations, uncertain effects, accounting and recovery. Test rejection without side effects. Escalate unresolved ownership before touching that path. At handoff link evidence, distinguish local, reviewed, integrated, published and deployed results and refresh only authorized indexes.
 6. For materialized media use Artifact as the sole identity and lifecycle owner. Pin the exact Artifact, digest, stream and source range in edits. Keep creative intent and clip IDs independent and preserve historical pins. Do not add a parallel registry, writer, resolver, authorization path or dual-ID contract. Reuse typed media facts, sandbox probing and authorized Operation, Render and Delivery paths. See [OD-040](docs/governance/OWNER_DECISIONS.md#od-040-materialized-media) and the [capability map](ARCHITECTURE_AND_CAPABILITIES.md).
+7. Extend the existing owner first. Trace runtime consumers, dependency direction and pending integrations before adding an API or module. Logical ownership survives Gradle packaging changes. Justify a standalone project by its actual distribution or isolation boundary and tests.
+8. Use Operation for edits and pin Revision for replay. Storage owns bytes and placement. Delivery authorizes retrieval. Reuse the graph algorithms, BMF and FFmpeg providers, typed contracts, Worker management and binding. Capability documentation, compatible registration, Worker readiness and user permission are distinct. Pin one eligible implementation per node. A projection cannot grant rights, quote unsupported costs, run work or charge.
+9. [OD-041](docs/governance/OWNER_DECISIONS.md#od-041-retirement-and-preservation) requires explicit Owner authorization to revive a retired system.
 
 ## Change-scope discipline
 
@@ -143,14 +145,22 @@ or integration work and do not start full E2E when a required environment precon
 - L2: PostgreSQL/provider/Artifact/application integration tests through the controlled launcher.
 - L3: real API, Temporal, Worker, FFmpeg, browser and media-result end-to-end.
 
-When retiring behavior, trace callers and generated outputs, remove exclusive code and tests, and
-preserve shared assertions and verified history. Run `python3 scripts/dev/verify guards`, the
+Retire callers, registration, exclusive code, fixtures, tests, dependencies, CI selectors,
+configuration, generation, docs and capability rows together. Transfer unique assertions to the
+surviving owner. Correct obsolete guards and acceptance assumptions at source. Verify discovery,
+negative controls and preserved history. Run `python3 scripts/dev/verify guards`, the
 [affected checks](docs/dev/verify.md) and the real user journey on the frozen version.
 
 Use the supervised launcher for automatic storage admission before significant writes. Reserve the
 incremental peak and margin above the protected floor, measure growth, stop on refusal and settle
 retained resources on exit. Reconcile interrupted reservations on restart before new allocations.
-Keep uncertain or shared files protected.
+Reject low space before allocation. Settlement never authorizes deletion. Protect uncertain,
+shared, occupied and evidence files. Require scoped cleanup authority and verified disuse.
+Use `python3 scripts/dev/verify preflight --level l1 --json` for L1 and `./gradlew regenerateJooqSchema`
+for authorized jOOQ regeneration with approved PostgreSQL inputs. Where supplied, the supervised
+storage entry is `python3 scripts/dev/storage_guard.py --state STATE --root DIRECTORY GROWTH_MIB TOTAL_MIB -- COMMAND`
+from the approved launcher checkout. Use its existing state, floor, margin and required isolation.
+If admission or the launcher is unavailable, stop the allocation.
 
 Record commit, tree, command, exit code, tool versions and log locations. Never call cached or reused
 results fresh; label overlapping evidence. Governance-only changes must not claim product or runtime
