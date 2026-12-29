@@ -333,7 +333,7 @@ def assembly_selection_failures(root: Path) -> list[str]:
     failures = []
     for suite in ("datasource.DataSourceConfigurationTest", "datasource.DslContextRegistryTest",
                   "component.ComponentBatchAssemblyTest", "health.HealthControllerTest",
-                  "preview.PreviewUploadHttpTest", "component.timeline.TimelineSourceValidationArtifactPinWiringTest"):
+                  "preview.PreviewUploadHttpTest", "preview.OutboxOpenApiTest", "component.timeline.TimelineSourceValidationArtifactPinWiringTest"):
         name = "com.example.platform." + suite
         selected = [row for row in entries if len(row) >= 2 and row[1] == name]
         test = root / "platform-app/src/test/java" / (name.replace(".", "/") + ".java")

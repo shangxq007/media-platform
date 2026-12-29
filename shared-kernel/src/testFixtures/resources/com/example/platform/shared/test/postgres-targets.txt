@@ -61,3 +61,4 @@ local com.example.platform.datasource.DslContextRegistryTest
 local com.example.platform.health.HealthControllerTest
 local com.example.platform.preview.PreviewUploadHttpTest
 local com.example.platform.component.timeline.TimelineSourceValidationArtifactPinWiringTest
+local com.example.platform.preview.OutboxOpenApiTest

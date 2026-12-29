@@ -161,6 +161,12 @@ public class OpenApiConfiguration {
     @Bean
     org.springdoc.core.customizers.OpenApiCustomizer stableOperationIds() {
         return api -> {
+            pin(api, "/api/artifact/catalog/overview", HttpMethod.GET, "overview_7");
+            pin(api, "/api/audit/compliance/overview", HttpMethod.GET, "overview_6");
+            pin(api, "/api/identity/access/overview", HttpMethod.GET, "overview_4");
+            pin(api, "/api/observability/overview", HttpMethod.GET, "overview_3");
+            pin(api, "/api/policy/governance/overview", HttpMethod.GET, "overview_1");
+            pin(api, "/api/outbox/overview", HttpMethod.GET, "overview_2");
             pin(api, "/api/artifacts/{artifactId}", HttpMethod.GET, "get_7");
             pin(api, "/api/configs", HttpMethod.GET, "list_10");
             pin(api, "/api/datasources", HttpMethod.GET, "list_17");

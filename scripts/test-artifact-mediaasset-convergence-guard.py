@@ -324,7 +324,7 @@ with tempfile.TemporaryDirectory() as tmp:
     registered = (ROOT / index).read_text().splitlines()
     moved = ["com.example.platform." + n for n in ("datasource.DataSourceConfigurationTest",
              "datasource.DslContextRegistryTest", "component.ComponentBatchAssemblyTest", "health.HealthControllerTest",
-                  "preview.PreviewUploadHttpTest", "component.timeline.TimelineSourceValidationArtifactPinWiringTest")]
+                  "preview.PreviewUploadHttpTest", "preview.OutboxOpenApiTest", "component.timeline.TimelineSourceValidationArtifactPinWiringTest")]
     for suite in moved:
         source = Path("platform-app/src/test/java", suite.replace(".", "/") + ".java")
         (tree / source).parent.mkdir(parents=True, exist_ok=True)

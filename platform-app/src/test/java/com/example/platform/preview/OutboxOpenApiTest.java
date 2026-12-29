@@ -1,0 +1,65 @@
+package com.example.platform.preview;
+
+import com.example.platform.shared.test.PostgresTestContainerSupport;
+import java.net.URI;
+import java.net.http.*;
+import java.nio.file.*;
+import java.util.HashSet;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
+import static org.junit.jupiter.api.Assertions.*;
+
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles({"test","preview"})
+@TestPropertySource(properties={"app.security.enabled=true","app.security.oauth2.enabled=false",
+        "app.identity.api-key-auth-enabled=false","app.security.dev-auth-endpoint=false",
+        "app.outbox.dispatcher-enabled=true","storage.s3.enabled=false",
+        "app.security.jwt.secret-key=isolated-contract-test-key-at-least-256-bits"})
+class OutboxOpenApiTest extends PostgresTestContainerSupport {
+    @LocalServerPort int port;
+
+    @Test void outboxRegistrationDoesNotRenameUnrelatedClientMethods() throws Exception {
+        assertContract(port, true);
+    }
+
+    static void assertContract(int port, boolean dispatch) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v3/api-docs"))
+                .timeout(java.time.Duration.ofSeconds(45)).GET().build();
+        var response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200, response.statusCode());
+        var schema = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response.body());
+        assertTrue(schema.path("openapi").asText().startsWith("3.1."));
+        String scratch = System.getProperty("media.platform.pg18.scratch");
+        if (scratch != null) {
+            Files.write(Path.of(scratch).resolve("runtime-openapi.json"), response.body(), StandardOpenOption.CREATE_NEW);
+        }
+        var paths = schema.path("paths");
+        var access = paths.path("/api/tenants/{tenantId}/projects/{projectId}/source-artifacts/{artifactId}/content");
+        assertFalse(access.path("get").path("operationId").asText().isBlank());
+        assertEquals(dispatch, paths.has("/api/outbox/overview"));
+        assertEquals(dispatch, paths.has("/api/internal/outbox/events"));
+        assertEquals(!dispatch, paths.has("/api/dev/auth/token"));
+        var ids = new HashSet<String>();
+        paths.forEach(path -> path.fields().forEachRemaining(entry -> {
+            if (Set.of("get","post","put","delete","patch","head","trace","options").contains(entry.getKey())) {
+                String id = entry.getValue().path("operationId").asText();
+                assertFalse(id.isBlank());
+                assertTrue(ids.add(id), "duplicate operationId " + id);
+            }
+        }));
+        assertEquals("overview_7", paths.path("/api/artifact/catalog/overview").path("get").path("operationId").asText());
+        assertEquals("overview_6", paths.path("/api/audit/compliance/overview").path("get").path("operationId").asText());
+        assertEquals("overview_4", paths.path("/api/identity/access/overview").path("get").path("operationId").asText());
+        assertEquals("overview_3", paths.path("/api/observability/overview").path("get").path("operationId").asText());
+        assertEquals("overview_1", paths.path("/api/policy/governance/overview").path("get").path("operationId").asText());
+        if (dispatch) assertEquals("overview_2", paths.path("/api/outbox/overview").path("get").path("operationId").asText());
+        paths.fieldNames().forEachRemaining(path -> {
+            assertFalse(path.matches("/api/preview/media/?"));
+            assertFalse(path.matches("/api/(?:projects/[^/]+/|assets/[^/]+/)?products(?:/.*)?"));
+        });
+    }
+}
