@@ -215,9 +215,9 @@ class GuardTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "changed image supply"):
                 guard.immutable_images(self.root, digest)
 
-    def test_unmetered_first_render_cannot_create_output(self):
+    def test_unmetered_render_stack_cannot_create_output(self):
         target = self.root / "never"
-        result = subprocess.run([sys.executable, "-IB", str(GUARD.with_name("first-render")),
+        result = subprocess.run([sys.executable, "-IB", str(GUARD.with_name("verify")), "e2e",
                                  "--output", str(target)], env={"PATH": "/usr/bin:/bin"},
                                 capture_output=True, timeout=8)
         self.assertIn(b"Storage reservation required", result.stderr)

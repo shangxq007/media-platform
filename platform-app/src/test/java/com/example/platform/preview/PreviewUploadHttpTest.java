@@ -72,6 +72,26 @@ class PreviewUploadHttpTest extends PostgresTestContainerSupport {
         OutboxOpenApiTest.assertContract(port, false);
     }
 
+    @Test void retiredRenderProbesCannotCreateJobsOrReserveSubmissionKeys() throws Exception {
+        assertFalse(mappings.stream().flatMap(mapping -> mapping.getHandlerMethods().keySet().stream())
+                .flatMap(route -> route.getPatternValues().stream())
+                .anyMatch(route -> route.equals("/api/first-render") || route.startsWith("/api/first-render/")));
+        for (String suffix : List.of("", "/plans", "/jobs")) {
+            var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/first-render" + suffix))
+                    .header("Authorization", "Bearer " + token("preview-user"))
+                    .header("Content-Type", "application/json")
+                    .header("Idempotency-Key", "retired-render")
+                    .POST(HttpRequest.BodyPublishers.ofString("{}")).build();
+            var response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            assertTrue(Set.of(403, 404, 405).contains(response.statusCode()), "status " + response.statusCode());
+            assertFalse(response.body().contains("renderJobId"));
+        }
+        for (String table : List.of("render.render_job", "render.render_submission_idempotency",
+                                     "storage.storage_write_intent", "render.product")) {
+            assertEquals(0L, jdbc.queryForObject("select count(*) from " + table + " where tenant_id=?", Long.class, tenant));
+        }
+    }
+
     @Test void rawUploadCannotIssueProductsOrWriteStorage() throws Exception {
         String path="/api/tenants/"+tenant+"/projects/preview-project/upload/raw-media";
         assertFalse(mappings.stream().flatMap(mapping -> mapping.getHandlerMethods().keySet().stream())

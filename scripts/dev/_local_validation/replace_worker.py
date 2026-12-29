@@ -38,7 +38,7 @@ with subprocess.Popen(psql, env=env, stdin=subprocess.PIPE, stdout=subprocess.PI
         gate.stdin.write("begin; set application_name='g3_recovery_gate'; lock worker_fabric.wf_execution_attempt in share mode; select 'LOCKED';\n")
         gate.stdin.flush()
         assert gate.stdout.readline().strip() == 'LOCKED'
-        subprocess.run([sys.executable, '-B', str(Path(__file__).with_name('exercise_first_render.py'))],
+        subprocess.run([sys.executable, '-B', str(Path(__file__).with_name('exercise_render_submission.py'))],
                        check=True, timeout=260)
         receipt = json.loads((app / 'http-results.json').read_text())['first_render']
         job = json.loads(receipt['body'])['renderJobId']

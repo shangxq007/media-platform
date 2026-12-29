@@ -27,7 +27,7 @@ host FFmpeg. Managed GPL FFmpeg with H.264 support is staged from the declared B
 host FFmpeg only prepares synthetic source media. This command is the reproducible full entry:
 
 ```sh
-python3 -I -B scripts/dev/first-render --output /tmp/media-platform-first-render-new
+python3 -I -B scripts/dev/verify e2e --output /tmp/media-platform-first-render-new
 ```
 
 The output path must not exist and must be outside the repository. The entry builds API/Worker,
@@ -115,7 +115,7 @@ Use repository-root contexts for the API, remote render and sandbox images. Each
 For an offline CPU run, start from a clean checkout. Use the verified Linux Gradle distribution, a read-only Gradle dependency cache containing the pinned worker codec, and the two approved container archives. Set the variables below to absolute paths. The launcher checks the PostgreSQL and Temporal image IDs as a pair. It expects a new output directory and a host that supports unprivileged user namespaces. The default test profile provisions its own temporary issuer, accounts and synthetic project.
 
 ```sh
-python3 -I -B scripts/dev/first-render --offline --output "$NEW_OUTPUT" \
+python3 -I -B scripts/dev/verify e2e --offline --output "$NEW_OUTPUT" \
   --gradle "$GRADLE_HOME/bin/gradle" --cache "$CACHE_ROOT/modules-2" \
   --postgres-archive "$PG_ARCHIVE" --temporal-archive "$TEMPORAL_ARCHIVE"
 ```

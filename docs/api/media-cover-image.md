@@ -62,6 +62,6 @@ It emits no signed URL, host path, storage key or credentials. Existing Render-s
 [Thumbnail](media-thumbnail.md) uses the same owners and access contract.
 
 Real PNG/JPEG generation, HTTP bytes, ffprobe/hash, idempotency, failure/retry, cancellation and negative
-access checks run through `scripts/dev/first-render` in newly owned local PG18/Temporal resources.
+access checks run through `scripts/dev/verify e2e` in newly owned local PG18/Temporal resources.
 The evidence identifies exact source bytes; Fake/unit results never replace this real acceptance.
 Protected production runners and Neon/BWS permissions remain `DEPLOYMENT_ISOLATION_NOT_VERIFIED`.

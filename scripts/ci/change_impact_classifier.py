@@ -54,7 +54,7 @@ CI_SCRIPT_NAMES = {
 
 STORAGE_GOVERNANCE_CI_INFRASTRUCTURE_PATHS = {
     "scripts/dev/storage_guard.py", "scripts/dev/test_storage_guard.py",
-    "scripts/dev/first-render", "scripts/dev/test_first_render_entry.py", "scripts/dev/verify",
+    "scripts/dev/_local_validation/render_stack.py", "scripts/dev/test_render_entry.py", "scripts/dev/verify",
     "scripts/guards/validate-storage-object-identity-placement-migration-contract.py",
 }
 
@@ -201,6 +201,7 @@ def classify_path(raw_path: str) -> tuple[str, ...]:
         _under(path, "scripts/ci/")
         or _under(path, ".github/actions/")
         or (_under(path, "scripts/") and basename in CI_SCRIPT_NAMES)
+        or _under(path, "scripts/dev/_local_validation/")
         or path in STORAGE_GOVERNANCE_CI_INFRASTRUCTURE_PATHS
         or path in JOOQ_CI_INFRASTRUCTURE_PATHS
         or path in {".github/CODEOWNERS", ".pre-commit-config.yaml"}

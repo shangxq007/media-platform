@@ -2,12 +2,12 @@
 from pathlib import Path
 import subprocess,sys,tempfile,unittest,os,shutil
 ROOT=Path(__file__).resolve().parents[2]
-ENTRY=ROOT/'scripts/dev/first-render'
+ENTRY=ROOT/'scripts/dev/verify'
 BMF_SOURCE='8fb3ec03b06ba56e5276a6844614879cdc0ae3886b42a4bf783782708130e327'
 BMF_BUNDLE='0d4c2e9220a582f9ce286f7185f513ca71a0272910d0e79da8a226d734a03be1'
 class OutputGuardTest(unittest.TestCase):
     def reject(self,path):
-        result=subprocess.run([sys.executable,'-I','-B',str(ENTRY),'--output',str(path)],env={'PATH':'/usr/bin:/bin'},capture_output=True,text=True,timeout=10)
+        result=subprocess.run([sys.executable,'-I','-B',str(ENTRY),'e2e','--output',str(path)],env={'PATH':'/usr/bin:/bin'},capture_output=True,text=True,timeout=10)
         self.assertEqual(2,result.returncode,result.stderr)
         self.assertFalse(path.exists())
     def test_source_descendant_is_rejected(self):
@@ -23,7 +23,7 @@ class BmfProviderGuardTest(unittest.TestCase):
     def reject(self,arguments):
         with tempfile.TemporaryDirectory() as d:
             output=Path(d)/'runtime'
-            result=subprocess.run([sys.executable,'-I','-B',str(ENTRY),'--output',str(output),*arguments],env={'PATH':'/usr/bin:/bin'},capture_output=True,text=True,timeout=120)
+            result=subprocess.run([sys.executable,'-I','-B',str(ENTRY),'e2e','--output',str(output),*arguments],env={'PATH':'/usr/bin:/bin'},capture_output=True,text=True,timeout=120)
             self.assertEqual(2,result.returncode,result.stdout+result.stderr)
             self.assertFalse(output.exists())
             return result

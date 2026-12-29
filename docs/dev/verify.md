@@ -30,7 +30,7 @@ non-overlapping roots for each writable filesystem, including caches and build o
 inputs once. Keep credentials and state outside the checkout.
 
 Use the [storage guard](../../scripts/dev/storage_guard.py) under the supervisor for the commands
-below, including direct [first-render](../../scripts/dev/first-render) invocations. For example,
+below, including the isolated Render stack, builds and controlled PG18 runs. For example,
 
     python3 -IB scripts/dev/storage_guard.py --state "$STATE" --margin-gib "$MARGIN_GIB" --retain-mib "$RETAIN_MIB" --root "$JOB" "$PEAK_MIB" "$CAP_MIB" -- python3 -IB scripts/dev/verify preflight --level l1 --json
 
@@ -119,8 +119,14 @@ python3 scripts/dev/verify e2e --output /external/new-first-render
 PostgreSQL runtime, publish ports or accept ad-hoc JDBC URLs. The launcher contract is in
 [scripts/testinfra/README.md](../../scripts/testinfra/README.md).
 
-`e2e` wraps [`scripts/dev/first-render`](../../scripts/dev/first-render); First Render is an E2E
-scenario over the formal `POST /api/render-jobs` path, not a product entry.
+Use `python3 scripts/dev/verify e2e --help` to select one isolated scenario. The default
+uses Operation editing and the browser. Use `--scenario default` for the plain submission,
+`--build-only` for compilation or `--pg18-only --offline --postgres-archive "$PG_ARCHIVE"`
+for a controlled database suite. Supply the approved offline cache and Gradle distribution.
+A service the stack creates is checked after startup. The standalone external L3 preflight
+still requires live bindings. Use `verify affected --base <sha> --head <sha>` for local
+Java selection, including uncommitted inputs. Supply `--cache` and `--postgres-archive`
+when controlled targets apply. Separate frontend or unclassified changes block a complete claim.
 
 Document governance is commit-bound: DG-006 reads protected bodies from the `--head` commit and
 DG-011 compares the broken-link sets of `--base` and `--head`. Both fail closed on invalid refs, so

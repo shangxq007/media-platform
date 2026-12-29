@@ -17,7 +17,7 @@ python3 -I -B scripts/dev/verify preflight --level l1
 The API includes the checked-in UI. To rebuild it, run `npm run build` under `frontend` and then rebuild the API. Check the resulting static files before committing. For a disposable first render, follow the [clean CPU walkthrough](docs/development/canonical-baseline.md). It needs rootless Podman, bubblewrap, FFmpeg, OpenSSL, curl and nsenter. It downloads the pinned tooling and images, prepares an isolated PostgreSQL 18 and Temporal run, authenticates test actors and shuts down its own resources. Choose a new non-existent output path. Inspect its result before removing any evidence.
 
 ```sh
-python3 -I -B scripts/dev/first-render --output "$HOME/media-first-render-new"
+python3 -I -B scripts/dev/verify e2e --output "$HOME/media-first-render-new"
 ```
 
 For interactive use, sign in through the configured OIDC issuer with project write access. A database alone cannot supply identity, workflow scheduling or media workers. Keep credentials outside Git. Check [verification prerequisites](docs/dev/verify.md) and [worker runtime](docs/dev/ffmpeg-worker-runtime-contract.md) when a service is unavailable. Stop foreground services with Ctrl+C. For a private Compose project, use the same project name, environment and file with `down` and retain volumes.

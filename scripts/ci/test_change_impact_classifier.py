@@ -350,7 +350,7 @@ def expect_governance_red(name: str, state: str) -> None:
 def main() -> None:
     for case in CASES:
         assert_case(*case)
-    for filename in ("storage_guard.py", "test_storage_guard.py", "verify", "first-render", "test_first_render_entry.py"):
+    for filename in ("storage_guard.py", "test_storage_guard.py", "verify", "_local_validation/render_stack.py", "test_render_entry.py"):
         result = classifier.Classification.from_paths(["scripts/dev/" + filename], "storage_admission")
         if "ci_infrastructure" not in result.categories or not result.policy()["full_ci"]:
             raise AssertionError(f"Storage entry did not select full checks: {filename}")

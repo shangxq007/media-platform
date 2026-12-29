@@ -14,7 +14,7 @@ Current product paths are named in
 
 ## Runtime and API
 
-Build both official assemblies with Gradle assemble (Java25 / Gradle9.1 / Boot4.0.4). A protected
+Build both official assemblies with the pinned Gradle and Java toolchain. A protected
 launcher supplies the datasource and credentials. Worker uses the ffmpeg-worker profile and polls
 only media-platform-tasks; API is Temporal client-only. pg18-integration is an isolated test profile
 with real OIDC/RBAC and explicit local storage reads, not production admission. Synthetic BWS stubs
@@ -102,7 +102,7 @@ and regeneration: [canonical development baseline](../development/canonical-base
 Run the packaged NLE workbench against an isolated API, Worker, PostgreSQL and Temporal runtime:
 
 ```sh
-python3 -B scripts/dev/first-render --provider bmf --nle-multitrack \
+python3 -B scripts/dev/verify e2e --provider bmf --nle-multitrack \
   --bmf-runtime-root /path/to/verified/bmf-runtime --output /path/to/new/evidence
 ```
 

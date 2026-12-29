@@ -33,5 +33,5 @@ rendering itself is a separate acceptance scope from real backend HTTP/media che
 
 Durable request/result association and idempotency use the existing Execution tables. No historical
 pre-release task DTO/table compatibility is retained. Real local backend checks are part of
-`scripts/dev/first-render`; see its source-bound records for generated/downloaded bytes, hashes,
+`scripts/dev/verify e2e`; see its source-bound records for generated/downloaded bytes, hashes,
 ffprobe, provenance, native completion and negative cases. Production isolation remains unverified.
