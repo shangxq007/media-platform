@@ -104,7 +104,7 @@ class CanonicalOperationInvocationServiceTest {
         service.validate(request, context, PROJECT);
         verify(owner).validateInvocation(request, context);
         when(owner.invoke(request, context)).thenReturn(new TimelineMediaClipOperationService.InvocationOutcome(
-                ApplyResult.applied("plan", "cmd", BASE_REVISION, "next", "digest", "main")));
+                ApplyResult.applied("plan", context.invocationId(), BASE_REVISION, "next", "digest", BASE_REVISION, "main")));
         assertInstanceOf(OperationInvocationResult.Applied.class, service.invoke(request, context));
         verify(owner).invoke(request, context);
         for (var rejected : List.of(
