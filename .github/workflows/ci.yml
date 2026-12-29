@@ -50,7 +50,7 @@ jobs:
           persist-credentials: false
 
       - name: Prove classifier RED matrix
-        run: python3 scripts/ci/test_change_impact_classifier.py
+        run: python3 scripts/ci/test_change_impact_classifier.py --selection-only
 
       - name: Classify changed paths
         id: classify
@@ -310,6 +310,55 @@ jobs:
           require_result "$SEMGREP_REQUIRED" "$SEMGREP_RESULT" semgrep
           require_result "$FORMAL_REQUIRED" "$FORMAL_RESULT" formal-validation
 
+      - name: Verify Foundation before publication
+        if: >-
+          github.event_name == 'workflow_dispatch' ||
+          (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+           needs.change-impact.outputs.runtime_image_publish == 'true')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUSH_BASE: ${{ github.event.before }}
+        shell: python
+        run: |
+          import json, os, subprocess, time
+          def require(valid):
+              if not valid:
+                  raise SystemExit("Unconfirmed Foundation verdict")
+          repo = os.environ["GITHUB_REPOSITORY"]
+          sha = os.environ["GITHUB_SHA"]
+          event = os.environ["GITHUB_EVENT_NAME"]
+          branch = os.environ["GITHUB_REF_NAME"]
+          base = os.environ["PUSH_BASE"]
+          require(event in ("push", "workflow_dispatch") and os.environ["GITHUB_RUN_ATTEMPT"] == "1")
+          require((event == "push" and branch == "main" and len(base) == 40) or
+                  (event == "workflow_dispatch" and not base))
+          def get(path):
+              return json.loads(subprocess.check_output(
+                  ["gh", "api", f"repos/{repo}/actions/{path}"], timeout=30))
+          # Never consume artifacts, PR results or a verdict from another comparison.
+          for attempt in range(60):
+              data = get(f"workflows/architecture-drift.yml/runs?head_sha={sha}&event={event}")
+              require(data["total_count"] == len(data["workflow_runs"]) <= 1)
+              if data["workflow_runs"]:
+                  run, = data["workflow_runs"]
+                  require(run["head_sha"] == sha and run["head_branch"] == branch and
+                          run["repository"]["full_name"] == run["head_repository"]["full_name"] == repo and
+                          run["path"] == ".github/workflows/architecture-drift.yml" and
+                          run["event"] == event and run["run_attempt"] == 1 and
+                          run["display_title"] == f"Foundation {event} {sha} from {base or 'full'}")
+                  if run["status"] == "completed":
+                      require(run["conclusion"] == "success")
+                      jobs = get(f"runs/{run['id']}/attempts/1/jobs?per_page=100")
+                      require(jobs["total_count"] == len(jobs["jobs"]))
+                      job, = [j for j in jobs["jobs"] if j["name"] == "foundation-policy-summary"]
+                      require(job["status"] == "completed" and job["conclusion"] == "success" and
+                              job["run_id"] == run["id"] and job["head_sha"] == sha)
+                      print("Foundation verified", run["id"], sha)
+                      break
+              time.sleep(15)
+          else:
+              raise SystemExit("Foundation did not complete")
+
   # ── Image build + push + GitOps (main branch push) ─────────────────────
   images:
     runs-on: ubuntu-latest
@@ -455,7 +504,9 @@ jobs:
   # ── Production promotion (workflow_dispatch only) ───────────────────────
   promote-production:
     runs-on: ubuntu-latest
+    needs: policy-summary
     if: >-
+      needs.policy-summary.result == 'success' &&
       github.event_name == 'workflow_dispatch' &&
       github.event.inputs.environment == 'production'
     permissions:
@@ -568,7 +619,9 @@ jobs:
   # ── Staging manual dispatch ─────────────────────────────────────────────
   deploy-staging:
     runs-on: ubuntu-latest
+    needs: policy-summary
     if: >-
+      needs.policy-summary.result == 'success' &&
       github.event_name == 'workflow_dispatch' &&
       github.event.inputs.environment == 'staging'
     permissions:

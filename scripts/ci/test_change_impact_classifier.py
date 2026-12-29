@@ -144,7 +144,11 @@ def assert_workflow_contract(
     if "policy-summary:" not in standard or "if: always()" not in standard:
         raise AssertionError("Standard CI policy summary is not unconditional")
     image_gate = "needs.change-impact.outputs.runtime_image_publish == 'true'"
-    if image_gate not in standard:
+    for job in ('images', 'promote-production', 'deploy-staging'):
+        gate = standard.split('\n  ' + job + ':\n', 1)[1].split('    permissions:', 1)[0]
+        if "needs.policy-summary.result == 'success'" not in gate or 'needs:' not in gate:
+            raise AssertionError('publication bypass: ' + job)
+    if image_gate not in standard.split("\n  images:\n", 1)[1].split("    permissions:", 1)[0]:
         raise AssertionError("runtime image publication is not classifier-gated")
     if "if: needs.change-impact.outputs.architecture_drift == 'true'" not in foundation:
         raise AssertionError("Foundation architecture drift is not independently conditional")
@@ -163,14 +167,19 @@ def assert_workflow_contract(
         raise AssertionError("Standard hosted backend retains delegated runtime validation")
     if any(item in foundation_backend for item in hosted_forbidden):
         raise AssertionError("Foundation hosted backend retains delegated runtime validation")
+    import shlex
+    for job in (standard_backend, foundation_backend):
+        commands = [shlex.split(line.strip().removeprefix('run: ')) for line in job.splitlines()
+                    if line.strip().startswith('run: ./gradlew ')]
+        required = {'--no-daemon', 'pfirr1RemediationCheck', 'compileJava', 'compileTestJava', ':platform-app:bootJar'}
+        if len(commands) != 1 or set(commands[0][1:]) != required or len(commands[0]) != len(required) + 1:
+            raise AssertionError("missing, excluded or repeated hosted build tasks")
     standard_hosted_required = (
-        "./gradlew --no-daemon pfirr1RemediationCheck compileJava compileTestJava :platform-app:bootJar",
         "docker build -t media-platform:ci .",
     )
     foundation_hosted_required = (
         "bash -n scripts/verify-pfirr1-jooq-authority-fail-closed.sh && bash -n scripts/ci/setup-test-runtime.sh",
         "bash scripts/verify-pfirr1-jooq-authority-fail-closed.sh",
-        "./gradlew --no-daemon pfirr1RemediationCheck compileJava compileTestJava :platform-app:bootJar",
     )
     if any(item not in standard_backend for item in standard_hosted_required):
         raise AssertionError("Standard hosted backend lost bounded compile/build validation")
@@ -347,6 +356,59 @@ def expect_governance_red(name: str, state: str) -> None:
     raise AssertionError(f"RED mutation passed: {name}")
 
 
+def governance_checks():
+    assert_governance_contract()
+    state = CURRENT_STATE.read_text()
+    governance_mutations = (
+        (
+            "old-phase18-in-progress-state",
+            state.replace("  phase_18: CLOSED\n", "  phase_18: IN_PROGRESS\n", 1).replace(
+                "  phase_18_faof_2_bounded_implementation: CLOSED\n",
+                "  phase_18_faof_2_bounded_implementation: IN_PROGRESS\n",
+                1,
+            ),
+        ),
+        (
+            "wrong-phase19-authorization-gate",
+            state.replace(PHASE19_AUTHORIZATION_GATE, "ARBITRARY_AGREED_GATE"),
+        ),
+        (
+            "pending-phase18-integration-state",
+            state.replace(
+                "  phase_18_canonical_main_integration: COMPLETED_FAST_FORWARD_ONLY\n",
+                "  phase_18_canonical_main_integration: AUTHORIZED_PENDING_FAST_FORWARD_ONLY\n",
+            ),
+        ),
+        (
+            "phase19-not-started",
+            state.replace("  phase_19_started: true\n", "  phase_19_started: false\n"),
+        ),
+        (
+            "phase19-authorization-drift",
+            state.replace(
+                "  phase_19_implementation_authorization: AUTHORIZED\n",
+                "  phase_19_implementation_authorization: NOT_AUTHORIZED\n",
+            ),
+        ),
+        (
+            "integrated-main-identity-drift",
+            state.replace(PHASE18_INTEGRATED_SHA, "2" * 40).replace(
+                PHASE18_INTEGRATED_TREE, "3" * 40
+            ),
+        ),
+        (
+            "wrong-phase18-accepted-identity",
+            state.replace(PHASE18_ACCEPTED_SHA, "0" * 40).replace(
+                PHASE18_ACCEPTED_TREE, "1" * 40
+            ),
+        ),
+    )
+    for mutation in governance_mutations:
+        expect_governance_red(*mutation)
+
+    return governance_mutations
+
+
 def main() -> None:
     for case in CASES:
         assert_case(*case)
@@ -428,8 +490,9 @@ def main() -> None:
     standard = STANDARD_CI.read_text()
     foundation = FOUNDATION_CI.read_text()
     assert_workflow_contract(standard, foundation, SEMGREP_CI.exists())
-    assert_governance_contract()
     mutations = (
+        ("missing-publication-policy", standard.replace("needs.policy-summary.result == 'success'", "true", 1), foundation),
+        ("missing-manual-policy", standard.replace("needs.policy-summary.result == 'success' &&", "true &&", 1), foundation),
         ("old-path-authority", standard.replace("pull_request:\n", "pull_request:\n    paths-ignore:\n      - 'docs/**'\n", 1), foundation),
         ("backend-unconditional", standard.replace("if: needs.change-impact.outputs.backend_ci == 'true'", "if: always()", 1), foundation),
         ("image-unconditional", standard.replace("needs.change-impact.outputs.runtime_image_publish == 'true'", "github.ref == 'refs/heads/main'", 1), foundation),
@@ -449,53 +512,7 @@ def main() -> None:
     for mutation in mutations:
         expect_red(*mutation)
 
-    state = CURRENT_STATE.read_text()
-    governance_mutations = (
-        (
-            "old-phase18-in-progress-state",
-            state.replace("  phase_18: CLOSED\n", "  phase_18: IN_PROGRESS\n", 1).replace(
-                "  phase_18_faof_2_bounded_implementation: CLOSED\n",
-                "  phase_18_faof_2_bounded_implementation: IN_PROGRESS\n",
-                1,
-            ),
-        ),
-        (
-            "wrong-phase19-authorization-gate",
-            state.replace(PHASE19_AUTHORIZATION_GATE, "ARBITRARY_AGREED_GATE"),
-        ),
-        (
-            "pending-phase18-integration-state",
-            state.replace(
-                "  phase_18_canonical_main_integration: COMPLETED_FAST_FORWARD_ONLY\n",
-                "  phase_18_canonical_main_integration: AUTHORIZED_PENDING_FAST_FORWARD_ONLY\n",
-            ),
-        ),
-        (
-            "phase19-not-started",
-            state.replace("  phase_19_started: true\n", "  phase_19_started: false\n"),
-        ),
-        (
-            "phase19-authorization-drift",
-            state.replace(
-                "  phase_19_implementation_authorization: AUTHORIZED\n",
-                "  phase_19_implementation_authorization: NOT_AUTHORIZED\n",
-            ),
-        ),
-        (
-            "integrated-main-identity-drift",
-            state.replace(PHASE18_INTEGRATED_SHA, "2" * 40).replace(
-                PHASE18_INTEGRATED_TREE, "3" * 40
-            ),
-        ),
-        (
-            "wrong-phase18-accepted-identity",
-            state.replace(PHASE18_ACCEPTED_SHA, "0" * 40).replace(
-                PHASE18_ACCEPTED_TREE, "1" * 40
-            ),
-        ),
-    )
-    for mutation in governance_mutations:
-        expect_governance_red(*mutation)
+    governance_mutations = () if sys.argv[1:] == ['--selection-only'] else governance_checks()
 
     original_classify_path = classifier.classify_path
     classifier.classify_path = lambda path: (("unknown",) if path == ".dockerignore"
@@ -621,6 +638,38 @@ def assert_summary_outcomes():
             env[key+"_REQUIRED"] = "false"
     assert success(env)
     assert not success({**env, "API_RESULT": "success"})
+    import json, os
+    from unittest.mock import patch
+    standard = STANDARD_CI.read_text()
+    body = standard.split('      - name: Verify Foundation before publication\n', 1)[1].split('\n  #', 1)[0]
+    assert 'needs.change-impact.outputs.runtime_image_publish' in body and 'refs/heads/main' in body
+    script = textwrap.dedent(body.split('        run: |\n', 1)[1])
+    repo, sha, base = 'example/sample', 'a'*40, 'b'*40
+    env = dict(GITHUB_SHA=sha, GITHUB_REPOSITORY=repo, GITHUB_EVENT_NAME='push',
+               GITHUB_REF_NAME='main', PUSH_BASE=base, GITHUB_RUN_ATTEMPT='1')
+    run = dict(status='completed', conclusion='success', head_sha=sha, head_branch='main', id=42,
+               repository=dict(full_name=repo), head_repository=dict(full_name=repo), event='push',
+               path='.github/workflows/architecture-drift.yml', run_attempt=1,
+               display_title=f'Foundation push {sha} from {base}')
+    job = dict(name='foundation-policy-summary', status='completed', conclusion='success', run_id=42, head_sha=sha)
+    def eligible(runs, jobs):
+        data = [dict(total_count=len(runs), workflow_runs=runs), dict(total_count=len(jobs), jobs=jobs)]
+        def get(args, **kwargs):
+            assert args[:2] == ['gh', 'api'] and args[2].startswith('repos/example/sample/actions/')
+            return json.dumps(data.pop(0))
+        with patch.dict(os.environ, env, clear=True), patch('subprocess.check_output', get), patch('time.sleep'):
+            try:
+                exec(script, {})
+                return not data
+            except (SystemExit, ValueError, IndexError):
+                return False
+    assert eligible([run], [job])
+    for bad in ([], [run, run], [dict(run, event='pull_request')], [dict(run, head_sha=base)],
+                [dict(run, display_title='other')], [dict(run, run_attempt=2)], [dict(run, conclusion='failure')]):
+        assert not eligible(bad, [job])
+    for bad in ([], [job, job], [dict(job, head_sha=base)], [dict(job, run_id=43)],
+                [dict(job, conclusion='skipped')], [dict(job, conclusion='cancelled')]):
+        assert not eligible([run], bad)
     print("Foundation summary: required, skipped, missing, failed, cancelled and wrong-subject controls passed")
 
 
