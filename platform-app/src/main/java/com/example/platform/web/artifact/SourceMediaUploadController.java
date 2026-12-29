@@ -9,7 +9,8 @@ import com.example.platform.entitlement.app.QuotaUsageAuthority;
 import com.example.platform.entitlement.app.QuotaPolicyService;
 import com.example.platform.entitlement.domain.QuotaUsageCommand;
 import com.example.platform.entitlement.domain.QuotaOperationKind;
-import com.example.platform.identity.api.authorization.CanonicalActorResolver;
+import com.example.platform.identity.api.project.ProjectScopeQueries;
+import com.example.platform.shared.digest.CanonicalCommandFingerprint;
 import com.example.platform.identity.api.project.ProjectReadQuery;
 import com.example.platform.shared.commercial.PrincipalRef;
 import com.example.platform.shared.commercial.PrincipalType;
@@ -38,7 +39,7 @@ public class SourceMediaUploadController {
     private static final long MAX_BYTES = 64L * 1024 * 1024;
     private final TimelineProjectAuthorizationService authorization;
     private final ProjectReadQuery projects;
-    private final CanonicalActorResolver actors;
+    private final ProjectScopeQueries scopes;
     private final CommercialAdmissionPort commercial;
     private final QuotaUsageAuthority quota;
     private final QuotaPolicyService quotaPolicies;
@@ -50,7 +51,7 @@ public class SourceMediaUploadController {
     private final com.example.platform.creative.CameraLibrary cameras;
 
     public SourceMediaUploadController(TimelineProjectAuthorizationService authorization,
-            ProjectReadQuery projects, CanonicalActorResolver actors,
+            ProjectReadQuery projects, ProjectScopeQueries scopes,
             CommercialAdmissionPort commercial, QuotaUsageAuthority quota,
             QuotaPolicyService quotaPolicies, StorageSourceUploadPort storage,
             ArtifactUploadAdmissionPort artifacts, ArtifactSourceFactsQuery sourceFacts,
@@ -58,7 +59,7 @@ public class SourceMediaUploadController {
         this.cameras=cameras;
         this.authorization = authorization;
         this.projects = projects;
-        this.actors = actors;
+        this.scopes = scopes;
         this.commercial = commercial;
         this.quota = quota;
         this.quotaPolicies = quotaPolicies;
@@ -79,20 +80,15 @@ public class SourceMediaUploadController {
         if (idempotencyKey == null || !idempotencyKey.matches("[A-Za-z0-9._:-]{1,128}")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "bounded Idempotency-Key required");
         }
-        authorization.requireWrite(tenantId, projectId);
-        var actor = actors.resolveCurrentActor().orElseThrow(() ->
-                new ResponseStatusException(HttpStatus.UNAUTHORIZED, "authenticated actor required"));
+        var actor = authorization.requireWrite(tenantId, projectId);
         var project = projects.getProject(tenantId, projectId);
         if (!tenantId.equals(project.tenantId()) || !projectId.equals(project.id())
                 || project.workspaceId() == null || project.workspaceId().isBlank()
                 || !"ACTIVE".equals(project.status())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "project scope unavailable");
         }
-        if (previous != null) {
-            authorization.requireRead(tenantId, projectId);
-            sourceFacts.find(tenantId, projectId, new ArtifactId(previous.artifactId()), ContentDigest.sha256(previous.contentDigest()))
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Previous project source unavailable"));
-        }
+        if (previous != null) authorization.requireRead(tenantId, projectId);
+        requirePrevious(tenantId, projectId, previous);
         if (file.isEmpty() || file.getSize() > MAX_BYTES) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "source must contain at most 64 MiB");
         }
@@ -126,20 +122,19 @@ public class SourceMediaUploadController {
         }
         Instant now = Instant.now();
         YearMonth month = YearMonth.from(now.atZone(ZoneOffset.UTC));
-        String trace = "source-upload:" + projectId + ":" + idempotencyKey;
+        String operationKey = "source-upload:" + projectId + ":" + idempotencyKey;
+        // Keep durable issuance and quota identities intact. Only trace_id is limited to 128.
+        String trace = operationKey.length() <= 128 ? operationKey
+                : CanonicalCommandFingerprint.builder("source-upload.trace.v1")
+                        .required("key", operationKey).sha256Hex();
         var admissionRequest = new CommercialAdmissionRequest(
                 PrincipalRef.tenantScoped(tenantId, PrincipalType.ORGANIZATION, tenantId),
                 "artifact.source.upload", "artifact.source.upload", "artifact.source.upload",
                 file.getSize(), month.atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant(),
                 month.plusMonths(1).atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant(), trace, now);
-        var decision = transaction.execute(status -> commercial.decideForAcceptance(admissionRequest));
-        // The quota authority performs the atomic limit check and recognizes retries.
-        // A preliminary quota denial can include a previous successful use of this key.
-        if (!decision.allowed() && decision.reason() != CommercialDecisionReason.QUOTA_EXCEEDED) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "source upload admission denied");
-        }
+        transaction.executeWithoutResult(status -> requireAdmission(admissionRequest, operationKey));
         var owner = new StorageOwnershipScope(tenantId, projectId);
-        var receiptKey = new IssuanceIdempotencyKey(trace);
+        var receiptKey = new IssuanceIdempotencyKey(operationKey);
         StorageOutputPort.WrittenOutput written;
         try (var content = file.getInputStream()) {
             written = storage.writeSource(owner, receiptKey, content, file.getSize(), mime);
@@ -166,17 +161,16 @@ public class SourceMediaUploadController {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "JPEG must be a supported single still frame");
         }
         var result = transaction.execute(status -> {
-            // Recheck under the same lock and transaction as the quota consumption and Artifact commit.
-            var currentDecision = commercial.decideForAcceptance(admissionRequest);
-            if (!currentDecision.allowed() && currentDecision.reason() != CommercialDecisionReason.QUOTA_EXCEEDED) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "source upload admission denied");
+            // A long upload can outlive a membership, mapping or predecessor change.
+            var locked = scopes.resolveForAcceptance(tenantId, projectId);
+            if (!tenantId.equals(locked.tenantId()) || !projectId.equals(locked.projectId())
+                    || !project.workspaceId().equals(locked.workspaceId())
+                    || !actor.equals(authorization.requireWrite(tenantId, projectId))
+                    || !actor.equals(authorization.requireRead(tenantId, projectId))) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "upload scope changed");
             }
-            var quotaResult = quota.execute(new QuotaUsageCommand(
-                    admissionRequest.principal(), admissionRequest.quotaKey(),
-                    admissionRequest.periodStart(), admissionRequest.periodEnd(), file.getSize(),
-                    quotaPolicies.getQuotaPolicy(admissionRequest.quotaKey()).limitValue().longValueExact(),
-                    trace, QuotaOperationKind.CONSUMPTION, currentDecision.traceId(),
-                    "source media upload", now));
+            requirePrevious(tenantId, projectId, previous);
+            var quotaResult = quota.execute(requireAdmission(admissionRequest, operationKey));
             if (!quotaResult.applied()) {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "source upload quota exceeded");
             }
@@ -202,6 +196,30 @@ public class SourceMediaUploadController {
                 placement.committedDigest().canonicalValue(), placement.committedLength(),
                 acceptedFacts.duration().toString(), acceptedFacts.streams().stream()
                         .map(SourceMediaUploadController::sourceStream).toList(), rendition, previous);
+    }
+
+    private void requirePrevious(String tenantId, String projectId, ArtifactSourceCatalog.SourcePredecessor previous) {
+        if (previous != null) {
+            sourceFacts.find(tenantId, projectId, new ArtifactId(previous.artifactId()), ContentDigest.sha256(previous.contentDigest()))
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Previous project source unavailable"));
+        }
+    }
+
+    private QuotaUsageCommand requireAdmission(CommercialAdmissionRequest request, String operationKey) {
+        var decision = commercial.decideForAcceptance(request);
+        if (!decision.allowed() && decision.reason() != CommercialDecisionReason.QUOTA_EXCEEDED) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "source upload admission denied");
+        }
+        var command = new QuotaUsageCommand(request.principal(), request.quotaKey(),
+                request.periodStart(), request.periodEnd(), request.requestedUnits(),
+                quotaPolicies.getQuotaPolicy(request.quotaKey()).limitValue(),
+                operationKey, QuotaOperationKind.CONSUMPTION, decision.traceId(),
+                "source media upload", request.decidedAt());
+        // A previous successful use can itself fill the quota. Never stage a new denied upload.
+        if (!decision.allowed() && !quota.alreadyApplied(command)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "source upload quota exceeded");
+        }
+        return command;
     }
 
     @GetMapping

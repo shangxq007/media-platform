@@ -7,7 +7,9 @@ import com.example.platform.entitlement.api.commercial.*;
 import com.example.platform.entitlement.app.QuotaUsageAuthority;
 import com.example.platform.entitlement.app.QuotaPolicyService;
 import com.example.platform.entitlement.domain.QuotaUsageResult;
-import com.example.platform.identity.api.authorization.CanonicalActorResolver;
+import com.example.platform.identity.api.project.ProjectScopeQueries;
+import com.example.platform.identity.api.project.ProjectScope;
+import com.example.platform.entitlement.domain.QuotaUsageCommand;
 import com.example.platform.identity.api.dto.ProjectResponse;
 import com.example.platform.identity.api.project.ProjectReadQuery;
 import com.example.platform.shared.authorization.CanonicalActor;
@@ -45,7 +47,7 @@ class SourceMediaUploadControllerTest {
         TenantContext.set("tenant-a");
         var authorization = mock(TimelineProjectAuthorizationService.class);
         var projects = mock(ProjectReadQuery.class);
-        var actors = mock(CanonicalActorResolver.class);
+        var scopes = mock(ProjectScopeQueries.class);
         var commercial = mock(CommercialAdmissionPort.class);
         var quota = mock(QuotaUsageAuthority.class);
         var storage = mock(StorageSourceUploadPort.class);
@@ -54,8 +56,6 @@ class SourceMediaUploadControllerTest {
         var sourceCatalog = mock(ArtifactSourceCatalog.class);
         when(authorization.requireWrite("tenant-a", "project-a")).thenReturn(
                 CanonicalActor.user("actor-a", "tenant-a", Set.of(), "test"));
-        when(actors.resolveCurrentActor()).thenReturn(Optional.of(
-                CanonicalActor.user("actor-a", "tenant-a", Set.of(), "test")));
         when(projects.getProject("tenant-a", "project-a")).thenReturn(
                 new ProjectResponse("project-a", "tenant-a", "p", "", "ACTIVE",
                         Instant.now(), "workspace-a"));
@@ -63,7 +63,7 @@ class SourceMediaUploadControllerTest {
                 PrincipalRef.tenantScoped("tenant-a", PrincipalType.ORGANIZATION, "tenant-a"),
                 "artifact.source.upload", false, CommercialDecisionReason.NOT_ENTITLED,
                 java.util.List.of(), "v1", "decision-1", Instant.now()));
-        var controller = new SourceMediaUploadController(authorization, projects, actors,
+        var controller = new SourceMediaUploadController(authorization, projects, scopes,
                 commercial, quota, new QuotaPolicyService(), storage, artifacts, sourceFacts, sourceCatalog, transactions(), mock(com.example.platform.creative.CameraLibrary.class));
         byte[] media = new byte[]{0, 0, 0, 16, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0};
         assertThrows(ResponseStatusException.class, () -> controller.upload(
@@ -88,11 +88,31 @@ class SourceMediaUploadControllerTest {
         exerciseUpload("admission");
     }
 
+    @Test void newOverQuotaUploadDoesNotStageOrProbe() throws Exception {
+        exerciseUpload("denied");
+    }
+
+    @Test void chargedReplayAtLimitPreservesLongKeyAndBoundsTrace() throws Exception {
+        exerciseUpload("replay");
+    }
+
+    @Test void revokedWriteAfterPreparationRollsBackWithoutCharging() throws Exception {
+        exerciseUpload("revoked");
+    }
+
+    @Test void changedWorkspaceAfterPreparationCannotRedirectUpload() throws Exception {
+        exerciseUpload("moved");
+    }
+
+    @Test void missingPredecessorAtCommitRollsBackWithoutPublication() throws Exception {
+        exerciseUpload("previous");
+    }
+
     private void exerciseUpload(String failure) throws Exception {
         TenantContext.set("tenant-a");
         var authorization = mock(TimelineProjectAuthorizationService.class);
         var projects = mock(ProjectReadQuery.class);
-        var actors = mock(CanonicalActorResolver.class);
+        var scopes = mock(ProjectScopeQueries.class);
         var commercial = mock(CommercialAdmissionPort.class);
         var quota = mock(QuotaUsageAuthority.class);
         var storage = mock(StorageSourceUploadPort.class);
@@ -101,7 +121,9 @@ class SourceMediaUploadControllerTest {
         var sourceCatalog = mock(ArtifactSourceCatalog.class);
         var actor = CanonicalActor.user("actor-a", "tenant-a", Set.of(), "test");
         when(authorization.requireWrite("tenant-a", "project-a")).thenReturn(actor);
-        when(actors.resolveCurrentActor()).thenReturn(Optional.of(actor));
+        when(authorization.requireRead("tenant-a", "project-a")).thenReturn(actor);
+        when(scopes.resolveForAcceptance("tenant-a", "project-a")).thenReturn(
+                new ProjectScope("tenant-a", "workspace-a", "project-a"));
         when(projects.getProject("tenant-a", "project-a")).thenReturn(
                 new ProjectResponse("project-a", "tenant-a", "p", "", "ACTIVE",
                         Instant.now(), "workspace-a"));
@@ -136,15 +158,56 @@ class SourceMediaUploadControllerTest {
                 java.util.List.of(new ArtifactSourceFacts.Stream("artifact-1:s0", ArtifactSourceFacts.Kind.VIDEO,
                         com.example.platform.shared.time.MediaTime.ofMillis(1000))))));
         var manager = transactions();
-        var controller = new SourceMediaUploadController(authorization, projects, actors,
+        var controller = new SourceMediaUploadController(authorization, projects, scopes,
                 commercial, quota, new QuotaPolicyService(), storage, artifacts, sourceFacts, sourceCatalog, manager,
                 mock(com.example.platform.creative.CameraLibrary.class));
         byte[] media = new byte[]{0, 0, 0, 16, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0};
         var file = new MockMultipartFile("file", "C:\\private/inputs/source.mp4", "video/mp4", media);
-        if (failure != null) {
+        boolean replay = "replay".equals(failure);
+        String key = replay ? "k".repeat(128) : "upload-1";
+        if (replay || "denied".equals(failure)) {
+            when(commercial.decideForAcceptance(any())).thenAnswer(call -> {
+                CommercialAdmissionRequest request = call.getArgument(0);
+                return new CommercialDecision(request.principal(), request.action(), false,
+                        CommercialDecisionReason.QUOTA_EXCEEDED, java.util.List.of(), "v1",
+                        request.traceId(), request.decidedAt());
+            });
+            when(quota.alreadyApplied(any())).thenReturn(replay);
+        }
+        if (failure != null && !replay) {
             org.junit.jupiter.api.function.Executable first =
                     () -> controller.upload("tenant-a", "project-a", "upload-1", file, null, null);
             switch (failure) {
+                case "denied" -> {
+                    assertEquals(403, assertThrows(ResponseStatusException.class, first).getStatusCode().value());
+                    verify(quota).alreadyApplied(any());
+                    verify(quota, never()).execute(any());
+                    verifyNoInteractions(storage, artifacts, sourceCatalog, sourceFacts);
+                    return;
+                }
+                case "revoked", "moved", "previous" -> {
+                    if ("revoked".equals(failure)) {
+                        when(authorization.requireWrite("tenant-a", "project-a")).thenReturn(actor)
+                                .thenThrow(new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN));
+                    } else if ("moved".equals(failure)) {
+                        when(scopes.resolveForAcceptance("tenant-a", "project-a")).thenReturn(
+                                new ProjectScope("tenant-a", "other", "project-a"));
+                    } else {
+                        var previous = new ArtifactSourceCatalog.SourcePredecessor("prior", "e".repeat(64));
+                        var facts = mock(ArtifactSourceFacts.class);
+                        when(sourceFacts.find(eq("tenant-a"), eq("project-a"), eq(new ArtifactId("prior")),
+                                eq(ContentDigest.sha256(previous.contentDigest()))))
+                                .thenReturn(Optional.of(facts)).thenReturn(Optional.empty());
+                        first = () -> controller.upload("tenant-a", "project-a", key, file, null, previous);
+                    }
+                    assertEquals("previous".equals(failure) ? 404 : 403,
+                            assertThrows(ResponseStatusException.class, first).getStatusCode().value());
+                    verify(artifacts).prepare(any());
+                    verify(artifacts, never()).admitPrepared(any(), any());
+                    verify(manager).rollback(any());
+                    verifyNoInteractions(quota, sourceCatalog);
+                    return;
+                }
                 case "interruption" -> {
                     when(storage.writeSource(any(), any(), any(), eq(16L), eq("video/mp4")))
                             .thenThrow(new java.io.UncheckedIOException(new java.io.InterruptedIOException("incomplete upload")))
@@ -171,9 +234,17 @@ class SourceMediaUploadControllerTest {
             }
             verifyNoInteractions(sourceCatalog, sourceFacts);
         }
-        var result = controller.upload("tenant-a", "project-a", "upload-1", file, null, null);
+        var result = controller.upload("tenant-a", "project-a", key, file, null, null);
+        if (replay) {
+            var command = ArgumentCaptor.forClass(QuotaUsageCommand.class);
+            verify(quota).execute(command.capture());
+            assertEquals("source-upload:project-a:" + key, command.getValue().idempotencyKey());
+            assertEquals(64, command.getValue().traceId().length());
+            verify(quota, times(2)).alreadyApplied(command.getValue());
+        }
         var keys = ArgumentCaptor.forClass(IssuanceIdempotencyKey.class);
-        verify(storage, times(failure == null ? 1 : 2)).writeSource(any(),keys.capture(),any(),eq(16L),eq("video/mp4"));
+        verify(storage, times(failure == null || replay ? 1 : 2)).writeSource(any(),keys.capture(),any(),eq(16L),eq("video/mp4"));
+        assertEquals("source-upload:project-a:" + key, keys.getValue().value());
         assertEquals(1, keys.getAllValues().stream().map(IssuanceIdempotencyKey::value).distinct().count());
         assertEquals("artifact-1", result.artifactId());
         var wire = new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(result);
@@ -195,7 +266,7 @@ class SourceMediaUploadControllerTest {
         var sourceFacts = mock(ArtifactSourceFactsQuery.class);
         var sourceCatalog = mock(ArtifactSourceCatalog.class);
         var controller = new SourceMediaUploadController(authorization, mock(ProjectReadQuery.class),
-                mock(CanonicalActorResolver.class), mock(CommercialAdmissionPort.class),
+                mock(ProjectScopeQueries.class), mock(CommercialAdmissionPort.class),
                 mock(QuotaUsageAuthority.class), new QuotaPolicyService(),
                 mock(StorageSourceUploadPort.class), mock(ArtifactUploadAdmissionPort.class), sourceFacts, sourceCatalog, transactions(), mock(com.example.platform.creative.CameraLibrary.class));
         var facts = new ArtifactSourceFacts(com.example.platform.shared.time.MediaTime.ofMillis(1000),
@@ -218,16 +289,16 @@ class SourceMediaUploadControllerTest {
     @Test void invalidClientFileNameIsRejectedBeforeQuotaOrStorageSideEffects() {
         var authorization = mock(TimelineProjectAuthorizationService.class);
         var projects = mock(ProjectReadQuery.class);
-        var actors = mock(CanonicalActorResolver.class);
+        var scopes = mock(ProjectScopeQueries.class);
         var quota = mock(QuotaUsageAuthority.class);
         var storage = mock(StorageSourceUploadPort.class);
         var artifacts = mock(ArtifactUploadAdmissionPort.class);
         when(projects.getProject("tenant-a", "project-a")).thenReturn(
                 new ProjectResponse("project-a", "tenant-a", "p", "", "ACTIVE",
                         Instant.now(), "workspace-a"));
-        when(actors.resolveCurrentActor()).thenReturn(Optional.of(
-                CanonicalActor.user("actor-a", "tenant-a", Set.of(), "test")));
-        var controller = new SourceMediaUploadController(authorization, projects, actors,
+        when(authorization.requireWrite("tenant-a", "project-a")).thenReturn(
+                CanonicalActor.user("actor-a", "tenant-a", Set.of(), "test"));
+        var controller = new SourceMediaUploadController(authorization, projects, scopes,
                 mock(CommercialAdmissionPort.class), quota, new QuotaPolicyService(), storage,
                 artifacts, mock(ArtifactSourceFactsQuery.class), mock(ArtifactSourceCatalog.class), transactions(), mock(com.example.platform.creative.CameraLibrary.class));
         var invalid = new MockMultipartFile("file", "invalid\nname.mp4", "video/mp4", new byte[]{1});

@@ -30,6 +30,12 @@ public class QuotaUsageAuthority {
         return repository.apply(command);
     }
 
+    /** Read-only replay check. The final mutation still goes through execute. */
+    @Transactional(readOnly = true)
+    public boolean alreadyApplied(QuotaUsageCommand command) {
+        return repository.alreadyApplied(command);
+    }
+
     @Transactional(readOnly = true)
     public BigDecimal currentUsage(QuotaUsageQuery query) {
         return repository.currentUsage(query);

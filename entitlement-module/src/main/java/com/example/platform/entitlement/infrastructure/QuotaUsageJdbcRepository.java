@@ -14,6 +14,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -196,7 +197,23 @@ public class QuotaUsageJdbcRepository {
     }
 
     private QuotaUsageResult findOperation(QuotaUsageCommand command) {
-        List<QuotaUsageResult> rows = jdbc.query("""
+        var stored = lookup(command).orElseThrow(() ->
+                new IllegalStateException("Committed quota operation was not found"));
+        if (!stored.matches()) {
+            throw new IllegalStateException("Idempotency key reused with different quota command payload");
+        }
+        return stored.result();
+    }
+
+    public boolean alreadyApplied(QuotaUsageCommand command) {
+        return lookup(command).filter(StoredOperation::matches)
+                .map(StoredOperation::result).filter(QuotaUsageResult::applied).isPresent();
+    }
+
+    private record StoredOperation(boolean matches, QuotaUsageResult result) {}
+
+    private Optional<StoredOperation> lookup(QuotaUsageCommand command) {
+        var rows = jdbc.query("""
                 SELECT *,
                        (quota_key = ?
                         AND period_start = ?
@@ -212,13 +229,8 @@ public class QuotaUsageJdbcRepository {
                   AND organization_scope = ?
                   AND idempotency_key = ?
                 """,
-                (resultSet, rowNumber) -> {
-                    if (!resultSet.getBoolean("semantic_payload_matches")) {
-                        throw new IllegalStateException(
-                                "Idempotency key reused with different quota command payload");
-                    }
-                    return mapResult(resultSet, rowNumber);
-                },
+                (resultSet, rowNumber) -> new StoredOperation(
+                        resultSet.getBoolean("semantic_payload_matches"), mapResult(resultSet, rowNumber)),
                 command.quotaKey(),
                 Timestamp.from(command.periodStart()),
                 Timestamp.from(command.periodEnd()),
@@ -231,10 +243,8 @@ public class QuotaUsageJdbcRepository {
                 workspaceScope(command.principal()),
                 organizationScope(command.principal()),
                 command.idempotencyKey());
-        if (rows.size() != 1) {
-            throw new IllegalStateException("Committed quota operation was not found");
-        }
-        return rows.get(0);
+        if (rows.size() > 1) throw new IllegalStateException("Ambiguous quota operation");
+        return rows.stream().findFirst();
     }
 
     private QuotaUsageResult mapResult(ResultSet resultSet, int rowNumber) throws SQLException {

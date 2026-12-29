@@ -36,6 +36,7 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -94,12 +95,36 @@ class QuotaUsageAuthorityPostgresTest extends PostgresTestContainerSupport {
         QuotaUsageCommand command = command(principal("tenant-a", "user-a"),
                 "same-key", 7, 100, QuotaOperationKind.CONSUMPTION);
 
+        assertFalse(authority.alreadyApplied(command));
+        assertEquals(0, auditCount());
         QuotaUsageResult first = authority.execute(command);
+        assertTrue(authority.alreadyApplied(command));
+        assertFalse(authority.alreadyApplied(command(principal("tenant-b", "user-a"),
+                "same-key", 7, 100, QuotaOperationKind.CONSUMPTION)));
         QuotaUsageResult replay = authority.execute(command);
 
         assertEquals(first, replay);
         assertTrue(new BigDecimal("7").compareTo(usage(command.principal(), PERIOD_START, PERIOD_END)) == 0);
         assertEquals(1, auditCount());
+    }
+
+    @Test
+    void limitReplayRecognizesOnlyCommittedAppliedOperations() {
+        var principal = principal("tenant-a", "user-a");
+        String key = "source-upload:" + "p".repeat(64) + ":" + "k".repeat(128);
+        var applied = new QuotaUsageCommand(principal, "artifact.source.upload", PERIOD_START,
+                PERIOD_END, 16, 16, key, QuotaOperationKind.CONSUMPTION, "a".repeat(64),
+                "source media upload", OCCURRED_AT);
+        var refused = new QuotaUsageCommand(principal, applied.quotaKey(), PERIOD_START,
+                PERIOD_END, 16, 16, key + "2", QuotaOperationKind.CONSUMPTION, "b".repeat(64),
+                "source media upload", OCCURRED_AT);
+        var first = authority.execute(applied);
+        assertTrue(first.applied());
+        assertFalse(authority.execute(refused).applied());
+        assertTrue(authority.alreadyApplied(applied));
+        assertFalse(authority.alreadyApplied(refused));
+        assertEquals(first, authority.execute(applied));
+        assertEquals(2, auditCount());
     }
 
     @Test
@@ -138,6 +163,7 @@ class QuotaUsageAuthorityPostgresTest extends PostgresTestContainerSupport {
 
         assertAll("every canonical semantic field is bound to the idempotency key",
                 mismatchedCommands.stream().map(mismatch -> () -> {
+                    assertFalse(authority.alreadyApplied(mismatch));
                     IllegalStateException failure = assertThrows(
                             IllegalStateException.class, () -> authority.execute(mismatch));
                     assertEquals("Idempotency key reused with different quota command payload",
