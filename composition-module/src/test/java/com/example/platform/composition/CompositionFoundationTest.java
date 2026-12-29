@@ -1,7 +1,7 @@
 package com.example.platform.composition;
 
 import com.example.platform.composition.app.*;
-import com.example.platform.composition.app.CompositionValidator;
+import com.example.platform.composition.domain.CompositionVersionRange;
 import com.example.platform.composition.domain.CompositionModels.*;
 import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
@@ -17,7 +17,40 @@ class CompositionFoundationTest {
     { org.mockito.Mockito.when(access.resolve("w1")).thenReturn(new CompositionAccess.Scope("t1","w1","actor")); org.mockito.Mockito.when(resources.resolve(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anySet(),org.mockito.ArgumentMatchers.anySet(),org.mockito.ArgumentMatchers.any(BigDecimal.class))).thenReturn(new CompositionResourceAuthority.ResourceCheck(Set.of(),Set.of(),List.of())); }
     private TemplateWorkflow workflow(String id, List<Binding> bindings) { return new TemplateWorkflow(id,"1.0","Test",List.of(new WorkflowStep("a","media.thumbnail","1.0",Map.of(),Set.of(),Set.of()),new WorkflowStep("b","media.watermark","1.0",Map.of(),Set.of(),Set.of())),bindings,List.of(),Set.of("media.thumbnail"),Set.of(ExecutionMode.ASYNCHRONOUS),Set.of(),new CostEstimate(BigDecimal.ONE,"u",BigDecimal.ONE),new Reliability(true,true,1),Lifecycle.DRAFT,"t1","w1",0); }
     @Test void catalogIsProviderNeutralAndNonEmpty(){assertFalse(registry.publicAvailability().isEmpty()); assertTrue(registry.publicAvailability().stream().noneMatch(x->x.toString().toLowerCase().contains("provider")));}
-    @Test void rejectsUnknownCapabilityAndCycle(){var bad=workflow("w",List.of(new Binding("a","out","missing","in","ImageAsset"),new Binding("b","out","a","in","ImageAsset"),new Binding("a","out","b","in","ImageAsset"))); var r=service.validateWorkflow(bad,"t1",Set.of()); assertFalse(r.ready()); assertTrue(r.issues().stream().anyMatch(i->i.code().equals("INVALID_BINDING")||i.code().equals("CIRCULAR_DEPENDENCY")));}
+    @Test void rejectsUnknownCapabilityAndCycle() {
+        var bad = workflow("w", List.of(new Binding("a", "out", "missing", "in", "ImageAsset"),
+                new Binding("b", "out", "a", "in", "ImageAsset"), new Binding("a", "out", "b", "in", "ImageAsset")));
+        var result = service.validateWorkflow(bad, "t1", Set.of());
+        assertFalse(result.ready());
+        assertTrue(result.issues().stream().anyMatch(i -> i.code().equals("INVALID_GRAPH_EDGE") && i.path().equals("bindings[0]")));
+        assertTrue(result.issues().stream().anyMatch(i -> i.code().equals("CIRCULAR_DEPENDENCY")));
+    }
+
+    @Test void branchingAndDisconnectedStepsUseTheDeclaredEntry() {
+        var steps = List.of(new WorkflowStep("a", "media.thumbnail", "1.0", Map.of(), Set.of(), Set.of()),
+                new WorkflowStep("b", "media.watermark", "1.0", Map.of(), Set.of(), Set.of()),
+                new WorkflowStep("c", "media.watermark", "1.0", Map.of(), Set.of(), Set.of()));
+        var first = new Binding("a", "output", "b", "input", "ImageAsset");
+        var second = new Binding("a", "output", "c", "input", "ImageAsset");
+        java.util.function.Function<List<Binding>, ValidationResult> validate = edges -> service.validateWorkflow(
+                new TemplateWorkflow("branch", "1.0", "Branch", steps, edges, List.of(),
+                        Set.of("media.thumbnail", "media.watermark"), Set.of(ExecutionMode.ASYNCHRONOUS), Set.of(),
+                        List.of(new WorkflowOutput("left", "ImageAsset", "b", "output"),
+                                new WorkflowOutput("right", "ImageAsset", "c", "output")),
+                        new WorkflowEntry("input", new ContractRef("MediaAsset", "1"), "a", "input"),
+                        new CostEstimate(BigDecimal.ONE, "u", BigDecimal.ONE), new Reliability(true, true, 1),
+                        Lifecycle.DRAFT, "t1", "w1", 0), "t1", Set.of());
+        var valid = validate.apply(List.of(first, second));
+        assertTrue(valid.ready(), valid.issues().toString());
+        var disconnected = validate.apply(List.of(first));
+        assertTrue(disconnected.issues().stream().anyMatch(i -> i.code().equals("UNREACHABLE_NODE") && i.path().equals("steps.c")));
+        assertTrue(disconnected.issues().stream().anyMatch(i -> i.code().equals("UNREACHABLE_OUTPUT")));
+        var orphan = validate.apply(List.of(first, second, new Binding("ghost", "out", "ghost", "in", "ImageAsset")));
+        assertTrue(orphan.issues().stream().anyMatch(i -> i.code().equals("INVALID_GRAPH_EDGE")));
+        assertFalse(orphan.issues().stream().anyMatch(i -> i.code().equals("CIRCULAR_DEPENDENCY")));
+        var duplicate = validate.apply(List.of(first, second, second));
+        assertTrue(duplicate.issues().stream().anyMatch(i -> i.code().equals("CARDINALITY_MISMATCH")));
+    }
     @Test void comparisonRequiresBothVersionsInTheSelectedWorkspace() {
         var missing = com.example.platform.shared.web.PlatformException.class;
         assertEquals(404, assertThrows(missing, () ->
@@ -43,10 +76,10 @@ class CompositionFoundationTest {
         assertTrue(result.issues().stream().anyMatch(i->i.objectType().equals("workflow") && i.objectId().equals("w") && i.location().equals("outputs")));
     }
     @Test void rejectsMalformedVersionRanges(){
-        assertEquals("MALFORMED_VERSION_RANGE", CompositionValidator.versionCompatibility("", "1.0"));
-        assertEquals("MALFORMED_VERSION_RANGE", CompositionValidator.versionCompatibility("wat", "1.0"));
-        assertEquals("INCOMPATIBLE_VERSION_RANGE", CompositionValidator.versionCompatibility(">=2.0 <3.0", "1.0"));
-        assertEquals("OK", CompositionValidator.versionCompatibility(">=1.0 <2.0", "1.5"));
+        assertEquals("MALFORMED_VERSION_RANGE", CompositionVersionRange.check("", "1.0"));
+        assertEquals("MALFORMED_VERSION_RANGE", CompositionVersionRange.check("wat", "1.0"));
+        assertEquals("INCOMPATIBLE_VERSION_RANGE", CompositionVersionRange.check(">=2.0 <3.0", "1.0"));
+        assertEquals("OK", CompositionVersionRange.check(">=1.0 <2.0", "1.5"));
     }
     private TemplateWorkflow single(boolean withEntry, boolean withOutput) {
         var step = new WorkflowStep("source","media.thumbnail","1.0",Map.of(),Set.of(),Set.of());

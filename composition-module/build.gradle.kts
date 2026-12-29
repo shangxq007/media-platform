@@ -3,6 +3,7 @@ plugins { id("java-library") }
 dependencies {
     api(project(":shared-kernel"))
     api(project(":extension-module"))
+    implementation(project(":platform-algorithms:graph"))
     implementation(project(":identity-access-module"))
     implementation(project(":artifact-module"))
     implementation(project(":storage-module"))

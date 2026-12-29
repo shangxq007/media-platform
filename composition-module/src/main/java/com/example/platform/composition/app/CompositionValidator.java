@@ -1,8 +1,10 @@
 package com.example.platform.composition.app;
 
 import com.example.platform.composition.domain.CompositionModels.*;
+import com.example.platform.composition.domain.CompositionVersionRange;
+import com.example.platform.graph.api.GraphAlgorithms;
+import com.example.platform.graph.api.GraphViews;
 import java.util.*;
-import java.util.regex.*;
 
 public final class CompositionValidator {
     private CompositionValidator() {}
@@ -20,26 +22,40 @@ public final class CompositionValidator {
         for (String asset : workflow.requiredAssets()) if (!availableAssets.contains(asset)) issues.add(issue("MISSING_ASSET", "requiredAssets", asset, "workflow", workflow.id(), "requiredAssets"));
         workflow.entitlements().forEach(required -> { String key = required.key() + "@" + required.version(); if (!entitlements.contains(key)) issues.add(issue("MISSING_ENTITLEMENT", "entitlements." + required.key(), key, "workflow", workflow.id(), "entitlement:" + required.key())); });
         workflow.steps().forEach(step -> step.entitlements().forEach(required -> { String key = required.key() + "@" + required.version(); if (!entitlements.contains(key)) issues.add(issue("MISSING_ENTITLEMENT", "steps." + step.id() + ".entitlements." + required.key(), key, "workflow", workflow.id(), "entitlement:" + required.key())); }));
+        Map<String, Set<String>> successors = new HashMap<>();
+        steps.keySet().forEach(id -> successors.put(id, new HashSet<>()));
         for (int i = 0; i < workflow.bindings().size(); i++) {
             Binding b = workflow.bindings().get(i); String path = "bindings[" + i + "]"; String target = b.toStep() + "/" + b.toInput(); inputBindings.merge(target, 1, Integer::sum);
+            successors.computeIfAbsent(b.fromStep(), ignored -> new HashSet<>()).add(b.toStep());
             if (inputBindings.get(target) > 1) issues.add(issue("CARDINALITY_MISMATCH", path, "input has multiple bindings", "workflow", workflow.id(), "binding:" + i));
             if (!steps.containsKey(b.fromStep()) || !steps.containsKey(b.toStep())) issues.add(issue("INVALID_GRAPH_EDGE", path, "binding references an unknown step", "workflow", workflow.id(), "binding:" + i));
             else { String result = compatible(steps.get(b.fromStep()), steps.get(b.toStep()), b, registry); if (!result.isEmpty()) issues.add(issue(result, path, "binding ports or contracts are incompatible", "workflow", workflow.id(), "binding:" + i)); }
         }
-        if (hasCycle(workflow.steps(), workflow.bindings())) issues.add(issue("CIRCULAR_DEPENDENCY", "bindings", "workflow graph contains a cycle", "workflow", workflow.id(), "bindings"));
-        Set<String> incoming = new HashSet<>(), outgoing = new HashSet<>(); workflow.bindings().forEach(b -> { incoming.add(b.toStep()); outgoing.add(b.fromStep()); });
-        Set<String> reachable = new HashSet<>();
+        var graph = GraphViews.bidirectionalFromAdjacency(successors);
+        // Invalid edges still get their own diagnostics. Only report cycles reachable from a declared step.
+        var cycleGraph = graph;
+        if (graph.nodeCount() != steps.size()) {
+            successors.keySet().retainAll(GraphAlgorithms.reachableFrom(graph, steps.keySet()));
+            cycleGraph = GraphViews.bidirectionalFromAdjacency(successors);
+        }
+        if (GraphAlgorithms.detectCycles(cycleGraph).hasCycle()) {
+            issues.add(issue("CIRCULAR_DEPENDENCY", "bindings", "workflow graph contains a cycle", "workflow", workflow.id(), "bindings"));
+        }
+        Set<String> reachable;
         WorkflowEntry entry = workflow.entry();
         if (entry == null) {
+            reachable = Set.of();
             issues.add(issue("MISSING_WORKFLOW_ENTRY", "entry", "workflow must declare an input entry", "workflow", workflow.id(), "entry"));
         } else if (entry.stepId() == null || !steps.containsKey(entry.stepId())) {
+            reachable = Set.of();
             issues.add(issue("INVALID_ENTRY_NODE", "entry.stepId", "entry references an unknown node", "workflow", workflow.id(), "entry"));
         } else {
             // An entry cannot also depend on an upstream step: it is the external input boundary.
-            if (incoming.contains(entry.stepId())) {
+            if (!graph.predecessors(entry.stepId()).isEmpty()) {
+                reachable = Set.of();
                 issues.add(issue("UNREACHABLE_ENTRY", "entry.stepId", "entry must not depend on an upstream node", "workflow", workflow.id(), "entry"));
             } else {
-                reach(entry.stepId(), workflow.bindings(), reachable);
+                reachable = GraphAlgorithms.reachableFrom(graph, Set.of(entry.stepId()));
             }
             var step = steps.get(entry.stepId());
             var capability = registry.resolve(step.capabilityId(), step.capabilityVersion());
@@ -52,7 +68,7 @@ public final class CompositionValidator {
         }
         steps.keySet().stream().filter(id -> !reachable.contains(id)).forEach(id -> issues.add(issue("UNREACHABLE_NODE", "steps." + id, "step is unreachable from a workflow entry", "workflow", workflow.id(), "node:" + id)));
         if (workflow.steps().isEmpty()) issues.add(issue("EMPTY_WORKFLOW_GRAPH", "steps", "workflow must contain a graph", "workflow", workflow.id(), "steps")); if (workflow.outputs().isEmpty()) issues.add(issue("MISSING_WORKFLOW_OUTPUT", "outputs", "workflow must declare at least one output", "workflow", workflow.id(), "outputs"));
-        Set<String> terminalNodes = new HashSet<>(steps.keySet()); terminalNodes.removeAll(outgoing); if (terminalNodes.isEmpty()) issues.add(issue("NO_TERMINAL_OUTPUT", "outputs", "workflow must contain a reachable terminal output step", "workflow", workflow.id(), "outputs"));
+        Set<String> terminalNodes = new HashSet<>(steps.keySet()); terminalNodes.removeIf(id -> !graph.successors(id).isEmpty()); if (terminalNodes.isEmpty()) issues.add(issue("NO_TERMINAL_OUTPUT", "outputs", "workflow must contain a reachable terminal output step", "workflow", workflow.id(), "outputs"));
         Set<String> declared = new HashSet<>();
         for (int i = 0; i < workflow.outputs().size(); i++) {
             WorkflowOutput output = workflow.outputs().get(i); String path = "outputs[" + i + "]"; declared.add(output.stepId());
@@ -81,7 +97,7 @@ public final class CompositionValidator {
     static ValidationResult validateApplication(Application app, List<TemplateWorkflow> workflows, ProviderRegistryBoundary registry, Set<String> assets, Set<String> entitlements,
             java.util.function.Function<TemplateWorkflow, Set<String>> workflowGrants) {
         List<ValidationIssue> issues = new ArrayList<>(); if (app.workflowIds().isEmpty()) issues.add(issue("MISSING_WORKFLOW", "workflowIds", "application requires a workflow", "application", app.id(), "workflowIds"));
-        for (int i = 0; i < app.workflowIds().size(); i++) { final int index = i; String id = app.workflowIds().get(i); workflows.stream().filter(w -> w.id().equals(id)).findFirst().ifPresentOrElse(w -> { var r = validate(w, registry, assets, workflowGrants.apply(w)); r.issues().forEach(x -> issues.add(new ValidationIssue(x.code(), "workflows[" + index + "]." + x.path(), x.message(), x.severity(), "workflow", w.id(), x.location()))); if (Collections.disjoint(app.executionModes(), w.executionModes())) issues.add(issue("APPLICATION_EXECUTION_MODE_UNSUPPORTED", "executionModes", "application mode is unsupported by workflow " + id, "application", app.id(), "executionModes")); String compatibility = versionCompatibility(app.version(), w.version()); if (!compatibility.equals("OK")) issues.add(issue(compatibility, "workflowIds[" + index + "]", "application and workflow versions are incompatible or malformed", "application", app.id(), "workflow:" + id)); }, () -> issues.add(issue("MISSING_WORKFLOW", "workflowIds[" + index + "]", id, "application", app.id(), "workflow:" + id))); }
+        for (int i = 0; i < app.workflowIds().size(); i++) { final int index = i; String id = app.workflowIds().get(i); workflows.stream().filter(w -> w.id().equals(id)).findFirst().ifPresentOrElse(w -> { var r = validate(w, registry, assets, workflowGrants.apply(w)); r.issues().forEach(x -> issues.add(new ValidationIssue(x.code(), "workflows[" + index + "]." + x.path(), x.message(), x.severity(), "workflow", w.id(), x.location()))); if (Collections.disjoint(app.executionModes(), w.executionModes())) issues.add(issue("APPLICATION_EXECUTION_MODE_UNSUPPORTED", "executionModes", "application mode is unsupported by workflow " + id, "application", app.id(), "executionModes")); String compatibility = CompositionVersionRange.check(app.version(), w.version()); if (!compatibility.equals("OK")) issues.add(issue(compatibility, "workflowIds[" + index + "]", "application and workflow versions are incompatible or malformed", "application", app.id(), "workflow:" + id)); }, () -> issues.add(issue("MISSING_WORKFLOW", "workflowIds[" + index + "]", id, "application", app.id(), "workflow:" + id))); }
         for (String cap : app.requiredCapabilities()) if (registry.publicAvailability().stream().noneMatch(c -> c.capabilityId().equals(cap) && c.availability() == Availability.AVAILABLE)) issues.add(issue("MISSING_CAPABILITY", "requiredCapabilities", cap, "application", app.id(), "requiredCapabilities"));
         for (String a : app.requiredAssets()) if (!assets.contains(a)) issues.add(issue("MISSING_ASSET", "requiredAssets", a, "application", app.id(), "requiredAssets")); for (String e : app.entitlements()) if (!entitlements.contains(e)) issues.add(issue("MISSING_ENTITLEMENT", "entitlements", e, "application", app.id(), "entitlements"));
         return new ValidationResult(issues.stream().noneMatch(i -> i.severity() == Severity.ERROR), issues, UUID.randomUUID().toString());
@@ -90,10 +106,4 @@ public final class CompositionValidator {
     private static boolean portMatches(String actual, String expected, String kind) { return actual.equals(expected) || actual.equalsIgnoreCase(kind) || actual.equalsIgnoreCase(kind.equals("output") ? "out" : "in") || actual.equals(expected + "[]"); }
     private static void validateParameter(Parameter p, int i, String workflowId, List<ValidationIssue> issues) { String path = "parameters[" + i + "]"; Set<String> types = Set.of("string", "integer", "number", "boolean", "object", "array"); if (!types.contains(p.type().toLowerCase())) issues.add(issue("INVALID_PARAMETER_SCHEMA", path + ".type", "unsupported parameter type", "workflow", workflowId, "parameter:" + i)); if (p.minimum() != null && p.maximum() != null && p.minimum() > p.maximum()) issues.add(issue("INVALID_PARAMETER_RANGE", path, "minimum exceeds maximum", "workflow", workflowId, "parameter:" + i)); if (p.required() && p.defaultValue() == null) issues.add(issue("MISSING_PARAMETER_DEFAULT", path + ".defaultValue", "required parameter has no default", "workflow", workflowId, "parameter:" + i)); if (p.defaultValue() != null && !valueMatches(p.defaultValue(), p.type())) issues.add(issue("INVALID_PARAMETER_TYPE", path + ".defaultValue", "default value does not match parameter type", "workflow", workflowId, "parameter:" + i)); if (p.defaultValue() instanceof Number n && ((p.minimum() != null && n.doubleValue() < p.minimum()) || (p.maximum() != null && n.doubleValue() > p.maximum()))) issues.add(issue("PARAMETER_OUT_OF_RANGE", path + ".defaultValue", "default value is outside range", "workflow", workflowId, "parameter:" + i)); }
     private static boolean valueMatches(Object v, String t) { return switch (t.toLowerCase()) { case "string" -> v instanceof String; case "integer" -> v instanceof Integer || v instanceof Long; case "number" -> v instanceof Number; case "boolean" -> v instanceof Boolean; case "object" -> v instanceof Map; case "array" -> v instanceof Collection; default -> false; }; }
-    private static void reach(String node, List<Binding> bs, Set<String> seen) { if (!seen.add(node)) return; bs.stream().filter(b -> b.fromStep().equals(node)).forEach(b -> reach(b.toStep(), bs, seen)); }
-    public static String versionCompatibility(String range, String actual) {
-        return com.example.platform.composition.domain.CompositionVersionRange.check(range, actual);
-    }
-    private static boolean hasCycle(List<WorkflowStep> ss, List<Binding> bs) { Map<String,List<String>> g = new HashMap<>(); bs.forEach(b -> g.computeIfAbsent(b.fromStep(), k -> new ArrayList<>()).add(b.toStep())); Set<String> visiting = new HashSet<>(), done = new HashSet<>(); for (WorkflowStep s : ss) if (cycle(s.id(), g, visiting, done)) return true; return false; }
-    private static boolean cycle(String n, Map<String,List<String>> g, Set<String> v, Set<String> d) { if (v.contains(n)) return true; if (d.contains(n)) return false; v.add(n); for (String x : g.getOrDefault(n, List.of())) if (cycle(x, g, v, d)) return true; v.remove(n); d.add(n); return false; }
 }
