@@ -21,13 +21,14 @@ public final class CompositionModels {
     public record Reliability(boolean cancellable, boolean retryable, int maxRetries) {
         public Reliability { if (maxRetries < 0) throw new IllegalArgumentException("maxRetries must be non-negative"); }
     }
+    /** A missing catalog estimate means no quote. A workflow still requires its own validated estimate. */
     public record CapabilityAvailability(String capabilityId, String version, ContractRef input, ContractRef output,
                                          Set<String> assetTypes, Set<String> mediaTypes, Set<ExecutionMode> executionModes,
                                          Availability availability, String summary, CostEstimate estimate, Reliability reliability,
                                          Set<String> compatibleWorkflowTypes, Set<String> compatibleApplicationTypes) {
         public CapabilityAvailability {
             require(capabilityId, "capabilityId"); require(version, "version"); require(summary, "summary");
-            if (input == null || output == null || availability == null || estimate == null || reliability == null) throw new IllegalArgumentException("incomplete capability metadata");
+            if (input == null || output == null || availability == null || reliability == null) throw new IllegalArgumentException("incomplete capability metadata");
             assetTypes = immutable(assetTypes); mediaTypes = immutable(mediaTypes); executionModes = executionModes == null ? Set.of() : Set.copyOf(executionModes);
             compatibleWorkflowTypes = immutable(compatibleWorkflowTypes); compatibleApplicationTypes = immutable(compatibleApplicationTypes);
         }

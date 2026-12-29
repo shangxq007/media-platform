@@ -251,4 +251,19 @@ class CompositionCapabilityCatalogCoverImageTest {
         assertThat(availabilityOf(fixture.projection(), "media.transcode")).isEqualTo(Availability.UNAVAILABLE);
         assertThat(fixture.projection().resolveProviderBound("media.transcode", "1.0")).isEmpty();
     }
+
+    @Test
+    void catalogDoesNotInventAPriceOrLeakABindingAndRejectsRetiredRegistration() {
+        var fixture = composition();
+        registerProvider(fixture.registry(), "media.same", "media.thumbnail", "Artifact", "Artifact");
+        var entry = fixture.projection().resolve("media.thumbnail", "1.0").orElseThrow();
+        assertThat(entry.estimate()).isNull();
+        assertThat(entry.summary()).doesNotContain("media.same");
+        var stale = org.mockito.Mockito.spy((CapabilityRegistryPort) fixture.registry());
+        org.mockito.Mockito.doReturn(java.util.Optional.empty()).when(stale)
+                .findImplementationById(org.mockito.ArgumentMatchers.any());
+        var projection = new RegistryAvailabilityProjection(stale, fixture.registry());
+        assertThat(availabilityOf(projection, "media.thumbnail")).isEqualTo(Availability.UNAVAILABLE);
+        assertThat(projection.resolveProviderBound("media.thumbnail", "1.0")).isEmpty();
+    }
 }
