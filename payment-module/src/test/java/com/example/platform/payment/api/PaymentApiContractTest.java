@@ -3,28 +3,36 @@ package com.example.platform.payment.api;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.example.platform.payment.api.dto.ConfirmPaymentRequest;
-import com.example.platform.payment.api.dto.RefundPaymentRequest;
+import com.example.platform.payment.domain.RefundPaymentCommand;
+import com.example.platform.payment.domain.VerifyPaymentCommand;
+import com.example.platform.shared.commercial.Money;
+import com.example.platform.shared.commercial.PrincipalRef;
 import java.util.Arrays;
-import org.junit.jupiter.api.Test;
+import java.util.List;
 
 class PaymentApiContractTest {
     @Test
     void confirmationIsReferenceOnlyAndCarriesScopedCommandMetadata() {
-        var names = Arrays.stream(ConfirmPaymentRequest.class.getRecordComponents())
-                .map(component -> component.getName()).toList();
+        var names = fields(VerifyPaymentCommand.class);
         assertFalse(names.contains("payload"));
         assertFalse(names.contains("rawPayload"));
-        assertTrue(names.containsAll(java.util.List.of("tenantId", "principalType", "principalId",
-                "transactionId", "providerCode", "providerReference", "expectedVersion",
-                "idempotencyKey", "reason", "traceId", "occurredAt")));
+        assertTrue(names.containsAll(List.of("principal", "transactionId", "providerCode", "providerReference",
+                "expectedVersion", "idempotencyKey", "source", "reason", "traceId", "occurredAt")));
+        assertTrue(fields(PrincipalRef.class).containsAll(List.of(
+                "tenantId", "principalType", "principalId", "workspaceId", "organizationId")));
     }
 
     @Test
     void refundApiCarriesExactMoneyIdentityAndCas() {
-        var names = Arrays.stream(RefundPaymentRequest.class.getRecordComponents())
-                .map(component -> component.getName()).toList();
-        assertTrue(names.containsAll(java.util.List.of("amountMinor", "currencyCode",
+        var names = fields(RefundPaymentCommand.class);
+        assertTrue(names.containsAll(List.of("principal", "transactionId", "amount",
                 "originalCaptureReference", "expectedVersion", "idempotencyKey")));
+        assertTrue(fields(Money.class).containsAll(List.of("amountMinor", "currency")));
+        assertTrue(Arrays.stream(RefundPaymentCommand.class.getRecordComponents())
+                .anyMatch(field -> field.getName().equals("amount") && field.getType() == Money.class));
+    }
+
+    private static List<String> fields(Class<?> type) {
+        return Arrays.stream(type.getRecordComponents()).map(component -> component.getName()).toList();
     }
 }

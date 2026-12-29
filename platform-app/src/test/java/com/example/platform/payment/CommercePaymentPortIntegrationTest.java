@@ -74,6 +74,19 @@ class CommercePaymentPortIntegrationTest extends PostgresTestContainerSupport {
         verifyNoInteractions(fulfillment);
     }
 
+    @Test void onlySignedHistoricalCallbacksRemainMountedForPaymentWrites() {
+        var mappings = context.getBean("requestMappingHandlerMapping",
+                org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping.class);
+        var paths = mappings.getHandlerMethods().keySet().stream()
+                .flatMap(info -> info.getPatternValues().stream()).toList();
+        assertFalse(paths.stream().anyMatch(path -> path.equals("/api/payments") || path.startsWith("/api/payments/")));
+        assertTrue(paths.contains("/api/webhooks/payments/{providerCode}"));
+        assertThrows(ClassNotFoundException.class, () -> Class.forName("com.example.platform.payment.api.PaymentController"));
+        assertFalse(context.containsBean("noopStripePaymentProvider"));
+        assertFalse(context.containsBean("noopHyperswitchPaymentProvider"));
+        verifyNoInteractions(fulfillment);
+    }
+
     private InitiateCheckoutCommand historicalPayment(String id, String tenant, String actor, long amount, Instant at) {
         return new InitiateCheckoutCommand("ptx_" + id, PrincipalRef.tenantScoped(tenant, PrincipalType.USER, actor),
                 null, id, "ep11-test", new Money(amount, "USD"), "pro_monthly", "https://test.invalid/success",

@@ -2,6 +2,12 @@
 
 从[开发导航第 10 组](../architecture/current/current-module-status.md#10-用量成本与商业功能)进入。普通上传和渲染的准入由成员身份、授权、额度和预算决定。排查时先带上已认证的租户与工作区、主体、原操作键和请求时间，在各自的授权范围内核对。无须先创建订单。
 
+## 哪些入口仍会处理历史交易？
+
+公开确认和退款写入口已退出。旧请求中的租户、工作区和主体字段不能授权交易。历史核对仍由 [PaymentTransactionAuthority](../../payment-module/src/main/java/com/example/platform/payment/app/PaymentTransactionAuthority.java) 处理，按原主体、捕获引用、金额、币种、版本和幂等键追查。不要从浏览器重发退款或手工改库。退款与撤销权益分别核证。
+
+已停用的渠道不再模拟下单、核验或退款。即使没有出站适配器，已配置签名验证的渠道仍能接收历史回调。只有验签通过且能定位原交易的回调才能进入处理。成功响应不包含交易、主体和跳转地址。相关装配、签名和拒绝用例见 [PaymentWebhookAdapterTest](../../payment-module/src/test/java/com/example/platform/payment/infrastructure/PaymentWebhookAdapterTest.java)。
+
 ## 为什么已有付款记录，订单仍在等待？
 
 按原交易沿以下顺序查找最后一条已提交的事实。保留未决结果和原幂等键，避免重复扣款、重复发放或跳过待投递事件。
