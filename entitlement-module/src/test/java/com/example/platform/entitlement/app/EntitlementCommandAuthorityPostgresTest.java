@@ -46,6 +46,7 @@ class EntitlementCommandAuthorityPostgresTest extends PostgresTestContainerSuppo
 
     @BeforeAll
     static void startDatabase() {
+        com.example.platform.shared.test.TestDatabaseSchema.migrateApplication();
         dataSource = createDataSource(TX_HEAVY_MAX_POOL_SIZE);
         TestConfiguration.dataSource = dataSource;
         context = new AnnotationConfigApplicationContext(TestConfiguration.class);
@@ -61,7 +62,9 @@ class EntitlementCommandAuthorityPostgresTest extends PostgresTestContainerSuppo
 
     @BeforeEach
     void reset() {
-        jdbc.execute("TRUNCATE entitlement.entitlement_command_audit, entitlement.workspace_member_entitlement_grant, entitlement.entitlement_grant");
+        jdbc.update("delete from entitlement.entitlement_command_audit where tenant_id in ('tenant-a','tenant-b')");
+        jdbc.update("delete from entitlement.workspace_member_entitlement_grant where tenant_id in ('tenant-a','tenant-b')");
+        jdbc.update("delete from entitlement.entitlement_grant where tenant_id in ('tenant-a','tenant-b')");
     }
 
     @Test

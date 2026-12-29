@@ -24,21 +24,14 @@ import com.example.platform.storage.contract.StorageReplicaId;
 import com.example.platform.storage.domain.BlobStorage;
 import com.example.platform.storage.infrastructure.LocalFsStorageProvider;
 import java.io.ByteArrayInputStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.Statement;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
-import org.flywaydb.core.Flyway;
 import org.jooq.DSLContext;
 import org.jooq.SQLDialect;
-import org.jooq.conf.MappedSchema;
-import org.jooq.conf.RenderMapping;
 import org.jooq.conf.RenderNameCase;
 import org.jooq.conf.Settings;
 import org.jooq.impl.DSL;
@@ -52,7 +45,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 
@@ -67,9 +59,8 @@ class SourceArtifactReadL2IT extends PostgresTestContainerSupport {
     private static final String TENANT = "tenant-l2-source";
     private static final String PROJECT = "project-l2-source";
     private static final String WORKSPACE = "workspace-l2-source";
-    private static final String SCHEMA = isolatedSchemaName();
 
-    private static Path storageRoot;
+    @org.junit.jupiter.api.io.TempDir static Path storageRoot;
     private static DataSource dataSource;
     private static AnnotationConfigApplicationContext context;
     private static StorageSourceUploadPort storage;
@@ -79,16 +70,8 @@ class SourceArtifactReadL2IT extends PostgresTestContainerSupport {
     @BeforeAll
     static void migrateAndWireRealComponents() throws Exception {
         TenantContext.set(TENANT);
-        storageRoot = Files.createTempDirectory("l2-source-storage-");
-        dataSource = scopedDataSource();
-        Flyway.configure()
-                .dataSource(dataSource)
-                .locations("classpath:db/migration")
-                .schemas("public")
-                .defaultSchema("public")
-                .createSchemas(true)
-                .load()
-                .migrate();
+        com.example.platform.shared.test.TestDatabaseSchema.migrateApplication();
+        dataSource = createDataSource();
         context = new AnnotationConfigApplicationContext();
         context.register(RealComponents.class);
         context.refresh();
@@ -101,14 +84,7 @@ class SourceArtifactReadL2IT extends PostgresTestContainerSupport {
     static void closeRealComponents() throws Exception {
         TenantContext.clear();
         if (context != null) context.close();
-        if (dataSource != null) {
-            try (Connection admin = DriverManager.getConnection(jdbcUrl(), username(), password());
-                 Statement statement = admin.createStatement()) {
-                statement.execute("drop schema if exists " + SCHEMA + " cascade");
-            }
-            closeDataSource(dataSource);
-        }
-        if (storageRoot != null) deleteRecursively(storageRoot);
+        if (dataSource != null) closeDataSource(dataSource);
     }
 
     @BeforeEach
@@ -210,16 +186,6 @@ class SourceArtifactReadL2IT extends PostgresTestContainerSupport {
         return id;
     }
 
-    private static DataSource scopedDataSource() {
-        DriverManagerDataSource scoped = new DriverManagerDataSource();
-        String separator = jdbcUrl().contains("?") ? "&" : "?";
-        scoped.setUrl(jdbcUrl() + separator + "currentSchema=" + SCHEMA);
-        scoped.setUsername(username());
-        scoped.setPassword(password());
-        scoped.setDriverClassName(driverClassName());
-        return scoped;
-    }
-
     private static ContentDigest digest(byte[] bytes) {
         try {
             return ContentDigest.sha256(java.util.HexFormat.of().formatHex(
@@ -238,18 +204,6 @@ class SourceArtifactReadL2IT extends PostgresTestContainerSupport {
         return new byte[] {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E'};
     }
 
-    private static void deleteRecursively(Path root) throws Exception {
-        try (var paths = Files.walk(root)) {
-            paths.sorted(java.util.Comparator.reverseOrder()).forEach(path -> {
-                try {
-                    Files.deleteIfExists(path);
-                } catch (java.io.IOException failure) {
-                    throw new IllegalStateException(failure);
-                }
-            });
-        }
-    }
-
     @org.springframework.context.annotation.Import({com.example.platform.storage.LocalStorageBeans.class,
             com.example.platform.artifact.app.LocalArtifactBeans.class})
     @Configuration
@@ -263,9 +217,7 @@ class SourceArtifactReadL2IT extends PostgresTestContainerSupport {
         @Bean Clock clock() { return Clock.systemUTC(); }
         @Bean DSLContext dsl(DataSource source) {
             return DSL.using(source, SQLDialect.POSTGRES, new Settings()
-                    .withRenderNameCase(RenderNameCase.LOWER)
-                    .withRenderMapping(new RenderMapping().withSchemata(
-                            new MappedSchema().withInput("public").withOutput(SCHEMA))));
+                    .withRenderNameCase(RenderNameCase.LOWER));
         }
         @Bean Path storageRoot() { return storageRoot; }
     }
