@@ -47,7 +47,7 @@ public final class RenderTestSchemaFixture {
                 || !provider.attemptId().matches("s[0-9]+")) {
             throw new IllegalStateException("An isolated PG18 suite database is required");
         }
-        dsl.connection(connection -> {
+        dsl.transaction(configuration -> configuration.dsl().connection(connection -> {
             if (!connection.getCatalog().equals("mp_f8_pgsuite_" + provider.attemptId())
                     || !connection.getMetaData().getUserName().equals(provider.username())) {
                 throw new IllegalStateException("Unexpected test database or role");
@@ -60,29 +60,30 @@ public final class RenderTestSchemaFixture {
                         throw new IllegalStateException("Missing canonical baseline or domain relocation");
                     }
                 }
+                // Only rows in this isolated class fixture are reset. Leave sequence
+                // values and unrelated dependants intact. New dependencies must fail closed.
                 statement.execute("""
-                    TRUNCATE TABLE
-                        timeline.apply_command,
-                        timeline.timeline_revision_ref,
-                        timeline.timeline_revision_parent,
-                        timeline.project_revision_counter,
-                        timeline.timeline_revision,
-                        timeline.timeline_snapshot,
-                        media.media_probe_observation,
-                        media.media_stream,
-                        artifacts.artifact_pin,
-                        artifacts.artifact_replica,
-                        artifacts.artifact,
-                        render.client_export_session,
-                        entitlement.quota_usage_operation,
-                        entitlement.quota_usage,
-                        render.render_job_status_history,
-                        render.render_job,
-                        render.product,
-                        identity.project
-                    RESTART IDENTITY CASCADE
+                    DELETE FROM timeline.apply_command;
+                    DELETE FROM timeline.timeline_revision_ref;
+                    DELETE FROM timeline.timeline_revision_parent;
+                    DELETE FROM timeline.project_revision_counter;
+                    DELETE FROM artifacts.artifact_pin;
+                    DELETE FROM timeline.timeline_snapshot WHERE semantic_revision_id IS NOT NULL;
+                    DELETE FROM timeline.timeline_revision;
+                    DELETE FROM timeline.timeline_snapshot;
+                    DELETE FROM media.media_probe_observation;
+                    DELETE FROM media.media_stream;
+                    DELETE FROM artifacts.artifact_replica;
+                    DELETE FROM artifacts.artifact;
+                    DELETE FROM render.client_export_session;
+                    DELETE FROM entitlement.quota_usage_operation;
+                    DELETE FROM entitlement.quota_usage;
+                    DELETE FROM render.render_job_status_history;
+                    DELETE FROM render.render_job;
+                    DELETE FROM render.product;
+                    DELETE FROM identity.project
                     """);
             }
-        });
+        }));
     }
 }

@@ -66,7 +66,9 @@ class RealRenderSubtitleVerticalSliceIntegrationTest extends PostgresTestContain
                 new com.example.platform.timeline.canonical.TimelineContentDigester(),
                 snapshotService,
                 new TimelineArtifactPinValidator(
-                        new com.example.platform.render.testutil.NoopArtifactQueryService()),
+                        new com.example.platform.artifact.infrastructure.JooqArtifactQueryService(
+                                new com.example.platform.artifact.infrastructure.ArtifactRepository(dsl),
+                                new com.example.platform.artifact.infrastructure.ArtifactRelationRepository(dsl))),
                 new com.example.platform.artifact.app.ArtifactPinService(
                         new com.example.platform.artifact.infrastructure.ArtifactPinRepository(dsl)),
                 effectAuthority(),
@@ -80,7 +82,7 @@ class RealRenderSubtitleVerticalSliceIntegrationTest extends PostgresTestContain
         String projectId = "prj-vslice-" + java.util.UUID.randomUUID().toString().substring(0, 8);
         insertProduct(projectId, "ten-vslice");
 
-        TimelineDocument document = createDocumentWithCaptions("clip-vslice", "asset-vslice");
+        TimelineDocument document = createDocumentWithCaptions("clip-vslice");
         var revision = com.example.platform.render.testsupport.TimelineMutationTestSupport.save(saveService,
                 "ten-vslice", projectId, null, document, RenderTestSchemaFixture.SERVER_ACTOR);
 
@@ -94,6 +96,9 @@ class RealRenderSubtitleVerticalSliceIntegrationTest extends PostgresTestContain
                         .TIMELINE_REVISION.SNAPSHOT_ID);
         Optional<String> payload = payloadOf(snapshotId);
 
+        assertEquals(1, dsl.fetchCount(dsl.selectOne().from("artifacts.artifact_pin")
+                .where("tenant_id=? and project_id=? and revision_id=? and artifact_id=?",
+                        "ten-vslice", projectId, revision.revisionId(), ARTIFACT)));
         assertTrue(payload.isPresent(), "E1 save must persist the governed snapshot payload");
         assertTrue(payload.get().contains("\"textOverlays\""),
                 "payload must carry the caption expansion");
@@ -105,10 +110,12 @@ class RealRenderSubtitleVerticalSliceIntegrationTest extends PostgresTestContain
         insertProduct(projectId, "ten-vslice");
         TimelineDocument invalid = createDocumentWithDuplicateTrackIds();
 
-        assertThrows(com.example.platform.timeline.api.composition.TimelineCanonicalRejectionException.class,
+        var rejection = assertThrows(com.example.platform.timeline.api.composition.TimelineCanonicalRejectionException.class,
                 () -> com.example.platform.render.testsupport.TimelineMutationTestSupport.save(saveService,
                         "ten-vslice", projectId, null, invalid,
                         RenderTestSchemaFixture.SERVER_ACTOR));
+        assertTrue(rejection.diagnostics().stream().anyMatch(d ->
+                d.code().name().equals("TIMELINE_TRACK_ID_DUPLICATE")));
         assertEquals(0L, dsl.selectCount()
                 .from(com.example.platform.typedschema.jooq.generated.timeline.tables.TimelineSnapshot.TIMELINE_SNAPSHOT)
                 .where(com.example.platform.typedschema.jooq.generated.timeline.tables.TimelineSnapshot
@@ -118,6 +125,12 @@ class RealRenderSubtitleVerticalSliceIntegrationTest extends PostgresTestContain
 
     private void insertProduct(String productId, String tenantId) {
         RenderTestSchemaFixture.insertCanonicalProject(dsl, tenantId, productId);
+        new com.example.platform.artifact.infrastructure.ArtifactRepository(dsl).insertRaw(
+                new com.example.platform.shared.identity.ArtifactId(ARTIFACT), tenantId, productId,
+                com.example.platform.shared.digest.ContentDigest.sha256(DIGEST), 1024L,
+                com.example.platform.artifact.domain.ArtifactMediaType.VIDEO,
+                com.example.platform.artifact.domain.ArtifactKind.SOURCE_MEDIA,
+                com.example.platform.artifact.domain.ArtifactState.AVAILABLE, null);
         dsl.insertInto(PRODUCT)
                 .set(PRODUCT.PRODUCT_ID, productId)
                 .set(PRODUCT.TENANT_ID, tenantId)
@@ -131,16 +144,19 @@ class RealRenderSubtitleVerticalSliceIntegrationTest extends PostgresTestContain
                 .execute();
     }
 
-    private TimelineDocument createDocumentWithCaptions(String clipId, String assetId) {
+    private static final String ARTIFACT = "artifact-vslice";
+    private static final String DIGEST = "b".repeat(64);
+
+    private TimelineDocument createDocumentWithCaptions(String clipId) {
         String captions = """
                 [
                   {"id":"cue-1","text":"Welcome to the Media Platform","startMs":1000,"durationMs":1000},
                   {"id":"cue-2","text":"你好，字幕验证","startMs":2000,"durationMs":800}
                 ]""";
         TimelineClip clip = new TimelineClip(
-                clipId, null, null, null,
+                clipId, "stream-vslice", ARTIFACT, DIGEST,
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(3, 1),
-                MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
+                MediaTime.ZERO, MediaTime.ofRational(3, 1), "MEDIA_STREAM");
         TimelineTrack track = new TimelineTrack(
                 "track-1", "Main", TrackType.VIDEO, List.of(clip));
         return new TimelineDocument(
@@ -155,9 +171,9 @@ class RealRenderSubtitleVerticalSliceIntegrationTest extends PostgresTestContain
 
     private TimelineDocument createDocumentWithDuplicateTrackIds() {
         TimelineClip clip = new TimelineClip(
-                "clip-1", null, null, null,
+                "clip-1", "stream-vslice", ARTIFACT, DIGEST,
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1),
-                MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
+                MediaTime.ZERO, MediaTime.ofRational(10, 1), "MEDIA_STREAM");
         TimelineTrack trackA = new TimelineTrack(
                 "dup-track", "A", TrackType.VIDEO, List.of(clip));
         TimelineTrack trackB = new TimelineTrack(

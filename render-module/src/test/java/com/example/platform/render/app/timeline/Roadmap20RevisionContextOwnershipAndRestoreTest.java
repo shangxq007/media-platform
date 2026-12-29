@@ -290,8 +290,10 @@ class Roadmap20RevisionContextOwnershipAndRestoreTest extends PostgresTestContai
         var rev = com.example.platform.render.testsupport.TimelineMutationTestSupport.saveWithEffects(svc, productId, null, sampleDocument(), List.of(), List.of(), "u");
         String snapId = dsl.fetchOne("select snapshot_id from timeline.timeline_revision where id = ?",
                 rev.revisionId()).get(0, String.class);
-        assertEquals("23503", assertThrows(org.jooq.exception.DataAccessException.class,
-                () -> dsl.execute("delete from timeline.timeline_snapshot where id = ?", snapId)).sqlState());
+        var refusal = assertThrows(org.jooq.exception.DataAccessException.class,
+                () -> dsl.execute("delete from timeline.timeline_snapshot where id = ?", snapId));
+        assertEquals("23001", refusal.sqlState()); // PG18 ON DELETE RESTRICT
+        assertTrue(refusal.getMessage().contains("fk_timeline_revision_snapshot"));
         recordedSnapshot = snapId;
         lookupSnapshot = "missing-" + java.util.UUID.randomUUID();
         assertThrows(IllegalStateException.class,
