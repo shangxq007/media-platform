@@ -686,12 +686,21 @@ def assert_authority_test_selection() -> None:
             output = directory / 'xml/sample'
             output.mkdir()
             (output/'TEST-Sample.xml').write_text(xml)
+            if expected is not None:
+                import json
+                (output.parent/'sample.json').write_text(json.dumps(expected))
         return dict(exit_code=0, stdout=str(log))
     check.__globals__['run_command'] = record
     good = '<testsuite tests="1" errors="0" skipped="0" failures="0"><testcase classname="example.Sample" name="ok()"/></testsuite>'
-    for xml, required, success in ((good, ['*Sample'], True), (None, ['*Sample'], False),
-            (good, ['*Sample', '*Missing'], False), (good.replace('skipped="0"', 'skipped="1"'), None, False),
-            (good.replace('tests="1"', 'tests="0"'), None, False)):
+    one = [['example.Sample', 'ok', 'sample-ok']]
+    sibling = one + [['example.Sample', 'omitted', 'sample-omitted']]
+    other = one + [['example.Other', 'missing', 'other-missing']]
+    for xml, required, expected, success in ((good, ['*Sample'], one, True), (None, ['*Sample'], one, False),
+            (good, ['*Sample'], None, False), (good, ['*Sample'], sibling, False),
+            (good, ['*Sample.ok'], sibling, True), (good, None, other, False),
+            (good, ['example.*'], other, False), (good, None, one, True),
+            (good, ['*Sample', '*Missing'], one, False), (good.replace('skipped="0"', 'skipped="1"'), None, one, False),
+            (good.replace('tests="1"', 'tests="0"'), None, one, False)):
         with tempfile.TemporaryDirectory() as tmp:
             old = Path(tmp)/'previous'
             old.mkdir()

@@ -284,6 +284,36 @@ allprojects {
     tasks.withType(Test).configureEach {
         reports.junitXml.required = true
         reports.junitXml.outputLocation = new File(System.getProperty('verify.xml'), project.name)
+        doFirst { task ->
+            // Discover the compiled subject before Gradle's test filters can hide classes,
+            // inherited tests, nested methods or excluded tags. Never execute the test plan.
+            def thread = Thread.currentThread()
+            def prior = thread.contextClassLoader
+            def urls = task.classpath.files.collect { it.toURI().toURL() } as URL[]
+            new URLClassLoader(urls, ClassLoader.platformClassLoader).withCloseable { loader ->
+                thread.contextClassLoader = loader
+                try {
+                    def junit = { type -> loader.loadClass('org.junit.platform.' + type) }
+                    def roots = task.testClassesDirs.files.findAll { it.directory }.collect { it.toPath() } as Set
+                    def selectors = junit('engine.discovery.DiscoverySelectors').selectClasspathRoots(roots)
+                    def request = junit('launcher.core.LauncherDiscoveryRequestBuilder').request().selectors(selectors).build()
+                    def plan = junit('launcher.core.LauncherFactory').create().discover(request)
+                    def methods = []
+                    plan.roots.each { root ->
+                        plan.getDescendants(root).each { node ->
+                            def src = node.source.orElse(null)
+                            if (src && src.class.name == 'org.junit.platform.engine.support.descriptor.MethodSource') {
+                                methods << [src.className, src.methodName, node.uniqueId]
+                            }
+                        }
+                    }
+                    def dest = new File(System.getProperty('verify.xml'), task.project.name + '.json')
+                    dest.setText(groovy.json.JsonOutput.toJson(methods), 'UTF-8')
+                } finally {
+                    thread.contextClassLoader = prior
+                }
+            }
+        }
         %s
     }
 }
@@ -297,7 +327,7 @@ allprojects {
         for pattern in dict.fromkeys(patterns or ()):
             command.extend(['--tests', pattern])
     result = run_command(command, run_dir, 'gradle', timeout)
-    result.update(requested=selection, executed={}, reports={})
+    result.update(requested=selection, discovered={}, executed={}, reports={})
     try:
         log = Path(result['stdout']).read_text()
         version, = re.findall(r'^VERIFICATION_GRADLE ([\w.-]+)$', log, re.M)
@@ -321,6 +351,29 @@ allprojects {
             result['executed'][module] = cases
             if not cases:
                 raise ValueError('no fresh test cases for ' + module)
+            discovery = folder / (module + '.json')
+            if discovery.is_symlink() or discovery.resolve().parent != folder.resolve():
+                raise ValueError('untrusted discovery')
+            inventory = json.loads(discovery.read_bytes())
+            if not isinstance(inventory, list) or not inventory:
+                raise ValueError('missing JUnit discovery for ' + module)
+            wanted = {}
+            for cls, method, identity in inventory:
+                outer = cls.split('$')[0]
+                if outer in exclude or cls + '.' + method in methods:
+                    continue
+                names = (cls, outer, cls.rsplit('.', 1)[-1], outer.rsplit('.', 1)[-1])
+                if required and not any(fnmatchcase(token, pattern)
+                        for name in names for token in (name, name + '.' + method) for pattern in required):
+                    continue
+                if (cls, method) in wanted:
+                    raise ValueError('ambiguous method identity ' + cls + '.' + method)
+                wanted[cls, method] = identity
+            result['discovered'][module] = list(wanted.values())
+            actual = {(cls, label.partition('(')[0]) for cls, label in cases}
+            missing = set(wanted) - actual
+            if not wanted or missing:
+                raise ValueError('missing discovered tests in ' + module + ': ' + str(sorted(missing)[:8]))
             for pattern in required or ():
                 if not any(fnmatchcase(token, pattern) for cls, method in cases for token in (
                         cls, cls.split('$')[0], cls.rsplit('.', 1)[-1], cls + '.' + method,
