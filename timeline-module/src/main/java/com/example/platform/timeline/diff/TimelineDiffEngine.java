@@ -16,7 +16,7 @@ import java.util.TreeMap;
 /**
  * Pure domain engine for computing semantic diff between two TimelineDocument instances.
  * Read-only: produces TimelineChangeSet, no mutation.
- * 
+ *
  * Complexity: O(T + C) where T = tracks, C = clips.
  * Deterministic: output order is frozen by entity kind, change kind, entity ID.
  */
@@ -293,9 +293,17 @@ public final class TimelineDiffEngine {
 
     private static void addClipPropertyChanges(String clipId, TimelineClip base, TimelineClip target,
                                                 List<TimelineChange> changes) {
-        if (!Objects.equals(base.getMediaAssetId(), target.getMediaAssetId())) {
-            changes.add(TimelineChange.propertyChanged(EntityKind.CLIP, clipId, "assetId",
-                    base.getMediaAssetId(), target.getMediaAssetId()));
+        if (!Objects.equals(base.getMediaStreamId(), target.getMediaStreamId())) {
+            changes.add(TimelineChange.propertyChanged(EntityKind.CLIP, clipId, "mediaStreamId",
+                    base.getMediaStreamId(), target.getMediaStreamId()));
+        }
+        if (!Objects.equals(base.getContentDigest(), target.getContentDigest())) {
+            changes.add(TimelineChange.propertyChanged(EntityKind.CLIP, clipId, "contentDigest",
+                    base.getContentDigest(), target.getContentDigest()));
+        }
+        if (!Objects.equals(base.getArtifactId(), target.getArtifactId())) {
+            changes.add(TimelineChange.propertyChanged(EntityKind.CLIP, clipId, "artifactId",
+                    base.getArtifactId(), target.getArtifactId()));
         }
         if (!Objects.equals(base.getStartTime(), target.getStartTime())) {
             changes.add(TimelineChange.propertyChanged(EntityKind.CLIP, clipId, "startTime",
@@ -316,7 +324,9 @@ public final class TimelineDiffEngine {
     }
 
     private static boolean clipsEqual(TimelineClip a, TimelineClip b) {
-        return Objects.equals(a.getMediaAssetId(), b.getMediaAssetId())
+        return Objects.equals(a.getArtifactId(), b.getArtifactId())
+                && Objects.equals(a.getMediaStreamId(), b.getMediaStreamId())
+                && Objects.equals(a.getContentDigest(), b.getContentDigest())
                 && Objects.equals(a.getStartTime(), b.getStartTime())
                 && Objects.equals(a.getEndTime(), b.getEndTime())
                 && Objects.equals(a.getTrimStart(), b.getTrimStart())

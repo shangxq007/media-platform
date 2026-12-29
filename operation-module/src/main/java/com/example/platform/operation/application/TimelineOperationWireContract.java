@@ -65,7 +65,7 @@ public final class TimelineOperationWireContract {
                 fields.put("trackType", new Field("string", true, List.of("VIDEO", "AUDIO")));
             }
             case "timeline.media-clip.add" -> {
-                fields(fields, "string", "trackId", "clipId", "mediaAssetId", "mediaStreamId", "artifactId",
+                fields(fields, "string", "trackId", "clipId", "mediaStreamId", "artifactId",
                         "contentDigest", "sourceStart", "sourceEnd", "timelineStart", "timelineEnd");
                 fields(fields, "integer", "rateNumerator", "rateDenominator");
                 fields.put("direction", new Field("string", false));

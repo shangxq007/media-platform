@@ -187,8 +187,7 @@ class TimelineRevisionServiceTest extends PostgresTestContainerSupport {
                 List.of(new TimelineTrack(
                         "track-" + projectId, "Main", TrackType.VIDEO,
                         List.of(new TimelineClip(
-                                "clip-" + java.util.UUID.randomUUID(), "asset-test",
-                                null, null, null,
+                                "clip-" + java.util.UUID.randomUUID(), null, null, null,
                                 MediaTime.ZERO, MediaTime.ofRational(1, 1),
                                 MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM")))),
                 new TimelineMetadata(projectId, "", Map.of()));

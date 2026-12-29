@@ -30,7 +30,7 @@ class TimelineSourcePreflightTest {
         };
         var beans = new StaticListableBeanFactory(Map.of("inspection", inspection));
         var service = new TimelineSourcePreflight(null, beans.getBeanProvider(TimelineVideoSourceInspection.class));
-        var clip = new TimelineClip("clip", "asset", "v", "artifact", "a".repeat(64), MediaTime.ZERO,
+        var clip = new TimelineClip("clip", "v", "artifact", "a".repeat(64), MediaTime.ZERO,
                 out.subtract(in), in, out, "MEDIA_STREAM", ConstantRateTemporalMapping.identity(), List.of(), VideoTransform.IDENTITY);
         assertNull(service.assess("tenant", "project", clip, PICTURE_ONLY, in, out).issue());
         var required = service.assess("tenant", "project", clip, PICTURE_AND_EMBEDDED_AUDIO, in, out);

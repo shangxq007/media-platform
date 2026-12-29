@@ -176,7 +176,9 @@ class SourceMediaUploadControllerTest {
         verify(storage, times(failure == null ? 1 : 2)).writeSource(any(),keys.capture(),any(),eq(16L),eq("video/mp4"));
         assertEquals(1, keys.getAllValues().stream().map(IssuanceIdempotencyKey::value).distinct().count());
         assertEquals("artifact-1", result.artifactId());
-        assertEquals("artifact-1", result.mediaAssetId());
+        var wire = new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(result);
+        assertFalse(wire.has("mediaAssetId"));
+        assertEquals("artifact-1", wire.path("artifactId").asText());
         assertEquals("source.mp4", result.name());
         assertEquals("a".repeat(64), result.contentDigest());
         verify(sourceCatalog).recordUpload(eq("tenant-a"), eq("project-a"), eq(new ArtifactId("artifact-1")),
@@ -208,7 +210,8 @@ class SourceMediaUploadControllerTest {
         assertEquals("source.mp4", rows.getFirst().name());
         assertEquals("prior", rows.getFirst().previous().artifactId());
         assertEquals("e".repeat(64), rows.getFirst().previous().contentDigest());
-        assertEquals("artifact-1", rows.getFirst().mediaAssetId());
+        assertEquals("artifact-1", rows.getFirst().artifactId());
+        assertFalse(new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(rows).get(0).has("mediaAssetId"));
         assertEquals("stream-1", rows.getFirst().streams().getFirst().streamId());
     }
 

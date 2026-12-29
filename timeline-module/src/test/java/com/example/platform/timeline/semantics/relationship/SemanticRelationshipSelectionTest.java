@@ -29,7 +29,7 @@ class SemanticRelationshipSelectionTest {
     private static final TimelineClipId C = TimelineClipId.of("clip-c");
 
     private static TimelineClip clip(String id, int startSec, int endSec) {
-        return new TimelineClip(id, "asset-1", "stream-1", "artifact-1", "digest-1",
+        return new TimelineClip(id, "stream-1", "artifact-1", "digest-1",
                 MediaTime.ofRational(startSec, 1), MediaTime.ofRational(endSec, 1),
                 MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
     }

@@ -49,7 +49,7 @@ function FrameAlignment({ cut, fps, raster, ...props }: Props) {
           .catch(error => { throw new Error(name + ' frame: ' + shotFrameFailure(error)) })
         const e = result.evidence
         if (!e || e.revisionId !== revision || e.contentHash !== hash || e.projectId !== project || e.trackId !== cut.trackId
-          || e.clipId !== clip.clipId || (clip.mediaAssetId !== undefined && e.mediaAssetId !== clip.mediaAssetId)
+          || e.clipId !== clip.clipId
           || e.artifactId !== clip.artifactId || e.streamId !== clip.mediaStreamId
           || e.sourceDigest !== clip.contentDigest || e.sourceStart !== formatRational(clip.sourceStart)
           || e.sourceEnd !== formatRational(clip.sourceEnd) || result.requestedSampleTime !== source

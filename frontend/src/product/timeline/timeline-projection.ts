@@ -281,7 +281,6 @@ export interface ProjectedClip {
   readonly audioFades?: ProjectedAudioFades
   readonly clipId: string
   readonly trackId: string
-  readonly mediaAssetId?: string
   readonly artifactId: string
   readonly contentDigest: string
   readonly mediaStreamId: string
@@ -358,7 +357,6 @@ function projectClip(value: unknown, trackId: string): ProjectedClip {
   if (!/^[a-f0-9]{64}$/.test(contentDigest)) throw new Error('Invalid clip content digest')
   return {
     clipId: text(clip.clipId, 'clip identity'), trackId, start, end, sourceStart, sourceEnd,
-    ...(typeof clip.mediaAssetId === 'string' && clip.mediaAssetId ? { mediaAssetId: clip.mediaAssetId } : {}),
     artifactId: text(clip.artifactId, 'clip artifact'), contentDigest,
     mediaStreamId: text(clip.mediaStreamId, 'clip media stream'),
     rate: { numerator: BigInt(numerator), denominator: BigInt(denominator) },
@@ -451,7 +449,7 @@ function projectSubtitle(raw: unknown): SubtitleCue {
 /** Reject unsupported semantics at the read-only projection boundary. */
 export function projectTimeline(document: unknown): TimelineProjection {
   const root = object(document, 'Timeline snapshot')
-  if (root.schemaVersion !== 'timeline-1.0') throw new Error('Unsupported Timeline schema version')
+  if (root.schemaVersion !== 'timeline-2.0') throw new Error('Unsupported Timeline schema version')
   const subtitles = entries(root.textElements ?? [], 'textElements').map(projectSubtitle)
   const metadata = root.metadata == null ? {} : object(root.metadata, 'Timeline metadata')
   const aspect = metadata.compositionAspectRatio === undefined ? DEFAULT_COMPOSITION_ASPECT

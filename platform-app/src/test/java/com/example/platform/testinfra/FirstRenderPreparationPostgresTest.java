@@ -93,7 +93,7 @@ class FirstRenderPreparationPostgresTest {
                     EFFECT.reference(),revisionDigest,TimelineRevisionSemanticContext.REVISION_SEMANTICS_V1));
             when(commands.findById(TENANT,REVISION)).thenReturn(revision);
             when(queries.getRevisionSnapshotPayload(PROJECT,TENANT,REVISION)).thenReturn(Optional.of(
-                    new TimelineRevisionQueries.RevisionSnapshotPayload("snapshot",json,"timeline-1.0")));
+                    new TimelineRevisionQueries.RevisionSnapshotPayload("snapshot",json,"timeline-2.0")));
             when(artifacts.getArtifact(TENANT,new ArtifactId(SOURCE))).thenReturn("PLANNING".equals(fault)
                     ?Optional.empty():Optional.of(mock(com.example.platform.artifact.domain.Artifact.class)));
             when(interoperability.declarations()).thenReturn(List.of());
@@ -183,7 +183,7 @@ class FirstRenderPreparationPostgresTest {
         }
     }
     static TimelineDocument document() {
-        var clip=new TimelineClip("clip","asset","stream",SOURCE,"a".repeat(64),MediaTime.ofMillis(0),MediaTime.ofMillis(2000),
+        var clip=new TimelineClip("clip","stream",SOURCE,"a".repeat(64),MediaTime.ofMillis(0),MediaTime.ofMillis(2000),
                 MediaTime.ofMillis(0),MediaTime.ofMillis(2000),"MEDIA_STREAM",ConstantRateTemporalMapping.of(1,1,PlaybackDirection.FORWARD));
         return new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,List.of(new TimelineTrack("track","video",TrackType.VIDEO,List.of(clip))),TimelineMetadata.empty(),AudioMix.EMPTY,List.of(),List.of());
     }

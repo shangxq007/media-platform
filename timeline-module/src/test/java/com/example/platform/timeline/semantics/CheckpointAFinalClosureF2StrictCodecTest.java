@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.example.platform.media.domain.identity.MediaAssetId;
 import com.example.platform.media.domain.stream.MediaStreamId;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
@@ -39,7 +38,7 @@ class CheckpointAFinalClosureF2StrictCodecTest {
     private static ObjectNode bindingNode(String algorithm, String value) {
         ObjectNode node = MAPPER.createObjectNode();
         node.put("sourceKind", "MEDIA_STREAM");
-        node.put("mediaAssetId", "ast-1");
+
         node.put("mediaStreamId", "stream-1");
         node.put("artifactId", "art-1");
         ObjectNode digest = node.putObject("contentDigest");
@@ -52,7 +51,6 @@ class CheckpointAFinalClosureF2StrictCodecTest {
 
     private static MediaStreamSourceBinding streamBinding() {
         return new MediaStreamSourceBinding(
-                new MediaAssetId("ast-1"),
                 new MediaStreamId("stream-1"),
                 new ArtifactId("art-1"),
                 new ContentDigest(ContentDigest.DigestAlgorithm.SHA_256, DIGEST_HEX),
@@ -177,7 +175,6 @@ class CheckpointAFinalClosureF2StrictCodecTest {
         assertEquals(binding.contentDigest().value(), msb.contentDigest().value());
         assertEquals(binding.sourceRange().start(), msb.sourceRange().start());
         assertEquals(binding.sourceRange().end(), msb.sourceRange().end());
-        assertEquals(binding.mediaAssetId(), msb.mediaAssetId());
         assertEquals(binding.mediaStreamId(), msb.mediaStreamId());
         assertEquals(binding.artifactId(), msb.artifactId());
     }
@@ -201,7 +198,7 @@ class CheckpointAFinalClosureF2StrictCodecTest {
 
     private static TimelineSourceBinding flatBinding(JsonNode range) {
         return TimelineSourceBindingCanonicalSemantics.fromFlatFields(
-                "MEDIA_STREAM", "ast-1", "stream-1", "art-1", DIGEST_HEX, range);
+                "MEDIA_STREAM", "stream-1", "art-1", DIGEST_HEX, range);
     }
 
     @Test

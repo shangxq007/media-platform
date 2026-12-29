@@ -120,7 +120,7 @@ class CheckpointARound4RestorePinCopyIT extends PostgresTestContainerSupport {
 
     private static TimelineDocument pinnedDoc(String artifactId, String digest) {
         TimelineClip clip = new TimelineClip(
-                "c1", "asset-1", "stream-1", artifactId, digest,
+                "c1", "stream-1", artifactId, digest,
                 MediaTime.ZERO, MediaTime.ofTicks(30, 1),
                 MediaTime.ZERO, MediaTime.ofTicks(30, 1), "MEDIA_STREAM", null);
         TimelineTrack track = new TimelineTrack("v1", "v1", TrackType.VIDEO, List.of(clip));

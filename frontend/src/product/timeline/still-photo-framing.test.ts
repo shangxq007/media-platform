@@ -50,7 +50,7 @@ describe('still-photo framing', () => {
   })
 
   it('fits the native aspect as an ordinary authored transform in the placement batch', () => {
-    const [add, fit] = photoPlacement({ clipId: 'photo', trackId: 'video', artifactId: 'art', mediaAssetId: 'art',
+    const [add, fit] = photoPlacement({ clipId: 'photo', trackId: 'video', artifactId: 'art',
       mediaStreamId: 'art:s0', contentDigest: 'a'.repeat(64), sourceStart: '0/1', sourceEnd: '4/1',
       timelineStart: '2/1', timelineEnd: '6/1', rateNumerator: 1, rateDenominator: 1 }, '640:427', canvas)
     expect(add.definitionId).toBe('timeline.media-clip.add')

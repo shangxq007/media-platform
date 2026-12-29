@@ -59,7 +59,7 @@ class AlignmentDiffConservativeReplaceTest {
     }
 
     private static TimelineDocument doc(Set<String> derived) {
-        TimelineClip clip = new TimelineClip("c1", "asset-1", null, null, null,
+        TimelineClip clip = new TimelineClip("c1", null, null, null,
                 MediaTime.ZERO, MediaTime.ofMillis(1000), MediaTime.ZERO, MediaTime.ofMillis(1000), "MEDIA_STREAM");
         Set<SourceUnitId> d = new java.util.TreeSet<>();
         derived.forEach(v -> d.add(SourceUnitId.of(v)));

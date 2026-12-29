@@ -872,7 +872,6 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                     throw new IllegalArgumentException(operation + " requires a media-stream source: " + id.value());
                 }
                 var binding = new com.example.platform.timeline.semantics.clip.MediaStreamSourceBinding(
-                        com.example.platform.media.domain.identity.MediaAssetId.of(clip.getMediaAssetId()),
                         com.example.platform.media.domain.stream.MediaStreamId.of(clip.getMediaStreamId()),
                         new com.example.platform.shared.identity.ArtifactId(clip.getArtifactId()),
                         com.example.platform.shared.digest.ContentDigest.sha256(clip.getContentDigest()),
@@ -978,7 +977,6 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
 
     private static boolean sameSourceWindow(TimelineClip previous, TimelineClip current) {
         return previous != null && Objects.equals(previous.getSourceKind(), current.getSourceKind())
-                && Objects.equals(previous.getMediaAssetId(), current.getMediaAssetId())
                 && Objects.equals(previous.getMediaStreamId(), current.getMediaStreamId())
                 && Objects.equals(previous.getArtifactId(), current.getArtifactId())
                 && Objects.equals(previous.getContentDigest(), current.getContentDigest())

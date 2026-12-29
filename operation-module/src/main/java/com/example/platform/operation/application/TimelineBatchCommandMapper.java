@@ -365,7 +365,6 @@ public final class TimelineBatchCommandMapper {
                 baseContentHash,
                 requiredText(parameters, "trackId"),
                 requiredText(parameters, "clipId"),
-                requiredText(parameters, "mediaAssetId"),
                 requiredText(parameters, "mediaStreamId"),
                 requiredText(parameters, "artifactId"),
                 requiredText(parameters, "contentDigest"),

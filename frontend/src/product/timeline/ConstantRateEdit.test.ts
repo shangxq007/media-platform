@@ -4,7 +4,7 @@ import { projectSnapshotJson } from './timeline-projection'
 import { formatRational } from './trim'
 
 const trimmed = projectSnapshotJson(JSON.stringify({
-  schemaVersion: 'timeline-1.0',
+  schemaVersion: 'timeline-2.0',
   tracks: [{ trackId: 'picture', type: 'video', clips: [{
     clipId: 'selected', sourceKind: 'MEDIA_STREAM', artifactId: 'asset',
     contentDigest: 'a'.repeat(64), mediaStreamId: 'stream', startTime: '1/1',

@@ -40,7 +40,7 @@ public class SourceCutCandidates {
         private Unavailable(Failure failure) { this.failure = failure; }
     }
 
-    public record Evidence(Pin pin, String mediaAssetId, String artifactId, String sourceDigest, String streamId,
+    public record Evidence(Pin pin, String artifactId, String sourceDigest, String streamId,
                            String sourceStart, String sourceEnd, String playbackOrigin, String timeBase) {}
     public record Candidate(String boundaryPts, String splitTimelineTime, int differenceSum) {}
     public record Scan(Evidence evidence, List<Candidate> candidates) {}
@@ -142,7 +142,7 @@ public class SourceCutCandidates {
 
     private static Evidence evidence(Source source, Window window) {
         var clip = source.clip();
-        return new Evidence(source.pin(), clip.getMediaAssetId(), source.artifact().value(), source.digest().canonicalValue(),
+        return new Evidence(source.pin(), source.artifact().value(), source.digest().canonicalValue(),
                 source.streamId(), Fraction.of(clip.getTrimStart()).toString(), Fraction.of(clip.getTrimEnd()).toString(),
                 window.clock().origin().toString(), window.clock().timeBase());
     }

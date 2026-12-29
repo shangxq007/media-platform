@@ -125,7 +125,7 @@ class CheckpointARound4RealPinAtomicityIT extends PostgresTestContainerSupport {
 
     private static TimelineDocument pinnedDoc(String artifactId, String digest) {
         TimelineClip clip = new TimelineClip(
-                "c1", "asset-1", "stream-1", artifactId, digest,
+                "c1", "stream-1", artifactId, digest,
                 MediaTime.ZERO, MediaTime.ofTicks(30, 1),
                 MediaTime.ZERO, MediaTime.ofTicks(30, 1), "MEDIA_STREAM", null);
         TimelineTrack track = new TimelineTrack("v1", "v1", TrackType.VIDEO, List.of(clip));
@@ -259,11 +259,11 @@ class CheckpointARound4RealPinAtomicityIT extends PostgresTestContainerSupport {
 
         // Two pinned clips: art-1 (real artifact row) + ghost-art (no row).
         TimelineClip clip1 = new TimelineClip(
-                "c1", "asset-1", "stream-1", "art-1", DIGEST_HEX,
+                "c1", "stream-1", "art-1", DIGEST_HEX,
                 MediaTime.ZERO, MediaTime.ofTicks(30, 1),
                 MediaTime.ZERO, MediaTime.ofTicks(30, 1), "MEDIA_STREAM", null);
         TimelineClip clip2 = new TimelineClip(
-                "c2", "asset-2", "stream-2", "ghost-art", DIGEST_HEX,
+                "c2", "stream-2", "ghost-art", DIGEST_HEX,
                 MediaTime.ofTicks(30, 1), MediaTime.ofTicks(60, 1),
                 MediaTime.ZERO, MediaTime.ofTicks(30, 1), "MEDIA_STREAM", null);
         TimelineTrack track = new TimelineTrack("v1", "v1", TrackType.VIDEO, List.of(clip1, clip2));

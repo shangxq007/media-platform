@@ -2,7 +2,6 @@ package com.example.platform.workflow.plan;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.example.platform.media.domain.identity.MediaAssetId;
 import com.example.platform.media.domain.stream.MediaStreamId;
 import com.example.platform.operation.operation.*;
 import com.example.platform.shared.digest.ContentDigest;
@@ -23,7 +22,6 @@ class WorkflowOperationValueJsonTest {
         var range = new MediaClip.TimeRange(MediaTime.ZERO, MediaTime.ofRational(10, 3));
         var source =
                 new MediaStreamSourceBinding(
-                        new MediaAssetId("asset"),
                         new MediaStreamId("stream"),
                         new ArtifactId("artifact"),
                         ContentDigest.sha256("a".repeat(64)),

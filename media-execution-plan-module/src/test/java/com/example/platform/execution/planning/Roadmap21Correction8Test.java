@@ -1195,7 +1195,6 @@ class Roadmap21Correction8Test {
                         TrackType.VIDEO,
                         List.of(new TimelineClip(
                                 CLIP_ID,
-                                "asset-c8",
                                 "stream-c8",
                                 ARTIFACT_ID,
                                 ARTIFACT_DIGEST_HEX,

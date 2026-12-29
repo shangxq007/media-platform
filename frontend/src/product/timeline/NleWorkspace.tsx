@@ -87,7 +87,6 @@ import {
   clipId,
   contentHash,
   exactMediaTime,
-  mediaAssetId,
   mediaStreamId,
   projectId,
   sourceContentDigest,
@@ -97,7 +96,6 @@ import {
 interface ManualFields {
   trackId: string
   clipId: string
-  mediaAssetId: string
   mediaStreamId: string
   artifactId: string
   contentDigest: string
@@ -121,12 +119,12 @@ function readEditingFrameRate(preferenceKey: string): number {
 }
 
 const emptyFields: ManualFields = {
-  trackId: '', clipId: '', mediaAssetId: '', mediaStreamId: '', artifactId: '', contentDigest: '',
+  trackId: '', clipId: '', mediaStreamId: '', artifactId: '', contentDigest: '',
   sourceStart: '', sourceEnd: '', timelineStart: '', timelineEnd: '', rateNumerator: '', rateDenominator: '', direction: '',
 }
 
 const fieldLabels: readonly [keyof Omit<ManualFields, 'direction'>, string][] = [
-  ['trackId', 'Track ID'], ['clipId', 'Clip ID'], ['mediaAssetId', 'Media Asset ID'],
+  ['trackId', 'Track ID'], ['clipId', 'Clip ID'],
   ['mediaStreamId', 'Media Stream ID'], ['artifactId', 'Artifact ID'], ['contentDigest', 'Source content digest'],
   ['sourceStart', 'Source start (exact rational)'], ['sourceEnd', 'Source end (exact rational)'],
   ['timelineStart', 'Timeline start (exact rational)'], ['timelineEnd', 'Timeline end (exact rational)'],
@@ -151,7 +149,7 @@ function clipParameters(fields: ManualFields) {
   return Object.freeze({
     trackId: trackId(fields.trackId),
     clipId: clipId(fields.clipId),
-    mediaAssetId: mediaAssetId(fields.mediaAssetId),
+
     mediaStreamId: mediaStreamId(fields.mediaStreamId),
     artifactId: artifactId(fields.artifactId),
     contentDigest: sourceContentDigest(fields.contentDigest),
@@ -198,7 +196,6 @@ function FrozenDraft({ draft }: { draft: AddMediaClipCommandDraft }) {
     ['Base content hash', draft.baseContentHash],
     ['Track ID', draft.trackId],
     ['Clip ID', draft.clipId],
-    ['Media Asset ID', draft.mediaAssetId],
     ['Media Stream ID', draft.mediaStreamId],
     ['Artifact ID', draft.artifactId],
     ['Source content digest', draft.contentDigest],
@@ -1511,7 +1508,7 @@ export function NleWorkspace({
             const clipId = `clip-${crypto.randomUUID()}`
             pendingSourceTrack.current = preferred ? null : { clipId, kind: stream.kind }
             setFields({ trackId: preferred?.trackId ?? '', clipId,
-              mediaAssetId: source.mediaAssetId, mediaStreamId: stream.streamId, artifactId: source.artifactId,
+              mediaStreamId: stream.streamId, artifactId: source.artifactId,
               contentDigest: source.contentDigest, sourceStart: '0', sourceEnd: formatRational(duration),
               timelineStart: formatRational(start), timelineEnd: formatRational(add(start, duration)),
               rateNumerator: '1', rateDenominator: '1', direction: 'FORWARD' })

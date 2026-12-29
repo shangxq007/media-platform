@@ -83,14 +83,14 @@ public record CanonicalTimelineClipSnapshot(
             com.example.platform.timeline.semantics.temporal.TemporalMapping temporalMapping) {
         this(clipId, assetBindingId, start, duration, sourceStart, sourceDuration, rate,
                 effects, safeMetadata,
-                toTypedBinding(sourceKind, assetBindingId, mediaStreamId, artifactId,
+                toTypedBinding(sourceKind, mediaStreamId, artifactId,
                         contentDigest, sourceStart, sourceDuration),
                 temporalMapping);
     }
 
     /** Typed-binding construction rule — the ONLY flat→typed narrowing in the
      *  snapshot; it requires the complete typed field set (no partial binding). */
-    private static TimelineSourceBinding toTypedBinding(String sourceKind, String mediaAssetId,
+    private static TimelineSourceBinding toTypedBinding(String sourceKind,
             String mediaStreamId, String artifactId, String contentDigest,
             MediaTime sourceStart, MediaTime sourceDuration) {
         // R5-B: binding INTENT = presence of binding-specific fields
@@ -106,12 +106,11 @@ public record CanonicalTimelineClipSnapshot(
             throw new IllegalArgumentException(
                     "Unknown TimelineSourceBinding sourceKind: '" + sourceKind + "'");
         }
-        if (mediaAssetId == null || mediaAssetId.isBlank()
-                || mediaStreamId == null || mediaStreamId.isBlank()
+        if (mediaStreamId == null || mediaStreamId.isBlank()
                 || artifactId == null || artifactId.isBlank()
                 || contentDigest == null || contentDigest.isBlank()) {
             throw new IllegalArgumentException(
-                    "Partial sourceBinding: MEDIA_STREAM requires mediaAssetId, "
+                    "Partial sourceBinding: MEDIA_STREAM requires "
                             + "mediaStreamId, artifactId and contentDigest");
         }
         // POST_FINAL_REVIEW_P2-B: with binding intent, the EXACT source range
@@ -123,7 +122,6 @@ public record CanonicalTimelineClipSnapshot(
         }
         MediaTime end = sourceStart.add(sourceDuration);
         return new MediaStreamSourceBinding(
-                new com.example.platform.media.domain.identity.MediaAssetId(mediaAssetId),
                 new com.example.platform.media.domain.stream.MediaStreamId(mediaStreamId),
                 new com.example.platform.shared.identity.ArtifactId(artifactId),
                 com.example.platform.shared.digest.ContentDigest.sha256(contentDigest),

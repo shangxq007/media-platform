@@ -119,8 +119,7 @@ class OperationPlannerFieldPreservationTest {
         var original = track.clips().get(2);
         var effect = new TimelineClipEffect("fx-1", "color", Map.of("strength", 2));
         var decorated = new com.example.platform.timeline.canonical.TimelineClip(
-                original.getClipId().value(), original.getMediaAssetId(),
-                original.getMediaStreamId(), original.getArtifactId(), original.getContentDigest(),
+                original.getClipId().value(), original.getMediaStreamId(), original.getArtifactId(), original.getContentDigest(),
                 original.getStartTime(), original.getEndTime(), original.getTrimStart(),
                 original.getTrimEnd(), original.getSourceKind(), original.getTemporalMapping(),
                 List.of(effect));
@@ -147,7 +146,7 @@ class OperationPlannerFieldPreservationTest {
         var original = track.clips().getLast();
         for (var direction : PlaybackDirection.values()) {
             var trimmed = new com.example.platform.timeline.canonical.TimelineClip(
-                    original.getClipId().value(), original.getMediaAssetId(), original.getMediaStreamId(),
+                    original.getClipId().value(), original.getMediaStreamId(),
                     original.getArtifactId(), original.getContentDigest(), MediaTime.ofRational(2, 1),
                     MediaTime.ofRational(8, 1), MediaTime.ofRational(2, 1), MediaTime.ofRational(8, 1),
                     original.getSourceKind(), ConstantRateTemporalMapping.of(1, 1, direction));
@@ -176,8 +175,7 @@ class OperationPlannerFieldPreservationTest {
         TimelineTrack track = rich.getTracks().getFirst();
         var original = track.clips().get(2);
         var reverse = new com.example.platform.timeline.canonical.TimelineClip(
-                original.getClipId().value(), original.getMediaAssetId(),
-                original.getMediaStreamId(), original.getArtifactId(), original.getContentDigest(),
+                original.getClipId().value(), original.getMediaStreamId(), original.getArtifactId(), original.getContentDigest(),
                 original.getStartTime(), original.getEndTime(), MediaTime.ZERO,
                 MediaTime.ofMillis(1500), original.getSourceKind(),
                 ConstantRateTemporalMapping.of(3, 2, PlaybackDirection.REVERSE));

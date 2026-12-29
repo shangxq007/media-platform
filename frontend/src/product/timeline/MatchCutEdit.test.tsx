@@ -29,7 +29,7 @@ it.each([['left', 'Outgoing'], ['right', 'Incoming']])('rejects swapped %s PNG b
   vi.spyOn(frames, 'readShotRepresentativeFrame').mockImplementation(async (_pin, trackId, clipId, _signal, time) => ({
     png: corrupt && side === clipId ? altered : png, requestedSampleTime: time!, presentationTimestamp: time!,
     evidence: { projectId: head.projectId, revisionId: head.revisionId, contentHash: head.contentHash,
-      trackId, clipId, mediaAssetId: 'asset', artifactId: 'asset', sourceDigest: left.contentDigest, streamId: 'stream',
+      trackId, clipId, artifactId: 'asset', sourceDigest: left.contentDigest, streamId: 'stream',
       requestedSampleTime: time!, presentationTimestamp: time!, nativePts: clipId === 'left' ? '23' : '0', timeBase: '1/24',
       sourceStart: '0/1', sourceEnd: '1/1', pngSha256 },
   }))

@@ -9,7 +9,7 @@ const forward = { kind: 'CONSTANT_RATE', rate: { numerator: 1, denominator: 1 },
 const clip = { ...source, clipId: 'a', startTime: '0', endTime: '2/1', trimStart: '3', trimEnd: '5/1', temporalMapping: forward }
 const track = { trackId: 'track-1', name: 'Video', type: 'video', clips: [clip] }
 const document = {
-  schemaVersion: 'timeline-1.0',
+  schemaVersion: 'timeline-2.0',
   tracks: [
     { ...track, clips: [clip, { ...source, clipId: 'b', startTime: '4/1', endTime: '7/1', trimStart: '0', trimEnd: '6',
       temporalMapping: { kind: 'CONSTANT_RATE', rate: { numerator: 2, denominator: 1 }, direction: 'REVERSE' } }] },

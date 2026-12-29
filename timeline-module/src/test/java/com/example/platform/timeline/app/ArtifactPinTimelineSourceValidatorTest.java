@@ -14,7 +14,6 @@ import com.example.platform.timeline.canonical.TrackType;
 import com.example.platform.timeline.api.composition.TimelineVideoSourceInspection;
 import com.example.platform.timeline.semantics.clip.MediaClip;
 import com.example.platform.timeline.semantics.clip.MediaStreamSourceBinding;
-import com.example.platform.media.domain.identity.MediaAssetId;
 import com.example.platform.media.domain.stream.MediaStreamId;
 import com.example.platform.shared.time.MediaTime;
 import java.util.ArrayList;
@@ -61,7 +60,6 @@ class ArtifactPinTimelineSourceValidatorTest {
 
     private static MediaStreamSourceBinding binding() {
         return new MediaStreamSourceBinding(
-                new MediaAssetId("asset-1"),
                 new MediaStreamId("stream-1"),
                 ARTIFACT,
                 ContentDigest.sha256(DIGEST),
@@ -86,7 +84,7 @@ class ArtifactPinTimelineSourceValidatorTest {
         var authority = new RecordingAuthority(ArtifactSourcePinAuthority.Outcome.RESOLVED);
         var missing = new ArtifactPinTimelineSourceValidator(authority, (t, p, id, digest) -> java.util.Optional.empty());
         assertThat(missing.validate(binding(), TENANT, PROJECT, TrackType.VIDEO).valid()).isFalse();
-        var tooLong = new MediaStreamSourceBinding(new MediaAssetId("asset-1"), new MediaStreamId("stream-1"),
+        var tooLong = new MediaStreamSourceBinding(new MediaStreamId("stream-1"),
                 ARTIFACT, ContentDigest.sha256(DIGEST),
                 new MediaClip.TimeRange(MediaTime.ZERO, MediaTime.ofMillis(1001)));
         var validator = validator(authority);
@@ -161,7 +159,7 @@ class ArtifactPinTimelineSourceValidatorTest {
         }
         var valid = routed(picture, audio);
         assertThat(valid.validateRoutedVideo(interview, TENANT, PROJECT).valid()).isTrue();
-        var wrong = new MediaStreamSourceBinding(interview.mediaAssetId(), new MediaStreamId("stream-2"),
+        var wrong = new MediaStreamSourceBinding(new MediaStreamId("stream-2"),
                 interview.artifactId(), interview.contentDigest(), interview.sourceRange());
         assertThat(valid.validateRoutedVideo(wrong, TENANT, PROJECT).violations())
                 .containsExactly("The selected video stream could not be verified for export.");
@@ -246,7 +244,7 @@ class ArtifactPinTimelineSourceValidatorTest {
 
     private static MediaStreamSourceBinding window(MediaTime start, MediaTime end) {
         var original = binding();
-        return new MediaStreamSourceBinding(original.mediaAssetId(), original.mediaStreamId(), original.artifactId(),
+        return new MediaStreamSourceBinding(original.mediaStreamId(), original.artifactId(),
                 original.contentDigest(), new MediaClip.TimeRange(start, end));
     }
 

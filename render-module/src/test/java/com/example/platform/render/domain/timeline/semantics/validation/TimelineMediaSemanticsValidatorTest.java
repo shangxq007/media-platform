@@ -33,7 +33,7 @@ class TimelineMediaSemanticsValidatorTest {
                 MediaTime.ofRational(sourceStart, 1),
                 MediaTime.ofRational(sourceEnd, 1)),
             ConstantRateTemporalMapping.of(rateNum, rateDen, PlaybackDirection.FORWARD),
-            TestSourceBindings.of("asset-" + id, "stream-1", "artifact-1",
+            TestSourceBindings.of("stream-1", "artifact-1",
                 new MediaClip.TimeRange(
                     MediaTime.ofRational(sourceStart, 1),
                     MediaTime.ofRational(sourceEnd, 1)))

@@ -1,6 +1,6 @@
 import { SourcePredecessor } from '../../contracts/source-media.generated'
 import type { AssetGateway, AssetSourcePin } from '../../product/timeline/gateways'
-import { artifactId, exactMediaTime, mediaAssetId, mediaStreamId, sourceContentDigest } from '../../product/timeline/types'
+import { artifactId, exactMediaTime, mediaStreamId, sourceContentDigest } from '../../product/timeline/types'
 import { gatewayFailure, responseValidationFailure } from './gateway-error'
 import { versionlessApi } from './versionless-api'
 import { sessionBoundRequest } from '../oidc-transport'
@@ -17,7 +17,6 @@ const Source = z.object({
       motionVersion:z.object({assetId:z.string().uuid(),version:z.number().int().positive(),contentDigest:z.string().regex(/^[0-9a-f]{64}$/)})}).optional(),
   }).refine(r=>!!r.intent!==!!r.cameraSource).optional(),
   artifactId: z.string().min(1).max(64),
-  mediaAssetId: z.string().min(1).max(64),
   name: z.string().min(1).max(256),
   contentDigest: z.string().regex(/^[0-9a-fA-F]{64}$/),
   byteLength: z.number().int().positive(),
@@ -26,12 +25,11 @@ const Source = z.object({
     duration: z.string().regex(/^[0-9]+(?:\/[1-9][0-9]*)?$/), stillImage: z.boolean().optional(), nativeSampleRate: z.number().int().positive().optional(),
     displayGrid: z.object({ width: z.number().int().positive(), height: z.number().int().positive() }).optional(),
     playbackStart: z.string().regex(/^\d+(?:\/[1-9]\d*)?$/).optional(), stillImageAspect: z.string().regex(/^[1-9][0-9]{0,3}:[1-9][0-9]{0,3}$/).optional() })).min(1),
-})
+}).strict()
 
 function pin(value: z.infer<typeof Source>): AssetSourcePin {
-  if (value.mediaAssetId !== value.artifactId) throw new Error('Artifact-native source identity mismatch')
   return {
-    artifactId: artifactId(value.artifactId), mediaAssetId: mediaAssetId(value.mediaAssetId),
+    artifactId: artifactId(value.artifactId),
     ...(value.previous ? { previous: value.previous } : {}),
     name: value.name, contentDigest: sourceContentDigest(value.contentDigest),
     ...(value.shotRendition ? { shotRendition: value.shotRendition } : {}),

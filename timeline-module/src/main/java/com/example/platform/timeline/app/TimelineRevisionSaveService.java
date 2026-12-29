@@ -745,7 +745,7 @@ public class TimelineRevisionSaveService implements TimelineRevisionCommands {
                 .fetchOne(TIMELINE_REVISION.SCHEMA_VERSION);
 
         String revisionId = UUID.randomUUID().toString();
-        final String schemaVersionFinal = schemaVersion;
+        final String schemaVersionFinal = TimelineDocument.CURRENT_SCHEMA_VERSION;
         final String contentHashFinal = contentHash;
 
         // R4-D1 (CHECKPOINT_A Round 4): the WHOLE restore write — snapshot
@@ -785,24 +785,21 @@ public class TimelineRevisionSaveService implements TimelineRevisionCommands {
             // payload/document — one read, one verify, one reissue. There is NO
             // post-verification reread of the historical snapshot
             // (RESTORE_POST_VERIFICATION_HISTORICAL_REREAD_COUNT = 0).
+            if (!java.util.Objects.equals(schemaVersion, verified.timelineSchemaVersion())) {
+                throw new IllegalStateException("Historical revision and snapshot versions disagree");
+            }
             String snapshotId = timelineSnapshotService.saveTx(
                     tx.dsl(), productId, tenantId,
                     TimelineDocumentJsonSerializer.serializeWithCaptions(verified.document()),
-                    verified.timelineSchemaVersion());
-
-            // R2: the restored revision reissues the VERIFIED historical
-            // commitment — new revision identity, exact historical semantics
-            // (no remint, no EMPTY fallback, no Effect wire hydration). FINAL
-            // (C1/§43-44): ALL restored semantic state derives from the single
-            // verified result — verified digest, verified Effect reference,
-            // verified full commitment — never mixed with a second read.
-            String revisionSemanticDigest = verified.fullRevisionSemanticDigest();
-            com.example.platform.timeline.version.TimelineRevisionSemanticContext newContext =
-                    new com.example.platform.timeline.version.TimelineRevisionSemanticContext(
-                            verified.timelineDigest(),
-                            verified.effectReference(),
-                            revisionSemanticDigest,
-                            verified.digestContractVersion());
+                    schemaVersionFinal);
+            // Restore creates a new revision. The predecessor commitment stays on
+            // its original row; only the newly encoded revision receives a new hash.
+            String restoredDigest = contentDigester.digest(verified.document());
+            String revisionSemanticDigest = com.example.platform.timeline.semantics.effect
+                    .TimelineRevisionEffectSemanticCommitment.revisionEffectSemanticDigest(
+                            restoredDigest, verified.effectReference());
+            var newContext = new com.example.platform.timeline.version.TimelineRevisionSemanticContext(
+                    restoredDigest, verified.effectReference(), revisionSemanticDigest, verified.digestContractVersion());
 
             int nextRevisionNumber = Math.toIntExact(
                     revisionNumberAllocator.allocate(tx.dsl(), productId));
@@ -811,7 +808,7 @@ public class TimelineRevisionSaveService implements TimelineRevisionCommands {
                     tx.dsl(), new TimelineRevision(revisionId, productId, expectedCurrentRevisionId,
                             schemaVersionFinal, null, revisionSemanticDigest, java.time.Instant.now(),
                             canonicalAuthor, newContext),
-                    productId, snapshotId, schemaVersionFinal, verified.timelineDigest(),
+                    productId, snapshotId, schemaVersionFinal, restoredDigest,
                     nextRevisionNumber, tenantId, "restore");
 
             // F3: revctx + pins BEFORE the head CAS (final mutation).

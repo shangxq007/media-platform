@@ -714,7 +714,7 @@ class FirstRenderE2EHarnessIT extends PostgresTestContainerSupport {
 
     private static TimelineDocument document(String artifactId, String contentDigestHex) {
         TimelineClip clip = new TimelineClip(
-                "clip-0", "asset-0", "stream-0", artifactId, contentDigestHex,
+                "clip-0", "stream-0", artifactId, contentDigestHex,
                 MediaTime.ofMillis(0), MediaTime.ofMillis(1000),
                 MediaTime.ofMillis(0), MediaTime.ofMillis(1000),
                 "MEDIA_STREAM",

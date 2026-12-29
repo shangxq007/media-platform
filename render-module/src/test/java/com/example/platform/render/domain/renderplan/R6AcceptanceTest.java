@@ -741,7 +741,7 @@ class R6AcceptanceTest {
                 List.of(new TimelineTrack("audio", "audio-track",
                         TrackType.AUDIO,
                         List.of(new com.example.platform.timeline.canonical.TimelineClip(
-                                "ac1", "asset-audio", "stream-audio",
+                                "ac1", "stream-audio",
                                 TestPlans.artifactId().value(), TestPlans.artifactDigest().value(),
                                 MediaTime.ofRational(0, 1), MediaTime.ofRational(2, 1),
                                 MediaTime.ofRational(0, 1), MediaTime.ofRational(2, 1),

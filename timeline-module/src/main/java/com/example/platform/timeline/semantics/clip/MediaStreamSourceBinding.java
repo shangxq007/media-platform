@@ -1,6 +1,5 @@
 package com.example.platform.timeline.semantics.clip;
 
-import com.example.platform.media.domain.identity.MediaAssetId;
 import com.example.platform.media.domain.stream.MediaStreamId;
 import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.shared.digest.ContentDigest;
@@ -12,8 +11,6 @@ import java.util.Objects;
  *
  * <p>Preserves the FULL #14 TIMELINE_V2 source semantics:
  * <ul>
- *   <li>{@code mediaAssetId} — canonical media asset identity (semantic owner, stable across
- *       re-probe / metadata enrichment / storage relocation).</li>
  *   <li>{@code mediaStreamId} — canonical source stream identity (SOURCE_STREAM_IDENTITY_AUTHORITY_V1).</li>
  *   <li>{@code artifactId} — immutable content pin (the exact consumed content, NOT the mutable
  *       latest asset resolution).</li>
@@ -30,14 +27,12 @@ import java.util.Objects;
  * dual track, no compatibility wrapper.
  */
 public record MediaStreamSourceBinding(
-        MediaAssetId mediaAssetId,
         MediaStreamId mediaStreamId,
         ArtifactId artifactId,
         ContentDigest contentDigest,
         MediaClip.TimeRange sourceRange) implements TimelineSourceBinding {
 
     public MediaStreamSourceBinding {
-        Objects.requireNonNull(mediaAssetId, "mediaAssetId");
         Objects.requireNonNull(mediaStreamId, "mediaStreamId");
         Objects.requireNonNull(artifactId, "artifactId");
         Objects.requireNonNull(contentDigest, "contentDigest");

@@ -139,7 +139,7 @@ class RevisionRenderPlanningAndBindingServiceTest {
         String json = TimelineDocumentJsonSerializer.serialize(document());
         when(revisionSaveService.findById(TENANT, REVISION)).thenReturn(revision(json));
         when(revisionQueryService.getRevisionSnapshotPayload(PROJECT, TENANT, REVISION))
-                .thenReturn(Optional.of(new RevisionSnapshotPayload(SNAPSHOT_ID, json, "timeline-1.0")));
+                .thenReturn(Optional.of(new RevisionSnapshotPayload(SNAPSHOT_ID, json, "timeline-2.0")));
         when(artifactQueries.getArtifact(TENANT, new ArtifactId(ARTIFACT_ID))).thenReturn(java.util.Optional.of(mock(com.example.platform.artifact.domain.Artifact.class)));
         when(authority.declarations()).thenReturn(List.of());
         when(effectStore.findById(PROJECT, TENANT, PINNED_EMPTY.reference().snapshotId()))
@@ -235,7 +235,7 @@ class RevisionRenderPlanningAndBindingServiceTest {
         var digest = pinned.semanticContext().timelineContentDigest();
         when(revisions.findById(TENANT, REVISION)).thenReturn(pinned);
         when(snapshots.getRevisionSnapshotPayload(PROJECT, TENANT, REVISION))
-                .thenReturn(Optional.of(new RevisionSnapshotPayload(SNAPSHOT_ID, json, "timeline-1.0")));
+                .thenReturn(Optional.of(new RevisionSnapshotPayload(SNAPSHOT_ID, json, "timeline-2.0")));
         when(artifacts.getArtifact(TENANT, new ArtifactId(ARTIFACT_ID)))
                 .thenReturn(Optional.of(mock(com.example.platform.artifact.domain.Artifact.class)));
         when(effects.findById(PROJECT, TENANT, PINNED_EMPTY.reference().snapshotId()))
@@ -294,7 +294,7 @@ class RevisionRenderPlanningAndBindingServiceTest {
 
     private static TimelineDocument document() {
         TimelineClip clip = new TimelineClip(
-                "clip-0", "asset-0", "stream-0", ARTIFACT_ID, "a".repeat(64),
+                "clip-0", "stream-0", ARTIFACT_ID, "a".repeat(64),
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(2, 1),
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(2, 1),
                 "MEDIA_STREAM",

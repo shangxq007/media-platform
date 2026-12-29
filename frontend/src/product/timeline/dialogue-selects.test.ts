@@ -10,12 +10,12 @@ import { add, formatRational, rational, ZERO } from './trim'
 function fixture(rate=24n,scale=1n,offset=0n) {
   const time = (frame:number) => rational(BigInt(frame)*scale,rate)
   const pin = (id:string) => ({
-    clipId:id,artifactId:'film',contentDigest:'a'.repeat(64),mediaStreamId:id,mediaAssetId:'film',
+    clipId:id,artifactId:'film',contentDigest:'a'.repeat(64),mediaStreamId:id,
     sourceKind:'MEDIA_STREAM',effects:[],startTime:'0',endTime:formatRational(time(300)),
     trimStart:String(offset),trimEnd:formatRational(add(time(300),rational(offset,1n))),
     temporalMapping:{kind:'CONSTANT_RATE',direction:'FORWARD',rate:{numerator:1,denominator:1}},
   })
-  const timeline = projectSnapshotJson(JSON.stringify({schemaVersion:'timeline-1.0',
+  const timeline = projectSnapshotJson(JSON.stringify({schemaVersion:'timeline-2.0',
     tracks:['video','audio'].map(id=>({type:id,name:id,trackId:id,clips:[pin(id)]})),
     audioMix:{masterBus:{busId:'master'},routes:[{balance:{value:0},dspChain:[],gain:{linear:1},
       input:{clipId:'audio',trackId:'audio'},mute:{muted:false}}]}}))

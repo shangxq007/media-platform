@@ -112,7 +112,7 @@ class Roadmap20E2ESaveReloadRenderIntegrationTest extends PostgresTestContainerS
         MediaClip.TimeRange range = new MediaClip.TimeRange(
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(2, 1));
         com.example.platform.timeline.canonical.TimelineClip tc = new com.example.platform.timeline.canonical.TimelineClip(
-                "c1", "asset-1", "stream-1", "art-1",
+                "c1", "stream-1", "art-1",
                 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(2, 1),
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(2, 1),

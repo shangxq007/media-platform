@@ -99,9 +99,9 @@ class TimelineCanonicalSaveGateIntegrationTest extends PostgresTestContainerSupp
         String productId = "prod-gate-" + java.util.UUID.randomUUID();
         insertProduct(productId);
         // Multiple deterministic canonical violations: duplicate track ids AND duplicate clip ids.
-        var clipA = new TimelineClip("clip-x", "asset-1", null, null, null,
+        var clipA = new TimelineClip("clip-x", null, null, null,
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1), MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
-        var clipB = new TimelineClip("clip-x", "asset-2", null, null, null,
+        var clipB = new TimelineClip("clip-x", null, null, null,
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1), MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
         var doc = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
                 List.of(
@@ -144,7 +144,7 @@ class TimelineCanonicalSaveGateIntegrationTest extends PostgresTestContainerSupp
     void invalidPath_negativeTiming_rejectedByAdapterWithFrozenCode() {
         String productId = "prod-gate-" + java.util.UUID.randomUUID();
         insertProduct(productId);
-        var clip = new TimelineClip("clip-1", "asset-1", null, null, null,
+        var clip = new TimelineClip("clip-1", null, null, null,
                 MediaTime.ofRational(10, 1), MediaTime.ofRational(5, 1), MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
         var track = new TimelineTrack("track-1", "Main", TrackType.VIDEO, List.of(clip));
         var doc = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
@@ -184,7 +184,7 @@ class TimelineCanonicalSaveGateIntegrationTest extends PostgresTestContainerSupp
     }
 
     private TimelineDocument createSampleDocument() {
-        var clip = new TimelineClip("clip-1", "asset-1", null, null, null,
+        var clip = new TimelineClip("clip-1", null, null, null,
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1), MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
         var track = new TimelineTrack("track-1", "Main", TrackType.VIDEO, List.of(clip));
         return new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,

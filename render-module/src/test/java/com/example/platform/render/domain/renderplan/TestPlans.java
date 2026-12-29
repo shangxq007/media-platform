@@ -31,7 +31,6 @@ import com.example.platform.fonttext.typography.OpenTypeFeatureIntent;
 import com.example.platform.fonttext.typography.OpticalSizingIntent;
 import com.example.platform.fonttext.typography.ParagraphStyle;
 import com.example.platform.fonttext.typography.TextFrame;
-import com.example.platform.media.domain.identity.MediaAssetId;
 import com.example.platform.media.domain.stream.MediaStreamId;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
@@ -152,7 +151,7 @@ final class TestPlans {
         clips.add(canonicalTimelineClip());
         for (MediaClip c : extraClips) {
             clips.add(new com.example.platform.timeline.canonical.TimelineClip(
-                    c.clipId(), "asset-1", "stream-1", ARTIFACT_ID, ARTIFACT_DIGEST_HEX,
+                    c.clipId(), "stream-1", ARTIFACT_ID, ARTIFACT_DIGEST_HEX,
                     c.timelineRange().start(), c.timelineRange().end(),
                     c.timelineRange().start(), c.timelineRange().end(),
                     "MEDIA_STREAM",
@@ -171,7 +170,7 @@ final class TestPlans {
         MediaTime end = MediaTime.ofRational(2, 1);
         MediaClip.TimeRange timelineRange = new MediaClip.TimeRange(start, end);
         MediaStreamSourceBinding binding = new MediaStreamSourceBinding(
-                MediaAssetId.of("asset-2"), MediaStreamId.of("stream-2"),
+                MediaStreamId.of("stream-2"),
                 artifactId(), artifactDigest(), timelineRange);
         return new MediaClip("c2", TRACK_ID, timelineRange, timelineRange,
                 com.example.platform.timeline.semantics.temporal.ConstantRateTemporalMapping.of(
@@ -472,7 +471,7 @@ final class TestPlans {
                         TrackType.VIDEO,
                         List.of(canonicalTimelineClip(),
                                 new TimelineClip(
-                                        secondClipId, "asset-1", "stream-1",
+                                        secondClipId, "stream-1",
                                         ARTIFACT_ID, ARTIFACT_DIGEST_HEX,
                                         MediaTime.ofRational(0, 1), MediaTime.ofRational(2, 1),
                                         MediaTime.ofRational(0, 1), MediaTime.ofRational(2, 1),
@@ -497,7 +496,7 @@ final class TestPlans {
                 List.of(new TimelineTrack(TRACK_ID, "v1",
                         TrackType.VIDEO,
                         List.of(new TimelineClip(
-                                clipId, "asset-1", "stream-1", ARTIFACT_ID, ARTIFACT_DIGEST_HEX,
+                                clipId, "stream-1", ARTIFACT_ID, ARTIFACT_DIGEST_HEX,
                                 MediaTime.ofRational(0, 1), MediaTime.ofRational(2, 1),
                                 MediaTime.ofRational(0, 1), MediaTime.ofRational(2, 1),
                                 "MEDIA_STREAM",
@@ -543,7 +542,7 @@ final class TestPlans {
     /** TimelineClip with a REVERSE constant-rate mapping. */
     static com.example.platform.timeline.canonical.TimelineClip reverseTimelineClip() {
         return new TimelineClip(
-                CLIP_ID, "asset-1", "stream-1", ARTIFACT_ID, ARTIFACT_DIGEST_HEX,
+                CLIP_ID, "stream-1", ARTIFACT_ID, ARTIFACT_DIGEST_HEX,
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(2, 1),
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(2, 1),
                 "MEDIA_STREAM",
@@ -553,7 +552,7 @@ final class TestPlans {
     /** TimelineClip with a FREEZE mapping. */
     static com.example.platform.timeline.canonical.TimelineClip freezeTimelineClip() {
         return new TimelineClip(
-                CLIP_ID, "asset-1", "stream-1", ARTIFACT_ID, ARTIFACT_DIGEST_HEX,
+                CLIP_ID, "stream-1", ARTIFACT_ID, ARTIFACT_DIGEST_HEX,
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(2, 1),
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(2, 1),
                 "MEDIA_STREAM",
@@ -607,7 +606,6 @@ final class TestPlans {
     static TimelineClip canonicalTimelineClip() {
         return new TimelineClip(
                 CLIP_ID,
-                "asset-1",
                 "stream-1",
                 ARTIFACT_ID,
                 ARTIFACT_DIGEST_HEX,
@@ -652,7 +650,6 @@ final class TestPlans {
         MediaClip.TimeRange sourceRange = new MediaClip.TimeRange(start, end);
         ConstantRateTemporalMapping mapping = ConstantRateTemporalMapping.of(1, 1, PlaybackDirection.FORWARD);
         MediaStreamSourceBinding binding = new MediaStreamSourceBinding(
-                MediaAssetId.of("asset-1"),
                 MediaStreamId.of("stream-1"),
                 artifactId(),
                 artifactDigest(),

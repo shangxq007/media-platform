@@ -1,6 +1,5 @@
 package com.example.platform.operation.application;
 
-import com.example.platform.media.domain.identity.MediaAssetId;
 import com.example.platform.media.domain.stream.MediaStreamId;
 import com.example.platform.operation.operation.OperationDefinition;
 import com.example.platform.operation.operation.ParameterDigest;
@@ -226,8 +225,7 @@ public class TimelineMediaClipOperationService {
             for (var clip : track.clips()) {
                 final MediaStreamSourceBinding binding;
                 try {
-                    binding = new MediaStreamSourceBinding(MediaAssetId.of(clip.getMediaAssetId()),
-                            MediaStreamId.of(clip.getMediaStreamId()), new ArtifactId(clip.getArtifactId()),
+                    binding = new MediaStreamSourceBinding(MediaStreamId.of(clip.getMediaStreamId()), new ArtifactId(clip.getArtifactId()),
                             ContentDigest.sha256(clip.getContentDigest()),
                             new MediaClip.TimeRange(clip.getTrimStart(), clip.getTrimEnd()));
                 } catch (RuntimeException invalid) {
@@ -572,7 +570,6 @@ public class TimelineMediaClipOperationService {
         MediaClip.TimeRange sourceRange = new MediaClip.TimeRange(
                 parseTime(command.sourceStart()), parseTime(command.sourceEnd()));
         MediaStreamSourceBinding sourceBinding = new MediaStreamSourceBinding(
-                MediaAssetId.of(command.mediaAssetId()),
                 MediaStreamId.of(command.mediaStreamId()),
                 new ArtifactId(command.artifactId()),
                 ContentDigest.sha256(command.contentDigest()),

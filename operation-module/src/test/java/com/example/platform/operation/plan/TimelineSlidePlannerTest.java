@@ -93,7 +93,7 @@ class TimelineSlidePlannerTest {
     private static TimelineClip clip(String id, String start, String end, String from, String to, ConstantRateTemporalMapping mapping) {
         var fx = new TimelineClipEffect("fx-" + id, BasicVideoEffect.EFFECT_KEY,
                 new BasicVideoEffect(0.1, 1, 1, false, 0, 0, true).toParameters());
-        return new TimelineClip(id, "asset", "stream", "artifact", "a".repeat(64), time(start), time(end), time(from),
+        return new TimelineClip(id, "stream", "artifact", "a".repeat(64), time(start), time(end), time(from),
                 time(to), "MEDIA_STREAM", mapping, List.of(fx), VideoTransform.IDENTITY);
     }
 

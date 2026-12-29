@@ -1,6 +1,5 @@
 package com.example.platform.timeline.semantics;
 
-import com.example.platform.media.domain.identity.MediaAssetId;
 import com.example.platform.media.domain.stream.MediaStreamId;
 import com.example.platform.timeline.semantics.clip.MediaStreamSourceBinding;
 import com.example.platform.shared.identity.ArtifactId;
@@ -120,7 +119,6 @@ class PropertyBasedTests {
                         MediaTime.ofRational(start + 5, 1)),
                     ConstantRateTemporalMapping.of(1, 1, PlaybackDirection.FORWARD),
                     new MediaStreamSourceBinding(
-                        MediaAssetId.of("asset-" + i),
                         MediaStreamId.of("stream-" + i),
                         new ArtifactId("artifact-" + i),
                         new ContentDigest(ContentDigest.DigestAlgorithm.SHA_256,
@@ -151,7 +149,6 @@ class PropertyBasedTests {
                     MediaTime.ofRational(start + 5, 1)),
                 ConstantRateTemporalMapping.of(1, 1, PlaybackDirection.FORWARD),
                 new MediaStreamSourceBinding(
-                    MediaAssetId.of("asset-" + i),
                     MediaStreamId.of("stream-" + i),
                     new ArtifactId("artifact-" + i),
                     new ContentDigest(ContentDigest.DigestAlgorithm.SHA_256,
@@ -181,7 +178,7 @@ class PropertyBasedTests {
                 new MediaClip.TimeRange(MediaTime.ZERO, MediaTime.ofRational(5, 1)),
                 new MediaClip.TimeRange(MediaTime.ZERO, MediaTime.ofRational(5, 1)),
                 ConstantRateTemporalMapping.of(1, 1, PlaybackDirection.FORWARD), new MediaStreamSourceBinding(
-                    MediaAssetId.of("asset-a"), MediaStreamId.of("stream-a"), new ArtifactId("artifact-a"),
+                    MediaStreamId.of("stream-a"), new ArtifactId("artifact-a"),
                     new ContentDigest(ContentDigest.DigestAlgorithm.SHA_256,
                             "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
                     new MediaClip.TimeRange(MediaTime.ZERO, MediaTime.ofRational(5, 1)))),
@@ -189,7 +186,7 @@ class PropertyBasedTests {
                 new MediaClip.TimeRange(MediaTime.ofRational(5, 1), MediaTime.ofRational(10, 1)),
                 new MediaClip.TimeRange(MediaTime.ZERO, MediaTime.ofRational(5, 1)),
                 ConstantRateTemporalMapping.of(1, 1, PlaybackDirection.FORWARD), new MediaStreamSourceBinding(
-                    MediaAssetId.of("asset-b"), MediaStreamId.of("stream-b"), new ArtifactId("artifact-b"),
+                    MediaStreamId.of("stream-b"), new ArtifactId("artifact-b"),
                     new ContentDigest(ContentDigest.DigestAlgorithm.SHA_256,
                             "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
                     new MediaClip.TimeRange(MediaTime.ZERO, MediaTime.ofRational(5, 1))))

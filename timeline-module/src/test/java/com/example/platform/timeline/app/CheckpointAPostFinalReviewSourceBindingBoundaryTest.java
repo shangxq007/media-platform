@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.example.platform.media.domain.identity.MediaAssetId;
 import com.example.platform.media.domain.stream.MediaStreamId;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
@@ -127,7 +126,7 @@ class CheckpointAPostFinalReviewSourceBindingBoundaryTest {
     @Test
     void nestedObjectMissingSourceKindFailsClosed() {
         ObjectNode sb = MAPPER.createObjectNode();
-        sb.put("mediaAssetId", "ast-1");
+
         sb.put("mediaStreamId", "stream-1");
         sb.put("artifactId", "art-1");
         ObjectNode digest = sb.putObject("contentDigest");
@@ -142,7 +141,7 @@ class CheckpointAPostFinalReviewSourceBindingBoundaryTest {
     void nestedObjectMissingDigestFailsClosed() {
         ObjectNode sb = MAPPER.createObjectNode();
         sb.put("sourceKind", "MEDIA_STREAM");
-        sb.put("mediaAssetId", "ast-1");
+
         sb.put("mediaStreamId", "stream-1");
         sb.put("artifactId", "art-1");
         sb.put("sourceRangeStart", "0/1");
@@ -154,7 +153,7 @@ class CheckpointAPostFinalReviewSourceBindingBoundaryTest {
     void nestedObjectMalformedRangeFailsClosed() {
         ObjectNode sb = MAPPER.createObjectNode();
         sb.put("sourceKind", "MEDIA_STREAM");
-        sb.put("mediaAssetId", "ast-1");
+
         sb.put("mediaStreamId", "stream-1");
         sb.put("artifactId", "art-1");
         ObjectNode digest = sb.putObject("contentDigest");
@@ -186,7 +185,6 @@ class CheckpointAPostFinalReviewSourceBindingBoundaryTest {
     private static TimelineClip clipWith(String trimStart, String trimEnd, boolean withIntent) {
         return new TimelineClip(
                 "c1",
-                withIntent ? "ast-1" : "ast-1",
                 withIntent ? "stream-1" : null,
                 withIntent ? "art-1" : null,
                 withIntent ? DIGEST_HEX : null,
@@ -252,7 +250,6 @@ class CheckpointAPostFinalReviewSourceBindingBoundaryTest {
         assertEquals(MediaTime.parse("1/1"), msb.sourceRange().end());
         assertEquals(new ArtifactId("art-1"), msb.artifactId());
         assertEquals(new MediaStreamId("stream-1"), msb.mediaStreamId());
-        assertEquals(new MediaAssetId("ast-1"), msb.mediaAssetId());
         assertEquals(DIGEST_HEX, msb.contentDigest().value());
         assertEquals(ContentDigest.DigestAlgorithm.SHA_256, msb.contentDigest().algorithm());
     }

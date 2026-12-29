@@ -131,7 +131,7 @@ init=required('initialize',call(project+'/timeline-operations/initialize',{'trac
 required('initialize_retry',call(project+'/timeline-operations/initialize',{'trackId':'track-1','commandId':'bmf-init-1'}),{201})
 revision=init['newRevisionId'];content=init['resultContentHash']
 draft={'baseRevisionId':revision,'baseContentHash':content,'trackId':'track-1','clipId':'clip-0',
-       'mediaAssetId':pin['artifactId'],'mediaStreamId':next(s['streamId'] for s in pin['streams'] if s['kind']=='VIDEO'),
+       'mediaStreamId':next(s['streamId'] for s in pin['streams'] if s['kind']=='VIDEO'),
        'artifactId':pin['artifactId'],'contentDigest':pin['contentDigest'],
        'sourceStart':'0','sourceEnd':'1','timelineStart':'0','timelineEnd':'1',
        'rateNumerator':1,'rateDenominator':1,'direction':'FORWARD'}

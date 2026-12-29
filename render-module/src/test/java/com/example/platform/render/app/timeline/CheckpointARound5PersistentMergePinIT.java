@@ -162,7 +162,7 @@ class CheckpointARound5PersistentMergePinIT extends PostgresTestContainerSupport
         clip.set("sourceRange", rangeNode(mapper, 0L, durationMs));
         com.fasterxml.jackson.databind.node.ObjectNode sb = mapper.createObjectNode();
         sb.put("sourceKind", "MEDIA_STREAM");
-        sb.put("mediaAssetId", "asset-" + id);
+
         sb.put("mediaStreamId", "stream-" + id);
         sb.put("artifactId", artifactId);
         com.fasterxml.jackson.databind.node.ObjectNode digestNode = mapper.createObjectNode();

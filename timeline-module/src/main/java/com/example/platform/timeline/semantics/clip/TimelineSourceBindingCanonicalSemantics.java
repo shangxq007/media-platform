@@ -1,6 +1,5 @@
 package com.example.platform.timeline.semantics.clip;
 
-import com.example.platform.media.domain.identity.MediaAssetId;
 import com.example.platform.media.domain.stream.MediaStreamId;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
@@ -51,7 +50,6 @@ public final class TimelineSourceBindingCanonicalSemantics {
         if (binding instanceof MediaStreamSourceBinding m) {
             ObjectNode node = MAPPER.createObjectNode();
             node.put("sourceKind", m.sourceKind().name());
-            node.put("mediaAssetId", m.mediaAssetId().value());
             node.put("mediaStreamId", m.mediaStreamId().value());
             node.put("artifactId", m.artifactId().value());
             ObjectNode digest = node.putObject("contentDigest");
@@ -95,6 +93,11 @@ public final class TimelineSourceBindingCanonicalSemantics {
         // non-object / blank / unknown algorithm FAILS CLOSED — never silently
         // normalized to SHA_256. value must be present and valid (ContentDigest
         // constructor rejects blank/invalid hex).
+        for (var names = node.fieldNames(); names.hasNext();) {
+            if (!java.util.Set.of("sourceKind", "mediaStreamId", "artifactId", "contentDigest", "sourceRangeStart", "sourceRangeEnd").contains(names.next())) {
+                throw new IllegalStateException("Unexpected source binding property");
+            }
+        }
         JsonNode digestNode = node.path("contentDigest");
         if (!digestNode.isObject() || digestNode.isEmpty()) {
             throw new IllegalStateException(
@@ -136,7 +139,6 @@ public final class TimelineSourceBindingCanonicalSemantics {
                     "MediaStreamSourceBinding source range start > end");
         }
         return new MediaStreamSourceBinding(
-                new MediaAssetId(node.path("mediaAssetId").asText("")),
                 new MediaStreamId(node.path("mediaStreamId").asText("")),
                 new ArtifactId(node.path("artifactId").asText("")),
                 digest,
@@ -153,7 +155,7 @@ public final class TimelineSourceBindingCanonicalSemantics {
      * silent null). Fully absent flat fields yield null (no binding intent).
      */
     public static TimelineSourceBinding fromFlatFields(
-            String sourceKind, String mediaAssetId, String mediaStreamId,
+            String sourceKind, String mediaStreamId,
             String artifactId, String contentDigest, JsonNode sourceRangeNode) {
         if (sourceKind == null && mediaStreamId == null && artifactId == null
                 && contentDigest == null) {
@@ -163,12 +165,11 @@ public final class TimelineSourceBindingCanonicalSemantics {
             throw new IllegalStateException(
                     "Unknown TimelineSourceBinding sourceKind: '" + sourceKind + "'");
         }
-        if (mediaAssetId == null || mediaAssetId.isBlank()
-                || mediaStreamId == null || mediaStreamId.isBlank()
+        if (mediaStreamId == null || mediaStreamId.isBlank()
                 || artifactId == null || artifactId.isBlank()
                 || contentDigest == null || contentDigest.isBlank()) {
             throw new IllegalStateException(
-                    "Partial flat sourceBinding: MEDIA_STREAM requires mediaAssetId, "
+                    "Partial flat sourceBinding: MEDIA_STREAM requires "
                             + "mediaStreamId, artifactId and contentDigest");
         }
         MediaClip.TimeRange range = rangeOf(sourceRangeNode);
@@ -177,7 +178,6 @@ public final class TimelineSourceBindingCanonicalSemantics {
                     "Partial flat sourceBinding: sourceRange required for MEDIA_STREAM");
         }
         return new MediaStreamSourceBinding(
-                new MediaAssetId(mediaAssetId),
                 new MediaStreamId(mediaStreamId),
                 new ArtifactId(artifactId),
                 new ContentDigest(ContentDigest.DigestAlgorithm.SHA_256, contentDigest),

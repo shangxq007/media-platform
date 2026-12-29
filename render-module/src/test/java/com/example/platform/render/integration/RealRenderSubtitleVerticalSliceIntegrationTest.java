@@ -139,7 +139,7 @@ class RealRenderSubtitleVerticalSliceIntegrationTest extends PostgresTestContain
                   {"id":"cue-2","text":"你好，字幕验证","startMs":2000,"durationMs":800}
                 ]""";
         TimelineClip clip = new TimelineClip(
-                clipId, assetId, null, null, null,
+                clipId, null, null, null,
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(3, 1),
                 MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
         TimelineTrack track = new TimelineTrack(
@@ -156,7 +156,7 @@ class RealRenderSubtitleVerticalSliceIntegrationTest extends PostgresTestContain
 
     private TimelineDocument createDocumentWithDuplicateTrackIds() {
         TimelineClip clip = new TimelineClip(
-                "clip-1", "asset-1", null, null, null,
+                "clip-1", null, null, null,
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1),
                 MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
         TimelineTrack trackA = new TimelineTrack(

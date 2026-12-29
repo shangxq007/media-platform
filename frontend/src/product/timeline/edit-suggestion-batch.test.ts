@@ -12,12 +12,12 @@ import { projectTimeline } from './timeline-projection'
 
 const pin = { projectId: 'garden', baseRevisionId: 'revision', baseContentHash: 'hash' }
 const rawClip = (clipId: string, startTime: string, endTime: string, trimEnd: string) => ({
-  clipId, sourceKind: 'MEDIA_STREAM', mediaAssetId: 'asset', artifactId: 'artifact', mediaStreamId: 'stream',
+  clipId, sourceKind: 'MEDIA_STREAM', artifactId: 'artifact', mediaStreamId: 'stream',
   contentDigest: 'a'.repeat(64), startTime, endTime, trimStart: '0', trimEnd,
   temporalMapping: { kind: 'CONSTANT_RATE', rate: { numerator: 1, denominator: 1 }, direction: 'FORWARD' },
 })
 const edits = ['first', 'second']
-const fixture = projectTimeline({ schemaVersion: 'timeline-1.0', transitions: [],
+const fixture = projectTimeline({ schemaVersion: 'timeline-2.0', transitions: [],
   tracks: edits.map(trackId => ({ trackId, name: trackId, type: 'video',
     clips: [rawClip(trackId + '-out', '0', '3', '3'), rawClip(trackId + '-in', '3', '5', '2')] })),
 })
@@ -29,7 +29,7 @@ const report = generateCutSuggestions(pin, fixture, { schemaVersion: 'platform.s
 const clip = fixture.clips.find(row => row.clipId === 'first-in')!
 const pair: CutFramePair = {
   evidence: { pin: { projectId: 'garden', revisionId: 'revision', contentHash: 'hash',
-    trackId: 'first', clipId: 'first-in' }, mediaAssetId: 'asset', artifactId: 'artifact',
+    trackId: 'first', clipId: 'first-in' }, artifactId: 'artifact',
   sourceDigest: 'a'.repeat(64), streamId: 'stream', sourceStart: '0/1', sourceEnd: '2/1',
   playbackOrigin: '0/1', timeBase: '1/24' },
   boundaryPts: '24', splitTimelineTime: '4/1', earlierBoundaryPts: '23', laterBoundaryPts: '25',

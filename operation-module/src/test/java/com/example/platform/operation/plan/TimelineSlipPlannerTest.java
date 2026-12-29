@@ -38,7 +38,7 @@ class TimelineSlipPlannerTest {
     }
 
     private static TimelineDocument fixture(ConstantRateTemporalMapping mapping, int sourceEnd) {
-        var clip = new TimelineClip("selected", "asset", "stream", "artifact", "a".repeat(64),
+        var clip = new TimelineClip("selected", "stream", "artifact", "a".repeat(64),
                 MediaTime.ofRational(5, 1), MediaTime.ofRational(8, 1), MediaTime.ofRational(2, 1),
                 MediaTime.ofRational(sourceEnd, 1), "MEDIA_STREAM", mapping);
         return new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,

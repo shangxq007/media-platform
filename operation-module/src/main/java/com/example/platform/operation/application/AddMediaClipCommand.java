@@ -13,7 +13,6 @@ public record AddMediaClipCommand(
         String baseContentHash,
         String trackId,
         String clipId,
-        String mediaAssetId,
         String mediaStreamId,
         String artifactId,
         String contentDigest,
@@ -30,7 +29,6 @@ public record AddMediaClipCommand(
         requireText(baseContentHash, "baseContentHash");
         requireText(trackId, "trackId");
         requireText(clipId, "clipId");
-        requireText(mediaAssetId, "mediaAssetId");
         requireText(mediaStreamId, "mediaStreamId");
         requireText(artifactId, "artifactId");
         requireText(contentDigest, "contentDigest");

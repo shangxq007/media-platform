@@ -55,7 +55,7 @@ class TimelineV2SourceKindHashTest {
 
     private static TimelineDocument document(MediaStreamSourceBinding binding) {
         TimelineClip clip = new TimelineClip(
-                "c1", binding.mediaAssetId().value(), binding.mediaStreamId().value(),
+                "c1", binding.mediaStreamId().value(),
                 binding.artifactId().value(), binding.contentDigest().value(),
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(5, 1),
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(5, 1), "MEDIA_STREAM");
@@ -81,7 +81,7 @@ class TimelineV2SourceKindHashTest {
     void artifactIdChangeChangesHash() {
         MediaStreamSourceBinding base = TestSourceBindings.sample();
         MediaStreamSourceBinding other = new MediaStreamSourceBinding(
-                base.mediaAssetId(), base.mediaStreamId(), new ArtifactId("artifact-other"),
+                base.mediaStreamId(), new ArtifactId("artifact-other"),
                 base.contentDigest(), base.sourceRange());
         var digester = new TimelineContentDigester();
         assertNotEquals(digester.digest(document(base)), digester.digest(document(other)));
@@ -93,7 +93,7 @@ class TimelineV2SourceKindHashTest {
     void contentDigestChangeChangesHash() {
         MediaStreamSourceBinding base = TestSourceBindings.sample();
         MediaStreamSourceBinding other = new MediaStreamSourceBinding(
-                base.mediaAssetId(), base.mediaStreamId(), base.artifactId(),
+                base.mediaStreamId(), base.artifactId(),
                 new ContentDigest(ContentDigest.DigestAlgorithm.SHA_256,
                         "0000000000000000000000000000000000000000000000000000000000000000"),
                 base.sourceRange());
@@ -105,7 +105,7 @@ class TimelineV2SourceKindHashTest {
     void mediaStreamIdChangeChangesHash() {
         MediaStreamSourceBinding base = TestSourceBindings.sample();
         MediaStreamSourceBinding other = TestSourceBindings.of(
-                base.mediaAssetId().value(), "stream-2", base.artifactId().value(),
+                "stream-2", base.artifactId().value(),
                 base.sourceRange());
         var digester = new TimelineContentDigester();
         assertNotEquals(digester.digest(document(base)), digester.digest(document(other)));
@@ -119,7 +119,7 @@ class TimelineV2SourceKindHashTest {
         // MUST reflect the change (S12: every semantic field participates).
         MediaStreamSourceBinding base = TestSourceBindings.sample();
         MediaStreamSourceBinding other = TestSourceBindings.of(
-                base.mediaAssetId().value(), base.mediaStreamId().value(),
+                base.mediaStreamId().value(),
                 base.artifactId().value(),
                 new MediaClip.TimeRange(MediaTime.ofRational(1, 1), MediaTime.ofRational(2, 1)));
         assertNotEquals(CanonicalSerializer.serialize(model(base)),

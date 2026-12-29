@@ -50,7 +50,7 @@ class OperationPlanTransactionTest {
     private static final String HASH = "h-base";
 
     private static TimelineClip clip(String id, int startSec, int endSec) {
-        return new TimelineClip(id, "asset-1", "stream-1", "artifact-1", "digest-1",
+        return new TimelineClip(id, "stream-1", "artifact-1", "digest-1",
                 MediaTime.ofRational(startSec, 1), MediaTime.ofRational(endSec, 1),
                 MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
     }
@@ -145,7 +145,7 @@ class OperationPlanTransactionTest {
 
     @Test
     void setRateOnFreezeTargetRejects() {
-        TimelineClip frozen = new TimelineClip("clip-a", "asset-1", "stream-1", "artifact-1", "digest-1",
+        TimelineClip frozen = new TimelineClip("clip-a", "stream-1", "artifact-1", "digest-1",
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(4, 1),
                 MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM",
                 new FreezeTemporalMapping(MediaTime.ofRational(1, 1)));

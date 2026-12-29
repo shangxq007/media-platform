@@ -191,7 +191,7 @@ it('constructs workspace mutations on the original client only, without transpor
 
 it('retains canonical snapshots and unpersisted notification defaults without synthesizing fields', async () => {
   const get = vi.spyOn(versionlessApi, 'get')
-  const body = { revisionId: 'r', snapshotId: 's', canonicalTimelineJson: '{"tracks":[]}', schemaVersion: 'timeline-1.0' }
+  const body = { revisionId: 'r', snapshotId: 's', canonicalTimelineJson: '{"tracks":[]}', schemaVersion: 'timeline-2.0' }
   get.mockResolvedValueOnce({ data: body })
   const snapshot = await revisions.revisionSnapshot('p', 'r')
   expect(snapshot.canonicalTimelineJson).toBe(body.canonicalTimelineJson)

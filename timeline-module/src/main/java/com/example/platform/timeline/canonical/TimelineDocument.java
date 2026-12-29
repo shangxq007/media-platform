@@ -148,7 +148,7 @@ public class TimelineDocument {
     private static final java.util.Comparator<TextElement> TEXT_ELEMENT_ORDER =
             java.util.Comparator.comparing((TextElement e) -> e.id().value());
 
-    public static final String CURRENT_SCHEMA_VERSION = "timeline-1.0";
+    public static final String CURRENT_SCHEMA_VERSION = "timeline-2.0";
 
     public String getSchemaVersion() { return schemaVersion; }
     public List<TimelineTrack> getTracks() { return tracks; }

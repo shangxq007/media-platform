@@ -9,7 +9,7 @@ const sha = z.string().regex(/^[0-9a-f]{64}$/)
 const id = z.string().min(1)
 const evidence = z.object({
   projectId: id, revisionId: id, contentHash: id, trackId: id, clipId: id,
-  mediaAssetId: id, artifactId: id, sourceDigest: sha, streamId: id,
+  artifactId: id, sourceDigest: sha, streamId: id,
   sourceStart: rational, sourceEnd: rational, requestedSampleTime: rational,
   presentationTimestamp: rational, nativePts: z.string().regex(/^-?\d+$/),
   timeBase: rational, pngSha256: sha,

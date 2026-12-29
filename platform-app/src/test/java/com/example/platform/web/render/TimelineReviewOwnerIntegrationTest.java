@@ -112,7 +112,7 @@ class TimelineReviewOwnerIntegrationTest extends PostgresTestContainerSupport {
 
  @Test void frameCommentsStoreExactPositionDeduplicateAndLeaveTimelineAlone() {
   var end=MediaTime.ofTicks(8,1);
-  var clip=new TimelineClip("frame-clip","asset","stream","artifact","a".repeat(64),MediaTime.ZERO,end,
+  var clip=new TimelineClip("frame-clip","stream","artifact","a".repeat(64),MediaTime.ZERO,end,
       MediaTime.ZERO,end,"MEDIA_STREAM");
   var doc=new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
       List.of(new TimelineTrack("video","Video",TrackType.VIDEO,List.of(clip))),TimelineMetadata.empty());
@@ -159,7 +159,7 @@ class TimelineReviewOwnerIntegrationTest extends PostgresTestContainerSupport {
   String revision="long-review-revision";
   String snapshot="long-review-snapshot";
   var end=MediaTime.ofTicks(300,1);
-  var clip=new TimelineClip("long-review-clip","asset","stream","artifact","a".repeat(64),MediaTime.ZERO,end,
+  var clip=new TimelineClip("long-review-clip","stream","artifact","a".repeat(64),MediaTime.ZERO,end,
       MediaTime.ZERO,end,"MEDIA_STREAM");
   var doc=new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
       List.of(new TimelineTrack("video","Video",TrackType.VIDEO,List.of(clip))),TimelineMetadata.empty());

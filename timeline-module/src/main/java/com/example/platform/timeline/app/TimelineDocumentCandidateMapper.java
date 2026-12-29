@@ -86,12 +86,12 @@ public final class TimelineDocumentCandidateMapper {
                     TimelineModelPath.root().field("tracks").field("clips").field("clipId"),
                     "Clip identifier must be nonblank and already normalized"));
         }
-        String mediaAssetId = clip.getMediaAssetId();
-        if (mediaAssetId == null || mediaAssetId.isBlank() || !mediaAssetId.equals(mediaAssetId.strip())) {
+        String pinnedArtifact = clip.getArtifactId();
+        if (pinnedArtifact == null || pinnedArtifact.isBlank() || !pinnedArtifact.equals(pinnedArtifact.strip())) {
             throw new TimelineCanonicalRejectionException(new TimelineCanonicalRejectionException.AdapterDiagnostic(
                     TimelineCanonicalRejectionException.Code.TIMELINE_SOURCE_REF_INVALID,
                     TimelineModelPath.root().field("tracks").field("clips").id(clipId).field("sourceRef"),
-                    "Source reference (mediaAssetId) must be nonblank and already normalized"));
+                    "Source reference (artifactId) must be nonblank and already normalized"));
         }
         MediaTime timelineStart = clip.getStartTime();
         MediaTime sourceStart = clip.getTrimStart();
@@ -119,7 +119,7 @@ public final class TimelineDocumentCandidateMapper {
         // R5-B: the document clip's flat fields are canonicalized immediately
         // into ONE typed binding; partial/invalid source-binding intent FAILS
         // CLOSED (no catch→null narrowing).
-        return new TimelineCandidate.Clip(clipId, TimelineSourceRef.of(mediaAssetId),
+        return new TimelineCandidate.Clip(clipId, TimelineSourceRef.of(pinnedArtifact),
                 timelineStart, sourceStart, duration, FrameRate.of(30, 1), clip.getEffects(), List.of(),
                 clip.getTemporalMapping(), typedBindingOf(clip, clipId));
     }
@@ -132,7 +132,7 @@ public final class TimelineDocumentCandidateMapper {
     private static com.example.platform.timeline.semantics.clip.TimelineSourceBinding typedBindingOf(
             com.example.platform.timeline.canonical.TimelineClip clip, String clipId) {
         String kind = clip.getSourceKind();
-        String mediaAssetId = clip.getMediaAssetId();
+        String pinnedArtifact = clip.getArtifactId();
         String mediaStreamId = clip.getMediaStreamId();
         String artifactId = clip.getArtifactId();
         String contentDigest = clip.getContentDigest();
@@ -154,12 +154,11 @@ public final class TimelineDocumentCandidateMapper {
                 throw new IllegalStateException(
                         "Unknown TimelineSourceBinding sourceKind: '" + kind + "'");
             }
-            if (mediaAssetId == null || mediaAssetId.isBlank()
-                    || mediaStreamId == null || mediaStreamId.isBlank()
+            if (mediaStreamId == null || mediaStreamId.isBlank()
                     || artifactId == null || artifactId.isBlank()
                     || contentDigest == null || contentDigest.isBlank()) {
                 throw new IllegalStateException(
-                        "Partial sourceBinding: MEDIA_STREAM requires mediaAssetId, "
+                        "Partial sourceBinding: MEDIA_STREAM requires "
                                 + "mediaStreamId, artifactId and contentDigest");
             }
             // POST_FINAL_REVIEW_P2-B: with binding intent, the EXACT authored
@@ -177,7 +176,6 @@ public final class TimelineDocumentCandidateMapper {
                         "Source binding source range start > end");
             }
             return new com.example.platform.timeline.semantics.clip.MediaStreamSourceBinding(
-                    new com.example.platform.media.domain.identity.MediaAssetId(mediaAssetId),
                     new com.example.platform.media.domain.stream.MediaStreamId(mediaStreamId),
                     new com.example.platform.shared.identity.ArtifactId(artifactId),
                     com.example.platform.shared.digest.ContentDigest.sha256(contentDigest),

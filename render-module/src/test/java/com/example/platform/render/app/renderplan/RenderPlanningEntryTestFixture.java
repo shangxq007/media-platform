@@ -60,7 +60,6 @@ final class RenderPlanningEntryTestFixture {
     static TimelineDocument document() {
         TimelineClip clip = new TimelineClip(
                 CLIP_ID,
-                "asset-p21",
                 "stream-p21",
                 ARTIFACT_ID,
                 ARTIFACT_DIGEST_HEX,

@@ -24,7 +24,7 @@ final class EditorialOperations {
     }
     static TimelineOperationStep add(Shot shot, TimelineClip source) {
         return step("timeline.media-clip.add", null, Map.ofEntries(
-                entry("clipId", shot.clipId()), entry("trackId", shot.trackId()), entry("mediaAssetId", source.getMediaAssetId()),
+                entry("clipId", shot.clipId()), entry("trackId", shot.trackId()),
                 entry("artifactId", source.getArtifactId()), entry("contentDigest", source.getContentDigest()),
                 entry("mediaStreamId", source.getMediaStreamId()), entry("rateNumerator", 1), entry("rateDenominator", 1),
                 entry("direction", "FORWARD"), entry("sourceStart", shot.sourceIn()), entry("sourceEnd", shot.sourceOut()),

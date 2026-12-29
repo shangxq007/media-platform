@@ -63,7 +63,7 @@ class TimelineRippleInsertPlannerTest {
     private static TimelineClip clip(String id, String start, String end) {
         var effect = new TimelineClipEffect("fx-" + id, BasicVideoEffect.EFFECT_KEY,
                 new BasicVideoEffect(0.1, 1, 1, false, 0, 0, true).toParameters());
-        return new TimelineClip(id, "asset", "stream", "artifact", "a".repeat(64), MediaTime.parse(start),
+        return new TimelineClip(id, "stream", "artifact", "a".repeat(64), MediaTime.parse(start),
                 MediaTime.parse(end), MediaTime.ZERO, MediaTime.parse(end).subtract(MediaTime.parse(start)),
                 "MEDIA_STREAM", ConstantRateTemporalMapping.identity(), List.of(effect), VideoTransform.IDENTITY);
     }

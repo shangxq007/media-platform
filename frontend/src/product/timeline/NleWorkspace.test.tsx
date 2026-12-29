@@ -24,7 +24,6 @@ import {
   ADD_MEDIA_CLIP_PREVIEW_OPERATION,
   artifactId,
   exactMediaTime,
-  mediaAssetId,
   mediaStreamId,
   sourceContentDigest,
   contentHash,
@@ -75,7 +74,7 @@ function renderWorkspace(commandGateway: ScriptedOperationGateway, queries = que
 
 function fillManualPin() {
   const values: Record<string, string> = {
-    'Track ID': 'video-1', 'Clip ID': 'clip-1', 'Media Asset ID': 'media-1', 'Media Stream ID': 'stream-1',
+    'Track ID': 'video-1', 'Clip ID': 'clip-1', 'Media Stream ID': 'stream-1',
     'Artifact ID': 'artifact-1', 'Source content digest': SOURCE_DIGEST, 'Source start (exact rational)': '0/1',
     'Source end (exact rational)': '10/1', 'Timeline start (exact rational)': '0/1', 'Timeline end (exact rational)': '10/1',
     'Rate numerator': '1', 'Rate denominator': '1', Direction: 'FORWARD',
@@ -110,7 +109,7 @@ function renderBranchWorkspace(initial: string, clipEnd = '6', withSecondClip = 
     recentProjects: [{ id: 'project-1', name: 'Launch film' }],
   })
   vi.spyOn(editingRefs, 'listEditingBranches').mockResolvedValue(['main', 'alt'])
-  const canonicalTimelineJson = JSON.stringify({ schemaVersion: 'timeline-1.0', tracks: [
+  const canonicalTimelineJson = JSON.stringify({ schemaVersion: 'timeline-2.0', tracks: [
       { trackId: 'track-1', name: 'Video', type: 'video', clips: [{
         clipId: 'clip-0', sourceKind: 'MEDIA_STREAM', artifactId: 'artifact', mediaStreamId: 'stream',
         contentDigest: 'a'.repeat(64), startTime: '0', endTime: clipEnd, trimStart: '0', trimEnd: clipEnd,
@@ -138,7 +137,7 @@ function renderBranchWorkspace(initial: string, clipEnd = '6', withSecondClip = 
   const readRef = vi.spyOn(editingRefs, 'readEditingBranch')
     .mockResolvedValue({ ok: true, value: { head: authoritativeHead, history: [{ ...revision, id: authoritativeHead.revisionId }, olderRevision] } })
   vi.spyOn(FormalRenderAPI, 'snapshot').mockImplementation(async (_project, selected) => ({
-    revisionId: selected, schemaVersion: 'timeline-1.0', canonicalTimelineJson,
+    revisionId: selected, schemaVersion: 'timeline-2.0', canonicalTimelineJson,
   }))
   function Workspace() {
     const [branch, switchBranch] = useState(initial)
@@ -248,8 +247,8 @@ describe('N07 F1 revision-bound Ripple Delete', () => {
       recentProjects: [{ id: 'project-1', name: 'Launch film' }],
     })
     vi.spyOn(FormalRenderAPI, 'snapshot').mockImplementation(async (_project, id) => ({
-      revisionId: id, schemaVersion: 'timeline-1.0',
-      canonicalTimelineJson: JSON.stringify({ schemaVersion: 'timeline-1.0', tracks: [{
+      revisionId: id, schemaVersion: 'timeline-2.0',
+      canonicalTimelineJson: JSON.stringify({ schemaVersion: 'timeline-2.0', tracks: [{
         trackId: 'track-1', name: 'Video', type: 'video', clips: ['clip-0', 'clip-1'].map((clipId, index) => ({
           clipId, sourceKind: 'MEDIA_STREAM', artifactId: 'artifact', mediaStreamId: 'stream', contentDigest: SOURCE_DIGEST,
           startTime: index ? '7' : '0', endTime: index ? '8' : '3', trimStart: '0', trimEnd: index ? '1' : '3',
@@ -541,8 +540,8 @@ describe('N40 timeline cut selection', () => {
     renderBranchWorkspace('main')
     const boundaries = ['0', '72/24', '73/24', '74/24', '33/10', '4/1']
     vi.mocked(FormalRenderAPI.snapshot).mockImplementation(async (_project, selected) => ({
-      revisionId: selected, schemaVersion: 'timeline-1.0',
-      canonicalTimelineJson: JSON.stringify({ schemaVersion: 'timeline-1.0', tracks: [{
+      revisionId: selected, schemaVersion: 'timeline-2.0',
+      canonicalTimelineJson: JSON.stringify({ schemaVersion: 'timeline-2.0', tracks: [{
         trackId: 'track-1', name: 'Video', type: 'video',
         clips: ['A', 'B', 'C', 'D', 'E'].map((clipId, i) => ({
           clipId, sourceKind: 'MEDIA_STREAM', artifactId: 'asset', mediaStreamId: 'stream', contentDigest: SOURCE_DIGEST,
@@ -1145,7 +1144,7 @@ describe('N51 generation from a saved timeline', () => {
     fireEvent.click(ui.getByRole('button', { name: 'Preview cut suggestion' }))
     await waitFor(() => expect(preview).toHaveBeenCalledTimes(1))
     const snapshot = vi.mocked(FormalRenderAPI.snapshot)
-    const saved = { revisionId: view.authoritativeHead.revisionId, schemaVersion: 'timeline-1.0',
+    const saved = { revisionId: view.authoritativeHead.revisionId, schemaVersion: 'timeline-2.0',
       canonicalTimelineJson: view.canonicalTimelineJson }
     // Both the playback transport and the suggestions panel verify the saved bytes.
     const corrupt = { ...saved, canonicalTimelineJson: saved.canonicalTimelineJson + '\n' }
@@ -1516,7 +1515,7 @@ describe('clipboard playhead precision at the editor entry point', () => {
   ])('previews a paste at the intended playhead for a %s timeline', async (clipEnd, seek, timelineStart) => {
     const duration = exactMediaTime('6/1')
     vi.spyOn(assetGateway, 'listSourcePins').mockResolvedValue({ ok: true, value: [{
-      name: 'Fixture', artifactId: artifactId('artifact'), mediaAssetId: mediaAssetId('artifact'),
+      name: 'Fixture', artifactId: artifactId('artifact'),
       mediaStreamId: mediaStreamId('stream'), contentDigest: sourceContentDigest('a'.repeat(64)),
       duration, byteLength: 1, streams: [{ streamId: mediaStreamId('stream'), kind: 'VIDEO', duration }],
     }] })
@@ -2152,8 +2151,8 @@ describe('runtime NLE operation workspace', () => {
   it('shows canonical track groups and uses their selection for the editor', async () => {
     vi.spyOn(FormalRenderAPI, 'snapshot').mockResolvedValue({
       revisionId: head.revisionId,
-      schemaVersion: 'timeline-1.0',
-      canonicalTimelineJson: JSON.stringify({ schemaVersion: 'timeline-1.0', tracks: [
+      schemaVersion: 'timeline-2.0',
+      canonicalTimelineJson: JSON.stringify({ schemaVersion: 'timeline-2.0', tracks: [
         { trackId: 'base', type: 'video', name: 'Camera', clips: [] },
         { trackId: 'top', type: 'video', name: 'Overlay', clips: [] },
         { trackId: 'audio', type: 'audio', name: 'Voice', clips: [] },
@@ -2421,7 +2420,7 @@ describe('runtime NLE operation workspace', () => {
 
     const frozenDraft = screen.getByRole('region', { name: 'Exact frozen submitted draft' })
     for (const label of [
-      'Base revision', 'Base content hash', 'Track ID', 'Clip ID', 'Media Asset ID', 'Media Stream ID',
+      'Base revision', 'Base content hash', 'Track ID', 'Clip ID', 'Media Stream ID',
       'Artifact ID', 'Source content digest', 'Source start', 'Source end', 'Timeline start', 'Timeline end',
       'Rate numerator', 'Rate denominator', 'Direction',
     ]) expect(within(frozenDraft).getByText(label)).toBeTruthy()

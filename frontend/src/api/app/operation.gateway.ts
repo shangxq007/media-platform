@@ -39,7 +39,7 @@ const ApplySchema = z.object({
 function requestBody(draft: AddMediaClipCommandDraft) {
   return {
     baseRevisionId: draft.baseRevisionId, baseContentHash: draft.baseContentHash,
-    trackId: draft.trackId, clipId: draft.clipId, mediaAssetId: draft.mediaAssetId,
+    trackId: draft.trackId, clipId: draft.clipId,
     mediaStreamId: draft.mediaStreamId, artifactId: draft.artifactId, contentDigest: draft.contentDigest,
     sourceStart: draft.sourceStart, sourceEnd: draft.sourceEnd, timelineStart: draft.timelineStart,
     timelineEnd: draft.timelineEnd, rateNumerator: draft.rateNumerator,

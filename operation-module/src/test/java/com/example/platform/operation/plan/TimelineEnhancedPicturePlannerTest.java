@@ -34,7 +34,7 @@ class TimelineEnhancedPicturePlannerTest {
     }
 
     private static TimelineClip clip(String id, String start, String end, String sourceStart, String sourceEnd) {
-        return new TimelineClip(id, "original", "s0", "original", "a".repeat(64),
+        return new TimelineClip(id, "s0", "original", "a".repeat(64),
                 MediaTime.parse(start), MediaTime.parse(end), MediaTime.parse(sourceStart), MediaTime.parse(sourceEnd),
                 "MEDIA_STREAM", ConstantRateTemporalMapping.identity());
     }

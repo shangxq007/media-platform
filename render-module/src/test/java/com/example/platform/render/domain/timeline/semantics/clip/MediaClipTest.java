@@ -24,7 +24,7 @@ class MediaClipTest {
             new MediaClip.TimeRange(t0, t1),
             new MediaClip.TimeRange(s0, s1),
             ConstantRateTemporalMapping.of(2, 1, PlaybackDirection.FORWARD),
-            TestSourceBindings.of("asset-ref", "stream-1", "artifact-1",
+            TestSourceBindings.of("stream-1", "artifact-1",
                 new MediaClip.TimeRange(s0, s1))
         );
 
@@ -42,7 +42,7 @@ class MediaClipTest {
             new MediaClip.TimeRange(MediaTime.ZERO, MediaTime.ofRational(5, 1)),
             new MediaClip.TimeRange(MediaTime.ZERO, MediaTime.ofRational(10, 1)),
             ConstantRateTemporalMapping.of(2, 1, PlaybackDirection.FORWARD),
-            TestSourceBindings.of("asset-ref", "stream-1", "artifact-1",
+            TestSourceBindings.of("stream-1", "artifact-1",
                 new MediaClip.TimeRange(MediaTime.ZERO, MediaTime.ofRational(10, 1)))
         );
         assertTrue(clip.hasValidConstantRateDuration());
@@ -56,7 +56,7 @@ class MediaClipTest {
                 new MediaClip.TimeRange(MediaTime.ofRational(5, 1), MediaTime.ZERO),
                 new MediaClip.TimeRange(MediaTime.ZERO, MediaTime.ofRational(10, 1)),
                 ConstantRateTemporalMapping.of(1, 1, PlaybackDirection.FORWARD),
-                TestSourceBindings.of("asset-ref", "stream-1", "artifact-1",
+                TestSourceBindings.of("stream-1", "artifact-1",
                     new MediaClip.TimeRange(MediaTime.ZERO, MediaTime.ofRational(10, 1))))
         );
     }
@@ -69,7 +69,7 @@ class MediaClipTest {
                 new MediaClip.TimeRange(MediaTime.ZERO, MediaTime.ofRational(5, 1)),
                 new MediaClip.TimeRange(MediaTime.ofRational(10, 1), MediaTime.ZERO),
                 ConstantRateTemporalMapping.of(1, 1, PlaybackDirection.FORWARD),
-                TestSourceBindings.of("asset-ref", "stream-1", "artifact-1",
+                TestSourceBindings.of("stream-1", "artifact-1",
                     new MediaClip.TimeRange(MediaTime.ZERO, MediaTime.ofRational(10, 1))))
         );
     }
@@ -82,7 +82,7 @@ class MediaClipTest {
                 new MediaClip.TimeRange(MediaTime.ZERO, MediaTime.ofRational(5, 1)),
                 new MediaClip.TimeRange(MediaTime.ZERO, MediaTime.ofRational(10, 1)),
                 ConstantRateTemporalMapping.of(0, 1, PlaybackDirection.FORWARD),
-                TestSourceBindings.of("asset-ref", "stream-1", "artifact-1",
+                TestSourceBindings.of("stream-1", "artifact-1",
                     new MediaClip.TimeRange(MediaTime.ZERO, MediaTime.ofRational(10, 1))))
         );
     }
@@ -95,7 +95,7 @@ class MediaClipTest {
             new MediaClip.TimeRange(MediaTime.ZERO, MediaTime.ofRational(5, 1)),
             new MediaClip.TimeRange(MediaTime.ZERO, MediaTime.ofRational(10, 1)),
             ConstantRateTemporalMapping.of(2, 1, PlaybackDirection.FORWARD),
-            TestSourceBindings.of("asset-ref", "stream-1", "artifact-1",
+            TestSourceBindings.of("stream-1", "artifact-1",
                 new MediaClip.TimeRange(MediaTime.ZERO, MediaTime.ofRational(10, 1)))
         );
         // timeline 2s -> source 4s

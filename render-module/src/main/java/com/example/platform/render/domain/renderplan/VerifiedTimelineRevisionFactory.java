@@ -6,7 +6,6 @@ import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
 
 import com.example.platform.audio.domain.mix.AudioMix;
 import com.example.platform.timeline.semantics.effect.ClipAudioFades;
-import com.example.platform.media.domain.identity.MediaAssetId;
 import com.example.platform.media.domain.stream.MediaStreamId;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
@@ -272,17 +271,15 @@ public final class VerifiedTimelineRevisionFactory {
                     "Unsupported source kind for clip " + clip.getClipId().value()
                             + ": " + clip.getSourceKind());
         }
-        if (clip.getMediaAssetId() == null || clip.getMediaAssetId().isBlank()
-                || clip.getMediaStreamId() == null || clip.getMediaStreamId().isBlank()
+        if (clip.getMediaStreamId() == null || clip.getMediaStreamId().isBlank()
                 || clip.getArtifactId() == null || clip.getArtifactId().isBlank()
                 || clip.getContentDigest() == null || clip.getContentDigest().isBlank()) {
             throw new IllegalArgumentException(
                     "Partial source binding for clip " + clip.getClipId().value()
-                            + ": MEDIA_STREAM requires mediaAssetId, mediaStreamId, "
+                            + ": MEDIA_STREAM requires mediaStreamId, "
                             + "artifactId and contentDigest");
         }
         return new MediaStreamSourceBinding(
-                MediaAssetId.of(clip.getMediaAssetId()),
                 MediaStreamId.of(clip.getMediaStreamId()),
                 new ArtifactId(clip.getArtifactId()),
                 ContentDigest.sha256(clip.getContentDigest()),

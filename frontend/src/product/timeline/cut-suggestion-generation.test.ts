@@ -20,7 +20,7 @@ const second = { trackId: 'insert', type: 'video', clips: [
   clip('overlay-1', '0/1', '7/3'), clip('overlay-2', '7/3', '6/1'),
 ] }
 const make = (tracks = [first, second], end = '7/3'): TimelineProjection => ({
-  ...projectTimeline({ schemaVersion: 'timeline-1.0', tracks }),
+  ...projectTimeline({ schemaVersion: 'timeline-2.0', tracks }),
   subtitles: [{ cueId: 'q1', start: '1/1', end, text: 'Garden', width: 100, fontSize: 20, keys: [] }],
 })
 const observations = {

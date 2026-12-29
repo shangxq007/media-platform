@@ -674,7 +674,7 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
     }
 
     private static TimelineClip replacementClip(String pin, String id, long start, long end) {
-        return new TimelineClip(id, "n41-source", "video-stream", "n41-source", pin,
+        return new TimelineClip(id, "video-stream", "n41-source", pin,
                 MediaTime.ofRational(start, 1), MediaTime.ofRational(end, 1), MediaTime.ZERO,
                 MediaTime.ofRational(end - start, 1), "MEDIA_STREAM", ConstantRateTemporalMapping.identity());
     }
@@ -1128,7 +1128,6 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
         assertEquals(MediaTime.ofRational(4, 1), right.getEndTime());
         assertEquals(MediaTime.ofRational(2, 1), right.getTrimStart());
         assertEquals(MediaTime.ofRational(3, 1), right.getTrimEnd());
-        assertEquals(left.getMediaAssetId(), right.getMediaAssetId());
     }
 
     @Test
@@ -1422,7 +1421,7 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
                     values (?,?,?,?,1024,'AUDIO','SOURCE_MEDIA','AVAILABLE',1,now())
                     """, name, TENANT, PROJECT, (name.equals("f1-original") ? "a" : "b").repeat(64));
         }
-        var clip = new TimelineClip("clip-a", "f1-original", "audio-stream", "f1-original", "a".repeat(64),
+        var clip = new TimelineClip("clip-a", "audio-stream", "f1-original", "a".repeat(64),
                 time("1/1"), time("5/1"), MediaTime.ZERO, time("4/1"), "MEDIA_STREAM",
                 ConstantRateTemporalMapping.identity());
         return saveRevision(new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
@@ -1720,7 +1719,7 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
                     media_type,artifact_kind,state,schema_version,created_at)
                 values ('insert-source',?,?,?,1024,'VIDEO','SOURCE_MEDIA','AVAILABLE',1,now())
                 """, TENANT, PROJECT, pin);
-        var original = new TimelineClip("copy-me", "insert-source", "video-stream", "insert-source", pin,
+        var original = new TimelineClip("copy-me", "video-stream", "insert-source", pin,
                 time("0/1"), time("2/1"), time("0/1"), time("2/1"), "MEDIA_STREAM",
                 ConstantRateTemporalMapping.identity());
         var track = new TimelineTrack("video-main", "Video", TrackType.VIDEO, List.of(original, clip("later", 2, 5)));
@@ -1744,14 +1743,14 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
                     media_type,artifact_kind,state,schema_version,created_at)
                 values ('slip-source',?,?,?,1024,'VIDEO','SOURCE_MEDIA','AVAILABLE',1,now())
                 """, TENANT, PROJECT, pin);
-        var clip = new TimelineClip("clip-a", "slip-source", "video-stream", "slip-source", pin, time("5/1"),
+        var clip = new TimelineClip("clip-a", "video-stream", "slip-source", pin, time("5/1"),
                 time("8/1"), time("2/1"), time("5/1"), "MEDIA_STREAM", ConstantRateTemporalMapping.identity());
         var clips = new java.util.ArrayList<TimelineClip>();
         clips.add(clip);
         if (slide) {
-            clips.add(new TimelineClip("left", "slip-source", "video-stream", "slip-source", pin, time("2/1"),
+            clips.add(new TimelineClip("left", "video-stream", "slip-source", pin, time("2/1"),
                     time("5/1"), time("1/1"), time("4/1"), "MEDIA_STREAM", ConstantRateTemporalMapping.identity()));
-            clips.add(new TimelineClip("right", "slip-source", "video-stream", "slip-source", pin, time("8/1"),
+            clips.add(new TimelineClip("right", "video-stream", "slip-source", pin, time("8/1"),
                     time("12/1"), time("2/1"), time("6/1"), "MEDIA_STREAM", ConstantRateTemporalMapping.identity()));
         }
         var track = new TimelineTrack("video-main", "Video", TrackType.VIDEO, clips);
@@ -2297,7 +2296,7 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
                     media_type,artifact_kind,state,schema_version,created_at)
                 values ('audio-fade-source',?,?,?,1024,'AUDIO','SOURCE_MEDIA','AVAILABLE',1,now())
                 """, TENANT, PROJECT, pin);
-        var pinned = new TimelineClip("clip-a", "audio-asset", "audio-stream", "audio-fade-source", pin,
+        var pinned = new TimelineClip("clip-a", "audio-stream", "audio-fade-source", pin,
                 time("1/1"), time("5/1"), MediaTime.ZERO, time("4/1"), "MEDIA_STREAM",
                 ConstantRateTemporalMapping.identity());
         var doc = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
@@ -2430,9 +2429,9 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
                     media_type,artifact_kind,state,schema_version,created_at)
                 values ('roll-source',?,?,?,1024,'VIDEO','SOURCE_MEDIA','AVAILABLE',1,now())
                 """, TENANT, PROJECT, pin);
-        var left = new TimelineClip("left", "roll-source", "video-stream", "roll-source", pin, time("2/1"),
+        var left = new TimelineClip("left", "video-stream", "roll-source", pin, time("2/1"),
                 time("5/1"), time("1/1"), time("4/1"), "MEDIA_STREAM", ConstantRateTemporalMapping.identity());
-        var right = new TimelineClip("right", "roll-source", "video-stream", "roll-source", pin, time("5/1"),
+        var right = new TimelineClip("right", "video-stream", "roll-source", pin, time("5/1"),
                 time("9/1"), time("2/1"), time("6/1"), "MEDIA_STREAM", ConstantRateTemporalMapping.identity());
         var track = new TimelineTrack("video-main", "Video", TrackType.VIDEO, List.of(left, right));
         var source = saveRevision(new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
@@ -2652,7 +2651,7 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
     }
 
     private static TimelineClip clip(String clipId, long start, long end) {
-        return new TimelineClip(clipId, "asset-" + clipId, null, null, null,
+        return new TimelineClip(clipId, null, null, null,
                 MediaTime.ofRational(start, 1), MediaTime.ofRational(end, 1),
                 MediaTime.ZERO, MediaTime.ofRational(end - start, 1), "MEDIA_STREAM",
                 ConstantRateTemporalMapping.of(1, 1, PlaybackDirection.FORWARD));

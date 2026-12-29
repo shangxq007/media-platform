@@ -15,9 +15,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class MultiClipMaterializationTest {
     @Test void connectsEveryVisibleClipWithExactTimingAndMaterializedOutputs() {
-        var red = new TimelineClip("red", "asset-red", "stream-red", "artifact-red", "a".repeat(64),
+        var red = new TimelineClip("red", "stream-red", "artifact-red", "a".repeat(64),
                 MediaTime.ZERO, MediaTime.ofRational(1, 2), MediaTime.ZERO, MediaTime.ofRational(1, 2), "MEDIA_STREAM");
-        var blue = new TimelineClip("blue", "asset-blue", "stream-blue", "artifact-blue", "b".repeat(64),
+        var blue = new TimelineClip("blue", "stream-blue", "artifact-blue", "b".repeat(64),
                 MediaTime.ofRational(1, 1), MediaTime.ofRational(2, 1), MediaTime.ZERO, MediaTime.ofRational(1, 1), "MEDIA_STREAM");
         var doc = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
                 List.of(new TimelineTrack("track", "Video", TrackType.VIDEO, List.of(red, blue))), TimelineMetadata.empty());
@@ -89,9 +89,9 @@ class MultiClipMaterializationTest {
 
     private static RenderPlanningInput pushInput(MediaTime cut, RenderExtent extent) {
         var end = MediaTime.parse("5/1");
-        var red = new TimelineClip("red", "asset-red", "stream-red", "artifact-red", "a".repeat(64),
+        var red = new TimelineClip("red", "stream-red", "artifact-red", "a".repeat(64),
                 MediaTime.ZERO, cut, MediaTime.ZERO, cut, "MEDIA_STREAM");
-        var blue = new TimelineClip("blue", "asset-blue", "stream-blue", "artifact-blue", "b".repeat(64),
+        var blue = new TimelineClip("blue", "stream-blue", "artifact-blue", "b".repeat(64),
                 cut, end, MediaTime.ZERO, end.subtract(cut), "MEDIA_STREAM");
         var push = CanonicalTransition.verticalPush("push", "red", "blue", MediaTime.parse("25/24"),
                 VerticalPushDirection.DOWN, WipeCurve.SMOOTHSTEP);

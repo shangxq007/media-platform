@@ -10,9 +10,9 @@ const pngSha256 = (base64: string) => createHash('sha256').update(Buffer.from(ba
 const frame = (pts: string) => ({ presentationTimestamp: pts, requestedSampleTime: '3/4', png: 'AA==' })
 const pin = { projectId: 'project', baseRevisionId: 'r1', baseContentHash: 'saved' }
 const key = (clipId: string) => shotLabelKey('main', clipId)
-const timeline = projectSnapshotJson(JSON.stringify({ schemaVersion: 'timeline-1.0', tracks: [
+const timeline = projectSnapshotJson(JSON.stringify({ schemaVersion: 'timeline-2.0', tracks: [
   { trackId: 'main', type: 'video', clips: ['A', 'B'].map((clipId, i) => ({
-    clipId, sourceKind: 'MEDIA_STREAM', mediaAssetId: 'asset', artifactId: 'asset', contentDigest: '0'.repeat(64),
+    clipId, sourceKind: 'MEDIA_STREAM', artifactId: 'asset', contentDigest: '0'.repeat(64),
     mediaStreamId: 'asset:s0', startTime: i + '/1', endTime: (i + 1) + '/1',
     trimStart: '1/2', trimEnd: '3/2',
     temporalMapping: { kind: 'CONSTANT_RATE', rate: { numerator: 1, denominator: 1 }, direction: 'FORWARD' },
@@ -90,7 +90,7 @@ it('clears on revision change and shows a current failure without carrying image
 const withEvidence = (clipId: string, revisionId = 'r1') => {
   const f = frame('1/2')
   return { ...f, evidence: { projectId: 'project', revisionId, contentHash: 'saved', trackId: 'main', clipId,
-    mediaAssetId: 'asset', artifactId: 'asset', sourceDigest: '0'.repeat(64), streamId: 'asset:s0',
+    artifactId: 'asset', sourceDigest: '0'.repeat(64), streamId: 'asset:s0',
     sourceStart: '1/2', sourceEnd: '3/2', requestedSampleTime: f.requestedSampleTime,
     presentationTimestamp: f.presentationTimestamp, nativePts: '24', timeBase: '1/48', pngSha256: pngSha256(f.png) } }
 }

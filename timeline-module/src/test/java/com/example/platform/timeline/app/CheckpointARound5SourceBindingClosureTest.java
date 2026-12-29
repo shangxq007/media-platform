@@ -60,7 +60,7 @@ class CheckpointARound5SourceBindingClosureTest {
         if (nestedBinding) {
             ObjectNode sb = MAPPER.createObjectNode();
             sb.put("sourceKind", "MEDIA_STREAM");
-            sb.put("mediaAssetId", "asset-1");
+
             sb.put("mediaStreamId", "stream-1");
             sb.put("artifactId", "art-1");
             ObjectNode digestNode = MAPPER.createObjectNode();
@@ -282,7 +282,7 @@ class CheckpointARound5SourceBindingClosureTest {
                 .replace("\"artifactId\":\"art-1\",", "")
                 .replace("\"mediaStreamId\":\"stream-1\",", "")
                 .replace("\"contentDigest\":{\"algorithm\":\"SHA256\",\"value\":\"" + DIGEST_HEX + "\"},", "")
-                .replace("\"sourceBinding\":{\"sourceKind\":\"MEDIA_STREAM\",\"mediaAssetId\":\"asset-1\",\"mediaStreamId\":\"stream-1\",\"artifactId\":\"art-1\",\"contentDigest\":{\"algorithm\":\"SHA256\",\"value\":\"" + DIGEST_HEX + "\"},\"sourceRangeStart\":\"0/1\",\"sourceRangeEnd\":\"1/1\"},", "");
+                .replace("\"sourceBinding\":{\"sourceKind\":\"MEDIA_STREAM\",\"mediaStreamId\":\"stream-1\",\"artifactId\":\"art-1\",\"contentDigest\":{\"algorithm\":\"SHA256\",\"value\":\"" + DIGEST_HEX + "\"},\"sourceRangeStart\":\"0/1\",\"sourceRangeEnd\":\"1/1\"},", "");
         // Now clip has NO binding fields at all → no intent. Construct a clip
         // with ONLY mediaAssetId intent via flat assetId:
         ObjectNode root = MAPPER.createObjectNode();

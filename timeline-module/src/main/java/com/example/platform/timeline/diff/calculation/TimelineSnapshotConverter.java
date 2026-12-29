@@ -172,7 +172,7 @@ public final class TimelineSnapshotConverter {
                 }
                 clips.add(new CanonicalTimelineClipSnapshot(
                         clip.getClipId().value(),
-                        clip.getMediaAssetId(),
+                        clip.getArtifactId(),
                         start,
                         clipDuration,
                         clip.getTrimStart(),
@@ -221,7 +221,7 @@ public final class TimelineSnapshotConverter {
             List<TimelineClip> clips = new ArrayList<>();
             for (CanonicalTimelineClipSnapshot clip : track.clips()) {
                 clips.add(new TimelineClip(
-                        clip.clipId(), clip.assetBindingId(), clip.mediaStreamId(),
+                        clip.clipId(), clip.mediaStreamId(),
                         clip.artifactId(), clip.contentDigest(), clip.start(),
                         clip.start().add(clip.duration()), clip.sourceStart(),
                         clip.sourceStart().add(clip.sourceDuration()), clip.sourceKind(),

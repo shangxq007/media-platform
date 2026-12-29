@@ -13,7 +13,7 @@ const track = (trackId: string) => ({
   })),
 })
 const raw = {
-  schemaVersion: 'timeline-1.0',
+  schemaVersion: 'timeline-2.0',
   tracks: [track('one'), track('two')],
   transitions: [{
     transitionId: 'occupied', transitionDefinitionId: 'video.cross-dissolve', transitionDefinitionVersion: '1.0',

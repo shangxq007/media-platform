@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { assetGateway } from '../../api/app/asset.gateway'
 import { FormalRenderAPI } from '../../api/formal-render'
 import { RevisionComparison, saveRevisionComparison } from './RevisionComparison'
-import { artifactId, exactMediaTime, mediaAssetId, mediaStreamId, sourceContentDigest } from './types'
+import { artifactId, exactMediaTime, mediaStreamId, sourceContentDigest } from './types'
 
 vi.mock('../../api/app/timeline-query.gateway', () => ({
   listEditingBranches: async () => ['main'],
@@ -30,8 +30,8 @@ const clip = (id: string, start: number, end: number) => ({
 })
 const snapshot = (revisionId: string) => ({
   revisionId,
-  schemaVersion: 'timeline-1.0',
-  canonicalTimelineJson: JSON.stringify({ schemaVersion: 'timeline-1.0', textElements: [], tracks: [
+  schemaVersion: 'timeline-2.0',
+  canonicalTimelineJson: JSON.stringify({ schemaVersion: 'timeline-2.0', textElements: [], tracks: [
     { trackId: 'video', name: 'Video', type: 'video', clips: [clip('zero', 0, 3), clip('three', 3, 8)] },
   ] }),
 })
@@ -68,7 +68,7 @@ beforeEach(() => {
   vi.spyOn(FormalRenderAPI, 'snapshot').mockImplementation((_, revision, aborted) =>
     new Promise((resolve, reject) => requests.push({ revision, aborted, resolve, reject })))
   vi.spyOn(assetGateway, 'listSourcePins').mockResolvedValue({ ok: true, value: ['zero', 'three'].map(id => ({
-    name: id, artifactId: artifactId(id), mediaAssetId: mediaAssetId(id), mediaStreamId: mediaStreamId('stream'),
+    name: id, artifactId: artifactId(id), mediaStreamId: mediaStreamId('stream'),
     contentDigest: sourceContentDigest(digest), duration: exactMediaTime('8/1'), byteLength: 1,
     streams: [{ streamId: mediaStreamId('stream'), kind: 'VIDEO', duration: exactMediaTime('8/1'), displayGrid: { width: 320, height: 180 } }],
   })) })

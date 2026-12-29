@@ -127,7 +127,7 @@ class TimelineMergeEngineTest {
 
     private static TimelineDocument document(long startMillis, long durationMillis) {
         TimelineClip clip = new TimelineClip(
-                "clip-1", "asset-1", null, null, null,
+                "clip-1", null, null, null,
                 MediaTime.ofMillis(startMillis), MediaTime.ofMillis(startMillis + durationMillis),
                 MediaTime.ZERO, MediaTime.ofMillis(durationMillis), "MEDIA_STREAM");
         return new TimelineDocument(

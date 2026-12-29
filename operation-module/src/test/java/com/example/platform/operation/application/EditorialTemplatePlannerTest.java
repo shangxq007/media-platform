@@ -25,7 +25,7 @@ class EditorialTemplatePlannerTest {
         var location = exact(start);
         var in = exact(from);
         var out = exact(until);
-        return new TimelineClip(id, "asset-" + id, "video-" + id, "artifact-" + id, "a".repeat(64),
+        return new TimelineClip(id, "video-" + id, "artifact-" + id, "a".repeat(64),
                 location, location.add(out.subtract(in)), in, out, "MEDIA_STREAM",
                 ConstantRateTemporalMapping.identity(), List.of(), VideoTransform.IDENTITY);
     }

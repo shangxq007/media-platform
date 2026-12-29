@@ -159,7 +159,7 @@ public abstract class CanonicalRevisionTransactions {
     @DisplayName("H7_TYPED_SOURCE_BINDING_ARTIFACT_PIN_OPERATION_DIGEST_ROUNDTRIP=PASS")
     protected void completeH7OperationPreviewApplyReloadPreservesTypedBindingPinsAndDigests() {
         String project = createOwnedProject("p-h7-complete-roundtrip");
-        String mediaAssetId = "media-h7";
+
         String mediaStreamId = "stream-h7-video";
         String artifactId = java.util.UUID.randomUUID().toString();
         String contentDigest = "c".repeat(64);
@@ -211,13 +211,12 @@ public abstract class CanonicalRevisionTransactions {
                 new com.example.platform.operation.application.OperationPlanApplyService(saveService));
         var command = new com.example.platform.operation.application.AddMediaClipCommand(
                 base.revisionId(), base.semanticContext().timelineContentDigest(),
-                "video-main", "clip-h7", mediaAssetId, mediaStreamId,
+                "video-main", "clip-h7", mediaStreamId,
                 artifactId, contentDigest,
                 "10/1", "20/1", "0/1", "10/1", 1, 1,
                 com.example.platform.operation.application.AddMediaClipCommand.Direction.FORWARD);
 
         var preview = operationService.preview("ta", project, command, actor);
-        assertEquals(mediaAssetId, preview.sourceBinding().mediaAssetId().value());
         assertEquals(mediaStreamId, preview.sourceBinding().mediaStreamId().value());
         assertEquals(artifactId, preview.sourceBinding().artifactId().value());
         assertEquals(contentDigest, preview.sourceBinding().contentDigest().canonicalValue());
@@ -246,7 +245,6 @@ public abstract class CanonicalRevisionTransactions {
         TimelineDocument reloaded = assertCanonicalReload(
                 applied.newRevisionId(), applied.newTimelineContentHash());
         TimelineClip clip = reloaded.getTracks().getFirst().clips().getFirst();
-        assertEquals(mediaAssetId, clip.getMediaAssetId());
         assertEquals(mediaStreamId, clip.getMediaStreamId());
         assertEquals(artifactId, clip.getArtifactId());
         assertEquals(contentDigest, clip.getContentDigest());
@@ -664,7 +662,6 @@ public abstract class CanonicalRevisionTransactions {
             String title, String clipId, long startSeconds, long endSeconds) {
         TimelineClip clip = new TimelineClip(
                 clipId,
-                "asset-" + clipId,
                 null,
                 null,
                 null,
@@ -737,12 +734,12 @@ public abstract class CanonicalRevisionTransactions {
 
     private static void snapshot(String id, String tenant, String project) {
         jdbc.update("insert into timeline.timeline_snapshot(id,tenant_id,project_id,payload_json,schema_version) values (?,?,?,?,?)",
-                id, tenant, project, "{\"schemaVersion\":\"timeline-1.0\",\"tracks\":[]}", "timeline-1.0");
+                id, tenant, project, "{\"schemaVersion\":\"timeline-1.0\",\"tracks\":[]}", "timeline-2.0");
     }
 
     private static void revision(String id, String tenant, String project, String snapshot, int number) {
         jdbc.update("insert into timeline.timeline_revision(id,tenant_id,project_id,revision_number,snapshot_id,content_hash,schema_version,source,created_at) values (?,?,?,?,?,?,?,?,now())",
-                id, tenant, project, number, snapshot, "a".repeat(64), "timeline-1.0", "h7-v2-test");
+                id, tenant, project, number, snapshot, "a".repeat(64), "timeline-2.0", "h7-v2-test");
     }
 
     private static void artifact(String id, String tenant) {

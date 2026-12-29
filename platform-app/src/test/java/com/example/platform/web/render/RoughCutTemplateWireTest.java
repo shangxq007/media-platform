@@ -16,7 +16,7 @@ class RoughCutTemplateWireTest {
         var steps = List.of(
                 new TimelineOperationStep("timeline.delete", "1.0", new Target(null, List.of("clip"), null, null, null), Map.of(), null),
                 new TimelineOperationStep("timeline.media-clip.add", "1.0", null,
-                        Map.ofEntries(entry("clipId", "clip"), entry("trackId", "video"), entry("mediaAssetId", "asset"),
+                        Map.ofEntries(entry("clipId", "clip"), entry("trackId", "video"),
                                 entry("artifactId", "artifact"), entry("mediaStreamId", "stream"), entry("contentDigest", "a".repeat(64)),
                                 entry("timelineStart", "0"), entry("timelineEnd", "1/1"),
                                 entry("sourceStart", "0"), entry("sourceEnd", "1/1"),

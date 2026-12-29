@@ -148,7 +148,7 @@ class VideoTransformOperationPlanningTest {
     }
 
     private static TimelineDocument timeline() {
-        TimelineClip clip = new TimelineClip("clip-a", "asset-a", "stream-a", "artifact-a",
+        TimelineClip clip = new TimelineClip("clip-a", "stream-a", "artifact-a",
                 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
                 MediaTime.ZERO, MediaTime.ofRational(2, 1), MediaTime.ZERO,
                 MediaTime.ofRational(2, 1), "MEDIA_STREAM",

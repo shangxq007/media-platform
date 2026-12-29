@@ -75,7 +75,6 @@ class EffectSnapshotPersistenceIntegrationTest extends PostgresTestContainerSupp
                 com.example.platform.timeline.semantics.temporal.ConstantRateTemporalMapping.of(
                         1, 1, com.example.platform.timeline.semantics.temporal.PlaybackDirection.FORWARD),
                 new com.example.platform.timeline.semantics.clip.MediaStreamSourceBinding(
-                        com.example.platform.media.domain.identity.MediaAssetId.of("asset-1"),
                         com.example.platform.media.domain.stream.MediaStreamId.of("stream-1"),
                         new com.example.platform.shared.identity.ArtifactId("art-1"),
                         com.example.platform.shared.digest.ContentDigest.sha256(
@@ -85,7 +84,7 @@ class EffectSnapshotPersistenceIntegrationTest extends PostgresTestContainerSupp
 
     private static com.example.platform.timeline.canonical.TimelineDocument sampleDocument() {
         com.example.platform.timeline.canonical.TimelineClip tc = new com.example.platform.timeline.canonical.TimelineClip(
-                "c1", "asset-1", "stream-1",
+                "c1", "stream-1",
                 new com.example.platform.shared.identity.ArtifactId("art-1").value(),
                 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                 com.example.platform.shared.time.MediaTime.ofRational(0, 1),

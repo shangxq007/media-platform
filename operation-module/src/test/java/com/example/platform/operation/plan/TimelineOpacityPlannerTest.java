@@ -55,7 +55,7 @@ class TimelineOpacityPlannerTest {
 
     private static TimelineDocument document(CanonicalAutomationCurve... curves) {
         var effect = new TimelineClipEffect("grade", BasicVideoEffect.EFFECT_KEY, BasicVideoEffect.IDENTITY.toParameters());
-        var clip = new TimelineClip("red", "asset", "stream", "artifact", "a".repeat(64), MediaTime.parse("2/1"),
+        var clip = new TimelineClip("red", "stream", "artifact", "a".repeat(64), MediaTime.parse("2/1"),
                 MediaTime.parse("6/1"), MediaTime.ZERO, MediaTime.parse("4/1"), "MEDIA_STREAM",
                 ConstantRateTemporalMapping.identity(), List.of(effect), VideoTransform.IDENTITY);
         return new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,

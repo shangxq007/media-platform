@@ -167,7 +167,6 @@ public final class CanonicalTimelineOtioExporter {
         metadata.put("media_platform.clip_id", clip.getClipId().value());
         metadata.put("media_platform.artifact_id", clip.getArtifactId());
         metadata.put("media_platform.content_digest", clip.getContentDigest());
-        metadata.put("media_platform.media_asset_id", clip.getMediaAssetId());
         metadata.put("media_platform.media_stream_id", clip.getMediaStreamId());
         metadata.put("media_platform.source_kind", clip.getSourceKind());
         node.put("name", clip.getClipId().value());

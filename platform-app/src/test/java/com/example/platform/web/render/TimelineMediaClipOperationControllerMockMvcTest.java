@@ -41,7 +41,7 @@ class TimelineMediaClipOperationControllerMockMvcTest {
                 "baseContentHash": "%s",
                 "trackId": "video-1",
                 "clipId": "clip-1",
-                "mediaAssetId": "media-1",
+
                 "mediaStreamId": "stream-1",
                 "artifactId": "artifact-1",
                 "contentDigest": "%s",

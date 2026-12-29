@@ -137,7 +137,7 @@ def add(clip_id,source_start,source_end,timeline_start,timeline_end,use_second=F
     media=pin2 if use_second else pin
     media_stream=stream2 if use_second else stream
     draft={'baseRevisionId':revision,'baseContentHash':content,'trackId':'track-1','clipId':clip_id,
-           'mediaAssetId':media['artifactId'],'mediaStreamId':media_stream,'artifactId':media['artifactId'],
+           'mediaStreamId':media_stream,'artifactId':media['artifactId'],
            'contentDigest':media['contentDigest'],'sourceStart':source_start,'sourceEnd':source_end,
            'timelineStart':timeline_start,'timelineEnd':timeline_end,
            'rateNumerator':1,'rateDenominator':1,'direction':'FORWARD'}

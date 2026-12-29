@@ -33,7 +33,7 @@ class ShotLabelModelTrialTest {
     void neverDispatchesNonFixturePixelsEvenAtAnAllowedPts() {
         byte[] unapproved = {9, 8, 7};
         String digest = HexFormat.of().formatHex(ShotRepresentativeFrames.sha256(unapproved));
-        var evidence = new ShotRepresentativeFrames.Evidence("p", "r", "hash", "t", "c", "m", "a",
+        var evidence = new ShotRepresentativeFrames.Evidence("p", "r", "hash", "t", "c", "a",
                 "8e1f941f8df760045166756b96cca9a0b5d0bbf4e3177c4bd8c1981193cf65b7", "a:s0",
                 "0/1", "3/1", "3/2", "3/2", "18432", "1/12288", digest);
         var frame = new ShotRepresentativeFrames.Frame("3/2", "3/2", unapproved, evidence);

@@ -223,9 +223,9 @@ public class TimelineRevisionDiffService implements TimelineRevisionDiff {
                     continue;
                 }
                 for (JsonNode clip : clips) {
-                    String assetId = clip.path("mediaAssetId").asText("");
+                    String assetId = clip.path("artifactId").asText("");
                     if (!assetId.isBlank()) {
-                        map.putIfAbsent(assetId, clip.path("mediaAssetId"));
+                        map.putIfAbsent(assetId, clip.path("artifactId"));
                     }
                 }
             }

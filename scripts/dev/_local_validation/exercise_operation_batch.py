@@ -166,7 +166,7 @@ red_stream=next(s['streamId'] for s in red['streams'] if s['kind']=='VIDEO')
 blue_stream=next(s['streamId'] for s in blue['streams'] if s['kind']=='VIDEO')
 def add(clip_id,media,stream,source_end,timeline_start,timeline_end):
     return {'definitionId':'timeline.media-clip.add','parameters':{
-        'trackId':'track-1','clipId':clip_id,'mediaAssetId':media['artifactId'],'mediaStreamId':stream,
+        'trackId':'track-1','clipId':clip_id,'mediaStreamId':stream,
         'artifactId':media['artifactId'],'contentDigest':media['contentDigest'],
         'sourceStart':'0','sourceEnd':source_end,'timelineStart':timeline_start,'timelineEnd':timeline_end,
         'rateNumerator':1,'rateDenominator':1,'direction':'FORWARD'}}

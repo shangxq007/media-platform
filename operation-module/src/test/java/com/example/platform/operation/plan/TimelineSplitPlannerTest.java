@@ -104,7 +104,6 @@ class TimelineSplitPlannerTest {
         OperationPlan plan = plan(base, LEFT, RIGHT, "23/1");
 
         TimelineClip right = plan.candidateTimeline().getTracks().get(0).clips().get(1);
-        assertEquals(source.getMediaAssetId(), right.getMediaAssetId());
         assertEquals(source.getMediaStreamId(), right.getMediaStreamId());
         assertEquals(source.getArtifactId(), right.getArtifactId());
         assertEquals(source.getContentDigest(), right.getContentDigest());
@@ -255,7 +254,7 @@ class TimelineSplitPlannerTest {
     private static TimelineClip clip(TimelineClipId id, long start, long end, long trimStart,
                                      long trimEnd, TemporalMapping mapping,
                                      List<TimelineClipEffect> effects) {
-        return new TimelineClip(id.value(), "asset-a", "stream-v", "artifact-a", "c".repeat(64),
+        return new TimelineClip(id.value(), "stream-v", "artifact-a", "c".repeat(64),
                 MediaTime.ofRational(start, 1), MediaTime.ofRational(end, 1),
                 MediaTime.ofRational(trimStart, 1), MediaTime.ofRational(trimEnd, 1),
                 "MEDIA_STREAM", mapping, effects);

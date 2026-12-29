@@ -15,7 +15,6 @@ import com.example.platform.operation.operation.OperationParameters;
 import com.example.platform.operation.operation.OperationTarget;
 import com.example.platform.operation.plan.OperationPlan;
 import com.example.platform.operation.plan.OperationPlanner;
-import com.example.platform.media.domain.identity.MediaAssetId;
 import com.example.platform.media.domain.stream.MediaStreamId;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
@@ -44,7 +43,7 @@ class AudioMixOperationPlanningTest {
     void addingAnAudioClipCreatesANeutralCanonicalRoute() {
         TimelineDocument base = document(AudioMix.empty(), "a1", "a2");
         var source = new MediaStreamSourceBinding(
-                MediaAssetId.of("asset-added"), MediaStreamId.of("stream-added"),
+                MediaStreamId.of("stream-added"),
                 new ArtifactId("artifact-added"), ContentDigest.sha256("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
                 new MediaClip.TimeRange(MediaTime.ZERO, MediaTime.ofRational(2, 1)));
         var parameters = new OperationParameters.AddMediaClipParameters("a2",
@@ -122,7 +121,7 @@ class AudioMixOperationPlanningTest {
     }
 
     private static TimelineDocument document(AudioMix mix, String firstAudioTrack, String secondAudioTrack) {
-        TimelineClip audio = new TimelineClip("a-clip", "asset-a", "stream-a", "art-a", "digest-a",
+        TimelineClip audio = new TimelineClip("a-clip", "stream-a", "art-a", "digest-a",
                 MediaTime.ZERO, MediaTime.ofRational(4, 1), MediaTime.ZERO, MediaTime.ofRational(4, 1),
                 "MEDIA_STREAM", ConstantRateTemporalMapping.of(1, 1, PlaybackDirection.FORWARD), List.of());
         return new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,

@@ -200,7 +200,7 @@ class TimelineRevisionSaveServiceIntegrationTest extends PostgresTestContainerSu
 
         String digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
         TimelineClip added = new TimelineClip(
-                "clip-S-10-20", "media-S", "stream-S-video", "artifact-S-v1", digest,
+                "clip-S-10-20", "stream-S-video", "artifact-S-v1", digest,
                 MediaTime.ZERO, MediaTime.ofRational(10, 1),
                 MediaTime.ofRational(10, 1), MediaTime.ofRational(20, 1),
                 "MEDIA_STREAM",
@@ -272,9 +272,9 @@ class TimelineRevisionSaveServiceIntegrationTest extends PostgresTestContainerSu
     void invalidDocument_duplicateTrackIds_rejectedBeforePersistence() {
         String productId = "prod-gateext-" + java.util.UUID.randomUUID();
         insertProduct(productId);
-        var clipA = new TimelineClip("clip-1", "asset-1", null, null, null,
+        var clipA = new TimelineClip("clip-1", null, null, null,
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1), MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
-        var clipB = new TimelineClip("clip-2", "asset-2", null, null, null,
+        var clipB = new TimelineClip("clip-2", null, null, null,
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1), MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
         var doc = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
                 List.of(new TimelineTrack("track-1", "A", TrackType.VIDEO, List.of(clipA)),
@@ -292,7 +292,7 @@ class TimelineRevisionSaveServiceIntegrationTest extends PostgresTestContainerSu
     void invalidTiming_rejectedBeforePersistence_withOrderedDiagnostics() {
         String productId = "prod-gateext-" + java.util.UUID.randomUUID();
         insertProduct(productId);
-        var clip = new TimelineClip("clip-1", "asset-1", null, null, null,
+        var clip = new TimelineClip("clip-1", null, null, null,
                 MediaTime.ofRational(10, 1), MediaTime.ofRational(5, 1), MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
         var track = new TimelineTrack("track-1", "Main", TrackType.VIDEO, List.of(clip));
         var doc = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
@@ -312,7 +312,7 @@ class TimelineRevisionSaveServiceIntegrationTest extends PostgresTestContainerSu
     void canonicalRejection_diagnosticsAvailableInDeterministicOrder() {
         String productId = "prod-gateext-" + java.util.UUID.randomUUID();
         insertProduct(productId);
-        var clip = new TimelineClip("clip-x", "asset-1", null, null, null,
+        var clip = new TimelineClip("clip-x", null, null, null,
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1), MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
         var doc = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
                 List.of(new TimelineTrack("track-1", "A", TrackType.VIDEO, List.of(clip)),
@@ -376,7 +376,7 @@ class TimelineRevisionSaveServiceIntegrationTest extends PostgresTestContainerSu
     }
 
     private TimelineDocument createSampleDocument() {
-        var clip = new TimelineClip("clip-1", "asset-1", null, null, null,
+        var clip = new TimelineClip("clip-1", null, null, null,
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1),
                 MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
         var track = new TimelineTrack("track-1", "Main", TrackType.VIDEO, List.of(clip));
@@ -385,7 +385,7 @@ class TimelineRevisionSaveServiceIntegrationTest extends PostgresTestContainerSu
     }
 
     private TimelineDocument createSampleDocumentWithDifferentClip() {
-        var clip = new TimelineClip("clip-2", "asset-2", null, null, null,
+        var clip = new TimelineClip("clip-2", null, null, null,
                 MediaTime.ofRational(5, 1), MediaTime.ofRational(15, 1),
                 MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
         var track = new TimelineTrack("track-1", "Main", TrackType.VIDEO, List.of(clip));

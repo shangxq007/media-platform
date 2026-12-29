@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class IncrementalExecutionImpactTest {
     static final EffectSemanticSnapshot EFFECT=new EffectSemanticSnapshotAuthority(new EffectDefinitionVersionRegistry.InMemory(),new EffectSemanticSnapshotStore.InMemory()).mintEmpty();
     static TimelineClip clip(String id,long start,long end,String digest) {
-        return new TimelineClip(id,"asset-"+id,"stream-"+id,"source-"+id,digest,
+        return new TimelineClip(id,"stream-"+id,"source-"+id,digest,
             MediaTime.ofMillis(start),MediaTime.ofMillis(end),MediaTime.ofMillis(0),MediaTime.ofMillis(end-start),"MEDIA_STREAM",ConstantRateTemporalMapping.of(1,1,PlaybackDirection.FORWARD));
     }
     static ProviderBoundExecutableTaskGraph graph(List<TimelineClip> clips) {

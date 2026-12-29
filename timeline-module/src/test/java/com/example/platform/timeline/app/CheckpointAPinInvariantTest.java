@@ -48,7 +48,7 @@ class CheckpointAPinInvariantTest {
 
     private static TimelineDocument pinnedDoc(String artifactIdHex, String digestHex) {
         TimelineClip clip = new TimelineClip(
-                "c1", "asset-1", "stream-1", artifactIdHex, digestHex,
+                "c1", "stream-1", artifactIdHex, digestHex,
                 com.example.platform.shared.time.MediaTime.ZERO,
                 com.example.platform.shared.time.MediaTime.ofTicks(30, 1),
                 com.example.platform.shared.time.MediaTime.ZERO,

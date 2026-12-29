@@ -16,7 +16,7 @@ class TemporalMappingGuardTest {
     private static MediaClip clip(MediaClip.TimeRange timeline, MediaClip.TimeRange source,
                                   TemporalMapping mapping) {
         return new MediaClip("c1", "track-1", timeline, source, mapping,
-                TestSourceBindings.of("asset-1", "stream-1", "artifact-1", source));
+                TestSourceBindings.of("stream-1", "artifact-1", source));
     }
 
     @Test

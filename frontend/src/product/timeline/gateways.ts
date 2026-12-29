@@ -5,7 +5,6 @@ import type {
   ClipId,
   ContentHash,
   ExactMediaTime,
-  MediaAssetId,
   MediaStreamId,
   PlanDigest,
   ProjectId,
@@ -131,7 +130,6 @@ export interface AddMediaClipCommandDraft {
   readonly baseContentHash: ContentHash
   readonly trackId: TrackId
   readonly clipId: ClipId
-  readonly mediaAssetId: MediaAssetId
   readonly mediaStreamId: MediaStreamId
   readonly artifactId: ArtifactId
   readonly contentDigest: SourceContentDigest
@@ -186,7 +184,6 @@ export interface AssetSourcePin {
     readonly startMm: { x: number; y: number; z: number }; readonly endMm: { x: number; y: number; z: number }
     readonly horizontalFovMillidegrees: number
   } }
-  readonly mediaAssetId: MediaAssetId
   readonly mediaStreamId: MediaStreamId
   readonly artifactId: ArtifactId
   readonly contentDigest: SourceContentDigest

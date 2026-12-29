@@ -102,7 +102,7 @@ public final class RichTimelineDocument {
     }
 
     public static TimelineClip clip(String id, long startMillis, long endMillis) {
-        return new TimelineClip(id, "asset-1", null, null, null,
+        return new TimelineClip(id, null, null, null,
                 MediaTime.ofMillis(startMillis), MediaTime.ofMillis(endMillis),
                 MediaTime.ZERO, MediaTime.ofMillis(endMillis - startMillis), "MEDIA_STREAM");
     }

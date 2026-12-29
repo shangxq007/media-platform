@@ -88,7 +88,7 @@ revision=init['newRevisionId'];content=init['resultContentHash']
 def add(label,pin,start,end,source_end):
  global revision,content
  draft={'baseRevisionId':revision,'baseContentHash':content,'trackId':'track-1','clipId':label,
-  'mediaAssetId':pin['artifactId'],'mediaStreamId':next(s['streamId'] for s in pin['streams'] if s['kind']=='VIDEO'),
+  'mediaStreamId':next(s['streamId'] for s in pin['streams'] if s['kind']=='VIDEO'),
   'artifactId':pin['artifactId'],'contentDigest':pin['contentDigest'],'sourceStart':'0','sourceEnd':source_end,
   'timelineStart':start,'timelineEnd':end,'rateNumerator':1,'rateDenominator':1,'direction':'FORWARD'}
  preview=req('preview_'+label,project+'/timeline-operations/add-media-clip/preview',draft)

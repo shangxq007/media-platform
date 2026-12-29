@@ -50,7 +50,7 @@ const targetSchema = z.object({ projectId: id, timelineId: id, revisionId: id, c
 const clipSchema = z.object({
   id, trackId: id, name: name.optional(), type: name.optional(), version: id.optional(),
   timelineRange: range.optional(), sourceRange: range.optional(),
-  source: z.object({ mediaAssetId: id, mediaStreamId: id.optional(), artifactId: id.optional(), contentDigest: z.string().refine(isSourceContentDigest).optional() }).strict().optional(),
+  source: z.object({ mediaStreamId: id.optional(), artifactId: id.optional(), contentDigest: z.string().refine(isSourceContentDigest).optional() }).strict().optional(),
 }).strict()
 const trackSchema = z.object({ id, name: name.optional(), type: name.optional(), clips: z.array(clipSchema).max(500) }).strict()
 const receipt = { requestId: id, scope: scopeSchema, target: targetSchema }

@@ -160,8 +160,8 @@ s,body=call('/api/tenants/'+tenant+'/projects/'+project+'/timeline-operations/in
             {'trackId':'track-1','commandId':'wf-init'})
 assert s==201,(s,body);init=json.loads(body)
 setup={'project':project,'tenant':tenant,'initialRevision':init['newRevisionId'],'initialContentHash':init['resultContentHash'],
- 'sources':{'A':{'name':'workflow-red.mp4','artifactId':a['artifactId'],'mediaAssetId':a['mediaAssetId'],'streamId':a['streams'][0]['streamId'],'contentDigest':a['contentDigest'],'duration':a['streams'][0]['duration']},
-            'B':{'name':'workflow-green.mp4','artifactId':b['artifactId'],'mediaAssetId':b['mediaAssetId'],'streamId':b['streams'][0]['streamId'],'contentDigest':b['contentDigest'],'duration':b['streams'][0]['duration']}}}
+ 'sources':{'A':{'name':'workflow-red.mp4','artifactId':a['artifactId'],'streamId':a['streams'][0]['streamId'],'contentDigest':a['contentDigest'],'duration':a['streams'][0]['duration']},
+            'B':{'name':'workflow-green.mp4','artifactId':b['artifactId'],'streamId':b['streams'][0]['streamId'],'contentDigest':b['contentDigest'],'duration':b['streams'][0]['duration']}}}
 (app/'workflow-setup.json').write_text(json.dumps(setup,indent=2))
 print(json.dumps({'status':'PASS','revision':init['newRevisionId']}))
 ''')

@@ -105,7 +105,7 @@ init=call(project+'/timeline-operations/initialize',{'trackId':'track-1','comman
 assert init['status']==201,init
 revision=json.loads(init['body'])['newRevisionId'];content=json.loads(init['body'])['resultContentHash']
 draft={'baseRevisionId':revision,'baseContentHash':content,'trackId':'track-1','clipId':'clip-0',
- 'mediaAssetId':pin['artifactId'],'mediaStreamId':next(s['streamId'] for s in pin['streams'] if s['kind']=='VIDEO'),
+ 'mediaStreamId':next(s['streamId'] for s in pin['streams'] if s['kind']=='VIDEO'),
  'artifactId':pin['artifactId'],'contentDigest':pin['contentDigest'],
  'sourceStart':'0','sourceEnd':'1','timelineStart':'0','timelineEnd':'1',
  'rateNumerator':1,'rateDenominator':1,'direction':'FORWARD'}
@@ -119,7 +119,7 @@ if sys.argv[2:] == ['partial']:
  assert ambiguous['status']==201,ambiguous
  second=json.loads(ambiguous['body'])
  clip=dict(draft,baseRevisionId=revision,baseContentHash=json.loads(applied['body'])['newTimelineContentHash'],
-           clipId='clip-1',mediaAssetId=second['artifactId'],artifactId=second['artifactId'],
+           clipId='clip-1',artifactId=second['artifactId'],
            contentDigest=second['contentDigest'],mediaStreamId=next(s['streamId'] for s in second['streams'] if s['kind']=='VIDEO'),
            timelineStart='1',timelineEnd='2')
  preview=call(project+'/timeline-operations/add-media-clip/preview',clip)

@@ -4,7 +4,7 @@ import { decorationVisible, type SubtitleCue } from './subtitle-cues'
 import { projectTimeline } from './timeline-projection'
 import { compare, formatRational, parseRational } from './trim'
 
-const projection = projectTimeline({ schemaVersion: 'timeline-1.0', tracks: [{ trackId: 't', type: 'video', clips: [
+const projection = projectTimeline({ schemaVersion: 'timeline-2.0', tracks: [{ trackId: 't', type: 'video', clips: [
   { clipId: 'a', sourceKind: 'MEDIA_STREAM', artifactId: 'artifact', mediaStreamId: 'stream', contentDigest: 'a'.repeat(64), startTime: '0', endTime: '2', trimStart: '4', trimEnd: '6', temporalMapping: { kind: 'CONSTANT_RATE', rate: { numerator: 1, denominator: 1 }, direction: 'FORWARD' } },
   { clipId: 'b', sourceKind: 'MEDIA_STREAM', artifactId: 'artifact', mediaStreamId: 'stream', contentDigest: 'a'.repeat(64), startTime: '3', endTime: '5', trimStart: '0', trimEnd: '4', temporalMapping: { kind: 'CONSTANT_RATE', rate: { numerator: 2, denominator: 1 }, direction: 'FORWARD' } },
   { clipId: 'r', sourceKind: 'MEDIA_STREAM', artifactId: 'artifact', mediaStreamId: 'stream', contentDigest: 'a'.repeat(64), startTime: '6', endTime: '7', trimStart: '0', trimEnd: '2', temporalMapping: { kind: 'CONSTANT_RATE', rate: { numerator: 1, denominator: 1 }, direction: 'REVERSE' } },
@@ -89,7 +89,7 @@ describe('timeline media preview time mapping', () => {
       sourceKind: 'MEDIA_STREAM', artifactId: 'artifact', mediaStreamId: 'stream', contentDigest: 'a'.repeat(64),
       temporalMapping: { kind: 'CONSTANT_RATE', rate: { numerator: 1, denominator: 1 }, direction: 'FORWARD' },
     })
-    const tracks = projectTimeline({ schemaVersion: 'timeline-1.0', tracks: [
+    const tracks = projectTimeline({ schemaVersion: 'timeline-2.0', tracks: [
       { trackId: 'lower', type: 'video', clips: [clip('under', '0', '3')] },
       { trackId: 'upper', type: 'video', clips: [clip('over', '1', '2')] },
       { trackId: 'music', type: 'audio', clips: [clip('sound', '0', '4')] },
@@ -165,7 +165,7 @@ it('reopens the saved scale channel without replacing the authored transform', (
       { keyframeId: 'p1', time: '3/2', value: 1000000, interpolation: 'LINEAR' },
       { keyframeId: 'p2', time: '73/24', value: 1500000, interpolation: 'LINEAR' },
     ] }
-  const [clip] = projectTimeline({ schemaVersion: 'timeline-1.0', automations: [animation],
+  const [clip] = projectTimeline({ schemaVersion: 'timeline-2.0', automations: [animation],
     tracks: [{ trackId: 'trace', type: 'video', clips: [media] }] }).clips
   expect(clip.transform.scaleX).toBe(.5)
   expect(clip.transform.scaleY).toBe(.4)

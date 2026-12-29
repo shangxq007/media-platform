@@ -73,7 +73,6 @@ class TimelineClipEditOperationServiceTest {
         assertThat(clip.getEndTime()).isEqualTo(MediaTime.ofRational(5, 2));
         assertThat(clip.getTrimStart()).isEqualTo(MediaTime.ZERO);
         assertThat(clip.getTrimEnd()).isEqualTo(MediaTime.ofRational(1, 1));
-        assertThat(clip.getMediaAssetId()).isEqualTo("media-blue");
         assertThat(clip.getArtifactId()).isEqualTo("art-blue");
     }
 
@@ -178,7 +177,7 @@ class TimelineClipEditOperationServiceTest {
     }
 
     private static Fixture fixture() {
-        TimelineClip clip = new TimelineClip("clip-blue", "media-blue", "stream-blue", "art-blue",
+        TimelineClip clip = new TimelineClip("clip-blue", "stream-blue", "art-blue",
                 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", MediaTime.ofRational(1, 1), MediaTime.ofRational(2, 1),
                 MediaTime.ZERO, MediaTime.ofRational(1, 1), "MEDIA_STREAM",
                 ConstantRateTemporalMapping.of(1, 1, PlaybackDirection.FORWARD), List.of());

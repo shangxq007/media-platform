@@ -133,8 +133,7 @@ class H7FirstRealMediaCutTest {
         assertEquals(PROJECT, mutationContext.getValue().projectId());
         assertEquals(applyingActor, mutationContext.getValue().actor());
         verify(sourceValidator, times(2)).validate(
-                argThat(binding -> binding.mediaAssetId().value().equals("media-S")
-                        && binding.mediaStreamId().value().equals("stream-S-video")
+                argThat(binding -> binding.mediaStreamId().value().equals("stream-S-video")
                         && binding.artifactId().value().equals("artifact-S-v1")
                         && binding.contentDigest().canonicalValue().equals(DIGEST)
                         && binding.sourceRange().start().equals(MediaTime.ofRational(10, 1))
@@ -251,7 +250,7 @@ class H7FirstRealMediaCutTest {
     void commandRejectsBlankTransportIdentityBeforeCanonicalResolution() {
         assertThrows(IllegalArgumentException.class, () -> new AddMediaClipCommand(
                 BASE_REVISION, "base-hash", "video-1", "clip-S-10-20",
-                " ", "stream-S-video", "artifact-S-v1", DIGEST,
+                "stream-S-video", "artifact-S-v1", DIGEST,
                 "10/1", "20/1", "0", "10/1", 1, 1,
                 AddMediaClipCommand.Direction.FORWARD));
     }
@@ -304,7 +303,7 @@ class H7FirstRealMediaCutTest {
     private static AddMediaClipCommand request(String baseHash) {
         return new AddMediaClipCommand(
                 BASE_REVISION, baseHash, "video-1", "clip-S-10-20",
-                "media-S", "stream-S-video", "artifact-S-v1", DIGEST,
+                "stream-S-video", "artifact-S-v1", DIGEST,
                 "10/1", "20/1", "0", "10/1", 1, 1, null);
     }
 

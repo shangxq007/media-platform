@@ -141,7 +141,7 @@ def init(project,command_id):
     return accepted['newRevisionId'],accepted['resultContentHash']
 def add(project,revision,content,pin,clip_id,source_start,source_end,timeline_start,timeline_end):
     draft={'baseRevisionId':revision,'baseContentHash':content,'trackId':'track-1','clipId':clip_id,
-      'mediaAssetId':pin['artifactId'],'mediaStreamId':next(s['streamId'] for s in pin['streams'] if s['kind']=='VIDEO'),
+      'mediaStreamId':next(s['streamId'] for s in pin['streams'] if s['kind']=='VIDEO'),
       'artifactId':pin['artifactId'],'contentDigest':pin['contentDigest'],
       'sourceStart':source_start,'sourceEnd':source_end,'timelineStart':timeline_start,'timelineEnd':timeline_end,
       'rateNumerator':1,'rateDenominator':1,'direction':'FORWARD'}
@@ -200,7 +200,7 @@ assert seconds(left['startTime'])==0 and seconds(left['endTime'])==2,left
 assert seconds(left['trimStart'])==0 and seconds(left['trimEnd'])==2,left
 assert seconds(right['startTime'])==4 and seconds(right['endTime'])==7,right
 assert seconds(right['trimStart'])==3 and seconds(right['trimEnd'])==6,right
-assert left['mediaAssetId']==right['mediaAssetId'] and left['artifactId']==right['artifactId']
+assert left['artifactId']==right['artifactId']
 head=required('head',call('/api/timeline-git/products/'+render_project+'/revisions/current'),{200})
 assert head['revisionId']==final_revision,head
 render=required('formal_render',call('/api/render-jobs',{'revisionId':final_revision,
@@ -214,7 +214,7 @@ results['render_facts']={'revisionId':final_revision,'splitRevision':split_revis
 batch_revision,batch_content=init(batch_project,'split-init-b')
 operations=[
  {'definitionId':'timeline.media-clip.add','parameters':{'trackId':'track-1','clipId':'clip-src',
-   'mediaAssetId':pins[batch_project]['artifactId'],
+
    'mediaStreamId':next(s['streamId'] for s in pins[batch_project]['streams'] if s['kind']=='VIDEO'),
    'artifactId':pins[batch_project]['artifactId'],'contentDigest':pins[batch_project]['contentDigest'],
    'sourceStart':'0','sourceEnd':'6','timelineStart':'0','timelineEnd':'6',

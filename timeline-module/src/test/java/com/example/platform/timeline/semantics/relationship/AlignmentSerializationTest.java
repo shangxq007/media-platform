@@ -41,7 +41,7 @@ class AlignmentSerializationTest {
 
     @Test
     void documentRoundTripAndDigestStable() {
-        TimelineClip clip = new TimelineClip("c1", "asset-1", null, null, null,
+        TimelineClip clip = new TimelineClip("c1", null, null, null,
                 MediaTime.ZERO, MediaTime.ofMillis(1000), MediaTime.ZERO, MediaTime.ofMillis(1000), "MEDIA_STREAM");
         TimelineDocument doc = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
                 List.of(new TimelineTrack("t1", "Main", TrackType.VIDEO, List.of(clip))),

@@ -366,14 +366,14 @@ public final class OperationPlanner {
 
     private static TimelineClip withRanges(TimelineClip clip, MediaTime newStart, MediaTime newEnd,
                                            MediaTime sourceStart, MediaTime sourceEnd) {
-        return new TimelineClip(clip.getClipId().value(), clip.getMediaAssetId(), clip.getMediaStreamId(),
+        return new TimelineClip(clip.getClipId().value(), clip.getMediaStreamId(),
                 clip.getArtifactId(), clip.getContentDigest(), newStart, newEnd,
                 sourceStart, sourceEnd, clip.getSourceKind(), clip.getTemporalMapping(),
                 clip.getEffects(), clip.getTransform());
     }
 
     private static TimelineClip withTemporal(TimelineClip clip, TemporalMapping mapping) {
-        return new TimelineClip(clip.getClipId().value(), clip.getMediaAssetId(), clip.getMediaStreamId(),
+        return new TimelineClip(clip.getClipId().value(), clip.getMediaStreamId(),
                 clip.getArtifactId(), clip.getContentDigest(), clip.getStartTime(), clip.getEndTime(),
                 clip.getTrimStart(), clip.getTrimEnd(), clip.getSourceKind(), mapping,
                 clip.getEffects(), clip.getTransform());
@@ -492,7 +492,7 @@ public final class OperationPlanner {
                 throw new PlanException(PlanErrorCode.PLACEMENT_CONFLICT,
                         "Pasting clip " + source.getClipId().value() + " would overlap another clip on the track");
             }
-            TimelineClip added = new TimelineClip(newId.value(), source.getMediaAssetId(), source.getMediaStreamId(),
+            TimelineClip added = new TimelineClip(newId.value(), source.getMediaStreamId(),
                     source.getArtifactId(), source.getContentDigest(), start, end, source.getTrimStart(), source.getTrimEnd(),
                     source.getSourceKind(), source.getTemporalMapping(), pastedEffects(source, newId), source.getTransform());
             clips.add(added);
@@ -621,12 +621,10 @@ public final class OperationPlanner {
         MediaTime leftTrimEnd = forward ? sourceSplit : clip.getTrimEnd();
         MediaTime rightTrimStart = forward ? sourceSplit : clip.getTrimStart();
         MediaTime rightTrimEnd = forward ? clip.getTrimEnd() : sourceSplit;
-        TimelineClip left = new TimelineClip(leftId.value(), clip.getMediaAssetId(),
-                clip.getMediaStreamId(), clip.getArtifactId(), clip.getContentDigest(),
+        TimelineClip left = new TimelineClip(leftId.value(), clip.getMediaStreamId(), clip.getArtifactId(), clip.getContentDigest(),
                 clip.getStartTime(), split, leftTrimStart, leftTrimEnd,
                 clip.getSourceKind(), mapping, clip.getEffects(), clip.getTransform());
-        TimelineClip right = new TimelineClip(rightId.value(), clip.getMediaAssetId(),
-                clip.getMediaStreamId(), clip.getArtifactId(), clip.getContentDigest(),
+        TimelineClip right = new TimelineClip(rightId.value(), clip.getMediaStreamId(), clip.getArtifactId(), clip.getContentDigest(),
                 split, clip.getEndTime(), rightTrimStart, rightTrimEnd,
                 clip.getSourceKind(), mapping, List.of(), clip.getTransform());
         changes.add(new PlannedChange.ClipReplaced(leftId, left));
@@ -961,7 +959,7 @@ public final class OperationPlanner {
 
     private static void requireForwardUnitMedia(TimelineClip clip, String operation) {
         if (!"MEDIA_STREAM".equals(clip.getSourceKind()) || clip.getArtifactId() == null || clip.getContentDigest() == null
-                || clip.getMediaStreamId() == null || clip.getMediaAssetId() == null
+                || clip.getMediaStreamId() == null
                 || !ConstantRateTemporalMapping.identity().equals(clip.getTemporalMapping())
                 || !clip.getTrimEnd().subtract(clip.getTrimStart()).equals(clip.getEndTime().subtract(clip.getStartTime()))) {
             throw new PlanException(PlanErrorCode.UNSUPPORTED_TEMPORAL_STATE,
@@ -1369,7 +1367,7 @@ public final class OperationPlanner {
         } catch (IllegalArgumentException | ArithmeticException invalid) {
             throw new PlanException(PlanErrorCode.INVALID_PLAN, invalid.getMessage());
         }
-        var updated = new TimelineClip(id.value(), clip.getMediaAssetId(), clip.getMediaStreamId(),
+        var updated = new TimelineClip(id.value(), clip.getMediaStreamId(),
                 clip.getArtifactId(), clip.getContentDigest(), clip.getStartTime(), clip.getEndTime(),
                 clip.getTrimStart(), clip.getTrimEnd(), clip.getSourceKind(), clip.getTemporalMapping(),
                 fades.updateEffects(id.value(), clip.getEffects()), clip.getTransform());
@@ -1437,7 +1435,7 @@ public final class OperationPlanner {
                 if (opacity && basic.isEmpty()) {
                     var effects = new ArrayList<>(clip.getEffects());
                     effects.add(new TimelineClipEffect(target, BasicVideoEffect.EFFECT_KEY, BasicVideoEffect.IDENTITY.toParameters()));
-                    doc = replaceClip(doc, id, new TimelineClip(id.value(), clip.getMediaAssetId(), clip.getMediaStreamId(),
+                    doc = replaceClip(doc, id, new TimelineClip(id.value(), clip.getMediaStreamId(),
                             clip.getArtifactId(), clip.getContentDigest(), clip.getStartTime(), clip.getEndTime(),
                             clip.getTrimStart(), clip.getTrimEnd(), clip.getSourceKind(), clip.getTemporalMapping(), effects, clip.getTransform()));
                 }
@@ -1543,7 +1541,7 @@ public final class OperationPlanner {
         if (basic.isEmpty()) {
             var effects = new ArrayList<>(clip.getEffects());
             effects.add(new TimelineClipEffect(target, BasicVideoEffect.EFFECT_KEY, BasicVideoEffect.IDENTITY.toParameters()));
-            var updated = new TimelineClip(id.value(), clip.getMediaAssetId(), clip.getMediaStreamId(), clip.getArtifactId(),
+            var updated = new TimelineClip(id.value(), clip.getMediaStreamId(), clip.getArtifactId(),
                     clip.getContentDigest(), clip.getStartTime(), clip.getEndTime(), clip.getTrimStart(), clip.getTrimEnd(),
                     clip.getSourceKind(), clip.getTemporalMapping(), effects, clip.getTransform());
             doc = replaceClip(base, id, updated);
@@ -1566,8 +1564,7 @@ public final class OperationPlanner {
                     "video transform requires exactly one target");
         }
         TimelineClip clip = clipOf(base, scope.get(0));
-        TimelineClip updated = new TimelineClip(clip.getClipId().value(), clip.getMediaAssetId(),
-                clip.getMediaStreamId(), clip.getArtifactId(), clip.getContentDigest(),
+        TimelineClip updated = new TimelineClip(clip.getClipId().value(), clip.getMediaStreamId(), clip.getArtifactId(), clip.getContentDigest(),
                 clip.getStartTime(), clip.getEndTime(), clip.getTrimStart(), clip.getTrimEnd(),
                 clip.getSourceKind(), clip.getTemporalMapping(), clip.getEffects(), params.transform());
         try {
@@ -1606,7 +1603,7 @@ public final class OperationPlanner {
             else effects.add(effect);
         }
         if (remove && edge) effects.removeIf(e -> SourceEdgeMask.EFFECT_KEY.equals(e.effectKey()));
-        var updated = new TimelineClip(id.value(), clip.getMediaAssetId(), clip.getMediaStreamId(), clip.getArtifactId(),
+        var updated = new TimelineClip(id.value(), clip.getMediaStreamId(), clip.getArtifactId(),
                 clip.getContentDigest(), clip.getStartTime(), clip.getEndTime(), clip.getTrimStart(), clip.getTrimEnd(),
                 clip.getSourceKind(), clip.getTemporalMapping(), effects, clip.getTransform());
         changes.add(new PlannedChange.ClipReplaced(id, updated));
@@ -1653,8 +1650,7 @@ public final class OperationPlanner {
         if (matches.isEmpty()) effects.add(replacement);
         else effects.set(effects.indexOf(matches.getFirst()),
                 new TimelineClipEffect(target.id(), replacement.effectKey(), replacement.parameters()));
-        TimelineClip updated = new TimelineClip(clip.getClipId().value(), clip.getMediaAssetId(),
-                clip.getMediaStreamId(), clip.getArtifactId(), clip.getContentDigest(),
+        TimelineClip updated = new TimelineClip(clip.getClipId().value(), clip.getMediaStreamId(), clip.getArtifactId(), clip.getContentDigest(),
                 clip.getStartTime(), clip.getEndTime(), clip.getTrimStart(), clip.getTrimEnd(),
                 clip.getSourceKind(), clip.getTemporalMapping(), effects, clip.getTransform());
         changes.add(new PlannedChange.ClipReplaced(scope.get(0), updated));
@@ -1671,8 +1667,7 @@ public final class OperationPlanner {
         List<TimelineClipEffect> effects = clip.getEffects().stream()
                 .filter(effect -> !BasicVideoEffect.EFFECT_KEY.equals(effect.effectKey())).toList();
         if (effects.size() == clip.getEffects().size()) return base;
-        TimelineClip updated = new TimelineClip(clip.getClipId().value(), clip.getMediaAssetId(),
-                clip.getMediaStreamId(), clip.getArtifactId(), clip.getContentDigest(),
+        TimelineClip updated = new TimelineClip(clip.getClipId().value(), clip.getMediaStreamId(), clip.getArtifactId(), clip.getContentDigest(),
                 clip.getStartTime(), clip.getEndTime(), clip.getTrimStart(), clip.getTrimEnd(),
                 clip.getSourceKind(), clip.getTemporalMapping(), effects, clip.getTransform());
         changes.add(new PlannedChange.ClipReplaced(scope.get(0), updated));

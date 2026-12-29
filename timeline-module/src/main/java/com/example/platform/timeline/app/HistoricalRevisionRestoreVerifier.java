@@ -101,7 +101,8 @@ public final class HistoricalRevisionRestoreVerifier {
                             + "canonically decoded: " + e.getMessage(), e);
         }
         // 3. recomputed Timeline digest == revctx.timelineContentDigest
-        String actualTimelineDigest = contentDigester.digest(document);
+        String actualTimelineDigest = "timeline-1.0".equals(snapshot.schemaVersion())
+                ? contentDigester.predecessorDigest(snapshot.payloadJson()) : contentDigester.digest(document);
         if (!actualTimelineDigest.equals(historicalContext.timelineContentDigest())) {
             throw new IllegalStateException(
                     "RESTORE FAIL CLOSED (RST9/HISTORICAL_TIMELINE_PAYLOAD_MUST_MATCH_PINNED_TIMELINE_DIGEST_V1): "

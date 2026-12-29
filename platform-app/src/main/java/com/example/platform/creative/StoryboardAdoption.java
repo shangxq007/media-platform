@@ -119,7 +119,7 @@ public record StoryboardAdoption(StoryboardLibrary.Pin board,String trackId,Stri
     }
     private static TimelineOperationStep add(String track,String clip,Source pin,Window source,MediaTime start,MediaTime end) {
         var params=new LinkedHashMap<String,Object>();
-        params.put("trackId",track); params.put("clipId",clip); params.put("mediaAssetId",pin.artifactId());
+        params.put("trackId",track); params.put("clipId",clip);
         params.put("artifactId",pin.artifactId()); params.put("contentDigest",pin.contentDigest()); params.put("mediaStreamId",pin.streamId());
         params.put("sourceStart",source.start()); params.put("sourceEnd",source.end()); params.put("timelineStart",start.toString());
         params.put("timelineEnd",end.toString()); params.put("rateNumerator",1); params.put("rateDenominator",1);

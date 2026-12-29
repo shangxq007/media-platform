@@ -155,11 +155,11 @@ class ClipEditPlanningTest {
     }
 
     private static TimelineDocument timeline() {
-        TimelineClip red = new TimelineClip("red", "media-red", "stream-red", "art-red", HASH,
+        TimelineClip red = new TimelineClip("red", "stream-red", "art-red", HASH,
                 MediaTime.ZERO, MediaTime.ofRational(1, 2),
                 MediaTime.ZERO, MediaTime.ofRational(1, 2), "MEDIA_STREAM",
                 ConstantRateTemporalMapping.of(1, 1, PlaybackDirection.FORWARD), List.of());
-        TimelineClip blue = new TimelineClip("blue", "media-blue", "stream-blue", "art-blue", HASH,
+        TimelineClip blue = new TimelineClip("blue", "stream-blue", "art-blue", HASH,
                 MediaTime.ofRational(1, 1), MediaTime.ofRational(2, 1),
                 MediaTime.ZERO, MediaTime.ofRational(1, 1), "MEDIA_STREAM",
                 ConstantRateTemporalMapping.of(1, 1, PlaybackDirection.FORWARD), List.of());

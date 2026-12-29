@@ -205,7 +205,7 @@ class RevisionCreatedEventTest extends PostgresTestContainerSupport {
     }
 
     private static TimelineDocument sampleDocument() {
-        TimelineClip clip = new TimelineClip("clip-1", "asset-1", null, null, null,
+        TimelineClip clip = new TimelineClip("clip-1", null, null, null,
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1),
                 MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
         TimelineTrack track = new TimelineTrack("track-1", "Main", TrackType.VIDEO, List.of(clip));

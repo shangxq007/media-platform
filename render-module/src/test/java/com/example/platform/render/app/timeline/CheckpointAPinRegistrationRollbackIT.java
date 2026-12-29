@@ -98,7 +98,7 @@ class CheckpointAPinRegistrationRollbackIT extends PostgresTestContainerSupport 
 
     private static TimelineDocument pinnedDoc() {
         TimelineClip clip = new TimelineClip(
-                "c1", "asset-1", "stream-1", "art-1", DIGEST_HEX,
+                "c1", "stream-1", "art-1", DIGEST_HEX,
                 MediaTime.ZERO, MediaTime.ofTicks(30, 1),
                 MediaTime.ZERO, MediaTime.ofTicks(30, 1), "MEDIA_STREAM", null);
         TimelineTrack track = new TimelineTrack("v1", "v1", TrackType.VIDEO, List.of(clip));

@@ -42,7 +42,7 @@ class AddMediaClipOperationTest {
         var sourceRange = new MediaClip.TimeRange(
                 MediaTime.ofRational(10, 1), MediaTime.ofRational(20, 1));
         var binding = TestSourceBindings.of(
-                "media-S", "stream-S-video", "artifact-S-v1", sourceRange);
+                "stream-S-video", "artifact-S-v1", sourceRange);
         var placement = new MediaClip.TimeRange(MediaTime.ZERO, MediaTime.ofRational(10, 1));
         var mapping = ConstantRateTemporalMapping.of(1, 1, PlaybackDirection.FORWARD);
         var parameters = new OperationParameters.AddMediaClipParameters(
@@ -87,7 +87,7 @@ class AddMediaClipOperationTest {
         var sourceRange = new MediaClip.TimeRange(
                 MediaTime.ofRational(10, 1), MediaTime.ofRational(20, 1));
         var binding = TestSourceBindings.of(
-                "media-S", "stream-S-video", "artifact-S-v1", sourceRange);
+                "stream-S-video", "artifact-S-v1", sourceRange);
         OperationRequest request = new OperationRequest(
                 OperationDefinition.V1.ADD_MEDIA_CLIP.definitionId(),
                 OperationDefinition.V1.ADD_MEDIA_CLIP.version(),

@@ -247,12 +247,9 @@ public class TimelineGitV1Controller {
 
     public record ClipDto(String clipId, String assetId, long startMs, long endMs) {
         TimelineClip toClip() {
-            // API projection boundary: ms input projected to exact MediaTime
-            // (integer microseconds, never floating point).
-            return new TimelineClip(clipId, assetId,
-                    null, null, null,
-                    MediaTime.ofMicros(startMs * 1000L), MediaTime.ofMicros(endMs * 1000L),
-                    MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "An unpinned clip cannot be saved. Use the source-bound editing operation.");
         }
     }
 

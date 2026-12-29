@@ -504,7 +504,7 @@ class CanonicalOperationInvocationServiceTest {
         var parameters = new OperationParameters.AddMediaClipParameters(
                 "video-1", TimelineClipId.of("clip-S-10-20"),
                 TestSourceBindings.of(
-                        "media-S", "stream-S-video", "artifact-S-v1", sourceRange),
+                        "stream-S-video", "artifact-S-v1", sourceRange),
                 placement,
                 ConstantRateTemporalMapping.of(1, 1, PlaybackDirection.FORWARD));
         return new OperationRequest(

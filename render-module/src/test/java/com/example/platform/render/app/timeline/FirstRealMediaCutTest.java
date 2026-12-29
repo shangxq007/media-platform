@@ -7,7 +7,6 @@ import com.example.platform.audio.domain.mix.AudioMixInput;
 import com.example.platform.audio.domain.mix.AudioMute;
 import com.example.platform.audio.domain.mix.AudioRoute;
 import com.example.platform.audio.domain.mix.StereoBalance;
-import com.example.platform.media.domain.identity.MediaAssetId;
 import com.example.platform.media.domain.stream.MediaStreamId;
 import com.example.platform.timeline.canonical.TimelineClip;
 import com.example.platform.timeline.canonical.TimelineContentDigester;
@@ -36,7 +35,6 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class FirstRealMediaCutTest {
 
-    private static final MediaAssetId ASSET = MediaAssetId.of("frmc-asset-1");
     private static final MediaStreamId VIDEO_STREAM = MediaStreamId.of("frmc-video-1");
     private static final ArtifactId ARTIFACT = new ArtifactId("frmc-artifact-1");
     private static final ContentDigest DIGEST = new ContentDigest(
@@ -47,7 +45,7 @@ class FirstRealMediaCutTest {
                                               int endNum, int endDen,
                                               int trimStartNum, int trimStartDen,
                                               int trimEndNum, int trimEndDen) {
-        return new TimelineClip(id, ASSET.value(), VIDEO_STREAM.value(), ARTIFACT.value(),
+        return new TimelineClip(id, VIDEO_STREAM.value(), ARTIFACT.value(),
                 DIGEST.value(),
                 MediaTime.ofRational(startNum, startDen), MediaTime.ofRational(endNum, endDen),
                 MediaTime.ofRational(trimStartNum, trimStartDen),

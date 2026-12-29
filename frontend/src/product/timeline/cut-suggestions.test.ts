@@ -8,7 +8,7 @@ const cut = { id: 'chapter', projectId: pin.projectId, baseRevisionId: pin.revis
   trackId: 'track', outgoingClipId: 'left', incomingClipId: 'right', cutTime: '72/24', reason: 'Ease into the chapter.',
   transition: { definitionId: 'video.vertical-push', duration: '25/24', direction: 'DOWN', curve: 'SMOOTHSTEP' } }
 const parse = (...suggestions: unknown[]) => readCutSuggestions({ schemaVersion: CUT_SUGGESTIONS_SCHEMA, suggestions })
-const projection = projectTimeline({ schemaVersion: 'timeline-1.0', tracks: [{
+const projection = projectTimeline({ schemaVersion: 'timeline-2.0', tracks: [{
   trackId: 'track', type: 'video', clips: ['left', 'right'].map((clipId, i) => ({
     clipId, sourceKind: 'MEDIA_STREAM', artifactId: 'asset', mediaStreamId: 'stream', contentDigest: 'a'.repeat(64),
     startTime: i ? '3' : '0', endTime: i ? '5' : '3', trimStart: '0', trimEnd: i ? '2' : '3',

@@ -38,7 +38,6 @@ class TimelinePastePlannerTest {
             assertEquals(source.getArtifactId(), copy.getArtifactId());
             assertEquals(source.getContentDigest(), copy.getContentDigest());
             assertEquals(source.getMediaStreamId(), copy.getMediaStreamId());
-            assertEquals(source.getMediaAssetId(), copy.getMediaAssetId());
             assertEquals(source.getTrimStart(), copy.getTrimStart());
             assertEquals(source.getTrimEnd(), copy.getTrimEnd());
             assertEquals(source.getTemporalMapping(), copy.getTemporalMapping());
@@ -91,12 +90,12 @@ class TimelinePastePlannerTest {
     }
 
     private static TimelineDocument document() {
-        var red = new TimelineClip(FIRST.value(), "asset-red", "stream-red", "artifact-red", "a".repeat(64),
+        var red = new TimelineClip(FIRST.value(), "stream-red", "artifact-red", "a".repeat(64),
                 time(1), time(3), time(2), time(6), "MEDIA_STREAM",
                 ConstantRateTemporalMapping.of(2, 1, PlaybackDirection.REVERSE),
                 List.of(new TimelineClipEffect("fx-local", BasicVideoEffect.EFFECT_KEY,
                         new BasicVideoEffect(0.1, 1, 1, false, 0, 0, true).toParameters())), VideoTransform.IDENTITY);
-        var blue = new TimelineClip(SECOND.value(), "asset-blue", "stream-blue", "artifact-blue", "b".repeat(64),
+        var blue = new TimelineClip(SECOND.value(), "stream-blue", "artifact-blue", "b".repeat(64),
                 time(5), time(6), time(0), time(1), "MEDIA_STREAM", ConstantRateTemporalMapping.identity());
         return new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
                 List.of(new TimelineTrack("video", "Video", TrackType.VIDEO, List.of(red, blue))),

@@ -686,7 +686,7 @@ function ProposalEditor({ onReadAccess,exit,transport,head,tenant,timeline,disab
           {warning && <p role="status" style={{overflowWrap:'anywhere'}}>{warning}</p>}
           <div className="proposal-cut">
           {selectedClip && <p>{selectedClip.clipId} · {seconds(formatRational(selectedClip.start))} – {seconds(formatRational(selectedClip.end))}
-            <br/>{t('timeline.cut.source')} {selectedClip.mediaAssetId || selectedClip.artifactId} · {selectedClip.mediaStreamId}</p>}
+            <br/>{t('timeline.cut.source')} {selectedClip.artifactId} · {selectedClip.mediaStreamId}</p>}
           <label ref={cutLabel}>{t('timeline.proposal.cut')} <Input disabled={!!suggestion?.draft} value={time} onChange={e => { invalidate(); setTime(e.target.value) }} /></label>
           <Button type="button" disabled={!!suggestion?.draft || stale || !bindingsCurrent || !!splitError} onClick={() => stageCut(time)}>{t('timeline.proposal.stage')}</Button>
           <Button type="button" disabled={!!cutBlock} onClick={() => void capture()}>{t('timeline.cut.use')}</Button>

@@ -135,7 +135,6 @@ public final class CanonicalSerializer {
         sb.append("\"sourceBinding\":{");
         // ROADMAP_17 (S12): source-kind discriminator participates in canonical serialization
         strField(sb, "sourceKind", binding.sourceKind().name(), true);
-        strField(sb, "mediaAssetId", binding.mediaAssetId().value(), false);
         strField(sb, "mediaStreamId", binding.mediaStreamId().value(), false);
         strField(sb, "artifactId", binding.artifactId().value(), false);
         sb.append("\"contentDigest\":{");

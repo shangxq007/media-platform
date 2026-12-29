@@ -108,7 +108,7 @@ revision=init['newRevisionId'];content=init['resultContentHash']
 def add(label,pin,start,end):
     global revision,content
     draft={'baseRevisionId':revision,'baseContentHash':content,'trackId':'track-1','clipId':label,
-      'mediaAssetId':pin['artifactId'],'mediaStreamId':next(s['streamId'] for s in pin['streams'] if s['kind']=='VIDEO'),
+      'mediaStreamId':next(s['streamId'] for s in pin['streams'] if s['kind']=='VIDEO'),
       'artifactId':pin['artifactId'],'contentDigest':pin['contentDigest'],
       'sourceStart':'0','sourceEnd':'1','timelineStart':start,'timelineEnd':end,
       'rateNumerator':1,'rateDenominator':1,'direction':'FORWARD'}

@@ -311,6 +311,13 @@ public final class InternalTimelineCandidateAdapter {
         // structurally valid — null / string / array / number / boolean /
         // empty object / non-object PRESENT input FAILS CLOSED (never silently
         // falls through to flat detection → null absence).
+        if (clipNode.has("mediaAssetId")) {
+            throw new TimelineCanonicalRejectionException(
+                    new TimelineCanonicalRejectionException.AdapterDiagnostic(
+                            TimelineCanonicalRejectionException.Code.TIMELINE_SOURCE_REF_INVALID,
+                            TimelineModelPath.root().field("composition").field("tracks").field("clips").id(clipId),
+                            "Retired secondary source identity"));
+        }
         if (clipNode.has("sourceBinding")) {
             JsonNode sbNode = clipNode.get("sourceBinding");
             if (sbNode == null || sbNode.isNull() || !sbNode.isObject() || sbNode.isEmpty()) {
@@ -352,14 +359,7 @@ public final class InternalTimelineCandidateAdapter {
         String flatMediaStreamId = clipNode.path("mediaStreamId").asText(null);
         String flatArtifactId = clipNode.path("artifactId").asText(null);
         String flatContentDigest = clipNode.path("contentDigest").asText(null);
-        String flatAssetId = clipNode.path("assetId").asText(null);
-        String flatMediaAssetId = clipNode.path("mediaAssetId").asText(null);
-        // R5-B: binding INTENT = presence of binding-specific fields
-        // (mediaAssetId/mediaStreamId/artifactId/contentDigest). sourceKind
-        // alone is not intent (legacy payloads may carry a lone sourceKind
-        // projection). A clip WITH any binding field but missing pieces fails
-        // closed below — no MediaAssetId-only fallback.
-        boolean anyFlatIntent = flatMediaAssetId != null || flatMediaStreamId != null
+        boolean anyFlatIntent = flatMediaStreamId != null
                 || flatArtifactId != null || flatContentDigest != null;
         if (!anyFlatIntent) {
             return null; // no authored source-binding intent
@@ -367,7 +367,7 @@ public final class InternalTimelineCandidateAdapter {
         try {
             return com.example.platform.timeline.semantics.clip
                     .TimelineSourceBindingCanonicalSemantics.fromFlatFields(
-                            flatSourceKind, flatAssetId, flatMediaStreamId,
+                            flatSourceKind, flatMediaStreamId,
                             flatArtifactId, flatContentDigest, clipNode.path("sourceRange"));
         } catch (Exception e) {
             throw new TimelineCanonicalRejectionException(

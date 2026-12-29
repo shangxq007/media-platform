@@ -25,7 +25,7 @@ class CanonicalTimelineOtioExporterTest {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final OtioExportIdentity IDENTITY = new OtioExportIdentity(
             "tenant-fr-e2e", "project-fr-e2e",
-            "948bb702-de27-4dae-a8a4-a7678544d078", "timeline-1.0");
+            "948bb702-de27-4dae-a8a4-a7678544d078", "timeline-2.0");
 
     private final CanonicalTimelineOtioExporter exporter = new CanonicalTimelineOtioExporter();
 
@@ -74,11 +74,11 @@ class CanonicalTimelineOtioExporterTest {
                 MediaTime.ofRational(1, 4), MediaTime.ofRational(5, 4));
         TimelineClip audio = clip("clip-audio", "art-audio", MediaTime.ofRational(3, 2), MediaTime.ofRational(5, 2),
                 MediaTime.ZERO, MediaTime.ofRational(1, 1));
-        TimelineDocument document = new TimelineDocument("timeline-1.0", List.of(
+        TimelineDocument document = new TimelineDocument("timeline-2.0", List.of(
                 new TimelineTrack("track-v", "Video", TrackType.VIDEO, List.of(videoA, videoB)),
                 new TimelineTrack("track-a", "Audio", TrackType.AUDIO, List.of(audio))), TimelineMetadata.empty());
 
-        String otio = exporter.export(document, new OtioExportIdentity("t", "p", "r", "timeline-1.0"));
+        String otio = exporter.export(document, new OtioExportIdentity("t", "p", "r", "timeline-2.0"));
         JsonNode root = read(otio);
         writeSample("multitrack.otio", otio);
         JsonNode tracks = root.path("tracks").path("children");
@@ -97,7 +97,7 @@ class CanonicalTimelineOtioExporterTest {
     void emitsGapBeforeNonZeroTimelineStart() {
         TimelineClip only = clip("clip-late", "art-late", MediaTime.ofRational(1, 1), MediaTime.ofRational(2, 1),
                 MediaTime.ZERO, MediaTime.ofRational(1, 1));
-        TimelineDocument document = new TimelineDocument("timeline-1.0",
+        TimelineDocument document = new TimelineDocument("timeline-2.0",
                 List.of(new TimelineTrack("track-v", "Video", TrackType.VIDEO, List.of(only))),
                 TimelineMetadata.empty());
         String otio = exporter.export(document, identity());
@@ -111,7 +111,7 @@ class CanonicalTimelineOtioExporterTest {
     @Test
     void refusesUnsupportedTrackTypeInsteadOfDroppingIt() {
         TimelineTrack text = new TimelineTrack("track-text", "Text", TrackType.TEXT, List.of());
-        TimelineDocument document = new TimelineDocument("timeline-1.0", List.of(text), TimelineMetadata.empty());
+        TimelineDocument document = new TimelineDocument("timeline-2.0", List.of(text), TimelineMetadata.empty());
         assertThatThrownBy(() -> exporter.export(document, identity()))
                 .isInstanceOfSatisfying(OtioExportException.class,
                         failure -> assertThat(failure.code()).isEqualTo(OtioExportException.Code.UNSUPPORTED_SEMANTIC))
@@ -120,7 +120,7 @@ class CanonicalTimelineOtioExporterTest {
 
     @Test
     void refusesGovernedMetadataInsteadOfSilentlyDroppingIt() {
-        TimelineDocument document = new TimelineDocument("timeline-1.0", List.of(
+        TimelineDocument document = new TimelineDocument("timeline-2.0", List.of(
                 new TimelineTrack("v", "Video", TrackType.VIDEO, List.of())),
                 new TimelineMetadata("", "", java.util.Map.of("captions.v1", "[]")));
         assertThatThrownBy(() -> exporter.export(document, identity()))
@@ -131,10 +131,10 @@ class CanonicalTimelineOtioExporterTest {
 
     @Test
     void refusesNonIdentityTemporalMapping() {
-        TimelineClip frozen = new TimelineClip("freeze", "art", "stream", "art", "digest",
+        TimelineClip frozen = new TimelineClip("freeze", "stream", "art", "digest",
                 MediaTime.ZERO, MediaTime.ofRational(1, 1), MediaTime.ZERO, MediaTime.ofRational(1, 1),
                 "MEDIA_STREAM", new FreezeTemporalMapping(MediaTime.ZERO));
-        TimelineDocument document = new TimelineDocument("timeline-1.0",
+        TimelineDocument document = new TimelineDocument("timeline-2.0",
                 List.of(new TimelineTrack("v", "Video", TrackType.VIDEO, List.of(frozen))),
                 TimelineMetadata.empty());
         assertThatThrownBy(() -> exporter.export(document, identity()))
@@ -149,7 +149,7 @@ class CanonicalTimelineOtioExporterTest {
                 MediaTime.ZERO, MediaTime.ofRational(2, 1));
         TimelineClip second = clip("b", "art-b", MediaTime.ofRational(1, 1), MediaTime.ofRational(3, 1),
                 MediaTime.ZERO, MediaTime.ofRational(2, 1));
-        TimelineDocument document = new TimelineDocument("timeline-1.0",
+        TimelineDocument document = new TimelineDocument("timeline-2.0",
                 List.of(new TimelineTrack("v", "Video", TrackType.VIDEO, List.of(first, second))),
                 TimelineMetadata.empty());
         assertThatThrownBy(() -> exporter.export(document, identity()))
@@ -160,9 +160,9 @@ class CanonicalTimelineOtioExporterTest {
 
     @Test
     void refusesClipWithoutSourceRange() {
-        TimelineClip invalid = new TimelineClip("bad", "art", "stream", "art", "digest",
+        TimelineClip invalid = new TimelineClip("bad", "stream", "art", "digest",
                 MediaTime.ZERO, MediaTime.ofRational(1, 1), null, null, "MEDIA_STREAM");
-        TimelineDocument document = new TimelineDocument("timeline-1.0",
+        TimelineDocument document = new TimelineDocument("timeline-2.0",
                 List.of(new TimelineTrack("v", "Video", TrackType.VIDEO, List.of(invalid))),
                 TimelineMetadata.empty());
         assertThatThrownBy(() -> exporter.export(document, identity()))
@@ -174,7 +174,7 @@ class CanonicalTimelineOtioExporterTest {
     private static TimelineClip clip(
             String id, String artifact, MediaTime start, MediaTime end,
             MediaTime sourceStart, MediaTime sourceEnd) {
-        return new TimelineClip(id, artifact, artifact + ":s0", artifact, "digest-" + id,
+        return new TimelineClip(id, artifact + ":s0", artifact, "digest-" + id,
                 start, end, sourceStart, sourceEnd, "MEDIA_STREAM");
     }
 
@@ -210,6 +210,6 @@ class CanonicalTimelineOtioExporterTest {
     }
 
     private static OtioExportIdentity identity() {
-        return new OtioExportIdentity("tenant", "project", "revision", "timeline-1.0");
+        return new OtioExportIdentity("tenant", "project", "revision", "timeline-2.0");
     }
 }

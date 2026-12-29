@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.example.platform.media.domain.identity.MediaAssetId;
 import com.example.platform.media.domain.stream.MediaStreamId;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
@@ -69,14 +68,12 @@ class CheckpointARound4SourceBindingClosureTest {
     private static final String TENANT = "tenant-sb";
 
     private static final MediaStreamSourceBinding BINDING = new MediaStreamSourceBinding(
-            new MediaAssetId("asset-1"),
             new MediaStreamId("stream-1"),
             new ArtifactId("art-1"),
             ContentDigest.sha256("a".repeat(64)),
             new MediaClip.TimeRange(MediaTime.ZERO, MediaTime.ofTicks(60, 30)));
 
     private static final MediaStreamSourceBinding OTHER_BINDING = new MediaStreamSourceBinding(
-            new MediaAssetId("asset-1"),
             new MediaStreamId("stream-1"),
             new ArtifactId("art-2"),
             ContentDigest.sha256("b".repeat(64)),
@@ -100,7 +97,7 @@ class CheckpointARound4SourceBindingClosureTest {
     @Test
     void placementDurationDoesNotRewriteThePinnedSourceWindow() {
         var end = MediaTime.ofTicks(2, 7);
-        var pin = new MediaStreamSourceBinding(BINDING.mediaAssetId(), BINDING.mediaStreamId(),
+        var pin = new MediaStreamSourceBinding(BINDING.mediaStreamId(),
                 BINDING.artifactId(), BINDING.contentDigest(), new MediaClip.TimeRange(MediaTime.ZERO, end));
         var snapshot = TimelineSnapshotConverter.toSnapshot(candidateWithBinding(pin), "bounded");
         var clip = snapshot.tracks().getFirst().clips().getFirst();
@@ -114,7 +111,7 @@ class CheckpointARound4SourceBindingClosureTest {
 
     @Test
     void contradictorySourceStartCannotChangeThePin() {
-        var pin = new MediaStreamSourceBinding(BINDING.mediaAssetId(), BINDING.mediaStreamId(),
+        var pin = new MediaStreamSourceBinding(BINDING.mediaStreamId(),
                 BINDING.artifactId(), BINDING.contentDigest(),
                 new MediaClip.TimeRange(MediaTime.ofTicks(2, 7), MediaTime.ofTicks(1, 1)));
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
@@ -124,7 +121,7 @@ class CheckpointARound4SourceBindingClosureTest {
     @Test
     void patchMovesBothSourceEndpointsAndPreservesThemAcrossRetime() {
         var range = new MediaClip.TimeRange(MediaTime.ofTicks(2, 7), MediaTime.ofTicks(30, 7));
-        var moved = new MediaStreamSourceBinding(OTHER_BINDING.mediaAssetId(), OTHER_BINDING.mediaStreamId(),
+        var moved = new MediaStreamSourceBinding(OTHER_BINDING.mediaStreamId(),
                 OTHER_BINDING.artifactId(), OTHER_BINDING.contentDigest(), range);
         var base = TimelineSnapshotConverter.toSnapshot(candidateWithBinding(BINDING), "r0");
         var after = TimelineSnapshotConverter.toSnapshot(
@@ -256,8 +253,7 @@ class CheckpointARound4SourceBindingClosureTest {
         String baseJson = payloadWithBinding(BINDING);
         String oursJson = payloadWithBinding(OTHER_BINDING);
         String theirsJson = payloadWithBinding(
-                new MediaStreamSourceBinding(new MediaAssetId("asset-1"),
-                        new MediaStreamId("stream-1"), new ArtifactId("art-3"),
+                new MediaStreamSourceBinding(new MediaStreamId("stream-1"), new ArtifactId("art-3"),
                         ContentDigest.sha256("c".repeat(64)),
                         new MediaClip.TimeRange(MediaTime.ZERO, MediaTime.ofTicks(60, 30))));
         TimelineMergeEngine engine = newEngine(baseJson, oursJson, theirsJson);

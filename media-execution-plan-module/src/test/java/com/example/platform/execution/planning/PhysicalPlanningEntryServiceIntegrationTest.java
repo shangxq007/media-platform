@@ -67,7 +67,7 @@ class PhysicalPlanningEntryServiceIntegrationTest {
 
     private static TimelineDocument document() {
         TimelineClip clip = new TimelineClip(
-                "clip-p21-p22", "asset-1", "stream-1", ARTIFACT_ID, "a".repeat(64),
+                "clip-p21-p22", "stream-1", ARTIFACT_ID, "a".repeat(64),
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(2, 1),
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(2, 1),
                 "MEDIA_STREAM",

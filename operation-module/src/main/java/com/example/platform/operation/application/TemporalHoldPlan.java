@@ -133,7 +133,7 @@ public final class TemporalHoldPlan {
     private static void add(List<TimelineOperationStep> steps, String track, TimelineClip source, String id,
                             MediaTime start, MediaTime end, MediaTime in, MediaTime out, ConstantRateTemporalMapping rate) {
         steps.add(step("timeline.media-clip.add", null, Map.ofEntries(
-                Map.entry("trackId", track), Map.entry("clipId", id), Map.entry("mediaAssetId", source.getMediaAssetId()),
+                Map.entry("trackId", track), Map.entry("clipId", id),
                 Map.entry("mediaStreamId", source.getMediaStreamId()), Map.entry("artifactId", source.getArtifactId()),
                 Map.entry("contentDigest", source.getContentDigest()), Map.entry("sourceStart", in.toString()),
                 Map.entry("sourceEnd", out.toString()), Map.entry("timelineStart", start.toString()),

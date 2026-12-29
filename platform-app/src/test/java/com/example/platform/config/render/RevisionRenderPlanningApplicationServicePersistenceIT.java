@@ -104,7 +104,7 @@ class RevisionRenderPlanningApplicationServicePersistenceIT extends PostgresTest
         when(revisionSaveService.findById(TENANT, REVISION)).thenReturn(revision());
         String json = TimelineDocumentJsonSerializer.serialize(document());
         when(revisionQueryService.getRevisionSnapshotPayload(PROJECT, TENANT, REVISION))
-                .thenReturn(Optional.of(new RevisionSnapshotPayload(SNAPSHOT_ID, json, "timeline-1.0")));
+                .thenReturn(Optional.of(new RevisionSnapshotPayload(SNAPSHOT_ID, json, "timeline-2.0")));
         when(artifactQueries.getArtifact(TENANT, new ArtifactId(ARTIFACT_ID))).thenReturn(Optional.of(mock(com.example.platform.artifact.domain.Artifact.class)));
         when(authority.declarations()).thenReturn(List.of());
 
@@ -143,7 +143,7 @@ class RevisionRenderPlanningApplicationServicePersistenceIT extends PostgresTest
 
     private static TimelineDocument document() {
         TimelineClip clip = new TimelineClip(
-                "clip-0", "asset-0", "stream-0", ARTIFACT_ID, "a".repeat(64),
+                "clip-0", "stream-0", ARTIFACT_ID, "a".repeat(64),
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(2, 1),
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(2, 1),
                 "MEDIA_STREAM",

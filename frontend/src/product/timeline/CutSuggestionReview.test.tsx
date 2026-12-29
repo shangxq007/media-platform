@@ -17,9 +17,9 @@ vi.mock('../../api/shot-representative-frame', () => ({
 const track = 'video'
 const key = (clipId: string) => shotLabelKey(track, clipId)
 const timeline = projectSnapshotJson(JSON.stringify({
-  schemaVersion: 'timeline-1.0',
+  schemaVersion: 'timeline-2.0',
   tracks: [{ trackId: track, type: 'video', clips: ['interview', 'garden', 'inset'].map((clipId, i) => ({
-    clipId, sourceKind: 'MEDIA_STREAM', mediaAssetId: clipId, artifactId: clipId, contentDigest: '0'.repeat(64),
+    clipId, sourceKind: 'MEDIA_STREAM', artifactId: clipId, contentDigest: '0'.repeat(64),
     mediaStreamId: 'video-0', startTime: i + '/1', endTime: (i === 2 ? 4 : i + 1) + '/1', trimStart: '0/1', trimEnd: i === 2 ? '2/1' : '1/1',
     temporalMapping: { kind: 'CONSTANT_RATE', rate: { numerator: 1, denominator: 1 }, direction: 'FORWARD' },
   })) }],

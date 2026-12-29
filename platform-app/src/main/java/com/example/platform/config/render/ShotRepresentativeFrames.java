@@ -36,13 +36,13 @@ public class ShotRepresentativeFrames {
     }
 
     public record Evidence(String projectId, String revisionId, String contentHash, String trackId, String clipId,
-                           String mediaAssetId, String artifactId, String sourceDigest, String streamId,
+                            String artifactId, String sourceDigest, String streamId,
                            String sourceStart, String sourceEnd, String requestedSampleTime,
                            String presentationTimestamp, String nativePts, String timeBase, String pngSha256, AnalysisMapping mapping) {
-        public Evidence(String projectId,String revisionId,String contentHash,String trackId,String clipId,String mediaAssetId,
+        public Evidence(String projectId,String revisionId,String contentHash,String trackId,String clipId,
                 String artifactId,String sourceDigest,String streamId,String sourceStart,String sourceEnd,String requestedSampleTime,
                 String presentationTimestamp,String nativePts,String timeBase,String pngSha256) {
-            this(projectId,revisionId,contentHash,trackId,clipId,mediaAssetId,artifactId,sourceDigest,streamId,sourceStart,
+            this(projectId,revisionId,contentHash,trackId,clipId,artifactId,sourceDigest,streamId,sourceStart,
                     sourceEnd,requestedSampleTime,presentationTimestamp,nativePts,timeBase,pngSha256,null);
         }
     }
@@ -83,7 +83,7 @@ public class ShotRepresentativeFrames {
             var mapping=raster==null ? null : new AnalysisMapping("representative-frame-display-v1","PINNED_ORIGINAL",raster.width(),
                     raster.height(),observed==null ? null : observed.displayRotationDegrees(),observed==null ? null : observed.sampleAspectRatio(),
                     observed==null ? null : observed.displayWidth(),observed==null ? null : observed.displayHeight(),png.getInt(16),png.getInt(20));
-            var evidence = new Evidence(project, revision, hash, trackId, clipId, clip.getMediaAssetId(),
+            var evidence = new Evidence(project, revision, hash, trackId, clipId,
                     source.artifact().value(), source.digest().canonicalValue(), source.streamId(),
                     exact(clip.getTrimStart()), exact(clip.getTrimEnd()), frame.sample(), frame.presentationTimestamp(),
                     Long.toString(frame.nativePts()), frame.timeBase(), HexFormat.of().formatHex(sha256(frame.png())),mapping);

@@ -111,7 +111,6 @@ public class TimelineMediaClipOperationController {
             String baseContentHash,
             String trackId,
             String clipId,
-            String mediaAssetId,
             String mediaStreamId,
             String artifactId,
             String contentDigest,
@@ -123,12 +122,16 @@ public class TimelineMediaClipOperationController {
             long rateDenominator,
             AddMediaClipCommand.Direction direction) {
 
+        @com.fasterxml.jackson.annotation.JsonAnySetter
+        public void rejectUnknown(String key, Object value) {
+            throw new IllegalArgumentException("Unknown source parameter");
+        }
+
         public AddMediaClipRequest {
             requireTransportId(baseRevisionId, "baseRevisionId");
             requireTimelineHash(baseContentHash, "baseContentHash");
             requireTransportId(trackId, "trackId");
             requireTransportId(clipId, "clipId");
-            requireTransportId(mediaAssetId, "mediaAssetId");
             requireTransportId(mediaStreamId, "mediaStreamId");
             requireTransportId(artifactId, "artifactId");
             requireDigest(contentDigest, "contentDigest");
@@ -141,7 +144,7 @@ public class TimelineMediaClipOperationController {
         AddMediaClipCommand toCommand() {
             return new AddMediaClipCommand(
                     baseRevisionId, baseContentHash, trackId, clipId,
-                    mediaAssetId, mediaStreamId, artifactId, contentDigest,
+                    mediaStreamId, artifactId, contentDigest,
                     sourceStart, sourceEnd, timelineStart, timelineEnd,
                     rateNumerator, rateDenominator, direction);
         }

@@ -198,7 +198,7 @@ public class SourceMediaUploadController {
         var acceptedFacts = sourceFacts.find(tenantId, projectId, result.artifactId(), placement.committedDigest())
                 .orElseThrow(() -> new IllegalStateException("accepted source facts unavailable"));
         String displayName = displayName(file.getOriginalFilename(), result.artifactId().value());
-        return new UploadResult(result.artifactId().value(), result.artifactId().value(), displayName,
+        return new UploadResult(result.artifactId().value(), displayName,
                 placement.committedDigest().canonicalValue(), placement.committedLength(),
                 acceptedFacts.duration().toString(), acceptedFacts.streams().stream()
                         .map(SourceMediaUploadController::sourceStream).toList(), rendition, previous);
@@ -222,7 +222,7 @@ public class SourceMediaUploadController {
     }
 
     private static UploadResult sourceResult(ArtifactSourceCatalog.SourceEntry item) {
-        return new UploadResult(item.artifactId().value(), item.artifactId().value(), item.name(),
+        return new UploadResult(item.artifactId().value(), item.name(),
                         item.digest().canonicalValue(), item.byteLength(), item.facts().duration().toString(),
                         item.facts().streams().stream().map(SourceMediaUploadController::sourceStream).toList(), item.shotRendition(), item.previous());
     }
@@ -253,7 +253,7 @@ public class SourceMediaUploadController {
         return base;
     }
 
-    public record UploadResult(String artifactId, String mediaAssetId, String name, String contentDigest, long byteLength,
+    public record UploadResult(String artifactId, String name, String contentDigest, long byteLength,
                                String duration, List<SourceStream> streams,
                                @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) ShotRendition shotRendition,
                                @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)

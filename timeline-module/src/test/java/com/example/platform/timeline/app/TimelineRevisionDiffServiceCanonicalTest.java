@@ -42,7 +42,7 @@ class TimelineRevisionDiffServiceCanonicalTest {
 
     private static String payload(String clipId, String assetId) {
         TimelineClip clip = new TimelineClip(
-                clipId, assetId, null, null, null,
+                clipId, null, null, null,
                 MediaTime.ZERO, MediaTime.ofMillis(1_000),
                 MediaTime.ZERO, MediaTime.ofMillis(1_000), "MEDIA_STREAM");
         TimelineDocument document = new TimelineDocument(

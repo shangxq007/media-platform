@@ -22,7 +22,7 @@ class TimelineRevisionTest {
                 .TimelineRevisionEffectSemanticCommitment.revisionEffectSemanticDigest(
                         digest, empty.reference());
         return new TimelineRevision(
-                id, product, parent, "timeline-1.0",
+                id, product, parent, "timeline-2.0",
                 doc, revDigest, Instant.now(), "user-1",
                 new TimelineRevisionSemanticContext(
                         digest, empty.reference(), revDigest,
@@ -70,7 +70,7 @@ class TimelineRevisionTest {
         // context — no compatibility constructor exists.
         assertThrows(IllegalArgumentException.class, () ->
                 new TimelineRevision(
-                        "rev-1", "prod-1", null, "timeline-1.0",
+                        "rev-1", "prod-1", null, "timeline-2.0",
                         null, "digest", Instant.now(), "user-1", null));
     }
 
@@ -84,7 +84,7 @@ class TimelineRevisionTest {
                 TimelineRevisionSemanticContext.REVISION_SEMANTICS_V1);
         assertThrows(IllegalArgumentException.class, () ->
                 new TimelineRevision(
-                        "rev-1", "prod-1", null, "timeline-1.0",
+                        "rev-1", "prod-1", null, "timeline-2.0",
                         null, "different-digest", Instant.now(), "user-1", ctx));
     }
 
@@ -119,7 +119,7 @@ class TimelineRevisionTest {
     @Test
     void schemaVersion_preserved() {
         var revision = revision("rev-1", "prod-1", null);
-        assertEquals("timeline-1.0", revision.timelineSchemaVersion());
+        assertEquals("timeline-2.0", revision.timelineSchemaVersion());
     }
 
     @Test

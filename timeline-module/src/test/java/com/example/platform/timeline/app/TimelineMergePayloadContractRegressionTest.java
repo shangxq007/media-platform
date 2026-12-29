@@ -24,7 +24,7 @@ class TimelineMergePayloadContractRegressionTest {
                 TimelineDocument.CURRENT_SCHEMA_VERSION,
                 List.of(new TimelineTrack("track-1", "Video", TrackType.VIDEO,
                         List.of(new TimelineClip(
-                                "clip-1", "asset-1", null, null, null,
+                                "clip-1", null, null, null,
                                 MediaTime.ZERO, MediaTime.ofMillis(1_000),
                                 MediaTime.ZERO, MediaTime.ofMillis(1_000), "MEDIA_STREAM")))),
                 TimelineMetadata.empty());

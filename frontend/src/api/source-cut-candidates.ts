@@ -7,7 +7,7 @@ const time = z.string().regex(/^-?\d+\/[1-9]\d*$/)
 const pts = z.string().regex(/^-?\d{1,19}$/)
 const pin = z.object({ projectId: id, revisionId: id, contentHash: id, trackId: id, clipId: id })
 const evidence = z.object({
-  pin, mediaAssetId: id, artifactId: id, sourceDigest: z.string().regex(/^[0-9a-f]{64}$/), streamId: id,
+  pin, artifactId: id, sourceDigest: z.string().regex(/^[0-9a-f]{64}$/), streamId: id,
   sourceStart: time, sourceEnd: time, playbackOrigin: time, timeBase: time,
 })
 const candidate = z.object({ boundaryPts: pts, splitTimelineTime: time, differenceSum: z.number().int().min(0).max(146880) })

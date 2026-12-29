@@ -46,7 +46,6 @@ class EffectSemanticSnapshotFinalAcceptanceTest {
                 com.example.platform.timeline.semantics.temporal.ConstantRateTemporalMapping.of(
                         1, 1, com.example.platform.timeline.semantics.temporal.PlaybackDirection.FORWARD),
                 new com.example.platform.timeline.semantics.clip.MediaStreamSourceBinding(
-                        com.example.platform.media.domain.identity.MediaAssetId.of("asset-1"),
                         com.example.platform.media.domain.stream.MediaStreamId.of("stream-1"),
                         new com.example.platform.shared.identity.ArtifactId("art-1"),
                         com.example.platform.shared.digest.ContentDigest.sha256(

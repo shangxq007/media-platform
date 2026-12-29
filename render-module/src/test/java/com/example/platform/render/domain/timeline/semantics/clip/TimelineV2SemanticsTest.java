@@ -1,6 +1,5 @@
 package com.example.platform.timeline.semantics.clip;
 
-import com.example.platform.media.domain.identity.MediaAssetId;
 import com.example.platform.media.domain.stream.MediaStreamId;
 import com.example.platform.timeline.semantics.temporal.ConstantRateTemporalMapping;
 import com.example.platform.timeline.semantics.temporal.PlaybackDirection;
@@ -30,7 +29,6 @@ class TimelineV2SemanticsTest {
 
     private static MediaStreamSourceBinding binding(String asset, String stream, String artifact, TimeRange range) {
         return new MediaStreamSourceBinding(
-                MediaAssetId.of(asset),
                 MediaStreamId.of(stream),
                 new ArtifactId(artifact),
                 new ContentDigest(DigestAlgorithm.SHA_256, DIGEST_HEX),
@@ -62,17 +60,17 @@ class TimelineV2SemanticsTest {
     void sourceBindingRequiredFields() {
         TimeRange range = new TimeRange(MediaTime.ZERO, MediaTime.ofRational(10, 1));
         assertThrows(NullPointerException.class,
-                () -> new MediaStreamSourceBinding(null, MediaStreamId.of("s"), new ArtifactId("a"),
+                () -> new MediaStreamSourceBinding(MediaStreamId.of("s"), new ArtifactId("a"),
                         new ContentDigest(DigestAlgorithm.SHA_256, DIGEST_HEX), range));
         assertThrows(NullPointerException.class,
                 () -> binding("asset", "stream", "artifact", null));
     }
 
     @Test
-    @DisplayName("MediaAssetId != ArtifactId != content pin semantics (typed separation)")
+    @DisplayName("MediaStreamId != ArtifactId != content pin semantics (typed separation)")
     void identitySeparation() {
         MediaStreamSourceBinding b = TestSourceBindings.sample();
-        assertNotEquals(b.mediaAssetId(), b.artifactId());
+        assertNotEquals(b.mediaStreamId(), b.artifactId());
         assertNotNull(b.contentDigest());
         assertNotNull(b.mediaStreamId());
     }

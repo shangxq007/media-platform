@@ -187,7 +187,7 @@ class OperationPlanApplyServiceObservabilityTest {
 
     private static TimelineDocument base() {
         TimelineClip clip = new TimelineClip(
-                "clip-1", "asset", "stream", "artifact", "digest",
+                "clip-1", "stream", "artifact", "digest",
                 MediaTime.ZERO, MediaTime.ofRational(10, 1),
                 MediaTime.ZERO, MediaTime.ofRational(10, 1), "MEDIA_STREAM");
         return new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,

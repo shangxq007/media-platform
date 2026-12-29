@@ -99,7 +99,7 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
             if (handle == null) return clip;
             var source = new MediaClip.TimeRange(clip.sourceRange().start(), clip.sourceRange().end().add(handle));
             var pin = clip.sourceBinding();
-            var extended = new MediaStreamSourceBinding(pin.mediaAssetId(), pin.mediaStreamId(), pin.artifactId(), pin.contentDigest(), source);
+            var extended = new MediaStreamSourceBinding(pin.mediaStreamId(), pin.artifactId(), pin.contentDigest(), source);
             return new MediaClip(clip.clipId(), clip.trackId(), new MediaClip.TimeRange(clip.timelineRange().start(),
                     clip.timelineRange().end().add(handle)), source, clip.temporalMapping(), extended, clip.transform(), clip.effect(), clip.mask(), clip.layer());
         }).toList();

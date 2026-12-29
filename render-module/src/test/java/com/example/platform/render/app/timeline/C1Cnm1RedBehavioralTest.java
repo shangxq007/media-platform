@@ -39,7 +39,7 @@ import org.junit.jupiter.api.Test;
  * <p>RED-04: exact fractional-rate timing survives canonical serialize -> merge ->
  * deserialize (24000/1001, 30000/1001, 60000/1001). RED-05: repeated merge drift
  * is zero. RED-06: existing clip effects survive merge reconstruction and absence
- * stays absent. RED-13: clip identity remains distinct from media-asset identity.
+ * stays absent. RED-13: clip identity remains distinct from Artifact identity.
  */
 class C1Cnm1RedBehavioralTest {
 
@@ -74,7 +74,7 @@ class C1Cnm1RedBehavioralTest {
 
     private static TimelineClip clip(
             String clipId,
-            String mediaAssetId,
+            String artifactId,
             long startFrame,
             long durationFrames,
             FrameRate rate,
@@ -87,10 +87,9 @@ class C1Cnm1RedBehavioralTest {
                 : List.of();
         return new TimelineClip(
                 clipId,
-                mediaAssetId,
-                null,
-                null,
-                null,
+                "stream-1",
+                artifactId,
+                "c".repeat(64),
                 start,
                 start.add(duration),
                 MediaTime.ZERO,
@@ -303,8 +302,8 @@ class C1Cnm1RedBehavioralTest {
         assertEquals("clip_001", merged.getClipId().value(), "clip identity must be preserved");
         assertEquals(
                 "ast_smoke_001",
-                merged.getMediaAssetId(),
-                "media-asset identity must be preserved");
-        assertNotEquals(merged.getClipId().value(), merged.getMediaAssetId());
+                merged.getArtifactId(),
+                "Artifact identity must be preserved");
+        assertNotEquals(merged.getClipId().value(), merged.getArtifactId());
     }
 }

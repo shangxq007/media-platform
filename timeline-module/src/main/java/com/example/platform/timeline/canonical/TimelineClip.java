@@ -34,7 +34,7 @@ public class TimelineClip {
             com.example.platform.timeline.semantics.clip.MediaClip clip) {
         var binding = clip.sourceBinding();
         return new TimelineClip(
-                clip.clipId(), binding.mediaAssetId().value(),
+                clip.clipId(),
                 binding.mediaStreamId().value(), binding.artifactId().value(),
                 binding.contentDigest().canonicalValue(), clip.timelineRange().start(),
                 clip.timelineRange().end(), clip.sourceRange().start(),
@@ -48,8 +48,6 @@ public class TimelineClip {
     @JsonProperty("sourceKind")
     private final String sourceKind;
 
-    @JsonProperty("mediaAssetId")
-    private final String mediaAssetId;
 
     @JsonProperty("mediaStreamId")
     private final String mediaStreamId;
@@ -92,7 +90,6 @@ public class TimelineClip {
     /** Convenience constructor: identity temporal mapping (1/1 FORWARD). */
     public TimelineClip(
             String clipId,
-            String mediaAssetId,
             String mediaStreamId,
             String artifactId,
             String contentDigest,
@@ -101,14 +98,13 @@ public class TimelineClip {
             MediaTime trimStart,
             MediaTime trimEnd,
             String sourceKind) {
-        this(clipId, mediaAssetId, mediaStreamId, artifactId, contentDigest,
+        this(clipId, mediaStreamId, artifactId, contentDigest,
                 startTime, endTime, trimStart, trimEnd, sourceKind, null, List.of());
     }
 
     /** Compatibility constructor for callers without authored clip effects. */
     public TimelineClip(
             String clipId,
-            String mediaAssetId,
             String mediaStreamId,
             String artifactId,
             String contentDigest,
@@ -118,14 +114,13 @@ public class TimelineClip {
             MediaTime trimEnd,
             String sourceKind,
             TemporalMapping temporalMapping) {
-        this(clipId, mediaAssetId, mediaStreamId, artifactId, contentDigest,
+        this(clipId, mediaStreamId, artifactId, contentDigest,
                 startTime, endTime, trimStart, trimEnd, sourceKind, temporalMapping, List.of());
     }
 
     /** Compatibility constructor: identity transform. */
     public TimelineClip(
             String clipId,
-            String mediaAssetId,
             String mediaStreamId,
             String artifactId,
             String contentDigest,
@@ -136,7 +131,7 @@ public class TimelineClip {
             String sourceKind,
             TemporalMapping temporalMapping,
             List<TimelineClipEffect> effects) {
-        this(clipId, mediaAssetId, mediaStreamId, artifactId, contentDigest,
+        this(clipId, mediaStreamId, artifactId, contentDigest,
                 startTime, endTime, trimStart, trimEnd, sourceKind, temporalMapping,
                 effects, VideoTransform.IDENTITY);
     }
@@ -144,7 +139,6 @@ public class TimelineClip {
     @JsonCreator
     public TimelineClip(
             @JsonProperty("clipId") String clipId,
-            @JsonProperty("mediaAssetId") String mediaAssetId,
             @JsonProperty("mediaStreamId") String mediaStreamId,
             @JsonProperty("artifactId") String artifactId,
             @JsonProperty("contentDigest") String contentDigest,
@@ -159,13 +153,8 @@ public class TimelineClip {
         if (clipId == null || clipId.isBlank()) {
             throw new IllegalArgumentException("clipId must not be blank");
         }
-        // NOTE: mediaAssetId blankness is deliberately NOT rejected here — the
-        // canonical adapter (TimelineDocumentCandidateMapper) owns the frozen
-        // TimelineCanonicalRejectionException(TIMELINE_SOURCE_REF_INVALID) error
-        // contract for invalid source references.
         this.clipId = new TimelineClipId(clipId);
         this.sourceKind = sourceKind != null ? sourceKind : "MEDIA_STREAM";
-        this.mediaAssetId = mediaAssetId;
         this.mediaStreamId = mediaStreamId;
         this.artifactId = artifactId;
         this.contentDigest = contentDigest;
@@ -190,7 +179,6 @@ public class TimelineClip {
     public TimelineClipId getClipId() { return clipId; }
     public TemporalMapping getTemporalMapping() { return temporalMapping; }
     public String getSourceKind() { return sourceKind; }
-    public String getMediaAssetId() { return mediaAssetId; }
     public String getMediaStreamId() { return mediaStreamId; }
     public String getArtifactId() { return artifactId; }
     public String getContentDigest() { return contentDigest; }

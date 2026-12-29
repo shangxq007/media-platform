@@ -88,7 +88,7 @@ class Roadmap20TransactionAtomicityTest extends PostgresTestContainerSupport {
         com.example.platform.shared.time.MediaTime m0 = com.example.platform.shared.time.MediaTime.ofRational(0, 1);
         com.example.platform.shared.time.MediaTime m2 = com.example.platform.shared.time.MediaTime.ofRational(2, 1);
         com.example.platform.timeline.canonical.TimelineClip tc = new com.example.platform.timeline.canonical.TimelineClip(
-                "c1", "asset-1", "stream-1", "art-1",
+                "c1", "stream-1", "art-1",
                 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                 m0, m2, m0, m2, "MEDIA_STREAM",
                 com.example.platform.timeline.semantics.temporal.ConstantRateTemporalMapping.of(

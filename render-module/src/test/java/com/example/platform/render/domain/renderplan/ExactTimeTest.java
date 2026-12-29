@@ -54,7 +54,7 @@ class ExactTimeTest {
     void forwardRetimeProjectsNonzeroTrimAndCroppedExtent() {
         var existing = TestPlans.reverseTimelineClip();
         var clip = new com.example.platform.timeline.canonical.TimelineClip(
-                existing.getClipId().value(), existing.getMediaAssetId(), existing.getMediaStreamId(),
+                existing.getClipId().value(), existing.getMediaStreamId(),
                 existing.getArtifactId(), existing.getContentDigest(),
                 MediaTime.ofRational(1, 1), MediaTime.ofRational(5, 1),
                 MediaTime.ofRational(2, 1), MediaTime.ofRational(8, 1), "MEDIA_STREAM",

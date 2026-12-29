@@ -163,7 +163,7 @@ class RevisionRenderPlanningApplicationServiceTest {
         when(revisionSaveService.findById(TENANT, REVISION)).thenReturn(revision(PROJECT));
         String json = TimelineDocumentJsonSerializer.serialize(document(artifactIds));
         when(revisionQueryService.getRevisionSnapshotPayload(PROJECT, TENANT, REVISION))
-                .thenReturn(Optional.of(new RevisionSnapshotPayload(SNAPSHOT_ID, json, "timeline-1.0")));
+                .thenReturn(Optional.of(new RevisionSnapshotPayload(SNAPSHOT_ID, json, "timeline-2.0")));
     }
 
     private static RevisionRenderPlanningRequest request() {
@@ -193,7 +193,7 @@ class RevisionRenderPlanningApplicationServiceTest {
         int index = 0;
         for (String artifactId : artifactIds) {
             clips.add(new TimelineClip(
-                    "clip-" + index, "asset-" + index, "stream-" + index, artifactId, "a".repeat(64),
+                    "clip-" + index, "stream-" + index, artifactId, "a".repeat(64),
                     MediaTime.ofRational(0, 1), MediaTime.ofRational(2, 1),
                     MediaTime.ofRational(0, 1), MediaTime.ofRational(2, 1),
                     "MEDIA_STREAM",

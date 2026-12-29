@@ -5,8 +5,8 @@ import { compare } from './trim'
 const video = (timeline: TimelineProjection) => timeline.tracks
   .filter(track => track.type === 'VIDEO').flatMap(track => track.clips)
 const keyOf = (clip: ProjectedClip) => shotLabelKey(clip.trackId, clip.clipId)
-const sameAssetVersion = (a: ProjectedClip, b: ProjectedClip) => !!a.mediaAssetId
-  && a.mediaAssetId === b.mediaAssetId && a.artifactId === b.artifactId && a.contentDigest === b.contentDigest
+const sameAssetVersion = (a: ProjectedClip, b: ProjectedClip) => !!a.artifactId
+  && a.artifactId === b.artifactId && a.contentDigest === b.contentDigest
 const sameStream = (a: ProjectedClip, b: ProjectedClip) =>
   sameAssetVersion(a, b) && a.mediaStreamId === b.mediaStreamId
 const sameRange = (a: ProjectedClip, b: ProjectedClip) =>

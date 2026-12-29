@@ -1,6 +1,5 @@
 package com.example.platform.operation.application;
 
-import com.example.platform.media.domain.identity.MediaAssetId;
 import com.example.platform.media.domain.stream.MediaStreamId;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
@@ -88,14 +87,13 @@ public final class TimelineSourcePreflight {
                     new TimelineVideoSourceInspection.SourceIssue("AUDIO", "A held picture does not play embedded audio.", null));
         }
         if (!"MEDIA_STREAM".equals(clip.getSourceKind()) || editorial && !ConstantRateTemporalMapping.identity().equals(clip.getTemporalMapping())
-                || clip.getTrimStart() == null || clip.getTrimEnd() == null || clip.getMediaAssetId() == null
+                || clip.getTrimStart() == null || clip.getTrimEnd() == null
                 || clip.getMediaStreamId() == null || clip.getArtifactId() == null || clip.getContentDigest() == null
                 || editorial && !clip.getTrimEnd().subtract(clip.getTrimStart()).equals(clip.getEndTime().subtract(clip.getStartTime()))) {
             return new TimelineVideoSourceInspection.VideoUse(clip.getMediaStreamId(), null, List.of(),
                     new TimelineVideoSourceInspection.SourceIssue("SOURCE", editorial ? "Source inspection requires a pinned video source at 1× forward speed." : "Source inspection requires a pinned video source.", null));
         }
-        var binding = new MediaStreamSourceBinding(MediaAssetId.of(clip.getMediaAssetId()),
-                MediaStreamId.of(clip.getMediaStreamId()), new ArtifactId(clip.getArtifactId()),
+        var binding = new MediaStreamSourceBinding(MediaStreamId.of(clip.getMediaStreamId()), new ArtifactId(clip.getArtifactId()),
                 ContentDigest.sha256(clip.getContentDigest()), new MediaClip.TimeRange(in, out));
         return sources == null ? new TimelineVideoSourceInspection.VideoUse(clip.getMediaStreamId(), null, List.of(),
                 new TimelineVideoSourceInspection.SourceIssue("SOURCE", "Source eligibility inspection is unavailable.", null))

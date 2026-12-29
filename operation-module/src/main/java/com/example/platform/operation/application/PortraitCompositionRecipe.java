@@ -68,7 +68,7 @@ public final class PortraitCompositionRecipe {
         if (!"MEDIA_STREAM".equals(clip.getSourceKind())
                 || !ConstantRateTemporalMapping.identity().equals(clip.getTemporalMapping())
                 || clip.getTrimStart() == null || clip.getTrimEnd() == null || clip.getArtifactId() == null
-                || clip.getContentDigest() == null || clip.getMediaAssetId() == null || clip.getMediaStreamId() == null
+                || clip.getContentDigest() == null || clip.getMediaStreamId() == null
                 || !clip.getTrimEnd().subtract(clip.getTrimStart()).equals(clip.getEndTime().subtract(clip.getStartTime()))) {
             throw new IllegalArgumentException("Select a pinned video clip at 1× forward speed");
         }
@@ -98,7 +98,7 @@ public final class PortraitCompositionRecipe {
                 step("timeline.track.add", "1.0", null, Map.of("trackId", foregroundTrack, "trackType", "VIDEO")),
                 step("timeline.media-clip.add", "1.0", null, Map.ofEntries(
                         Map.entry("trackId", foregroundTrack), Map.entry("clipId", foreground),
-                        Map.entry("mediaAssetId", clip.getMediaAssetId()), Map.entry("mediaStreamId", clip.getMediaStreamId()),
+                        Map.entry("mediaStreamId", clip.getMediaStreamId()),
                         Map.entry("artifactId", clip.getArtifactId()), Map.entry("contentDigest", clip.getContentDigest()),
                         Map.entry("sourceStart", clip.getTrimStart().toString()), Map.entry("sourceEnd", clip.getTrimEnd().toString()),
                         Map.entry("timelineStart", clip.getStartTime().toString()), Map.entry("timelineEnd", clip.getEndTime().toString()),

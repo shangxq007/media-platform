@@ -47,7 +47,7 @@ class Roadmap20AIIntegrationAcceptanceTest {
 
     private static TimelineDocument document() {
         com.example.platform.timeline.canonical.TimelineClip clip = new com.example.platform.timeline.canonical.TimelineClip(
-                "c1", "asset-1", "stream-1", "art-1",
+                "c1", "stream-1", "art-1",
                 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                 M0, M2, M0, M2, "MEDIA_STREAM",
                 com.example.platform.timeline.semantics.temporal.ConstantRateTemporalMapping.of(

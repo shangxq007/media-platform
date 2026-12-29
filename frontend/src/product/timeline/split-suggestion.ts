@@ -6,7 +6,7 @@ import { add, compare, formatRational as f, multiply, parseRational, subtract } 
 
 export function assertSplitEvidence(evidence: CutEvidence, pin: CutPin, clip: ProjectedClip) {
   const exactPin = (Object.keys(pin) as (keyof CutPin)[]).every(key => pin[key] === evidence.pin[key])
-  if (!exactPin || evidence.mediaAssetId !== clip.mediaAssetId || evidence.artifactId !== clip.artifactId
+  if (!exactPin || evidence.artifactId !== clip.artifactId
       || evidence.sourceDigest !== clip.contentDigest || evidence.streamId !== clip.mediaStreamId
       || evidence.sourceStart !== f(clip.sourceStart) || evidence.sourceEnd !== f(clip.sourceEnd)) {
     throw new Error('Cut evidence does not match the current saved clip.')

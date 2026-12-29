@@ -15,9 +15,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PictureSourceRequirementTest {
     private static MediaTime t(String seconds) { return MediaTime.parse(seconds); }
-    private final TimelineClip placement = new TimelineClip("outgoing", "asset", "s0", "asset", "a".repeat(64),
+    private final TimelineClip placement = new TimelineClip("outgoing", "s0", "asset", "a".repeat(64),
             t("3/4"), t("3/2"), t("3/8"), t("9/8"), "MEDIA_STREAM", ConstantRateTemporalMapping.identity());
-    private final TimelineClip other = new TimelineClip("incoming", "other", "s0", "other", "b".repeat(64),
+    private final TimelineClip other = new TimelineClip("incoming", "s0", "other", "b".repeat(64),
             t("3/2"), t("9/4"), t("0"), t("3/4"), "MEDIA_STREAM", ConstantRateTemporalMapping.identity());
 
     @Test void pairedWipeAndCutDissolveBothReadAnOutgoingHandle() {

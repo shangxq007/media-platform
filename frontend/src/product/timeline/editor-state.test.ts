@@ -16,7 +16,6 @@ import {
   clipId,
   contentHash,
   exactMediaTime,
-  mediaAssetId,
   mediaStreamId,
   planDigest,
   projectId,
@@ -36,7 +35,7 @@ const head = {
 }
 const command: AddMediaClipCommandDraft = {
   baseRevisionId: head.revisionId, baseContentHash: head.contentHash, trackId: trackId('video-1'),
-  clipId: clipId('clip-1'), mediaAssetId: mediaAssetId('media-1'), mediaStreamId: mediaStreamId('stream-1'),
+  clipId: clipId('clip-1'), mediaStreamId: mediaStreamId('stream-1'),
   artifactId: artifactId('artifact-1'), contentDigest: sourceContentDigest('b'.repeat(64)), sourceStart: exactMediaTime('0/1'),
   sourceEnd: exactMediaTime('10/1'), timelineStart: exactMediaTime('0/1'), timelineEnd: exactMediaTime('10/1'),
   rateNumerator: 1, rateDenominator: 1, direction: 'FORWARD',

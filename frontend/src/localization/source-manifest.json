@@ -391,7 +391,6 @@
     "timeline.nav.range",
     "timeline.nav.duration",
     "timeline.nav.sourceRange",
-    "timeline.nav.mediaAssetId",
     "timeline.nav.mediaStreamId",
     "timeline.nav.artifactId",
     "timeline.nav.contentDigest",

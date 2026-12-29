@@ -47,7 +47,7 @@ class TimelineContentDigesterTest {
     }
 
     private TimelineDocument createSampleDocument() {
-        var clip = new TimelineClip("clip-1", "asset-1", null, null, null,
+        var clip = new TimelineClip("clip-1", null, null, null,
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1),
                 MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
         var track = new TimelineTrack("track-1", "Main", TrackType.VIDEO, List.of(clip));
@@ -56,7 +56,7 @@ class TimelineContentDigesterTest {
     }
 
     private TimelineDocument createSampleDocumentWithDifferentClip() {
-        var clip = new TimelineClip("clip-2", "asset-2", null, null, null,
+        var clip = new TimelineClip("clip-2", null, null, null,
                 MediaTime.ofRational(5, 1), MediaTime.ofRational(15, 1),
                 MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
         var track = new TimelineTrack("track-1", "Main", TrackType.VIDEO, List.of(clip));

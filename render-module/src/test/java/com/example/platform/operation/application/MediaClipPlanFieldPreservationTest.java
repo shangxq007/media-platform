@@ -64,7 +64,7 @@ class MediaClipPlanFieldPreservationTest {
         var sourceRange = new MediaClip.TimeRange(MediaTime.ofRational(10, 1), MediaTime.ofRational(20, 1));
         var parameters = new OperationParameters.AddMediaClipParameters(
                 "track-1", TimelineClipId.of("clip-S"),
-                TestSourceBindings.of("asset-S", "stream-S", "artifact-S-v1", sourceRange),
+                TestSourceBindings.of("stream-S", "artifact-S-v1", sourceRange),
                 new MediaClip.TimeRange(MediaTime.ZERO, MediaTime.ofRational(10, 1)),
                 ConstantRateTemporalMapping.of(1, 1, PlaybackDirection.FORWARD));
         OperationRequest request = new OperationRequest(
@@ -120,7 +120,7 @@ class MediaClipPlanFieldPreservationTest {
     }
 
     private static TimelineClip clip(String id, long startMillis, long endMillis) {
-        return new TimelineClip(id, "asset-1", null, null, null,
+        return new TimelineClip(id, null, null, null,
                 MediaTime.ofMillis(startMillis), MediaTime.ofMillis(endMillis),
                 MediaTime.ZERO, MediaTime.ofMillis(endMillis - startMillis), "MEDIA_STREAM");
     }

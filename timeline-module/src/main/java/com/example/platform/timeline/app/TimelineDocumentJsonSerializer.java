@@ -71,6 +71,20 @@ public final class TimelineDocumentJsonSerializer {
         }
     }
 
+    /** Verify the historical canonical bytes before any forward projection. */
+    public static byte[] predecessorContent(String payloadJson) {
+        try {
+            var root = (ObjectNode) MAPPER.readTree(payloadJson);
+            if (!"timeline-1.0".equals(root.path("schemaVersion").asText())) {
+                throw new IllegalArgumentException("Expected predecessor Timeline");
+            }
+            root.remove("textOverlays");
+            return MAPPER.writeValueAsBytes(root);
+        } catch (java.io.IOException failure) {
+            throw new IllegalArgumentException("Unreadable predecessor Timeline", failure);
+        }
+    }
+
     /**
      * Decode a persisted canonical Timeline payload through the sole production
      * reader authority. Governed render projections (for example textOverlays)
@@ -82,6 +96,28 @@ public final class TimelineDocumentJsonSerializer {
         }
         try {
             JsonNode payload = MAPPER.readTree(payloadJson);
+            if (!(payload instanceof ObjectNode root)) {
+                throw new IllegalArgumentException("Invalid timeline payload");
+            }
+            boolean historical = "timeline-1.0".equals(root.path("schemaVersion").asText());
+            for (JsonNode track : root.path("tracks")) {
+                for (JsonNode item : track.path("clips")) {
+                    if (!(item instanceof ObjectNode clip)) throw new IllegalArgumentException("Invalid clip");
+                    JsonNode former = clip.remove("mediaAssetId");
+                    if (!historical && former != null) throw new IllegalArgumentException("Unexpected retired source field");
+                    if (historical) {
+                        // Only decode the witnessed predecessor shape. Never use a former
+                        // label to fill a missing pin or to select a different Artifact.
+                        var id = clip.path("artifactId");
+                        if (former == null || !former.isTextual() || !former.equals(id)
+                                || id.asText().isBlank() || clip.path("mediaStreamId").asText("").isBlank()
+                                || !clip.path("contentDigest").asText("").matches("[0-9a-f]{64}")) {
+                            throw new IllegalArgumentException("Historical source has no unambiguous recorded pin");
+                        }
+                    }
+                }
+            }
+            if (historical) root.put("schemaVersion", TimelineDocument.CURRENT_SCHEMA_VERSION);
             JsonNode aspect = payload.path("metadata").get("compositionAspectRatio");
             if (aspect != null && aspect.isNull()) {
                 throw new IllegalArgumentException("Explicit null composition aspect is unsupported");

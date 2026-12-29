@@ -61,7 +61,7 @@ class TimelineDocumentSemanticRoundTripTest {
     private static TimelineClip clip(
             String id, long startMillis, long endMillis, List<TimelineClipEffect> effects) {
         return new TimelineClip(
-                id, "asset-1", null, null, null,
+                id, null, null, null,
                 MediaTime.ofMillis(startMillis), MediaTime.ofMillis(endMillis),
                 MediaTime.ZERO, MediaTime.ofMillis(endMillis - startMillis),
                 "MEDIA_STREAM", null, effects);

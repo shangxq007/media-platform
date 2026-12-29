@@ -5,7 +5,7 @@ import { assetGateway } from '../../api/app/asset.gateway'
 import type { SemanticBatch, SemanticStep } from '../../contracts/semantic-batch.generated'
 import * as integrity from './snapshot-integrity'
 import { TimelineMediaPreview, type PreviewTransport } from './TimelineMediaPreview'
-import { artifactId, exactMediaTime, mediaAssetId, mediaStreamId, sourceContentDigest } from './types'
+import { artifactId, exactMediaTime, mediaStreamId, sourceContentDigest } from './types'
 
 const profile = 'noto-sc-color-emoji-v1'
 const one = (numerator: number) => ({ numerator, denominator: 1 })
@@ -37,8 +37,8 @@ describe('N15 F2 effective Timeline media preview extent', () => {
   ])('$edit the last cue and clamps to the remaining $remaining s composition', async ({step, otherEnd, remaining}) => {
     const sourceDuration = exactMediaTime('4/1')
     vi.spyOn(FormalRenderAPI, 'snapshot').mockResolvedValue({
-      revisionId: 'r1', schemaVersion: 'timeline-1.0', canonicalTimelineJson: JSON.stringify({
-        schemaVersion: 'timeline-1.0', textElements: [cue('end-cue', 8),cue('other', otherEnd)],
+      revisionId: 'r1', schemaVersion: 'timeline-2.0', canonicalTimelineJson: JSON.stringify({
+        schemaVersion: 'timeline-2.0', textElements: [cue('end-cue', 8),cue('other', otherEnd)],
         tracks: [{ trackId: 'track', name: 'Video', type: 'video', clips: [{
           clipId: 'clip', sourceKind: 'MEDIA_STREAM', artifactId: 'artifact', mediaStreamId: 'stream', contentDigest: digest,
           startTime: '0/1', endTime: '4/1', trimStart: '0/1', trimEnd: '4/1',
@@ -50,7 +50,7 @@ describe('N15 F2 effective Timeline media preview extent', () => {
     const apply = vi.spyOn(FormalRenderAPI, 'commitBatch')
     const onTime = vi.fn()
     vi.spyOn(assetGateway, 'listSourcePins').mockResolvedValue({ ok: true, value: [{
-      name: 'media', artifactId: artifactId('artifact'), mediaAssetId: mediaAssetId('asset'),
+      name: 'media', artifactId: artifactId('artifact'),
       mediaStreamId: mediaStreamId('stream'), contentDigest: sourceContentDigest(digest), duration: sourceDuration,
       byteLength: 1, streams: [{ streamId: mediaStreamId('stream'), kind: 'VIDEO', duration: sourceDuration, displayGrid: { width: 320, height: 180 } }],
     }] })

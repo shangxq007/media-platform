@@ -9,7 +9,6 @@ export type TimelineId = Brand<string, 'TimelineId'>
 export type ProjectId = Brand<string, 'ProjectId'>
 export type TrackId = Brand<string, 'TrackId'>
 export type ClipId = Brand<string, 'ClipId'>
-export type MediaAssetId = Brand<string, 'MediaAssetId'>
 export type MediaStreamId = Brand<string, 'MediaStreamId'>
 export type ArtifactId = Brand<string, 'ArtifactId'>
 export type OperationDefinitionId = Brand<string, 'OperationDefinitionId'>
@@ -41,7 +40,6 @@ export const timelineId = (value: string) => boundedId<'TimelineId'>(value, 'Tim
 export const projectId = (value: string) => boundedId<'ProjectId'>(value, 'Project ID')
 export const trackId = (value: string) => boundedId<'TrackId'>(value, 'Track ID')
 export const clipId = (value: string) => boundedId<'ClipId'>(value, 'Clip ID')
-export const mediaAssetId = (value: string) => boundedId<'MediaAssetId'>(value, 'Media Asset ID')
 export const mediaStreamId = (value: string) => boundedId<'MediaStreamId'>(value, 'Media Stream ID')
 export const artifactId = (value: string) => boundedId<'ArtifactId'>(value, 'Artifact ID')
 export const operationDefinitionId = (value: string) => boundedId<'OperationDefinitionId'>(value, 'Operation Definition ID')

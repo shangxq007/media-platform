@@ -558,7 +558,7 @@ class TransitionEffectOperationPlanningTest {
     }
 
     private static TimelineClip clip(String id, MediaTime start, MediaTime end) {
-        return new TimelineClip(id, "asset-" + id, "stream-" + id, "artifact-" + id,
+        return new TimelineClip(id, "stream-" + id, "artifact-" + id,
                 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
                 start, end, MediaTime.ZERO, end.subtract(start), "MEDIA_STREAM",
                 ConstantRateTemporalMapping.of(1, 1, PlaybackDirection.FORWARD), List.of());

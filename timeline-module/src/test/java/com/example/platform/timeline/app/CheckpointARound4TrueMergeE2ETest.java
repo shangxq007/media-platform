@@ -222,7 +222,7 @@ engine = new TimelineMergeEngine(revisionRepository, snapshotService, mock(Timel
     private ObjectNode sourceBindingNode(String artifactId, String digest) {
         ObjectNode sb = mapper.createObjectNode();
         sb.put("sourceKind", "MEDIA_STREAM");
-        sb.put("mediaAssetId", "asset-1");
+
         sb.put("mediaStreamId", "stream-1");
         sb.put("artifactId", artifactId);
         ObjectNode digestNode = sb.putObject("contentDigest");

@@ -82,7 +82,7 @@ class TimelineRippleDeletePlannerTest {
     private static TimelineClip clip(String id, String start, String end) {
         var effects = "c".equals(id) ? List.of(new TimelineClipEffect("fx-c", BasicVideoEffect.EFFECT_KEY,
                 new BasicVideoEffect(0.1, 1, 1, false, 0, 0, true).toParameters())) : List.<TimelineClipEffect>of();
-        return new TimelineClip(id, "asset-" + id, "stream-" + id, "artifact-" + id, "a".repeat(64),
+        return new TimelineClip(id, "stream-" + id, "artifact-" + id, "a".repeat(64),
                 time(start), time(end), MediaTime.ZERO, time(end).subtract(time(start)), "MEDIA_STREAM",
                 ConstantRateTemporalMapping.identity(), effects, VideoTransform.IDENTITY);
     }

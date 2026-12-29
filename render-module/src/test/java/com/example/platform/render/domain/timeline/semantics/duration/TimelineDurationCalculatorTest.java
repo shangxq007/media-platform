@@ -26,7 +26,7 @@ class TimelineDurationCalculatorTest {
             new MediaClip.TimeRange(
                 MediaTime.ofRational(sStart, 1), MediaTime.ofRational(sEnd, 1)),
             ConstantRateTemporalMapping.of(srcTicks, tlTicks, PlaybackDirection.FORWARD),
-            TestSourceBindings.of("asset-" + id, "stream-1", "artifact-1",
+            TestSourceBindings.of("stream-1", "artifact-1",
                 new MediaClip.TimeRange(
                     MediaTime.ofRational(sStart, 1),
                     MediaTime.ofRational(sEnd, 1)))

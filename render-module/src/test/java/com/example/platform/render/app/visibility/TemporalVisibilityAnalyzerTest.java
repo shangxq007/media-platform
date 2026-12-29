@@ -108,7 +108,7 @@ class TemporalVisibilityAnalyzerTest {
     void analyzesAudioIndependentlyFromVideo() {
         TimelineClip video = clip("v", "art-v", MediaTime.ZERO, MediaTime.ofRational(2, 1), MediaTime.ZERO, MediaTime.ofRational(2, 1));
         TimelineClip audio = clip("a", "art-a", MediaTime.ZERO, MediaTime.ofRational(2, 1), MediaTime.ZERO, MediaTime.ofRational(2, 1));
-        TimelineDocument document = new TimelineDocument("timeline-1.0", List.of(
+        TimelineDocument document = new TimelineDocument("timeline-2.0", List.of(
                 new TimelineTrack("v1", "Video", TrackType.VIDEO, List.of(video)),
                 new TimelineTrack("a1", "Audio", TrackType.AUDIO, List.of(audio))), TimelineMetadata.empty());
         TemporalVisibilityAnalysis analysis = analyze(document, MediaTime.ZERO, MediaTime.ofRational(1, 1));
@@ -123,7 +123,7 @@ class TemporalVisibilityAnalyzerTest {
     void keepsBothTracksWhenStackingIsUnproven() {
         TimelineClip lower = clip("lower", "art-l", MediaTime.ZERO, MediaTime.ofRational(2, 1), MediaTime.ZERO, MediaTime.ofRational(2, 1));
         TimelineClip upper = clip("upper", "art-u", MediaTime.ZERO, MediaTime.ofRational(2, 1), MediaTime.ZERO, MediaTime.ofRational(2, 1));
-        TimelineDocument document = new TimelineDocument("timeline-1.0", List.of(
+        TimelineDocument document = new TimelineDocument("timeline-2.0", List.of(
                 new TimelineTrack("v1", "V1", TrackType.VIDEO, List.of(lower)),
                 new TimelineTrack("v2", "V2", TrackType.VIDEO, List.of(upper))), TimelineMetadata.empty());
         TemporalVisibilityAnalysis analysis = analyze(document, MediaTime.ZERO, MediaTime.ofRational(2, 1));
@@ -134,13 +134,13 @@ class TemporalVisibilityAnalyzerTest {
 
     @Test
     void keepsUnknownEffectsAndNonIdentityMappings() {
-        TimelineClip effectClip = new TimelineClip("effect", "art", "stream", "art", "digest",
+        TimelineClip effectClip = new TimelineClip("effect", "stream", "art", "digest",
                 MediaTime.ZERO, MediaTime.ofRational(1, 1), MediaTime.ZERO, MediaTime.ofRational(1, 1),
                 "MEDIA_STREAM", null, List.of(new TimelineClipEffect("e", "video.opacity", java.util.Map.of("opacity", 0.5))));
-        TimelineClip rateClip = new TimelineClip("rate", "art", "stream", "art", "digest",
+        TimelineClip rateClip = new TimelineClip("rate", "stream", "art", "digest",
                 MediaTime.ZERO, MediaTime.ofRational(1, 1), MediaTime.ZERO, MediaTime.ofRational(2, 1),
                 "MEDIA_STREAM", ConstantRateTemporalMapping.of(2, 1, PlaybackDirection.FORWARD), List.of());
-        TimelineDocument document = new TimelineDocument("timeline-1.0", List.of(
+        TimelineDocument document = new TimelineDocument("timeline-2.0", List.of(
                 new TimelineTrack("v1", "V1", TrackType.VIDEO, List.of(effectClip)),
                 new TimelineTrack("v2", "V2", TrackType.VIDEO, List.of(rateClip))),
                 TimelineMetadata.empty());
@@ -219,7 +219,7 @@ class TemporalVisibilityAnalyzerTest {
                 MediaTime.ofRational(1, 2), "CENTER", "LINEAR", java.util.Map.of());
         CanonicalAutomationCurve automation = new CanonicalAutomationCurve(
                 "auto", "a", "video.opacity", "double", "HOLD", List.of());
-        TimelineDocument document = new TimelineDocument("timeline-1.0",
+        TimelineDocument document = new TimelineDocument("timeline-2.0",
                 List.of(new TimelineTrack("v", "Video", TrackType.VIDEO, List.of(first, second))),
                 TimelineMetadata.empty(), AudioMix.EMPTY, List.of(), List.of(),
                 List.of(transition), List.of(automation));
@@ -230,10 +230,10 @@ class TemporalVisibilityAnalyzerTest {
 
     @Test
     void keepsNonMediaStreamAndUnsupportedTrackClips() {
-        TimelineClip image = new TimelineClip("image", "art", "stream", "art", "digest",
+        TimelineClip image = new TimelineClip("image", "stream", "art", "digest",
                 MediaTime.ZERO, MediaTime.ofRational(1, 1), MediaTime.ZERO, MediaTime.ofRational(1, 1),
                 "IMAGE", null, List.of());
-        TimelineDocument document = new TimelineDocument("timeline-1.0", List.of(
+        TimelineDocument document = new TimelineDocument("timeline-2.0", List.of(
                 new TimelineTrack("v", "Video", TrackType.VIDEO, List.of(image)),
                 new TimelineTrack("e", "Effect", TrackType.EFFECT, List.of())), TimelineMetadata.empty());
         TemporalVisibilityAnalysis analysis = analyze(document, MediaTime.ZERO, MediaTime.ofRational(1, 1));
@@ -267,7 +267,7 @@ class TemporalVisibilityAnalyzerTest {
     }
 
     private static TimelineDocument document(TimelineTrack... tracks) {
-        return new TimelineDocument("timeline-1.0", List.of(tracks), TimelineMetadata.empty());
+        return new TimelineDocument("timeline-2.0", List.of(tracks), TimelineMetadata.empty());
     }
 
     private static TimelineTrack video(TimelineClip... clips) {
@@ -276,7 +276,7 @@ class TemporalVisibilityAnalyzerTest {
 
     private static TimelineClip clip(String id, String artifact, MediaTime start, MediaTime end,
                                      MediaTime sourceStart, MediaTime sourceEnd) {
-        return new TimelineClip(id, artifact, artifact + ":s0", artifact, "digest-" + id,
+        return new TimelineClip(id, artifact + ":s0", artifact, "digest-" + id,
                 start, end, sourceStart, sourceEnd, "MEDIA_STREAM");
     }
 
