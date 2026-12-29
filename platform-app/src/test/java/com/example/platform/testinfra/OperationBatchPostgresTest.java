@@ -20,6 +20,11 @@ import com.example.platform.operation.operation.OperationParameters;
 import com.example.platform.operation.operation.OperationRequest;
 import com.example.platform.operation.operation.OperationTargetRequest;
 import com.example.platform.operation.application.CanonicalBatchInvocationService;
+import com.example.platform.operation.application.OperationPlanApplyService;
+import com.example.platform.operation.operation.OperationRequestResolver;
+import com.example.platform.operation.plan.ApplyContext;
+import com.example.platform.operation.plan.OperationPlanner;
+import com.example.platform.operation.plan.TargetRevisionRef;
 import com.example.platform.operation.application.SubtitleFontPolicy;
 import com.example.platform.operation.application.TimelineBatchTargetDomain;
 import com.example.platform.operation.application.TimelineBatchCommand;
@@ -1543,6 +1548,38 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
                 com.example.platform.media.domain.stream.MediaStreamId.of("audio-stream"), time(in));
         return new OperationBatchRequest(batchId, ref, base.revisionId(),
                 List.of(clipRequest(OperationDefinition.V3.REPLACE_VOICEOVER, base, "clip-a", parameters)), null);
+    }
+
+    @Test
+    void singleMainTrimRetainsEffectsOnSelectedAndOtherClipAndReplaysOnce() {
+        var base = revisionWithEffects(null, List.of(blur("z-first", "4"), blur("a-second", "13")));
+        var reference = base.semanticContext().effectReference();
+        var apply = new OperationPlanApplyService(saveService);
+        long initial = count("timeline.timeline_revision");
+        long commands = count("timeline.apply_command");
+        for (String clip : List.of("clip-b", "clip-a")) {
+            var document = saveService.findPayloadDocument(TENANT, base.revisionId()).orElseThrow();
+            var instance = OperationRequestResolver.resolve(trim(base, clip, "1/1"),
+                    new OperationRequestResolver.OperationBaseContext(base.revisionId(), hash(base), document, PROJECT));
+            var plan = new OperationPlanner().plan(instance, base.revisionId(), document);
+            var grant = com.example.platform.operation.plan.AuthorizationDecision.allow(
+                    plan.planDigest(), ACTOR, PROJECT, TENANT, "main", "test");
+            var context = new ApplyContext("single-" + clip, new TargetRevisionRef("main"),
+                    base.revisionId(), TENANT, mutation().actor(), grant);
+            var result = apply.apply(plan, context, PROJECT, document);
+            assertEquals(result.newRevisionId(), apply.apply(plan, context, PROJECT, document).newRevisionId());
+            assertEquals(base.revisionId(), parentOf(result.newRevisionId()));
+            base = saveService.findById(TENANT, result.newRevisionId());
+            assertEquals(reference, base.semanticContext().effectReference());
+            assertEquals(plan.candidateContentHash(), hash(base));
+            assertEquals(base.revisionId(), refHead("main"));
+        }
+        assertEquals(initial + 2, count("timeline.timeline_revision"));
+        assertEquals(commands + 2, count("timeline.apply_command"));
+        var inherited = BatchRevisionFixture.snapshots(dsl).findById(PROJECT, TENANT, reference.snapshotId()).orElseThrow();
+        EffectSemanticSnapshotCanonicalSemantics.verifySnapshotDigest(inherited);
+        assertEquals(List.of("z-first", "a-second"),
+                inherited.entries().stream().map(entry -> entry.effectInstanceId()).toList());
     }
 
     @Test

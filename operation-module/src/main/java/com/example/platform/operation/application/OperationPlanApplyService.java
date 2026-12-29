@@ -1,6 +1,7 @@
 package com.example.platform.operation.application;
 
 import com.example.platform.timeline.api.revision.TimelineRevisionCommands;
+import com.example.platform.operation.operation.OperationParameters;
 import com.example.platform.operation.plan.ApplyContext;
 import com.example.platform.operation.plan.ApplyResult;
 import com.example.platform.operation.plan.OperationPlan;
@@ -42,6 +43,10 @@ public class OperationPlanApplyService {
 
     public OperationPlanApplyService(TimelineRevisionCommands revisionSaveService) {
         this.revisionSaveService = Objects.requireNonNull(revisionSaveService, "revisionSaveService");
+    }
+
+    static boolean preservesParentEffects(OperationPlan plan) {
+        return !plan.noOp() && plan.sourceInstance().parameters() instanceof OperationParameters.TrimParameters;
     }
 
     public static String fingerprint(String planDigest, TargetRevisionRef ref, String expectedHead,
@@ -131,7 +136,7 @@ public class OperationPlanApplyService {
                     plan.sourceInstance().parameterDigest());
             var command = new TimelineRevisionCommands.RevisionWriteCommand(
                     context.applyCommandId(), plan.planDigest(), commandFingerprint,
-                    "OPERATION_PLAN", context.tenantId());
+                    "OPERATION_PLAN", context.tenantId(), preservesParentEffects(plan));
             RevisionRef targetRef = new RevisionRef(
                     context.tenantId(), projectId, context.targetRef().refId());
             TimelineMutationContext mutationContext = new TimelineMutationContext(

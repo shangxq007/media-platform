@@ -272,9 +272,8 @@ public class TimelineMediaClipOperationService {
         requirePreparationAuthorization(tenantId, projectId, actor, TIMELINE_READ);
         PreparedOperation prepared = prepare(
                 tenantId, projectId, toOperationRequest(projectId, command));
-        ExecutionOutcome execution = executePrepared(
+        ApplyResult result = executePrepared(
                 tenantId, projectId, prepared, expectedPlanDigest, applyCommandId, actor);
-        ApplyResult result = execution.result();
         return new AddMediaClipResult(
                 result.status(), result.planDigest(), result.baseRevisionId(),
                 result.newRevisionId(), result.newContentHash(), result.parentRevisionId(),
@@ -301,10 +300,10 @@ public class TimelineMediaClipOperationService {
         }
         PreparedOperation prepared = prepareForInvocation(
                 tenantId, projectId, request, context.actor());
-        ExecutionOutcome execution = executePrepared(
+        ApplyResult result = executePrepared(
                 tenantId, projectId, prepared,
                 prepared.plan().planDigest(), context.invocationId(), context.actor());
-        return new InvocationOutcome(execution.result());
+        return new InvocationOutcome(result);
     }
 
     private static String targetProjectId(OperationRequest request) {
@@ -396,6 +395,15 @@ public class TimelineMediaClipOperationService {
             throw new TimelineOperationException(TimelineOperationException.Code.CANDIDATE_INVALID,
                     validation.diagnostics().stream().map(TimelineDiagnostic::message).toList());
         }
+        if (OperationPlanApplyService.preservesParentEffects(plan)) {
+            try {
+                revisionSaveService.validateEditingBranchCandidate(
+                        RevisionRef.main(tenantId, projectId), baseRevision.revisionId(), plan.candidateTimeline());
+            } catch (TimelineCanonicalRejectionException rejection) {
+                throw new TimelineOperationException(TimelineOperationException.Code.CANDIDATE_INVALID,
+                        List.of(rejection.getMessage()));
+            }
+        }
         return new PreparedOperation(plan, null, exactBase);
     }
 
@@ -408,7 +416,7 @@ public class TimelineMediaClipOperationService {
         return prepare(tenantId, projectId, request);
     }
 
-    private ExecutionOutcome executePrepared(
+    private ApplyResult executePrepared(
             String tenantId,
             String projectId,
             PreparedOperation prepared,
@@ -440,9 +448,8 @@ public class TimelineMediaClipOperationService {
                 applyCommandId,
                 new TargetRevisionRef(OperationPlanApplyService.CURRENT_REVISION_REF),
                 prepared.plan().baseRevisionId(), tenantId, actor, boundDecision);
-        final ApplyResult result;
         try {
-            result = applyService.apply(
+            return applyService.apply(
                     prepared.plan(), context, projectId, prepared.exactBase());
         } catch (TimelineCanonicalRejectionException rejection) {
             boolean sourceFailure = rejection.adapterDiagnostics().stream()
@@ -459,7 +466,6 @@ public class TimelineMediaClipOperationService {
         } catch (PlanException failure) {
             throw translatePlanFailure(failure);
         }
-        return new ExecutionOutcome(result, prepared);
     }
 
     private void requirePreparationAuthorization(
@@ -672,9 +678,6 @@ public class TimelineMediaClipOperationService {
         InvocationOutcome {
             Objects.requireNonNull(result, "result");
         }
-    }
-
-    private record ExecutionOutcome(ApplyResult result, PreparedOperation prepared) {
     }
 
 }

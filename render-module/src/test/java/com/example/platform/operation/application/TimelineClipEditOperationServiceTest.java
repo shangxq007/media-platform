@@ -86,6 +86,8 @@ class TimelineClipEditOperationServiceTest {
         TimelineClip clip = fixture.savedClip();
         assertThat(clip.getStartTime()).isEqualTo(MediaTime.ofRational(3, 2));
         assertThat(clip.getEndTime()).isEqualTo(MediaTime.ofRational(2, 1));
+        verify(fixture.writer).validateEditingBranchCandidate(
+                RevisionRef.main(TENANT, PROJECT), BASE_REVISION, fixture.saved.get());
         assertThat(clip.getTrimStart()).isEqualTo(MediaTime.ofRational(1, 2));
         assertThat(clip.getTrimEnd()).isEqualTo(MediaTime.ofRational(1, 1));
     }
