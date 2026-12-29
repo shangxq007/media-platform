@@ -1,5 +1,6 @@
 package com.example.platform.commerce.app;
 
+import com.example.platform.commerce.infrastructure.ProductCatalogJdbcRepository;
 import com.example.platform.commerce.domain.ProductLineType;
 import com.example.platform.commerce.domain.PurchaseMode;
 import org.junit.jupiter.api.Test;
@@ -13,10 +14,10 @@ class CommerceCatalogServiceTest {
     private final CommerceCatalogService catalog = CatalogTestFixtures.catalog();
 
     @Test
-    void springSelectsTheCatalogAuthorityConstructor() {
-        var authority = mock(ProductCatalogAuthority.class);
+    void springWiresTheHistoricalReader() {
+        var repository = mock(ProductCatalogJdbcRepository.class);
         try (var context = new AnnotationConfigApplicationContext()) {
-            context.registerBean(ProductCatalogAuthority.class, () -> authority);
+            context.registerBean(ProductCatalogJdbcRepository.class, () -> repository);
             context.register(CommerceCatalogService.class);
             context.refresh();
 

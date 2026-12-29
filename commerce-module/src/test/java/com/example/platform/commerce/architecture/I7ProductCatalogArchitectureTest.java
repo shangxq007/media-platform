@@ -8,10 +8,14 @@ import org.junit.jupiter.api.Test;
 class I7ProductCatalogArchitectureTest {
     private static final Path ROOT = repositoryRoot();
 
-    @Test void canonicalCatalogHasOneSqlWriterAndNoProcessLocalAuthority() throws Exception {
+    @Test void historicalCatalogHasNoWriterOrProcessLocalAuthority() throws Exception {
         String main = readTree(ROOT.resolve("commerce-module/src/main/java"));
-        assertEquals(1, occurrences(main, "INSERT INTO commerce.commerce_product"));
-        assertEquals(1, occurrences(main, "INSERT INTO commerce.commercial_offering"));
+        assertFalse(hasCatalogWriter(main));
+        assertTrue(hasCatalogWriter("INSERT INTO commerce.commercial_offering(id) VALUES (?)"));
+        assertTrue(hasCatalogWriter("update commerce.commerce_product set version = 1"));
+        assertTrue(hasCatalogWriter("DELETE FROM provider_product_mapping"));
+        assertTrue(hasCatalogWriter("dsl.update(PRODUCT_CATALOG_COMMAND)"));
+        assertTrue(main.contains("o.offering_version=?"));
         assertFalse(main.contains("private final List<CanonicalProduct> products"));
         assertFalse(main.contains("enterprise_monthly\".equals"));
     }
@@ -27,7 +31,11 @@ class I7ProductCatalogArchitectureTest {
 
     @Test void v1AndSnapshotsExposeVersionedAuthorityFields() throws Exception {
         String schema = Files.readString(ROOT.resolve("platform-app/src/main/resources/db/migration/V1__baseline.sql"));
-        for (String token : new String[]{"create table commerce.commercial_offering", "create table commerce.product_catalog_command",
+        String relocation = Files.readString(ROOT.resolve("platform-app/src/main/resources/db/migration/V2__domain_schemas.sql"));
+        for (String table : new String[]{"commerce_product", "commercial_offering", "provider_product_mapping", "product_catalog_command"}) {
+            assertTrue(relocation.contains("ALTER TABLE public.\"" + table + "\" SET SCHEMA commerce;"), table);
+        }
+        for (String token : new String[]{"create table commercial_offering", "create table product_catalog_command",
                 "offering_version", "commercial_price_ref", "amount_minor_snapshot", "currency_code_snapshot",
                 "tenant_scope", "market_scope", "payload_fingerprint"}) assertTrue(schema.contains(token), token);
     }
@@ -49,5 +57,11 @@ class I7ProductCatalogArchitectureTest {
         }
         return out.toString();
     }
-    private static int occurrences(String value, String token) { return value.split(java.util.regex.Pattern.quote(token), -1).length - 1; }
+    private static boolean hasCatalogWriter(String source) {
+        return java.util.regex.Pattern.compile(
+                "(?i)(?:\\b(?:insert\\s+into|update|delete\\s+from|truncate(?:\\s+table)?)\\s+(?:commerce\\.)?"
+                + "|\\.(?:insertInto|update|deleteFrom)\\s*\\(\\s*(?:[\\w.]*\\.)?)"
+                + "(?:commerce_product|commercial_offering|product_catalog_command|provider_product_mapping)\\b")
+                .matcher(source).find();
+    }
 }

@@ -13,11 +13,4 @@ public record CommercialOffering(
         AuthorityReference subscriptionPlanReference, AuthorityReference commercialPriceReference,
         Money priceSnapshot, Long creditQuantityMinor, Integer seatQuantity, String seatFeatureKey,
         Instant createdAt, Instant updatedAt) {
-
-    public boolean appliesTo(String tenantId, String market, Instant at) {
-        return lifecycleState == OfferingLifecycleState.ACTIVE
-                && ("GLOBAL".equals(tenantScope) || tenantScope.equals(tenantId))
-                && ("GLOBAL".equals(marketScope) || marketScope.equalsIgnoreCase(market))
-                && !at.isBefore(validFrom) && (validTo == null || at.isBefore(validTo));
-    }
 }

@@ -53,81 +53,13 @@ class PaymentTransactionAuthorityPostgresTest extends PostgresTestContainerSuppo
 
     @BeforeAll
     static void createSchema() {
+        com.example.platform.shared.test.TestDatabaseSchema.migrateApplication();
         dataSource = createDataSource();
         TestConfiguration.dataSource = dataSource;
         context = new AnnotationConfigApplicationContext(TestConfiguration.class);
         jdbc = context.getBean(JdbcTemplate.class);
         authority = context.getBean(PaymentTransactionAuthority.class);
         provider = context.getBean(RecordingProvider.class);
-        jdbc.execute("DROP TABLE IF EXISTS payment_refund, payment_outbox, provider_webhook_receipt, payment_command, payment_transaction CASCADE");
-        jdbc.execute("""
-                CREATE TABLE payment.payment_transaction (
-                    id varchar(64) primary key, tenant_id varchar(64) not null,
-                    principal_type varchar(32) not null, principal_id varchar(128) not null,
-                    workspace_id varchar(64) not null default '', organization_id varchar(64) not null default '',
-                    order_id varchar(64), checkout_session_id varchar(64) not null,
-                    provider_code varchar(64) not null, provider_reference varchar(255), redirect_url text,
-                    amount_minor bigint not null, currency_code varchar(3) not null,
-                    transaction_state varchar(32) not null, provider_event_cursor bigint,
-                    captured_amount_minor bigint not null default 0,
-                    refunded_amount_minor bigint not null default 0,
-                    version bigint not null, provider_call_claimed_at timestamptz,
-                    source varchar(128) not null, trace_id varchar(128) not null,
-                    created_at timestamptz not null, updated_at timestamptz not null,
-                    unique (tenant_id, checkout_session_id), unique (provider_code, provider_reference),
-                    check (captured_amount_minor >= 0), check (refunded_amount_minor >= 0),
-                    check (refunded_amount_minor <= captured_amount_minor)
-                )
-                """);
-        jdbc.execute("""
-                CREATE TABLE payment.payment_command (
-                    id varchar(64) primary key, tenant_id varchar(64) not null,
-                    principal_type varchar(32) not null, principal_id varchar(128) not null,
-                    workspace_id varchar(64) not null default '', organization_id varchar(64) not null default '',
-                    idempotency_key varchar(255) not null, command_type varchar(32) not null,
-                    transaction_id varchar(64) not null, payload_fingerprint varchar(64) not null,
-                    result_fingerprint varchar(64), result_state varchar(32) not null,
-                    result_version bigint not null, source varchar(128) not null,
-                    reason varchar(512) not null, trace_id varchar(128) not null,
-                    created_at timestamptz not null, unique (tenant_id, idempotency_key)
-                )
-                """);
-        jdbc.execute("""
-                CREATE TABLE payment.provider_webhook_receipt (
-                    id varchar(64) primary key, tenant_id varchar(64) not null,
-                    provider_code varchar(64) not null,
-                    event_id varchar(255) not null, payload_sha256 varchar(64) not null,
-                    event_type varchar(128) not null, event_cursor bigint not null,
-                    provider_reference varchar(255) not null, canonical_state varchar(32) not null,
-                    processing_outcome varchar(32) not null, transaction_id varchar(64) not null,
-                    occurred_at timestamptz not null, received_at timestamptz not null,
-                    unique (provider_code, event_id)
-                )
-                """);
-        jdbc.execute("""
-                CREATE TABLE payment.payment_outbox (
-                    id varchar(64) primary key, tenant_id varchar(64) not null,
-                    event_type varchar(64) not null, aggregate_id varchar(64) not null,
-                    dedupe_key varchar(255) not null, provider_code varchar(64) not null,
-                    provider_reference varchar(255) not null, checkout_session_id varchar(64) not null,
-                    trace_id varchar(128) not null, created_at timestamptz not null,
-                    dispatched_at timestamptz, unique (tenant_id, event_type, dedupe_key)
-                )
-                """);
-        jdbc.execute("""
-                CREATE TABLE payment.payment_refund (
-                    id varchar(64) primary key, tenant_id varchar(64) not null,
-                    transaction_id varchar(64) not null, provider_refund_reference varchar(255),
-                    original_capture_reference varchar(255) not null,
-                    amount_minor bigint not null, currency_code varchar(3) not null,
-                    refund_state varchar(32) not null, provider_call_claimed_at timestamptz,
-                    idempotency_key varchar(255) not null,
-                    payload_fingerprint varchar(64) not null, source varchar(128) not null,
-                    reason varchar(512) not null, trace_id varchar(128) not null,
-                    created_at timestamptz not null, updated_at timestamptz not null,
-                    unique (tenant_id, idempotency_key), check (amount_minor > 0)
-                )
-                """);
     }
 
     @AfterAll
@@ -141,7 +73,7 @@ class PaymentTransactionAuthorityPostgresTest extends PostgresTestContainerSuppo
         jdbc.execute("DROP TRIGGER IF EXISTS fail_payment_intent ON payment.payment_transaction");
         jdbc.execute("DROP TRIGGER IF EXISTS fail_payment_outbox ON payment.payment_outbox");
         jdbc.execute("DROP TRIGGER IF EXISTS fail_payment_refund_projection ON payment.payment_transaction");
-        jdbc.execute("DROP FUNCTION IF EXISTS fail_payment_test()");
+        jdbc.execute("DROP FUNCTION IF EXISTS payment.fail_payment_test()");
         jdbc.execute("TRUNCATE payment.payment_refund, payment.payment_outbox, payment.provider_webhook_receipt, payment.payment_command, payment.payment_transaction");
         provider.reset();
     }
@@ -412,9 +344,9 @@ class PaymentTransactionAuthorityPostgresTest extends PostgresTestContainerSuppo
     }
 
     private static void installFailureTrigger(String trigger, String table, String timing, String operation) {
-        jdbc.execute("CREATE OR REPLACE FUNCTION fail_payment_test() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'forced'; END $$");
-        jdbc.execute("CREATE TRIGGER " + trigger + " " + timing + " " + operation + " ON " + table
-                + " FOR EACH ROW EXECUTE FUNCTION fail_payment_test()");
+        jdbc.execute("CREATE OR REPLACE FUNCTION payment.fail_payment_test() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'forced'; END $$");
+        jdbc.execute("CREATE TRIGGER " + trigger + " " + timing + " " + operation + " ON payment." + table
+                + " FOR EACH ROW EXECUTE FUNCTION payment.fail_payment_test()");
     }
 
     @Configuration
