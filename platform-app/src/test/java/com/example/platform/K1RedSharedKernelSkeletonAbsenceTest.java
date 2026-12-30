@@ -7,11 +7,9 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -24,111 +22,99 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class K1RedSharedKernelSkeletonAbsenceTest {
 
-    private Path repoRoot() {
+    static final Path ROOT = repositoryRoot();
+
+    private static Path repositoryRoot() {
         Path p = Path.of("").toAbsolutePath();
-        while (p != null && !Files.exists(p.resolve("settings.gradle.kts"))) {
-            p = p.getParent();
-        }
-        if (p == null) {
-            throw new IllegalStateException("settings.gradle.kts not found");
-        }
+        while (p != null && !Files.isRegularFile(p.resolve("settings.gradle.kts"))) p = p.getParent();
+        if (p == null) throw new IllegalStateException("settings.gradle.kts not found");
         return p;
     }
 
-    private List<Path> mainJavaFiles(String relDir) {
-        Path dir = repoRoot().resolve(relDir);
-        if (!Files.isDirectory(dir)) {
-            return List.of();
+    private static final List<Path> SOURCES = productionSources();
+
+    private static List<Path> productionSources() {
+        // Include the optional adapter and nested graph project as well as default projects.
+        var files = new java.util.ArrayList<Path>();
+        try (var builds = Files.find(ROOT, 3, (path, attrs) -> attrs.isRegularFile()
+                && path.endsWith("build.gradle.kts"))) {
+            for (var build : builds.sorted().toList()) {
+                Path dir = build.resolveSibling("src/main/java");
+                if (!Files.isDirectory(dir)) continue;
+                try (Stream<Path> entries = Files.walk(dir)) {
+                    entries.filter(Files::isRegularFile).filter(f -> f.toString().endsWith(".java"))
+                            .map(ROOT::relativize).forEach(files::add);
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
-        try (Stream<Path> stream = Files.walk(dir)) {
-            return stream.filter(p -> p.toString().endsWith(".java"))
-                    .filter(p -> !p.toString().contains("/.worktrees/"))
-                    .sorted()
-                    .toList();
+        for (String project : List.of("platform-app", "shared-kernel", "render-module", "platform-algorithms/graph")) {
+            assertTrue(files.stream().anyMatch(path -> path.startsWith(project)), "No production Java in " + project);
+        }
+        System.out.println("K1 production Java files scanned " + files.size());
+        return List.copyOf(files);
+    }
+
+    private static final List<String> RETIRED = List.of(
+            "shared.capability.AutomationFlow", "AutomationFlowDryRun", "AutomationExecutionTrace",
+            "AutomationFlowValidation", "shared.capability.registry", "shared.capability.InvocationContext",
+            "shared.capability.ProviderCapabilities", "shared.capability.ExtensionProvider",
+            "shared.capability.ArtifactRef");
+    private static final java.util.Map<String, List<Path>> HITS = scan();
+
+    private static java.util.Map<String, List<Path>> scan() {
+        var hits = new java.util.HashMap<String, List<Path>>();
+        for (Path file : SOURCES) {
+            String source = read(file);
+            for (String token : RETIRED) {
+                if (source.contains(token)) hits.computeIfAbsent(token, ignored -> new java.util.ArrayList<>()).add(file);
+            }
+        }
+        return hits;
+    }
+
+    private static String read(Path file) {
+        try {
+            return Files.readString(ROOT.resolve(file));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
     }
 
-    private String stripComments(String source) {
-        // Strip block comments first, then line comments.
-        String noBlock = source.replaceAll("/\\*.*?\\*/", "");
-        return noBlock.replaceAll("//.*", "");
-    }
-
-    private long countToken(Path dir, String token) {
-        return mainJavaFiles(dir.toString()).stream()
-                .mapToLong(f -> {
-                    try {
-                        String src = stripComments(Files.readString(f));
-                        long n = 0;
-                        int i = 0;
-                        while ((i = src.indexOf(token, i)) >= 0) {
-                            n++;
-                            i += token.length();
-                        }
-                        return n;
-                    } catch (IOException e) {
-                        throw new UncheckedIOException(e);
-                    }
-                })
-                .sum();
+    static void assertAbsent(String... tokens) {
+        for (String token : tokens) {
+            assertTrue(RETIRED.contains(token), "Token absent from scan " + token);
+            assertTrue(!HITS.containsKey(token), () -> token + " still occurs in " + HITS.get(token));
+        }
     }
 
     /** K1-RED-01: legacy AutomationFlow family absent from src/main. */
     @Test
     void k1Red01_automationFlowFamilyAbsent() {
-        String tree = "src/main/java";
-        assertEquals(0, countToken(repoRoot().resolve(tree), "shared.capability.AutomationFlow"),
-                "K1-RED-01: shared.capability.AutomationFlow must be absent from src/main");
-        assertEquals(0, countToken(repoRoot().resolve(tree), "AutomationFlowDryRun"),
-                "K1-RED-01: AutomationFlowDryRun must be absent from src/main");
-        assertEquals(0, countToken(repoRoot().resolve(tree), "AutomationExecutionTrace"),
-                "K1-RED-01: AutomationExecutionTrace must be absent from src/main");
-        assertEquals(0, countToken(repoRoot().resolve(tree), "AutomationFlowValidation"),
-                "K1-RED-01: AutomationFlowValidation must be absent from src/main");
+        assertAbsent("shared.capability.AutomationFlow", "AutomationFlowDryRun",
+                "AutomationExecutionTrace", "AutomationFlowValidation");
     }
 
     /** K1-RED-02: legacy capability registries absent from src/main. */
     @Test
     void k1Red02_capabilityRegistriesAbsent() {
-        assertEquals(0, countToken(repoRoot().resolve("src/main/java"), "shared.capability.registry"),
-                "K1-RED-02: shared.capability.registry must be absent from src/main");
+        assertAbsent("shared.capability.registry");
     }
 
     /** K1-RED-03: duplicate invocation/runtime vocabulary absent from src/main. */
     @Test
     void k1Red03_invocationRuntimeVocabularyAbsent() {
-        String tree = "src/main/java";
-        assertEquals(0, countToken(repoRoot().resolve(tree), "shared.capability.InvocationContext"),
-                "K1-RED-03: shared.capability.InvocationContext must be absent from src/main");
-        assertEquals(0, countToken(repoRoot().resolve(tree), "shared.capability.ProviderCapabilities"),
-                "K1-RED-03: shared.capability.ProviderCapabilities must be absent from src/main");
-        assertEquals(0, countToken(repoRoot().resolve(tree), "shared.capability.ExtensionProvider"),
-                "K1-RED-03: shared.capability.ExtensionProvider must be absent from src/main");
+        assertAbsent("shared.capability.InvocationContext", "shared.capability.ProviderCapabilities",
+                "shared.capability.ExtensionProvider");
     }
 
     /** K1-RED-04: no application/runtime SKELETON authority in shared-kernel. */
     @Test
     void k1Red04_noSkeletonAuthorityInSharedKernel() {
-        Pattern stereotype = Pattern.compile("@(?:Component|Service|RestController|Repository)");
-        List<String> nonRetained = mainJavaFiles("shared-kernel/src/main/java").stream()
-                .filter(f -> {
-                    try {
-                        return stereotype.matcher(Files.readString(f)).find();
-                    } catch (IOException e) {
-                        throw new UncheckedIOException(e);
-                    }
-                })
-                .map(f -> {
-                    String pkg = f.toString().replace(repoRoot().resolve("shared-kernel/src/main/java").toString(), "");
-                    // derive FQN crudely from path: strip leading /, drop .java
-                    String rel = pkg.startsWith("/") ? pkg.substring(1) : pkg;
-                    int dot = rel.lastIndexOf('.');
-                    String fqcn = (dot >= 0 ? rel.substring(0, dot) : rel).replace('/', '.');
-                    return fqcn;
-                })
-                .toList();
+        Pattern stereotype = Pattern.compile("@(?:org\\.springframework\\.[\\w.]+\\.)?(?:Component|Service|RestController|Repository)");
+        var nonRetained = SOURCES.stream().filter(path -> path.startsWith("shared-kernel"))
+                .filter(path -> stereotype.matcher(read(path)).find()).toList();
         assertTrue(nonRetained.isEmpty(),
                 "K1-RED-04: shared-kernel must contain no skeleton spring beans; unexpected: " + nonRetained);
     }

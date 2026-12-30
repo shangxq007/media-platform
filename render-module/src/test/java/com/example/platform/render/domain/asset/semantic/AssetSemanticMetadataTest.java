@@ -31,11 +31,11 @@ class AssetSemanticMetadataTest {
 
     @Test
     void sceneShouldHaveIdAndLabel() {
-        var scene = Scene.of("opening", 0, 10000, 0.92);
+        var scene = Scene.of("opening", 725, 10000, 0.92);
 
         assertNotNull(scene.sceneId());
         assertEquals("opening", scene.label());
-        assertEquals(0, 0, scene.startTimeMs());
+        assertEquals(725L, scene.startTimeMs());
         assertEquals(10000, scene.endTimeMs());
     }
 

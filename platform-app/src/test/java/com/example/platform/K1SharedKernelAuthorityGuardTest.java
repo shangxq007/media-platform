@@ -2,6 +2,9 @@ package com.example.platform;
 
 import org.junit.jupiter.api.Test;
 
+import static com.example.platform.K1RedSharedKernelSkeletonAbsenceTest.ROOT;
+import static com.example.platform.K1RedSharedKernelSkeletonAbsenceTest.assertAbsent;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -23,23 +26,12 @@ class K1SharedKernelAuthorityGuardTest {
 
     private static final String CAP = "shared-kernel/src/main/java/com/example/platform/shared/capability";
 
-    private Path repoRoot() {
-        Path p = Path.of("").toAbsolutePath();
-        while (p != null && !Files.exists(p.resolve("settings.gradle.kts"))) {
-            p = p.getParent();
-        }
-        if (p == null) {
-            throw new IllegalStateException("settings.gradle.kts not found");
-        }
-        return p;
-    }
-
     private boolean exists(String rel) {
-        return Files.exists(repoRoot().resolve(rel));
+        return Files.exists(ROOT.resolve(rel));
     }
 
     private List<Path> capRootFiles() {
-        Path dir = repoRoot().resolve(CAP);
+        Path dir = ROOT.resolve(CAP);
         try (Stream<Path> stream = Files.list(dir)) {
             return stream.filter(Files::isRegularFile).sorted().toList();
         } catch (IOException e) {
@@ -70,7 +62,7 @@ class K1SharedKernelAuthorityGuardTest {
     /** K1-AR-04: GCR-2 — shared/capability ArtifactRef RETIRED; capability root is empty/absent. */
     @Test
     void k1Ar04_capabilityArtifactRefRetired() {
-        Path dir = repoRoot().resolve(CAP);
+        Path dir = ROOT.resolve(CAP);
         if (Files.exists(dir)) {
             List<Path> files = capRootFiles();
             assertTrue(files.isEmpty(),
@@ -98,7 +90,7 @@ class K1SharedKernelAuthorityGuardTest {
     /** K1-AR-06: GCR-2 — no production usage of shared ArtifactRef anywhere. */
     @Test
     void k1Ar06_noSharedArtifactRefProductionUsage() {
-        assertFalse(exists(CAP + "/ArtifactRef.java"),
-                "K1-AR-06: shared ArtifactRef type absent ⇒ production usage count = 0");
+        assertFalse(exists(CAP + "/ArtifactRef.java"));
+        assertAbsent("shared.capability.ArtifactRef");
     }
 }
