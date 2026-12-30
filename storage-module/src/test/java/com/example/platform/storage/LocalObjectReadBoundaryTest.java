@@ -97,6 +97,37 @@ class LocalObjectReadBoundaryTest {
         assertEquals(digest, store().stat(published.objectId()).orElseThrow().digest());
     }
 
+    @Test void retiredProviderCannotBecomeALocalAlias() {
+        Path root = dir.resolve("retired");
+        for (var id : java.util.List.of("opendal", "OpenDAL-s3", "lab-opendal-fs-internal")) {
+            assertThrows(IllegalArgumentException.class, () -> new LocalObjectStoreStorageProvider(id, root.toString()));
+        }
+        assertFalse(Files.exists(root));
+    }
+
+    @Test void copyIsImmutableAcrossConcurrentAttemptsConflictsAndRestart() throws Exception {
+        var first = store();
+        var second = store();
+        var source = new StorageObjectId("source");
+        var target = new StorageObjectId("target");
+        var other = new StorageObjectId("other");
+        Path objects = dir.resolve("store/objects");
+        Files.write(objects.resolve("source"), BYTES);
+        Files.write(objects.resolve("other"), new byte[] {3, 2, 1});
+        var barrier = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var a = pool.submit(() -> { barrier.await(5, TimeUnit.SECONDS); return first.copy(source, target, SCOPE); });
+            var b = pool.submit(() -> { barrier.await(5, TimeUnit.SECONDS); return second.copy(source, target, SCOPE); });
+            assertEquals(a.get(10, TimeUnit.SECONDS), b.get(10, TimeUnit.SECONDS));
+            assertEquals(a.get(), store().copy(source, target, SCOPE));
+        }
+        assertThrows(IllegalStateException.class, () -> second.copy(other, target, SCOPE));
+        assertThrows(IllegalArgumentException.class, () -> first.copy(new StorageObjectId("missing"), target, SCOPE));
+        assertArrayEquals(BYTES, Files.readAllBytes(objects.resolve("target")));
+        assertArrayEquals(BYTES, Files.readAllBytes(objects.resolve("source")));
+        try (var staging = Files.list(dir.resolve("store/staging"))) { assertEquals(0, staging.count()); }
+    }
+
     @Test void stagingAndCopyNeverFollowAnUnrelatedPath() throws Exception {
         var p = store();
         Path outside = Files.writeString(dir.resolve("outside"), "untouched");

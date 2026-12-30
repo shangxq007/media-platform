@@ -63,6 +63,9 @@ public final class LocalObjectStoreStorageProvider implements StorageProvider {
     public LocalObjectStoreStorageProvider(
             @Value("${app.cover-image.storage.provider-id:local-object-store}") String providerId,
             @Value("${app.cover-image.storage.root:./.data/cover-image-object-store}") String root) {
+        if (providerId != null && providerId.toLowerCase(java.util.Locale.ROOT).contains("opendal")) {
+            throw new IllegalArgumentException("Retired storage provider");
+        }
         this.providerId = new StorageProviderId(providerId);
         this.root = Path.of(root).toAbsolutePath().normalize();
         this.objects = this.root.resolve("objects");
@@ -262,12 +265,29 @@ public final class LocalObjectStoreStorageProvider implements StorageProvider {
     @Override
     public StorageReplicaId copy(
             StorageObjectId source, StorageObjectId target, StorageNamespace targetNamespace) {
-        Path from = safeObject(source.value());
-        Path to = safeObject(target.value());
-        if (!Files.isRegularFile(from, LinkOption.NOFOLLOW_LINKS))
-            throw new IllegalArgumentException("source object is unavailable");
-        try {
-            Files.copy(from, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING, LinkOption.NOFOLLOW_LINKS);
+        Path destination = safeObject(target.value());
+        var expected = stat(source).orElseThrow(() -> new IllegalArgumentException("source object is unavailable"));
+        var request = new StorageReadRequest(source, Optional.empty(), IntegrityRequirement.VERIFY_DIGEST);
+        try (var in = openRead(request).orElseThrow(() -> new IllegalStateException("copy source disappeared"))) {
+            Path staged = Files.createTempFile(staging, "copy-", ".tmp");
+            try (var file = FileChannel.open(staged, StandardOpenOption.READ, StandardOpenOption.WRITE,
+                    LinkOption.NOFOLLOW_LINKS)) {
+                long length = in.transferTo(java.nio.channels.Channels.newOutputStream(file));
+                if (length != expected.length() || !digest(file.position(0)).matches(expected.digest())) {
+                    throw new IllegalStateException("copy source changed");
+                }
+                file.force(true);
+                try {
+                    Files.createLink(destination, staged);
+                } catch (java.nio.file.FileAlreadyExistsException existing) {
+                    var winner = stat(target).orElseThrow(() -> new IllegalStateException("copy target unavailable"));
+                    if (winner.length() != length || !winner.digest().matches(expected.digest())) {
+                        throw new IllegalStateException("copy target contains different data");
+                    }
+                }
+            } finally {
+                Files.deleteIfExists(staged);
+            }
         } catch (IOException failure) {
             throw new IllegalStateException("cannot copy local object", failure);
         }
