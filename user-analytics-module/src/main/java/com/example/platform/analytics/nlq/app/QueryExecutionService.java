@@ -1,17 +1,15 @@
 package com.example.platform.analytics.nlq.app;
 
-import com.example.platform.analytics.nlq.domain.QueryCostEstimate;
 import com.example.platform.analytics.nlq.domain.QueryResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
-import java.sql.ResultSet;
-import java.sql.ResultSetMetaData;
-import java.sql.SQLException;
+import javax.sql.DataSource;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,94 +20,63 @@ public class QueryExecutionService {
 
     private static final Logger log = LoggerFactory.getLogger(QueryExecutionService.class);
 
-    private final JdbcTemplate jdbcTemplate;
-    private final NamedParameterJdbcTemplate namedParameterJdbcTemplate;
-    private final SqlCostEstimator sqlCostEstimator;
+    private final NamedParameterJdbcTemplate queries;
+    private final TransactionTemplate readOnly;
     private final ResultRedactionService resultRedactionService;
     private final ResultSummarizer resultSummarizer;
     private final ChartSuggestionService chartSuggestionService;
 
-    public QueryExecutionService(JdbcTemplate jdbcTemplate, SqlCostEstimator sqlCostEstimator,
-            ResultRedactionService resultRedactionService, ResultSummarizer resultSummarizer,
-            ChartSuggestionService chartSuggestionService) {
-        this.jdbcTemplate = jdbcTemplate;
-        this.namedParameterJdbcTemplate = new NamedParameterJdbcTemplate(jdbcTemplate);
-        this.sqlCostEstimator = sqlCostEstimator;
+    public QueryExecutionService(DataSource dataSource, ResultRedactionService resultRedactionService,
+            ResultSummarizer resultSummarizer, ChartSuggestionService chartSuggestionService) {
+        this.queries = new NamedParameterJdbcTemplate(dataSource);
+        var transactions = new DataSourceTransactionManager(dataSource);
+        transactions.setEnforceReadOnly(true);
+        this.readOnly = new TransactionTemplate(transactions);
+        readOnly.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        readOnly.setReadOnly(true);
         this.resultRedactionService = resultRedactionService;
         this.resultSummarizer = resultSummarizer;
         this.chartSuggestionService = chartSuggestionService;
     }
 
     public QueryResult execute(String sql, Map<String, Object> parameters, int maxRows, int timeoutSeconds) {
-        String queryId = ("qry_" + java.util.UUID.randomUUID().toString().replace("-", ""));
-        long start = System.currentTimeMillis();
-
-        log.info("QueryExecutionService: executing queryId={}, maxRows={}, timeout={}s", queryId, maxRows, timeoutSeconds);
-
-        QueryCostEstimate estimate = sqlCostEstimator.estimate(sql);
-        int effectiveTimeout = sqlCostEstimator.getTimeoutSeconds(estimate);
-
-        jdbcTemplate.setQueryTimeout(effectiveTimeout);
-        jdbcTemplate.setMaxRows(maxRows);
-
+        String queryId = "qry_" + java.util.UUID.randomUUID().toString().replace("-", "");
+        long start = System.nanoTime();
         List<String> columns = new ArrayList<>();
         List<Map<String, Object>> rows = new ArrayList<>();
-        int rowCount = 0;
-        boolean truncated = false;
-        List<String> warnings = new ArrayList<>();
-
         try {
-            RowMapper<Map<String, Object>> rowMapper = (rs, rowNum) -> {
-                Map<String, Object> row = new LinkedHashMap<>();
-                try {
-                    ResultSetMetaData metaData = rs.getMetaData();
-                    int colCount = metaData.getColumnCount();
-                    if (columns.isEmpty()) {
-                        for (int i = 1; i <= colCount; i++) {
-                            columns.add(metaData.getColumnLabel(i));
-                        }
+            if (maxRows <= 0 || maxRows > SqlCostEstimator.DEFAULT_MAX_ROWS || timeoutSeconds <= 0) {
+                throw new IllegalArgumentException("Invalid query limits");
+            }
+            // Limits belong to this statement. Never mutate a shared template or keep a
+            // database transaction open while preparing summaries.
+            readOnly.executeWithoutResult(tx -> queries.execute(sql, parameters, statement -> {
+                statement.setMaxRows(maxRows);
+                statement.setQueryTimeout(timeoutSeconds);
+                try (var rs = statement.executeQuery()) {
+                    var metadata = rs.getMetaData();
+                    for (int i = 1; i <= metadata.getColumnCount(); i++) {
+                        columns.add(metadata.getColumnLabel(i));
                     }
-                    for (int i = 1; i <= colCount; i++) {
-                        row.put(metaData.getColumnLabel(i), rs.getObject(i));
+                    while (rs.next()) {
+                        Map<String, Object> row = new LinkedHashMap<>();
+                        for (int i = 0; i < columns.size(); i++) row.put(columns.get(i), rs.getObject(i + 1));
+                        rows.add(row);
                     }
-                } catch (SQLException e) {
-                    throw new RuntimeException("Failed to map row", e);
                 }
-                return row;
-            };
-
-            Map<String, Object> params = (parameters != null) ? parameters : Map.of();
-            if (params.isEmpty()) {
-                rows = jdbcTemplate.query(sql, rowMapper);
-            } else {
-                rows = namedParameterJdbcTemplate.query(sql, params, rowMapper);
-            }
-            rowCount = rows.size();
-            truncated = rowCount >= maxRows;
-
-            if (truncated) {
-                warnings.add("Results were limited to " + maxRows + " rows");
-            }
-
+                return null;
+            }));
             resultRedactionService.redact(rows);
-
-        } catch (Exception e) {
-            long elapsed = System.currentTimeMillis() - start;
-            log.error("QueryExecutionService: query failed after {}ms, error={}", elapsed, e.getMessage());
-            return new QueryResult(queryId, null, List.of(), List.of(), 0, false,
-                elapsed, null, List.of(), List.of("Query execution failed: " + e.getMessage()), null);
+        } catch (RuntimeException failure) {
+            log.warn("Query {} failed ({})", queryId, failure.getClass().getSimpleName());
+            return new QueryResult(queryId, List.of(), List.of(), 0, false,
+                    (System.nanoTime() - start) / 1_000_000, null, List.of(), List.of("Query execution failed"), false);
         }
 
-        long durationMs = System.currentTimeMillis() - start;
-
-        String summary = resultSummarizer.summarize(columns, rows);
-        List<com.example.platform.analytics.nlq.domain.ChartSuggestion> chartSuggestions =
-            chartSuggestionService.suggest(columns, rows);
-
-        log.info("QueryExecutionService: queryId={} completed, rows={}, duration={}ms", queryId, rowCount, durationMs);
-
-        return new QueryResult(queryId, null, columns, rows, rowCount, truncated,
-            durationMs, summary, chartSuggestions, warnings, null);
+        boolean truncated = rows.size() >= maxRows;
+        List<String> warnings = truncated ? List.of("Results were limited to " + maxRows + " rows") : List.of();
+        return new QueryResult(queryId, columns, rows, rows.size(), truncated,
+                (System.nanoTime() - start) / 1_000_000, resultSummarizer.summarize(columns, rows),
+                chartSuggestionService.suggest(columns, rows), warnings, true);
     }
-
 }

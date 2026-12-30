@@ -25,7 +25,7 @@ public class SqlGenerationService {
 
     public SqlDraft generateSql(String question, Map<String, Object> context, List<String> allowedDatasets) {
         String intent = classifyIntent(question);
-        log.info("SqlGenerationService: generating SQL for intent={}, question='{}'", intent, question);
+        log.info("Generating query draft for intent={}", intent);
 
         try {
             String prompt = buildPrompt(question, context, allowedDatasets, intent);
@@ -37,7 +37,7 @@ public class SqlGenerationService {
 
             return parseAiResponse(result.content(), question, intent, allowedDatasets);
         } catch (Exception e) {
-            log.warn("SqlGenerationService: AI provider returned stub or error, using deterministic fallback", e);
+            log.warn("Using local query draft ({})", e.getClass().getSimpleName());
             return generateDeterministicSql(question, intent, allowedDatasets, context);
         }
     }

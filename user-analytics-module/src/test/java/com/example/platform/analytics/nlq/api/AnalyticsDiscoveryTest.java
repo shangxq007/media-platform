@@ -1,12 +1,15 @@
 package com.example.platform.analytics.nlq.api;
 
 import com.example.platform.analytics.nlq.api.dto.ReportCreateRequest;
+import com.example.platform.analytics.nlq.api.dto.NlqExplainRequest;
+import com.example.platform.analytics.nlq.api.dto.NlqPreviewRequest;
+import com.example.platform.analytics.nlq.api.dto.NlqExecuteRequest;
+import com.example.platform.analytics.nlq.app.*;
+import com.example.platform.analytics.nlq.domain.QueryResult;
+import com.example.platform.analytics.nlq.infrastructure.NlqJdbcRepository;
+import com.example.platform.policy.featureflag.FeatureFlagService;
 import com.example.platform.analytics.nlq.api.dto.ReportUpdateRequest;
-import com.example.platform.analytics.nlq.app.QueryAuditService;
-import com.example.platform.analytics.nlq.app.ReportExecutionService;
 import com.example.platform.analytics.nlq.domain.ReportExecution;
-import com.example.platform.analytics.nlq.app.QueryCatalogService;
-import com.example.platform.analytics.nlq.app.ReportDefinitionService;
 import com.example.platform.analytics.nlq.domain.ReportDefinition;
 import com.example.platform.identity.api.authorization.AuthorizationDecisionPort;
 import com.example.platform.identity.api.authorization.CanonicalActorResolver;
@@ -135,5 +138,36 @@ class AnalyticsDiscoveryTest {
         when(reports.getById("t", "b")).thenReturn(Optional.of(report("b")));
         assertThrows(PlatformException.class, () -> api.executeReport("b", null, null, null, false));
         verifyNoMoreInteractions(runs);
+    }
+
+    @Test void draftAndExecutionCannotBorrowCallerClaimsOrAnotherIdentity() {
+        var permission = mock(AuthorizationDecisionPort.class);
+        when(permission.decide(any())).thenReturn(AuthorizationDecision.deny("RBAC_DENY", "test"));
+        var flags = mock(FeatureFlagService.class);
+        when(flags.isEnabled(eq("nlq.enabled"), eq("a"), anyMap(), eq(true))).thenReturn(true);
+        var drafts = mock(SqlGenerationService.class);
+        var runs = mock(QueryExecutionService.class);
+        var audit = mock(QueryAuditService.class);
+        var repository = mock(NlqJdbcRepository.class);
+        var api = new NaturalLanguageQueryController(drafts, new SqlSafetyValidator(), new SqlScopeInjector(),
+                new SqlCostEstimator(), runs, new QueryCatalogService(), new QueryHistoryService(repository), audit,
+                null, flags, actors, permission, null);
+        assertThrows(PlatformException.class, () -> api.preview(new NlqPreviewRequest(
+                "test", "a", null, List.of("analyst"), List.of("render.read"))));
+        assertThrows(PlatformException.class, () -> api.explain(new NlqExplainRequest(
+                "test", "a", null, List.of("analyst"), List.of("render.read"))));
+        assertThrows(PlatformException.class, () -> api.execute(
+                new NlqExecuteRequest("SELECT 1 LIMIT 1", null, "b", null, null, false)));
+        verifyNoInteractions(drafts, runs, repository);
+
+        var failure = new QueryResult("qid", List.of(), List.of(), 0, false, 2, null, List.of(), List.of(), false);
+        when(runs.execute(anyString(), anyMap(), anyInt(), anyInt())).thenReturn(failure);
+        assertThrows(PlatformException.class, () -> api.execute(
+                new NlqExecuteRequest("SELECT 1 LIMIT 1", "sensitive", null, null, null, false)));
+        verify(repository).saveQueryHistory(argThat(item -> "qid".equals(item.queryId()) &&
+                "a".equals(item.userId()) && "t".equals(item.tenantId()) &&
+                item.questionRedacted() == null && "FAILED".equals(item.status())));
+        verify(audit).auditExecute(eq("a"), eq("t"), eq("qid"), anyString(), eq(List.of()),
+                eq(0), eq(2L), anyString(), eq("FAILED"));
     }
 }

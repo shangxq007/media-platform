@@ -46,7 +46,6 @@ public class ReportExecutionService {
         List<String> queryDefs = report.queryDefinitions();
         if (queryDefs == null) queryDefs = List.of();
         int totalRows = 0;
-        String lastStatus = "SUCCESS";
 
         for (String sql : queryDefs) {
             SqlSafetyResult safety = sqlSafetyValidator.validate(sql, Set.of());
@@ -62,13 +61,12 @@ public class ReportExecutionService {
             var result = queryExecutionService.execute(scopedSql, scopeParams, 1000, 10);
             totalRows += result.rowCount();
 
-            if (result.warnings() != null && result.warnings().stream().anyMatch(w -> w.contains("failed"))) {
-                lastStatus = "FAILED";
-                break;
+            if (!result.successful()) {
+                return finish(executionId, report, userId, start, "FAILED", totalRows, "NLQ_EXECUTION_FAILED");
             }
         }
 
-        return finish(executionId, report, userId, start, lastStatus, totalRows, null);
+        return finish(executionId, report, userId, start, "SUCCESS", totalRows, null);
     }
 
     private ReportExecution finish(String executionId, ReportDefinition report, String userId, long start,

@@ -60,7 +60,7 @@ public class SqlCostEstimator {
     }
 
     public boolean requiresConfirmation(QueryCostEstimate estimate) {
-        return "HIGH".equals(estimate.riskLevel());
+        return estimate.requiresReview();
     }
 
     public boolean requiresReview(QueryCostEstimate estimate) {

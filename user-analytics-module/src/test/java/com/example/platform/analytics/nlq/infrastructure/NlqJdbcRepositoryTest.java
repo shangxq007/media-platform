@@ -50,6 +50,7 @@ class NlqJdbcRepositoryTest extends PostgresTestContainerSupport {
         QueryHistoryRecord history = new QueryHistoryRecord(
                 "qry-1", "user-1", "t1", "ws1", "how many?", "hash1",
                 List.of("usage"), 1, 10L, "LOW", "SUCCESS", null, now);
+        int historyBefore = repository.loadAllQueryHistory().size();
         repository.saveQueryHistory(history);
 
         ReportExecution execution = new ReportExecution(
@@ -59,12 +60,12 @@ class NlqJdbcRepositoryTest extends PostgresTestContainerSupport {
         assertEquals(previousExecutions + 1, repository.loadAllReportExecutions().size());
 
         assertEquals(1, repository.activeReports("t1").size());
-        assertEquals(1, repository.loadAllQueryHistory().size());
+        assertEquals(historyBefore + 1, repository.loadAllQueryHistory().size());
         assertEquals(1, repository.loadAllReportExecutions().stream()
                 .filter(item -> item.executionId().equals("rpx-1")).count());
         assertEquals(List.of("SELECT 1"), repository.findReport("t1", "rpt-1").orElseThrow().queryDefinitions());
         assertTrue(repository.findReport("other", "rpt-1").isEmpty());
-        assertEquals("qry-1", repository.loadAllQueryHistory().getFirst().queryId());
+        assertEquals(1, repository.loadAllQueryHistory().stream().filter(q -> q.queryId().equals("qry-1")).count());
     }
 
     @Test
@@ -108,5 +109,35 @@ class NlqJdbcRepositoryTest extends PostgresTestContainerSupport {
         } finally {
             TenantContext.clear();
         }
+    }
+
+    @Test
+    void perStatementLimitsAndReadOnlyTransactionDoNotLeakAcrossConnections() throws Exception {
+        var service = new QueryExecutionService(dataSource, new ResultRedactionService(),
+                mock(ResultSummarizer.class), new ChartSuggestionService());
+        String sql = "SELECT current_setting('transaction_read_only') AS mode, :scope AS scope, i FROM generate_series(1, 9) i";
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var a = pool.submit(() -> service.execute(sql, java.util.Map.of("scope", "a"), 2, 5));
+            var b = pool.submit(() -> service.execute(sql, java.util.Map.of("scope", "b"), 7, 10));
+            var first = a.get(20, java.util.concurrent.TimeUnit.SECONDS);
+            var second = b.get(20, java.util.concurrent.TimeUnit.SECONDS);
+            assertTrue(first.successful() && second.successful());
+            assertEquals(2, first.rowCount());
+            assertEquals(7, second.rowCount());
+            assertTrue(first.rows().stream().allMatch(row -> row.get("mode").equals("on") && row.get("scope").equals("a")));
+            assertTrue(second.rows().stream().allMatch(row -> row.get("mode").equals("on") && row.get("scope").equals("b")));
+        }
+        var failure = service.execute("SELECT 1 / 0", java.util.Map.of(), 1, 5);
+        assertFalse(failure.successful());
+        assertEquals(List.of("Query execution failed"), failure.warnings());
+        var history = new QueryHistoryService(repository);
+        var saved = history.record(failure, "author", "tenant", null, "SELECT 1 / 0", List.of(), "LOW");
+        assertEquals(failure.queryId(), saved.queryId());
+        var restored = repository.loadAllQueryHistory().stream()
+                .filter(item -> failure.queryId().equals(item.queryId())).findFirst().orElseThrow();
+        assertEquals("FAILED", restored.status());
+        assertEquals("NLQ_EXECUTION_FAILED", restored.errorCode());
+        assertNull(restored.questionRedacted());
+        assertEquals("off", new JdbcTemplate(dataSource).queryForObject("SHOW transaction_read_only", String.class));
     }
 }

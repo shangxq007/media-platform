@@ -5,7 +5,6 @@ import java.util.Map;
 
 public record QueryResult(
     String queryId,
-    String previewId,
     List<String> columns,
     List<Map<String, Object>> rows,
     int rowCount,
@@ -14,5 +13,5 @@ public record QueryResult(
     String summary,
     List<ChartSuggestion> chartSuggestions,
     List<String> warnings,
-    String traceId
+    boolean successful
 ) {}

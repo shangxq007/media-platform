@@ -11,8 +11,7 @@ import com.example.platform.identity.api.authorization.AuthorizationDecisionPort
 import com.example.platform.identity.api.authorization.CanonicalActorResolver;
 import com.example.platform.identity.api.workspace.WorkspaceQueries;
 import com.example.platform.shared.authorization.*;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import com.example.platform.analytics.nlq.NlqErrorCode;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.*;
@@ -20,8 +19,6 @@ import java.util.*;
 @RestController
 @RequestMapping("/api/analytics/nlq")
 public class NaturalLanguageQueryController {
-
-    private static final Logger log = LoggerFactory.getLogger(NaturalLanguageQueryController.class);
 
     private final SqlGenerationService sqlGenerationService;
     private final SqlSafetyValidator sqlSafetyValidator;
@@ -61,30 +58,11 @@ public class NaturalLanguageQueryController {
 
     @PostMapping("/preview")
     public Map<String, Object> preview(@RequestBody NlqPreviewRequest request) {
-        String tenantId = TenantContext.get();
-        String userId = request.userId() != null ? request.userId() : "anonymous";
-        log.info("NLQ preview: question='{}', userId={}", request.question(), userId);
-
-        boolean nlqEnabled = featureFlagService.isEnabled("nlq.enabled", userId,
-            Map.of("tenantId", tenantId), true);
-        if (!nlqEnabled) {
-            throw new PlatformException(com.example.platform.analytics.nlq.NlqErrorCode.NLQ_DISABLED);
-        }
-
-        List<QueryDataset> accessibleDatasets = queryCatalogService.listDatasets(
-            userId, tenantId, request.workspaceId(),
-            request.roles() != null ? request.roles() : List.of(),
-            request.permissions() != null ? request.permissions() : List.of(),
-            List.of(), List.of());
-        List<String> allowedDatasetKeys = accessibleDatasets.stream()
-            .map(QueryDataset::datasetKey).toList();
-
-        Map<String, Object> context = new LinkedHashMap<>();
-        context.put("tenant_id", tenantId);
-        if (request.workspaceId() != null) context.put("workspace_id", request.workspaceId());
-        context.put("user_id", userId);
-
-        SqlDraft draft = sqlGenerationService.generateSql(request.question(), context, allowedDatasetKeys);
+        var actor = queryActor(request.userId(), request.workspaceId());
+        var tenantId = actor.tenantId();
+        var userId = actor.actorId();
+        var allowedDatasetKeys = allowedKeys(actor, request.workspaceId(), request.roles(), request.permissions());
+        var draft = draft(request.question(), actor, request.workspaceId(), allowedDatasetKeys);
         SqlSafetyResult safety = sqlSafetyValidator.validate(draft.sql(), new LinkedHashSet<>(allowedDatasetKeys));
         QueryCostEstimate costEstimate = sqlCostEstimator.estimate(draft.sql());
         String scopedSql = sqlScopeInjector.injectScope(draft.sql(), tenantId,
@@ -118,19 +96,19 @@ public class NaturalLanguageQueryController {
 
     @PostMapping("/execute")
     public Map<String, Object> execute(@RequestBody NlqExecuteRequest request) {
-        String tenantId = TenantContext.get();
-        String userId = request.userId() != null ? request.userId() : "anonymous";
-        log.info("NLQ execute: sql='{}', userId={}", request.sql().substring(0, Math.min(80, request.sql().length())), userId);
-
+        var actor = queryActor(request.userId(), request.workspaceId());
+        var tenantId = actor.tenantId();
+        var userId = actor.actorId();
+        // Discovery alone does not authorize arbitrary SQL against a dataset.
         SqlSafetyResult safety = sqlSafetyValidator.validate(request.sql(), Set.of());
         if (!safety.safe()) {
             queryAuditService.auditAccessDenied(userId, tenantId, "", "SQL_UNSAFE");
-            throw new PlatformException(com.example.platform.analytics.nlq.NlqErrorCode.NLQ_SQL_UNSAFE);
+            throw new PlatformException(NlqErrorCode.NLQ_SQL_UNSAFE);
         }
 
         QueryCostEstimate costEstimate = sqlCostEstimator.estimate(request.sql());
         if (costEstimate.requiresReview() && !Boolean.TRUE.equals(request.confirmed())) {
-            throw new PlatformException(com.example.platform.analytics.nlq.NlqErrorCode.NLQ_EXECUTION_REQUIRES_CONFIRMATION);
+            throw new PlatformException(NlqErrorCode.NLQ_EXECUTION_REQUIRES_CONFIRMATION);
         }
 
         int maxRows = sqlCostEstimator.clampLimit(request.maxRows() != null ? request.maxRows() : 100);
@@ -143,13 +121,13 @@ public class NaturalLanguageQueryController {
 
         QueryResult result = queryExecutionService.execute(scopedSql, scopeParams, maxRows, timeout);
 
-        queryHistoryService.record(userId, tenantId, request.workspaceId(),
-            request.question(), request.sql(), safety.referencedDatasets(),
-            result.rowCount(), result.durationMs(), costEstimate.riskLevel(),
-            "SUCCESS", null);
-        queryAuditService.auditExecute(userId, tenantId, result.queryId(),
-            "scoped", safety.referencedDatasets(), result.rowCount(),
-            result.durationMs(), costEstimate.riskLevel(), "SUCCESS");
+        var history = queryHistoryService.record(result, userId, tenantId, request.workspaceId(),
+                request.sql(), safety.referencedDatasets(), costEstimate.riskLevel());
+        queryAuditService.auditExecute(userId, tenantId, result.queryId(), history.sqlHash(),
+                history.datasets(), result.rowCount(), result.durationMs(), history.riskLevel(), history.status());
+        if (!result.successful()) {
+            throw new PlatformException(CommonErrorCode.INTERNAL_ERROR, "Query execution failed");
+        }
 
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("queryId", result.queryId());
@@ -166,23 +144,11 @@ public class NaturalLanguageQueryController {
 
     @PostMapping("/explain")
     public Map<String, Object> explain(@RequestBody NlqExplainRequest request) {
-        String tenantId = TenantContext.get();
-        String userId = request.userId() != null ? request.userId() : "anonymous";
-        log.info("NLQ explain: question='{}', userId={}", request.question(), userId);
-
-        Map<String, Object> context = new LinkedHashMap<>();
-        context.put("tenant_id", tenantId);
-        if (request.workspaceId() != null) context.put("workspace_id", request.workspaceId());
-
-        List<QueryDataset> accessibleDatasets = queryCatalogService.listDatasets(
-            userId, tenantId, request.workspaceId(),
-            request.roles() != null ? request.roles() : List.of(),
-            request.permissions() != null ? request.permissions() : List.of(),
-            List.of(), List.of());
-        List<String> allowedDatasetKeys = accessibleDatasets.stream()
-            .map(QueryDataset::datasetKey).toList();
-
-        SqlDraft draft = sqlGenerationService.generateSql(request.question(), context, allowedDatasetKeys);
+        var actor = queryActor(request.userId(), request.workspaceId());
+        var userId = actor.actorId();
+        var tenantId = actor.tenantId();
+        var allowed = allowedKeys(actor, request.workspaceId(), request.roles(), request.permissions());
+        var draft = draft(request.question(), actor, request.workspaceId(), allowed);
         queryAuditService.auditExplain(userId, tenantId, request.question(), draft.explanation());
 
         Map<String, Object> response = new LinkedHashMap<>();
@@ -203,10 +169,7 @@ public class NaturalLanguageQueryController {
             @RequestParam(required = false) String workspaceId,
             @RequestParam(required = false) List<String> roles,
             @RequestParam(required = false) List<String> permissions) {
-        var actor = catalogActor(workspaceId);
-        if (userId != null && !userId.equals(actor.actorId())) {
-            throw new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Dataset scope unavailable");
-        }
+        var actor = catalogActor(userId, workspaceId);
         // Historical query arguments are filters only. They cannot supply credentials.
         var datasets = visibleDatasets(actor, workspaceId, roles, permissions);
         queryAuditService.auditDatasetListed(actor.actorId(), actor.tenantId(), datasets.size());
@@ -216,7 +179,7 @@ public class NaturalLanguageQueryController {
     @GetMapping("/datasets/{datasetKey}")
     public Map<String, Object> getDataset(@PathVariable String datasetKey,
             @RequestParam(required = false) String workspaceId) {
-        var actor = catalogActor(workspaceId);
+        var actor = catalogActor(null, workspaceId);
         var dataset = visibleDatasets(actor, workspaceId, null, null).stream()
                 .filter(item -> datasetKey.equals(item.datasetKey()))
                 .findFirst().orElseThrow(() -> new PlatformException(
@@ -224,10 +187,40 @@ public class NaturalLanguageQueryController {
         return Map.of("dataset", dataset);
     }
 
-    private CanonicalActor catalogActor(String workspaceId) {
+    private SqlDraft draft(String question, CanonicalActor actor, String workspaceId, List<String> allowed) {
+        Map<String, Object> context = new LinkedHashMap<>();
+        context.put("tenant_id", actor.tenantId());
+        if (workspaceId != null) context.put("workspace_id", workspaceId);
+        context.put("user_id", actor.actorId());
+        var draft = sqlGenerationService.generateSql(question, context, allowed);
+        if (!allowed.containsAll(draft.datasetKeys())) {
+            throw new PlatformException(NlqErrorCode.NLQ_QUERY_ACCESS_DENIED);
+        }
+        return draft;
+    }
+
+    private List<String> allowedKeys(CanonicalActor actor, String workspaceId, List<String> roles, List<String> permissions) {
+        var keys = visibleDatasets(actor, workspaceId, roles, permissions).stream().map(QueryDataset::datasetKey).toList();
+        if (keys.isEmpty()) throw new PlatformException(NlqErrorCode.NLQ_QUERY_ACCESS_DENIED);
+        return keys;
+    }
+
+    private CanonicalActor queryActor(String userId, String workspaceId) {
+        var actor = catalogActor(userId, workspaceId);
+        Map<String, String> attributes = new HashMap<>();
+        attributes.put("tenantId", actor.tenantId());
+        if (workspaceId != null) attributes.put("workspaceId", workspaceId);
+        if (!featureFlagService.isEnabled("nlq.enabled", actor.actorId(), attributes, true)) {
+            throw new PlatformException(NlqErrorCode.NLQ_DISABLED);
+        }
+        return actor;
+    }
+
+    private CanonicalActor catalogActor(String userId, String workspaceId) {
         var actor = actors.resolveCurrentActor().orElseThrow(() ->
                 new PlatformException(CommonErrorCode.AUTHENTICATION_REQUIRED, "Authentication required"));
-        if (actor.tenantId() == null || !actor.tenantId().equals(TenantContext.get())
+        if (userId != null && !userId.equals(actor.actorId())
+                || actor.tenantId() == null || !actor.tenantId().equals(TenantContext.get())
                 || workspaceId != null && (workspaceId.isBlank()
                     || !actor.tenantId().equals(workspaces.getWorkspace(workspaceId).tenantId()))) {
             throw new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Dataset scope unavailable");
@@ -261,14 +254,12 @@ public class NaturalLanguageQueryController {
 
     @PostMapping("/chart-suggestions")
     public Map<String, Object> chartSuggestions(@RequestBody NlqChartSuggestionsRequest request) {
-        String tenantId = TenantContext.get();
-        String userId = request.userId() != null ? request.userId() : "anonymous";
-
+        var actor = queryActor(request.userId(), null);
         List<ChartSuggestion> suggestions = chartSuggestionService.suggest(
             request.columns() != null ? request.columns() : List.of(),
             request.rows() != null ? request.rows() : List.of());
 
-        queryAuditService.auditChartSuggestions(userId, tenantId, suggestions.size());
+        queryAuditService.auditChartSuggestions(actor.actorId(), actor.tenantId(), suggestions.size());
 
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("suggestions", suggestions);

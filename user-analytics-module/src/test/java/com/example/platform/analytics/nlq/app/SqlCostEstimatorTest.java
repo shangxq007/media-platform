@@ -106,6 +106,7 @@ class SqlCostEstimatorTest {
     void requiresReviewForCritical() {
         QueryCostEstimate estimate = new QueryCostEstimate(3, 400, 50000, true, true, true, "CRITICAL", true);
         assertTrue(estimator.requiresReview(estimate));
+        assertTrue(estimator.requiresConfirmation(estimate));
     }
 
     @Test

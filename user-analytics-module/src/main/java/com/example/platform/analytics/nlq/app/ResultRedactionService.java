@@ -43,7 +43,7 @@ public class ResultRedactionService {
     }
 
     private String resolveStrategy(String fieldName) {
-        String lower = fieldName.toLowerCase();
+        String lower = fieldName.toLowerCase(java.util.Locale.ROOT);
         if (lower.contains("email")) return EMAIL_MASK;
         if (lower.contains("phone") || lower.contains("mobile")) return PHONE_MASK;
         if (lower.contains("user_id") || lower.equals("userid")) return USER_ID_HASH;
@@ -70,6 +70,7 @@ public class ResultRedactionService {
 
     private String maskEmail(String email) {
         int atIndex = email.indexOf('@');
+        if (atIndex < 1 || atIndex == email.length() - 1 || atIndex != email.lastIndexOf('@')) return "***";
         if (atIndex <= 1) return "***" + email.substring(atIndex);
         return email.charAt(0) + "***" + email.substring(atIndex - 1);
     }
