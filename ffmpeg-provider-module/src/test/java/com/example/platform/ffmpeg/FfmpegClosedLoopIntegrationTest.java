@@ -44,8 +44,6 @@ import com.example.platform.workerfabric.domain.CompletionEventId;
 import com.example.platform.workerfabric.domain.CompletionEvidence;
 import com.example.platform.workerfabric.domain.ExecutionAttemptId;
 import com.example.platform.workerfabric.domain.ExecutionOwnershipGeneration;
-import com.example.platform.workerfabric.domain.ExpectedOutputValidation;
-import com.example.platform.workerfabric.domain.ObservedExecutionState;
 import com.example.platform.workerfabric.domain.ProviderProbeResult;
 import com.example.platform.workerfabric.domain.RemoteExecutionId;
 import com.example.platform.workerfabric.domain.RemoteProviderExecutionHandle;
@@ -425,17 +423,11 @@ class FfmpegClosedLoopIntegrationTest {
         private TaskRuntimeExecution execution(ExecutableTask task, String run, ArtifactKind kind) {
             ExecutionAttemptId attempt = ExecutionAttemptId.of("attempt-" + run);
             ExecutionOwnershipGeneration generation = ExecutionOwnershipGeneration.first();
-            CompletionEvidence completion = new CompletionEvidence(
+            return new TaskRuntimeExecution(
+                    new RuntimeExecutionContext(task.id(), task.providerBindingPin(), attempt, generation),
                     new CompletionEventId("completion-" + run),
                     RemoteProviderExecutionHandle.forRemoteExecution(
                             attempt, generation, new RemoteExecutionId("runtime-" + run)),
-                    task.id(),
-                    ObservedExecutionState.SUCCEEDED,
-                    new ExpectedOutputValidation(
-                            "validation-" + run, ExpectedOutputValidation.Status.VALID));
-            return new TaskRuntimeExecution(
-                    new RuntimeExecutionContext(task.id(), task.providerBindingPin(), attempt, generation),
-                    completion,
                     new DurableOutputTarget(storage.providerId(), namespace(), "write-" + run),
                     new ArtifactCommitMetadata(
                             new ArtifactId("output-" + run), TENANT,

@@ -321,6 +321,17 @@ class AtomicAssignmentGrantValidityPostgresTest extends PostgresTestContainerSup
         return com.example.platform.workerfabric.reuse.TaskRuntimeExecutionFactory.build(candidate.task(),grant,target,metadata);
     }
 
+    // This fixture inserts the synthetic Artifact in the same transaction before constructing evidence.
+    private static CompletionEvidence probeEvidence(
+            org.jooq.DSLContext tx, com.example.platform.workerfabric.reuse.TaskRuntimeExecution execution) {
+        assertThat(tx.fetchValue("select count(*) from artifacts.artifact where id=? and state='AVAILABLE' and byte_length=1",
+                execution.artifactCommitMetadata().artifactId().value())).isEqualTo(1L);
+        var event = execution.completionEventId();
+        return new CompletionEvidence(event, execution.backendExecutionHandle(),
+                execution.runtimeContext().executableTaskId(), ObservedExecutionState.SUCCEEDED,
+                new ExpectedOutputValidation("output-validation-" + event.value(), ExpectedOutputValidation.Status.VALID));
+    }
+
     @Test void nativePublicationTransactionClosesCurrentAttemptAndReleasesOnlyItsReservation() {
         var runtime=TaskCTestFixture.runtime("native-publish");register(runtime,FIXED_CLOCK.instant().plusSeconds(3600));
         var candidate=TaskCTestFixture.candidate(701);var granted=granted(runtime,candidate);var execution=publication(candidate,granted.grant());
@@ -332,7 +343,7 @@ class AtomicAssignmentGrantValidityPostgresTest extends PostgresTestContainerSup
                 tx.execute("insert into artifacts.artifact(id,tenant_id,project_id,content_digest,byte_length,media_type,artifact_kind,state,schema_version,created_at) values('native-probe-output','tenant-native','project-native',?,1,'IMAGE','DERIVED_MEDIA','AVAILABLE',1,current_timestamp)","a".repeat(64));
                 tx.execute("insert into native_publication_probe values(1)");
                 var decision=new com.example.platform.workerfabric.infrastructure.JooqExecutionAuthorityBoundary(tx,FIXED_CLOCK)
-                        .completeIfCurrent(execution.completionEvidence(),new ArtifactCommitEvidence(execution.artifactCommitMetadata().artifactId()));
+                        .completeIfCurrent(probeEvidence(tx, execution),new ArtifactCommitEvidence(execution.artifactCommitMetadata().artifactId()));
                 assertThat(decision).isEqualTo(CompletionDecision.COMPLETED);return expected;
             });}catch(java.io.IOException e){throw new java.io.UncheckedIOException(e);}
         });
@@ -349,7 +360,7 @@ class AtomicAssignmentGrantValidityPostgresTest extends PostgresTestContainerSup
                 tx.execute("insert into artifacts.artifact(id,tenant_id,project_id,content_digest,byte_length,media_type,artifact_kind,state,schema_version,created_at) values('native-probe-output','tenant-native','project-native',?,1,'IMAGE','DERIVED_MEDIA','AVAILABLE',1,current_timestamp)","a".repeat(64));
                 tx.execute("insert into native_publication_probe values(1)");
                 assertThat(new com.example.platform.workerfabric.infrastructure.JooqExecutionAuthorityBoundary(tx,FIXED_CLOCK)
-                        .completeIfCurrent(execution.completionEvidence(),new ArtifactCommitEvidence(execution.artifactCommitMetadata().artifactId())))
+                        .completeIfCurrent(probeEvidence(tx, execution),new ArtifactCommitEvidence(execution.artifactCommitMetadata().artifactId())))
                         .isEqualTo(CompletionDecision.COMPLETED);
                 throw new java.io.IOException("synthetic callback failure");
             });}catch(java.io.IOException e){throw new java.io.UncheckedIOException(e);}

@@ -3,11 +3,8 @@ package com.example.platform.workerfabric.reuse;
 import com.example.platform.execution.taskgraph.ExecutableTask;
 import com.example.platform.workerfabric.domain.AssignmentGrant;
 import com.example.platform.workerfabric.domain.CompletionEventId;
-import com.example.platform.workerfabric.domain.CompletionEvidence;
 import com.example.platform.workerfabric.domain.ExecutionAttempt;
-import com.example.platform.workerfabric.domain.ExpectedOutputValidation;
 import com.example.platform.workerfabric.domain.NativeWorkerBackendExecutionHandle;
-import com.example.platform.workerfabric.domain.ObservedExecutionState;
 import com.example.platform.workerfabric.domain.TaskLease;
 import com.example.platform.workerfabric.domain.providernative.RuntimeExecutionContext;
 import java.util.Objects;
@@ -25,12 +22,8 @@ import java.util.Objects;
  * <p><b>Fail closed.</b> A grant whose attempt or lease does not bind the exact task raises
  * {@link TaskRuntimeExecutionConstructionException}; nothing is repaired or defaulted.
  *
- * <p>The completion evidence is the platform's own pre-declared expectation for this bounded loop:
- * the handle is the native lease correlation, and the completion/validation identities are derived
- * deterministically from the granted attempt and generation, matching the established closed-loop
- * harness convention ({@code output-validation-<completionEventId>}). It asserts no provider outcome
- * that has not happened; the fence treats the resulting state as the backend-reported result of the
- * execution driven by the orchestrator.
+ * <p>The deterministic event ID correlates retries. Only the closed loop can report success,
+ * after output staging and the validated durable commit.
  */
 public final class TaskRuntimeExecutionFactory {
 
@@ -76,16 +69,10 @@ public final class TaskRuntimeExecutionFactory {
         CompletionEventId completionEventId = new CompletionEventId(
                 "native-completion-" + attempt.id().value() + "-"
                         + attempt.ownershipGeneration().value());
-        CompletionEvidence completionEvidence = new CompletionEvidence(
-                completionEventId,
+        return new TaskRuntimeExecution(
+                runtimeContext, completionEventId,
                 NativeWorkerBackendExecutionHandle.forLease(
                         attempt.id(), attempt.ownershipGeneration(), lease.id()),
-                task.id(),
-                ObservedExecutionState.SUCCEEDED,
-                new ExpectedOutputValidation(
-                        "output-validation-" + completionEventId.value(),
-                        ExpectedOutputValidation.Status.VALID));
-        return new TaskRuntimeExecution(
-                runtimeContext, completionEvidence, durableOutputTarget, artifactCommitMetadata);
+                durableOutputTarget, artifactCommitMetadata);
     }
 }

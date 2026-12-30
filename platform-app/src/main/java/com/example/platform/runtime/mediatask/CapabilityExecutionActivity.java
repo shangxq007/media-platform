@@ -86,7 +86,8 @@ public class CapabilityExecutionActivity implements CapabilityExecutionActivitie
         var intent=new ArtifactDerivation(accepted.plan().request().source().artifactId(),
                 representation != null ? ProvenanceRelationType.TRANSCODED_FROM : cover?ProvenanceRelationType.COVER_OF:ProvenanceRelationType.THUMBNAIL_OF,
                 representation != null ? representation.purpose().name() : cover?com.example.platform.contract.media.CoverImageContracts.OPERATION_ID:com.example.platform.contract.media.ThumbnailContracts.OPERATION_ID,1,ContentDigest.sha256(accepted.plan().requestHash()));
-        var nativeExecution=new TaskRuntimeExecution(base.runtimeContext(),base.completionEvidence(),base.durableOutputTarget(),base.artifactCommitMetadata(),List.of(intent));
+        var nativeExecution = new TaskRuntimeExecution(base.runtimeContext(), base.completionEventId(),
+                base.backendExecutionHandle(), base.durableOutputTarget(), base.artifactCommitMetadata(), List.of(intent));
         var physicallyFinished=new java.util.concurrent.atomic.AtomicBoolean();
         var cancellation=new com.example.platform.sandbox.SandboxCancellation() {
             long nextCheck;boolean stopped;

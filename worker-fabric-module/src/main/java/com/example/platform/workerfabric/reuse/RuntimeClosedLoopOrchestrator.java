@@ -16,6 +16,9 @@ import com.example.platform.execution.taskgraph.ProviderBoundExecutableTaskGraph
 import com.example.platform.execution.taskgraph.ReusePruningResult;
 import com.example.platform.workerfabric.domain.ArtifactCommitEvidence;
 import com.example.platform.workerfabric.domain.CompletionDecision;
+import com.example.platform.workerfabric.domain.CompletionEvidence;
+import com.example.platform.workerfabric.domain.ExpectedOutputValidation;
+import com.example.platform.workerfabric.domain.ObservedExecutionState;
 import com.example.platform.workerfabric.domain.providernative.ProviderExecutionOutput;
 import com.example.platform.workerfabric.domain.providernative.ProviderNativeExecutionFailure;
 import com.example.platform.workerfabric.domain.providernative.ProviderNativeFailureCode;
@@ -204,7 +207,13 @@ public final class RuntimeClosedLoopOrchestrator {
                             outputPin,taskId,taskExecution.runtimeContext().platformExecutionAttemptId(),
                             taskExecution.runtimeContext().platformOwnershipGeneration(),committed.artifactCommitResult().artifact().createdAt()));
                     var commitEvidence=new ArtifactCommitEvidence(committed.artifactCommitResult().artifact().artifactId());
-                    var fenced=completionOrchestrator.complete(publication,taskExecution.completionEvidence(),commitEvidence);
+                    // The single declared output passed storage and Artifact identity, length,
+                    // digest and state checks. This receipt makes no media timing claim.
+                    var event = taskExecution.completionEventId();
+                    var evidence = new CompletionEvidence(event, taskExecution.backendExecutionHandle(),
+                            taskId, ObservedExecutionState.SUCCEEDED, new ExpectedOutputValidation(
+                                    "output-validation-" + event.value(), ExpectedOutputValidation.Status.VALID));
+                    var fenced = completionOrchestrator.complete(publication, evidence, commitEvidence);
                     metrics.reusePublication(fenced.publicationResult());
                     if(!authoritative(fenced))throw new NonAuthoritativeRuntimeCompletionException(committed,fenced);
                     return new RuntimeClosedLoopTaskResult(committed,fenced);
@@ -301,6 +310,9 @@ public final class RuntimeClosedLoopOrchestrator {
         StagedExecutionOutput staged=null;boolean handedOff=false;
         try {
             try(providerOutput) {staged=outputStagingArea.stage(providerOutput.content());}
+            if (staged.byteLength() == 0) {
+                throw new IOException("Execution produced an empty output");
+            }
             metrics.staging(Phase16RuntimeMetrics.OperationOutcome.SUCCESS);handedOff=true;return staged;
         } finally {
             if(!handedOff) {

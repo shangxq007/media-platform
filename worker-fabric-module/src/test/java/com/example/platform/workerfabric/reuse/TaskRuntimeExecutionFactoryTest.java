@@ -83,7 +83,7 @@ class TaskRuntimeExecutionFactoryTest {
     }
 
     @Test
-    void completionEvidenceBindsTheExactAttemptGenerationAndLease() {
+    void grantBindsTheExactAttemptGenerationAndLeaseWithoutReportingSuccess() {
         AssignmentGrant grant = grant(TASK_ID, new ExecutionAttemptId("attempt-9"),
                 new ExecutionOwnershipGeneration(3), "lease-9");
 
@@ -91,14 +91,20 @@ class TaskRuntimeExecutionFactoryTest {
                 task(), grant, durableOutputTarget(), artifactCommitMetadata());
 
         NativeWorkerBackendExecutionHandle handle =
-                (NativeWorkerBackendExecutionHandle) execution.completionEvidence()
-                        .backendExecutionHandle();
+                (NativeWorkerBackendExecutionHandle) execution.backendExecutionHandle();
         assertThat(handle.executionAttemptId()).isEqualTo(new ExecutionAttemptId("attempt-9"));
         assertThat(handle.ownershipGeneration()).isEqualTo(new ExecutionOwnershipGeneration(3));
         assertThat(handle.leaseId()).isEqualTo(LeaseId.of("lease-9"));
-        assertThat(execution.completionEvidence().expectedExecutableTaskId()).isEqualTo(TASK_ID);
-        assertThat(execution.completionEvidence().expectedOutputValidation().status())
-                .isEqualTo(com.example.platform.workerfabric.domain.ExpectedOutputValidation.Status.VALID);
+        assertThat(execution.runtimeContext().executableTaskId()).isEqualTo(TASK_ID);
+        assertThat(execution.completionEventId().value()).isEqualTo("native-completion-attempt-9-3");
+        assertThat(java.util.Arrays.stream(TaskRuntimeExecution.class.getRecordComponents())
+                .anyMatch(component -> component.getType() == com.example.platform.workerfabric.domain.CompletionEvidence.class))
+                .isFalse();
+        var wrong = NativeWorkerBackendExecutionHandle.forLease(
+                new ExecutionAttemptId("other"), handle.ownershipGeneration(), handle.leaseId());
+        assertThatThrownBy(() -> new TaskRuntimeExecution(execution.runtimeContext(), execution.completionEventId(),
+                wrong, execution.durableOutputTarget(), execution.artifactCommitMetadata()))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -113,8 +119,8 @@ class TaskRuntimeExecutionFactoryTest {
                 task, grant, durableOutputTarget(), artifactCommitMetadata());
 
         assertThat(first).isEqualTo(second);
-        assertThat(first.completionEvidence().completionEventId())
-                .isEqualTo(second.completionEvidence().completionEventId());
+        assertThat(first.completionEventId())
+                .isEqualTo(second.completionEventId());
     }
 
     @Test

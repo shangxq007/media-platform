@@ -51,7 +51,6 @@ import com.example.platform.workerfabric.domain.CompletionEventId;
 import com.example.platform.workerfabric.domain.CompletionEvidence;
 import com.example.platform.workerfabric.domain.ExecutionAttemptId;
 import com.example.platform.workerfabric.domain.ExecutionOwnershipGeneration;
-import com.example.platform.workerfabric.domain.ExpectedOutputValidation;
 import com.example.platform.workerfabric.domain.ObservedExecutionState;
 import com.example.platform.workerfabric.domain.RemoteExecutionId;
 import com.example.platform.workerfabric.domain.RemoteProviderExecutionHandle;
@@ -550,6 +549,24 @@ class RuntimeClosedLoopConformanceTest {
         return digest(("source-bytes-" + unit).getBytes(StandardCharsets.UTF_8)).canonicalValue();
     }
 
+    @Test void emptyOutputCannotReachStorageCommitCompletionOrReuse() throws Exception {
+        Harness harness = harness("provider-a");
+        String digest = sourceDigest("empty");
+        var graph = RuntimeClosedLoopGraphFixture.single("empty", digest, "provider-a");
+        harness.seedSource("empty", digest);
+        int writes = harness.storage.writes();
+        harness.runtime.emptyOutput = true;
+        assertThatThrownBy(() -> harness.execute(graph, allTaskIds(graph), "empty"))
+                .isInstanceOf(IOException.class).hasMessageContaining("empty output");
+        assertThat(harness.storage.writes()).isEqualTo(writes);
+        assertThat(harness.authority.commitCount()).isZero();
+        assertThat(harness.completions.completionCount()).isZero();
+        assertThat(harness.index.winnerCount()).isZero();
+        try (var files = Files.list(harness.root.resolve("staging"))) {
+            assertThat(files.count()).isZero();
+        }
+    }
+
     @Test void outputCloseFailuresNeverReachArtifactCommitOrCompletionAndCanRetry() throws Exception {
         for(boolean second:List.of(false,true)) {
             Harness harness=harness("provider-a");String unit="close-failure-"+second;String digest=sourceDigest(unit);
@@ -670,20 +687,14 @@ class RuntimeClosedLoopConformanceTest {
                 ExecutionOwnershipGeneration generation = new ExecutionOwnershipGeneration(generationNumber);
                 RemoteProviderExecutionHandle handle = RemoteProviderExecutionHandle.forRemoteExecution(
                         attempt, generation, new RemoteExecutionId("remote-" + task.id().sha256Hex()));
-                CompletionEvidence completion = new CompletionEvidence(
-                        new CompletionEventId("completion-" + (renderJob==null&&!projectScoped?"":run+"-") + task.id().sha256Hex()),
-                        handle,
-                        task.id(),
-                        ObservedExecutionState.SUCCEEDED,
-                        new ExpectedOutputValidation(
-                                "validation-" + task.id().sha256Hex(),
-                                ExpectedOutputValidation.Status.VALID));
+                var eventId = new CompletionEventId(
+                        "completion-" + (renderJob==null&&!projectScoped?"":run+"-") + task.id().sha256Hex());
                 completionState.current.put(task.id(), new Owner(attempt,
                         forceStaleOwner ? generation.next() : generation));
                 executions.put(task.id(), new TaskRuntimeExecution(
                         new RuntimeExecutionContext(
                                 task.id(), task.providerBindingPin(), attempt, generation),
-                        completion,
+                        eventId, handle,
                         new DurableOutputTarget(
                                 storage.providerId(), namespace(),
                                 "write-" + run + "-" + task.id().sha256Hex()),
@@ -729,7 +740,7 @@ class RuntimeClosedLoopConformanceTest {
             implements RuntimeAdapter<TestNativePlan>,
                     com.example.platform.workerfabric.domain.providernative.RuntimeCommandExecutor {
         private final AtomicInteger executions = new AtomicInteger();
-        private boolean failFirstClose,failSecondClose;
+        private boolean failFirstClose,failSecondClose,emptyOutput;
         private final List<Integer> inputCounts = new ArrayList<>();
         private final Map<ExecutableTaskId, List<MaterializedExecutionInput>> inputsByTask =
                 new HashMap<>();
@@ -758,7 +769,7 @@ class RuntimeClosedLoopConformanceTest {
             executions.incrementAndGet();
             inputCounts.add(runtimeLocalInputs.size());
             inputsByTask.put(bundle.executableTaskId(), List.copyOf(runtimeLocalInputs));
-            byte[] output = ("provider-output-" + bundle.executableTaskId().sha256Hex())
+            byte[] output = emptyOutput ? new byte[0] : ("provider-output-" + bundle.executableTaskId().sha256Hex())
                     .getBytes(StandardCharsets.UTF_8);
             return new ProviderExecutionOutput(new ByteArrayInputStream(output){
                 int closes;
@@ -871,6 +882,10 @@ class RuntimeClosedLoopConformanceTest {
             if (!owner.generation().equals(evidence.backendExecutionHandle().ownershipGeneration())) {
                 return CompletionDecision.STALE_GENERATION_REJECTED;
             }
+            assertThat(evidence.backendReportedState()).isEqualTo(ObservedExecutionState.SUCCEEDED);
+            assertThat(evidence.expectedOutputValidation().validationReference())
+                    .isEqualTo("output-validation-" + evidence.completionEventId().value());
+            assertThat(evidence.expectedOutputValidation().isValid()).isTrue();
             if (!evidence.expectedOutputValidation().isValid()) {
                 return CompletionDecision.EXPECTED_OUTPUT_INVALID_REJECTED;
             }
