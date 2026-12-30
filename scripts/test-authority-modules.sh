@@ -74,7 +74,7 @@ case "${1:-}" in
       :outbox-event-module:test \
       :storage-module:test :media-module:test \
       :artifact-module:test --tests '*ArtifactCatalogServiceTest' --tests '*ArtifactLifecycleControllerTest' --tests '*ArtifactApplicationControllerTest' --tests '*ArtifactOutputReadServiceTest' --tests '*ArtifactCommitServiceTest' --tests '*ArtifactApplicationServiceTest' --tests '*JooqArtifactCommitServiceProvenance*' \
-      :render-module:test --tests '*RenderCacheArtifactFetcherTest' --tests '*RenderLifecycleBoundaryTest' --tests '*AssetObservationReaderTest' --tests 'com.example.platform.render.app.asset.*' --tests '*TimelineAssetUriResolverTest' --tests '*TimelineMediaSemanticsValidatorTest' --tests '*TimelineSpecTest' --tests '*TimelineScriptParserTest' --tests '*TimelineScriptParserEffectsTest' \
+      :render-module:test --tests '*RenderLifecycleBoundaryTest' --tests '*AssetObservationReaderTest' --tests 'com.example.platform.render.app.asset.*' --tests '*TimelineAssetUriResolverTest' --tests '*TimelineMediaSemanticsValidatorTest' --tests '*TimelineSpecTest' --tests '*TimelineScriptParserTest' --tests '*TimelineScriptParserEffectsTest' \
         --tests '*RenderJobInitiatorRepositoryTest' --tests '*RenderJobStateMachineErrorModelTest' --tests '*StaleRenderJobCompensatorTest' --tests '*RenderJobRepositoryTest' \
         --tests '*RenderJobPlanTest' --tests '*SegmentPipelinePayloadBuilderTest' \
         --tests '*RenderCacheContentHasherTest' --tests '*RenderInitiatorContractTest' --tests '*C1Cnm1Cr1RateContractTest' --tests '*FrameRateTest' --tests 'com.example.platform.render.ir.*' --tests '*OpenTimelineioAdapterTest' --tests '*OpenTimelineioAdapterMetadataTest' \

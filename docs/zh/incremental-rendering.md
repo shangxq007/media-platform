@@ -91,7 +91,7 @@ storage:
 ### 行为说明
 
 - 上传后 URI 形如 `s3StorageProvider://render-cache/{tenant}/{cacheKey}.mp4`
-- `RenderCacheArtifactFetcher` 在本地文件缺失时从 BlobStorage 拉取字节做哈希校验
+- 原始字节须经已授权的存储位置与摘要校验。不能根据任意 URI 改选后端或读取本地文件。
 - **哈希不匹配**：对应任务进入 `execute`，元数据记录 `hashInvalidatedTaskIds`
 
 ---

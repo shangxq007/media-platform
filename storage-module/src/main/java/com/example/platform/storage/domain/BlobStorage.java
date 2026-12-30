@@ -20,13 +20,6 @@ public interface BlobStorage {
     }
 
     /**
-     * Presigns a {@code provider://bucket/objectKey} URI when parseable.
-     */
-    default Optional<String> presignStorageUri(String storageUri) {
-        return parseUri(storageUri).map(ref -> presign(ref.bucket(), ref.objectKey()));
-    }
-
-    /**
      * Reads object bytes when supported (e.g. S3 / local FS). Default: not available.
      */
     default Optional<byte[]> get(String bucket, String objectKey) {
