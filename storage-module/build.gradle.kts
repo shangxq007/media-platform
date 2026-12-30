@@ -1,4 +1,9 @@
+plugins {
+    id("java-test-fixtures")
+}
+
 dependencies {
+    testFixturesImplementation(project(":shared-kernel"))
     implementation(project(":shared-kernel"))
     implementation(project(":typed-schema-module"))
     implementation("software.amazon.awssdk:s3:2.29.45")

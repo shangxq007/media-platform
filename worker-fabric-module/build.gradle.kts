@@ -21,6 +21,7 @@ tasks.withType<JavaCompile>().configureEach {
 }
 
 dependencies {
+    testImplementation(testFixtures(project(":storage-module")))
     implementation(project(":outbox-event-module"))
     implementation(project(":entitlement-module"))
     implementation(project(":sandbox-isolation-module"))

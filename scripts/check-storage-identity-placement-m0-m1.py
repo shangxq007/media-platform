@@ -124,6 +124,7 @@ def compute(root: Path) -> dict[str, int]:
     )
 
     backend_paths = [
+        root / "storage-module/src/testFixtures/java/com/example/platform/storage/contract/memory",
         root / "storage-module/src/main/java/com/example/platform/storage/contract/memory",
         root / "storage-module/src/main/java/com/example/platform/storage/infrastructure",
     ]

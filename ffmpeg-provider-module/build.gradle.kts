@@ -22,6 +22,7 @@ tasks.withType<JavaCompile>().configureEach {
 }
 
 dependencies {
+    testImplementation(testFixtures(project(":storage-module")))
     implementation(project(":media-capability-contracts"))
     implementation(project(":provider-plugin-runtime-module"))
     implementation(project(":media-execution-plan-module"))

@@ -15,6 +15,7 @@ group = "com.example.platform"
 version = "1.0.0"
 
 dependencies {
+    testImplementation(testFixtures(project(":storage-module")))
     implementation(project(":provider-plugin-runtime-module"))
     implementation(project(":bmf-provider-plugin-module"))
     implementation(project(":worker-fabric-module"))
