@@ -340,8 +340,8 @@ class R4AcceptanceTest {
     // ── R4-M: sealed fail-closed ────────────────────────────────────────────
 
     @Test
-    void sealedCanonicalizersFailClosedStructurally() {
-        String codecSource = readCodecSource();
+    void sealedCanonicalizersFailClosedStructurally() throws java.io.IOException {
+        String codecSource = TestPlans.readCodecSource();
         // ColorDescription + ColorPrimaries + materialization requirement all
         // have explicit fail-closed branches; no generic fallback token.
         assertFalse(codecSource.contains("UNKNOWN_VARIANT"),
@@ -383,16 +383,5 @@ class R4AcceptanceTest {
                 EffectSemanticStateCanonicalSemantics.canonicalEffectState(
                         List.of(b), List.of(TestPlans.effectDefinition())),
                 "provenance-only difference -> identical semantic digest (R4-A5)");
-    }
-
-    // ── helpers ─────────────────────────────────────────────────────────────
-
-    private static String readCodecSource() {
-        try {
-            return java.nio.file.Files.readString(
-                    java.nio.file.Path.of("src/main/java/com/example/platform/render/domain/renderplan/RenderPlanCanonicalCodec.java"));
-        } catch (java.io.IOException e) {
-            throw new IllegalStateException(e);
-        }
     }
 }

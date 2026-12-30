@@ -232,14 +232,14 @@ class R3AcceptanceTest {
     // ── R3-M1: sealed variant fail-closed ───────────────────────────────────
 
     @Test
-    void unknownMaterializationVariantFailsClosed() {
+    void unknownMaterializationVariantFailsClosed() throws java.io.IOException {
         // A future RenderMaterializationRequirement variant must fail closed at
         // the canonical encoding boundary (no silent generic fallback). We
         // cannot legally construct an unknown sealed subtype at runtime, so the
         // structural guarantee is enforced by the guard + exhaustive branches;
         // this test pins the codec's documented fail-closed branch indirectly
         // by asserting the codec source forbids generic fallback tokens.
-        String source = readCodecSource();
+        String source = TestPlans.readCodecSource();
         assertFalse(source.contains("UNKNOWN_VARIANT"),
                 "no UNKNOWN_VARIANT generic fallback in canonical codec (R3-M1)");
         assertTrue(source.contains("fails closed (R3-M1)"),
@@ -260,14 +260,5 @@ class R3AcceptanceTest {
     private static String fontSelectionCanonical(
             com.example.platform.fonttext.typography.FontSelectionIntent intent) {
         return RenderPlanFingerprintCalculator.codec().fontSelectionCanonicalForTest(intent);
-    }
-
-    private static String readCodecSource() {
-        try {
-            return java.nio.file.Files.readString(
-                    java.nio.file.Path.of("src/main/java/com/example/platform/render/domain/renderplan/RenderPlanCanonicalCodec.java"));
-        } catch (java.io.IOException e) {
-            throw new IllegalStateException(e);
-        }
     }
 }

@@ -27,12 +27,35 @@ class SingleClipCompositeTimingTest {
 
     @Test
     void singleClipHasTimedCompositeCoverage() {
-        var input = TestPlans.canonicalInput();
+        var base = TestPlans.canonicalInput();
+        var video = TestPlans.verifiedAuthoredSnapshotWithClip(TestPlans.canonicalTimelineClip());
+        var input = new RenderPlanningInput(video, base.request(), base.resolution(), base.capabilities());
         var result = new DefaultRenderMaterializer().materialize(input);
         var composite = result.nodes().stream()
                 .filter(n -> n.kind() instanceof RenderNodeKind.Composite)
                 .findFirst().orElseThrow();
         assertThat(result.edges()).anyMatch(edge -> edge.consumerId().equals(composite.id())
-                && edge.dependency() instanceof RenderDependency.TimedCompositeInput);
+                && edge.dependency() instanceof RenderDependency.TimedCompositeInput timing
+                && timing.start().equals(input.request().extent().start())
+                && timing.end().equals(input.request().extent().end()));
+    }
+
+    @Test
+    void embeddedAudioRequiresBothTimedTrackInputsOnTheComposite() {
+        var input = TestPlans.canonicalInput();
+        var result = new DefaultRenderMaterializer().materialize(input);
+        var composite = result.nodes().stream().filter(n -> n.kind() instanceof RenderNodeKind.Composite)
+                .findFirst().orElseThrow();
+        var tracks = result.edges().stream().filter(e -> e.consumerId().equals(composite.id()))
+                .map(RenderDependencyEdge::dependency)
+                .filter(RenderDependency.TimedTrackInput.class::isInstance)
+                .map(RenderDependency.TimedTrackInput.class::cast)
+                .toList();
+        assertThat(tracks).extracting(RenderDependency.TimedTrackInput::audio)
+                .containsExactlyInAnyOrder(false, true);
+        assertThat(tracks).allSatisfy(track -> {
+            assertThat(track.start()).isEqualTo(input.request().extent().start());
+            assertThat(track.end()).isEqualTo(input.request().extent().end());
+        });
     }
 }

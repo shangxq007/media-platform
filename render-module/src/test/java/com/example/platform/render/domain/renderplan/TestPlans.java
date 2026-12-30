@@ -83,6 +83,11 @@ import java.util.Set;
  * uses platform {@link CapabilityId}s.
  */
 final class TestPlans {
+    static String readCodecSource() throws java.io.IOException {
+        return java.nio.file.Files.readString(java.nio.file.Path.of(
+                "../render-plan-contracts/src/main/java/com/example/platform/render/domain/renderplan/RenderPlanCanonicalCodec.java"));
+    }
+
 
     static final String REVISION_ID = "rev-1";
     static final String REQUEST_ID = "req-1";
