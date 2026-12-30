@@ -22,6 +22,7 @@ import com.example.platform.sandbox.SandboxRuntimeCapabilities;
 import com.example.platform.execution.domain.provider.ProviderBindingPin;
 import com.example.platform.execution.taskgraph.ExecutableTaskId;
 import com.example.platform.workerfabric.domain.ExecutionAttemptId;
+import com.example.platform.workerfabric.reuse.MaterializedExecutionInput;
 import com.example.platform.workerfabric.domain.ExecutionOwnershipGeneration;
 import com.example.platform.workerfabric.domain.SandboxRuntimeAvailability;
 import com.example.platform.workerfabric.domain.SandboxRuntimeRequirement;
@@ -87,6 +88,36 @@ class SandboxRuntimeCommandExecutorTest {
     @org.junit.jupiter.api.io.TempDir Path root;
 
     @Test
+    void cancelledCommandsDoNotPrepareOrLaunchAndCancellationDuringPreparationClosesInputs() throws Exception {
+        var cancelled = new java.util.concurrent.atomic.AtomicBoolean(true);
+        var prepared = new java.util.concurrent.atomic.AtomicInteger();
+        var closed = new java.util.concurrent.atomic.AtomicInteger();
+        var output = java.nio.file.Files.writeString(root.resolve(ProviderNativeOutputFiles.RENDER_OUTPUT), "preserve");
+        SandboxExecutionPolicyResolver policy = new SandboxExecutionPolicyResolver() {
+            @Override public SandboxResolution resolve(ExecutionCommand command, List<MaterializedExecutionInput> inputs) {
+                return resolved();
+            }
+            @Override public PreparedResolution prepare(ExecutionCommand command, List<MaterializedExecutionInput> inputs) {
+                prepared.incrementAndGet();
+                cancelled.set(true);
+                return new PreparedResolution(resolve(command, inputs), closed::incrementAndGet);
+            }
+        };
+        var executor = new SandboxRuntimeCommandExecutor((spec, token) -> {
+            throw new AssertionError("cancelled command launched");
+        }, policy, cancelled::get, root);
+        for (int count = 0; count <= 1; count++) {
+            cancelled.set(count == 0);
+            assertThatThrownBy(() -> executor.execute(bundle(), List.of()))
+                    .isInstanceOfSatisfying(ProviderNativeExecutionFailure.class,
+                            failure -> assertThat(failure.code()).isEqualTo(ProviderNativeFailureCode.PROCESS_CANCELLED));
+            assertThat(prepared.get()).isEqualTo(count);
+            assertThat(closed.get()).isEqualTo(count);
+            assertThat(output).hasContent("preserve");
+        }
+    }
+
+    @Test
     void cancellationCannotHideAnActuallySurvivingChildOrRemoveItsInput() throws Exception {
         var input=java.nio.file.Files.writeString(root.resolve("input"),"owned-media-bytes");
         var marker=root.resolve("consumed");var unrelated=java.nio.file.Files.writeString(root.resolve("not-owned"),"keep");
@@ -99,14 +130,16 @@ class SandboxRuntimeCommandExecutorTest {
             long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(3);
             while(!java.nio.file.Files.exists(marker) && child.isAlive() && System.nanoTime()<deadline)Thread.sleep(10);
             assertThat(java.nio.file.Files.readString(marker)).isEqualTo("owned-media-bytes");
+            var cancel = new java.util.concurrent.atomic.AtomicBoolean();
             BoundedProcessLauncher launcher=(specification,cancellation)-> {
+                cancel.set(true);
                 assertThat(cancellation.isCancellationRequested()).isTrue();
                 return new SandboxExecutionResult(OptionalInt.empty(),new BoundedCapture(new byte[0],false),new BoundedCapture(new byte[0],false),
                         Optional.of(SandboxFailure.of(SandboxFailureCode.PROCESS_TERMINATED_BY_LIMIT,"cancellation requested",Set.of())),
                         new SandboxExecutionObservation(new SandboxExecutionHandle(child.pid(),born),root,Duration.ZERO,
                                 SandboxCleanupObservation.failed(1,List.of(child.pid()),"controlled surviving child")));
             };
-            var executor=new SandboxRuntimeCommandExecutor(launcher,(command,inputs)->resolved(),()->true);
+            var executor=new SandboxRuntimeCommandExecutor(launcher,(command,inputs)->resolved(),cancel::get);
             assertThatThrownBy(()->executor.execute(bundle(),List.of())).isInstanceOfSatisfying(ProviderNativeExecutionFailure.class,
                     failure->assertThat(failure.code()).isEqualTo(ProviderNativeFailureCode.PROCESS_CLEANUP_FAILED));
             assertThat(child.isAlive()).isTrue();assertThat(child.info().startInstant()).contains(born);

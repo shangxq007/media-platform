@@ -73,12 +73,14 @@ public final class SandboxRuntimeCommandExecutor implements RuntimeCommandExecut
                             SandboxFailureCode.SANDBOX_POLICY_UNSATISFIABLE,
                             "only typed process invocation is supported", java.util.Set.of()));
                 }
+                requireActiveCommand();
                 try (var prepared = specifications.prepare(command, inputs)) {
                     SandboxResolution resolution = prepared.resolution();
                     if (resolution instanceof SandboxResolution.Rejected rejected) {
                         throw mapped(rejected.failure());
                     }
                     var resolved = ((SandboxResolution.Resolved) resolution).specification();
+                    requireActiveCommand();
                     if (providerOutputDirectory != null) {
                         Path working = resolved.filesystem().workingDirectory();
                         if (working == null) working = providerOutputDirectory;
@@ -170,6 +172,15 @@ public final class SandboxRuntimeCommandExecutor implements RuntimeCommandExecut
         }
     }
 
+
+    // Before launch there is no process to reap. After launch the sandbox must still
+    // prove cleanup even when a cancellation was requested.
+    private void requireActiveCommand() {
+        if (cancellation.isCancellationRequested()) {
+            throw new ProviderNativeExecutionFailure(ProviderNativeFailureCode.PROCESS_CANCELLED,
+                    "Command cancelled before process launch");
+        }
+    }
 
     private static ProviderNativeExecutionFailure truncatedOutput() {
         return new ProviderNativeExecutionFailure(ProviderNativeFailureCode.PROCESS_OUTPUT_TRUNCATED,
