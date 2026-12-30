@@ -3,7 +3,9 @@ package com.example.platform.render.integration.extension;
 import com.example.platform.extension.api.port.*;
 import com.example.platform.extension.app.ToolRegistry;
 import com.example.platform.extension.domain.*;
-import com.example.platform.sandbox.LocalSandboxProcessExecutionAdapter;
+import com.example.platform.sandbox.*;
+import java.time.Duration;
+import java.time.Instant;
 import java.nio.file.*;
 import java.util.*;
 import org.junit.jupiter.api.Test;
@@ -109,6 +111,34 @@ class ExtensionSandboxToolRunnerAdapterTest {
         assertThrows(IllegalArgumentException.class,
                 () -> runner.run(new ToolRunRequest("print", executable, List.of(), 0)));
         assertEquals(2, roots.size());
+    }
+
+    @Test
+    void incompleteCleanupNeverMasksTimeoutOrReportsSuccessEvenWithExitZero() {
+        var catalog = new ToolRegistry();
+        catalog.registerExecutable("test", "/usr/bin/true");
+        catalog.registerTool(new ToolDefinition("test", "Test", "test", "/usr/bin/true", List.of(),
+                ToolExecutionSafetyPolicy.defaults()));
+        for (boolean timedOut : List.of(false, true)) {
+            var runner = new ExtensionSandboxToolRunnerAdapter(catalog, (args, root, cwd, inputs, env, timeout, cap, stop) -> {
+                var output = new BoundedCapture(new byte[0], false);
+                var primary = timedOut ? Optional.of(SandboxFailure.of(
+                        SandboxFailureCode.PROCESS_TIMEOUT, "deadline", Set.of())) : Optional.<SandboxFailure>empty();
+                return new SandboxExecutionResult(OptionalInt.of(0), output, output, primary,
+                        new SandboxExecutionObservation(new SandboxExecutionHandle(-1, Instant.now()), cwd, Duration.ZERO,
+                                SandboxCleanupObservation.failed(0, List.of(), "cleanup pending")));
+            });
+            var result = runner.execute(new ToolExecutionRequest("test", List.of(), Map.of(),
+                    workspace.toString(), 100));
+            assertEquals(timedOut, result.timedOut());
+            assertFalse(result.isSuccess());
+            assertNotEquals(0, result.exitCode());
+            assertTrue(result.stderr().contains("SANDBOX_CLEANUP_FAILED"));
+            assertEquals(timedOut, result.stderr().contains("PROCESS_TIMEOUT"));
+            var recipe = runner.run(new ToolRunRequest("test", "/usr/bin/true", List.of(), 100));
+            assertNotEquals(0, recipe.exitCode());
+            assertEquals(result.stderr(), recipe.stderr());
+        }
     }
 
     @Test void unregisteredExecutableCannotExecuteOrWrite() {
