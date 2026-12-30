@@ -63,6 +63,16 @@ def inventory(source):
     return targets
 
 
+def needs_temporal(targets):
+    """These fixtures use an external service in the private database network."""
+    external = {
+        'com.example.platform.runtime.PlatformFfmpegWorkerApplicationTemporalRoleContextTest',
+        'com.example.platform.workflow.WorkflowFoundationIntegrationTest',
+        'com.example.platform.workflow.WorkflowProductionAssemblyTest',
+    }
+    return any(target.partition('#')[0] in external for target in targets)
+
+
 def covers(cases, target):
     owner, _, method = target.partition('#')
     return any(f'[class:{owner}]' in case and (not method or f':{method}(' in case) for case in cases)

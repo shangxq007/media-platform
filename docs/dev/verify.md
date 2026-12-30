@@ -131,13 +131,16 @@ Use `python3 scripts/dev/verify e2e --help` to select one isolated scenario. The
 uses Operation editing and the browser. Use `--scenario default` for the plain submission,
 `--build-only` for compilation or `--pg18-only --offline --postgres-archive "$PG_ARCHIVE"`
 for a controlled database suite. Supply the approved offline cache and Gradle distribution.
-The database-only mode starts no Temporal service and stages no media runtime. For selections
-that need those dependencies, use the isolated stack with its approved image pair and staged
-Worker inputs. This includes full coverage of the [PostgreSQL inventory](../../shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt).
+Full coverage and targeted selections containing the FFmpeg role context or either external
+workflow test also require the approved `--temporal-archive "$TEMPORAL_ARCHIVE"`. The launcher
+starts that service in the private PostgreSQL network and checks the test namespace before
+and after the run. A database-only selection rejects the extra archive in `--pg18-only` mode.
+The application scenario stays off. The [inventory](../../shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt)
+keeps all required targets, including those that use the staged Worker runtime.
 A service the stack creates is checked after startup. The standalone external L3 preflight
 still requires live bindings. Use `verify affected --base <sha> --head <sha>` for local
 Java selection, including uncommitted inputs. Supply `--gradle`, `--cache` and `--postgres-archive`
-when controlled targets apply. Separate frontend or unclassified changes block a complete claim.
+when controlled targets apply. Pass `--temporal-archive` for the external workflow targets as well. Separate frontend or unclassified changes block a complete claim.
 
 Document governance is commit-bound: DG-006 reads protected bodies from the `--head` commit and
 DG-011 compares the broken-link sets of `--base` and `--head`. Both fail closed on invalid refs, so

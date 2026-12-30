@@ -56,9 +56,29 @@ def arguments(p):
     p.add_argument('--partial-render-streams', action='store_true', help='Exercise partial rendering with an ambiguous clip beyond the selected interval')
     p.add_argument('--image-store', type=Path, help='Optional sealed read-only VFS image supply')
     p.add_argument('--image-index-sha256', help='Approved digest of the sealed image and layer indexes')
-    p.add_argument('--pg18-only', action='store_true', help='Run isolated PG18 shards without media or Temporal')
+    p.add_argument('--pg18-only', action='store_true', help='Run only the selected isolated PG18 tests and their required services, without an application scenario')
     p.add_argument('--pg18-mode', choices=('full','targeted','not_applicable'))
     p.add_argument('--pg18-impact', choices=('services-readiness','ui-rehearsal'))
+
+def require_idle_test_namespace(base, env, service, command, stage):
+    """The test namespace is separate from the application's per-run namespace."""
+    args = base + ['exec', service, 'temporal', '--address', '127.0.0.1:7233',
+                   '--namespace', 'default', 'workflow', 'list', '--query',
+                   "ExecutionStatus = 'Running'", '--output', 'json']
+    for attempt in range(40):
+        try:
+            data = command(f'workflow-{stage}-{attempt}', args, environment=env, timeout=5)
+        except RuntimeError:
+            if stage != 'before':
+                raise
+        else:
+            if json.loads(data) in ([], {'executions': []}):
+                return
+            if stage == 'before':
+                raise RuntimeError('nonempty Temporal test namespace')
+        time.sleep(.5)
+    raise RuntimeError('Temporal test namespace readiness or closure uncertain')
+
 
 def validate(p, a):
     exclusive = (a.build_only, a.services_only, a.pg18_only)
@@ -73,13 +93,15 @@ def validate(p, a):
     if sum(exclusive) > 1 or (any(exclusive) and scenario):
         p.error('build, services and database modes cannot consume a product scenario')
     sys.path.insert(0,str(HELP))
-    from postgres_suite import plan
+    from postgres_suite import needs_temporal, plan
     try:
      if a.build_only and any(x is not None for x in (a.pg18_mode,a.pg18_target,a.pg18_impact)):
       p.error('build-only cannot provide a PG18 result')
      if a.pg18_impact and a.pg18_impact != ('services-readiness' if a.services_only else 'ui-rehearsal' if a.nle_browser else None):
       p.error('incompatible PG18 impact decision')
-     plan(W, a.pg18_target, a.pg18_mode, a.pg18_impact)
+     _, selected = plan(W, a.pg18_target, a.pg18_mode, a.pg18_impact)
+     a.pg_temporal = not a.build_only and needs_temporal(target for _, target in selected)
+     a.use_temporal = not a.pg18_only or a.pg_temporal
     except (ValueError, OSError) as error:
      p.error(str(error))
     if bool(a.image_store)!=bool(a.image_index_sha256) or (a.image_store and not a.offline):
@@ -121,12 +143,20 @@ def validate(p, a):
     if a.provider!='bmf' and a.bmf_runtime_root:p.error('--bmf-runtime-root requires --provider bmf')
     if a.services_only and (a.build_only or a.combined_smoke or a.timeline_operation_editing):p.error('services-only requires independent API/Worker and no media exercise')
     if a.pg18_only:
-     if (not a.offline or not a.postgres_archive or a.temporal_archive or a.pg18_impact
+     if a.pg_temporal and not a.temporal_archive:
+      p.error('selected PG18 targets require the offline --temporal-archive')
+     if a.temporal_archive and not a.pg_temporal:
+      p.error('no selected PG18 test requires an external Temporal service')
+     if (not a.offline or not a.postgres_archive or a.pg18_impact
          or a.scenario!='default' or a.provider!='ffmpeg' or a.build_only or a.services_only or a.replace_worker
          or a.timeline_operation_editing or a.nle_browser or a.combined_smoke):
       p.error('PG18-only requires isolated offline database inputs and no application scenario')
     elif bool(a.postgres_archive)!=bool(a.temporal_archive) or (a.offline and not a.postgres_archive):p.error('offline validation requires both explicit PostgreSQL and Temporal image archives')
     if not (a.pg18_only or a.build_only or a.services_only) and (not a.source_ffmpeg.is_absolute() or not a.source_ffmpeg.is_file() or a.source_ffmpeg.is_symlink() or not os.access(a.source_ffmpeg,os.X_OK)):p.error('source FFmpeg must be an executable absolute nonsymlink file')
+    if not a.build_only and a.offline:
+     for image in (a.postgres_archive, a.temporal_archive):
+      if image and (not image.is_file() or image.is_symlink()):
+       p.error('image archive must be an existing nonsymlink file')
     if a.gradle:
         executable = a.gradle.absolute()
         if (executable != executable.resolve() or executable.parts[-2:] != ('bin','gradle')
@@ -283,7 +313,7 @@ if __name__ == '__main__':
       loaded_images=[]
       for label,archive,image in [('pg',a.postgres_archive,'docker.io/library/postgres:18'),
                                   ('temporal',a.temporal_archive,'docker.io/temporalio/temporal:latest')]:
-       if a.pg18_only and label=='temporal':continue
+       if not a.use_temporal and label=='temporal':continue
        if not archive.is_file() or archive.is_symlink():raise RuntimeError('image archive must be an existing nonsymlink file')
        if image_source:
         storage["immutable_images"](image_source,a.image_index_sha256)
@@ -293,7 +323,7 @@ if __name__ == '__main__':
        command('verify-image-'+label,B+['image','exists',image],environment=E)
        image_id=command('verify-image-id-'+label,B+['image','inspect','--format','{{.Id}}',image],environment=E)
        loaded_images.append(image_id)
-      if a.pg18_only:
+      if not a.use_temporal:
        if tuple(loaded_images) not in {(pg,) for pg,_ in accepted_images}:raise RuntimeError('unapproved PG18 image')
       elif tuple(loaded_images) not in accepted_images:raise RuntimeError('offline validation image pair mismatch')
      else:
@@ -331,12 +361,19 @@ if __name__ == '__main__':
      else:raise RuntimeError('PostgreSQL TLS restart readiness timeout')
      d=inspect(cid);pid=d['State']['Pid'];sys.path.insert(0,str(W/'scripts/testinfra'));from controlled_launch import birth
      c={'container_id':cid,'run':'canon','attempt':'a2','database':'mp_f8_canon_a2','role':'mp_test_canon_a2','pid':pid,'network_namespace':os.readlink('/proc/'+str(pid)+'/ns/net'),'user_namespace':os.readlink('/proc/'+str(pid)+'/ns/user'),'ca':str(priv/'ca.crt'),'password_file':str(pwf),'volume':volume};(R/'07-runtime/local-context.json').write_text(json.dumps(c));binding={k:c[k] for k in ['container_id','network_namespace','user_namespace','ca','run','attempt']};binding.update(identity=birth(pid),source=str(source_copy),runtime_dirs=[str(R/'03-build/outputs'),str(R/'03-build/gradle-home/caches/modules-2/files-2.1'),str(source_copy)],scratch=str(R/'04-tests'),launch='local-validation');bf=R/'07-runtime/binding.json';bf.write_text(json.dumps(binding));bf.chmod(0o600)
-     if not a.pg18_only:
+     if a.use_temporal:
       tid=command('create-temporal',prefix+B+['run','-d','--pull=never','--name','f8-temporal-'+run,'--label','media-platform.f8-run='+run,'--network=container:'+cid,'--pids-limit=128','--ulimit=core=0:0','--env','GOMEMLIMIT=512MiB','--env','GOMAXPROCS=2','docker.io/temporalio/temporal:latest','server','start-dev','--ip','127.0.0.1','--namespace','f8-pg18-'+run,'--db-filename','/tmp/temporal.sqlite'],environment=E);(R/'07-runtime/temporal-id').write_text(tid)
      sys.path.insert(0,str(HELP))
      from postgres_suite import run_postgres_suite
+     if a.pg_temporal:
+      server = inspect(tid)
+      if not server['State']['Running'] or server['HostConfig']['NetworkMode'] != 'container:'+cid:
+       raise RuntimeError('isolated test Temporal identity unavailable')
+      require_idle_test_namespace(B, E, tid, command, 'before')
      pg18_suite_ok=run_postgres_suite(R, source_copy, binding, admin, E, command, a.pg18_target, a.pg18_mode, a.pg18_impact)
      (R/'07-runtime/final-db-job.txt').write_text(str(R/'04-tests/pg18'))
+     if a.pg_temporal:
+      require_idle_test_namespace(B, E, tid, command, 'after')
      if pg18_suite_ok is False:
       (R/'pg18-failure.json').write_text(json.dumps({'executor_closed':True,'clients_started':False}))
       raise RuntimeError('PG18 failed before application startup')

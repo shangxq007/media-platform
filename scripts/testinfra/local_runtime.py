@@ -28,7 +28,7 @@ def local_test_options(binding):
                  'shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt')
     targets = inventory.read_text().splitlines()
     target = next((entry for slot, entry in enumerate(targets) if binding['attempt'] == f's{slot}'), None)
-    # Only these two classes depend on the isolated external workflow server.
+    # These tests read EP07_TEMPORAL_TARGET. The FFmpeg role already defaults to the private loopback.
     if target in {
         'local com.example.platform.workflow.WorkflowFoundationIntegrationTest',
         'local com.example.platform.workflow.WorkflowProductionAssemblyTest',

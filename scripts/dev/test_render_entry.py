@@ -70,6 +70,55 @@ class PgDecisionTest(unittest.TestCase):
         self.suite = runpy.run_path(str(ROOT/'scripts/dev/_local_validation/postgres_suite.py'))
         self.targets = self.suite['inventory'](ROOT)
 
+    def test_external_temporal_is_selected_only_by_dependent_cases(self):
+        needs = self.suite['needs_temporal']
+        self.assertTrue(needs(self.targets))
+        self.assertFalse(needs([]))
+        self.assertEqual({target.rsplit('.', 1)[1] for target in self.targets if needs([target])}, {
+            'PlatformFfmpegWorkerApplicationTemporalRoleContextTest',
+            'WorkflowFoundationIntegrationTest', 'WorkflowProductionAssemblyTest',
+        })
+        both = [self.targets[0], 'com.example.platform.workflow.WorkflowProductionAssemblyTest']
+        self.assertTrue(needs(both))
+        self.assertTrue(needs(reversed(both)))
+
+    def test_wrong_archive_selection_rejects_before_allocation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp)/'unallocated'
+            args = [sys.executable, '-IB', str(ENTRY), 'e2e', '--output', str(output),
+                    '--offline', '--pg18-only', '--postgres-archive', 'unused']
+            for extra, expected in (
+                (['--pg18-mode', 'full'], 'require the offline --temporal-archive'),
+                (['--pg18-mode', 'targeted', '--pg18-target', self.targets[0],
+                  '--temporal-archive', 'unused'], 'no selected PG18 test requires'),
+                (['--pg18-mode', 'targeted', '--pg18-target', self.targets[0], '--pg18-target',
+                  'com.example.platform.workflow.WorkflowFoundationIntegrationTest'],
+                 'require the offline --temporal-archive'),
+            ):
+                result = subprocess.run(args + extra, capture_output=True, timeout=15, text=True)
+                self.assertEqual(2, result.returncode, result.stderr)
+                self.assertIn(expected, result.stderr)
+                self.assertFalse(output.exists())
+
+    def test_temporal_readiness_and_closure_need_empty_workflow_evidence(self):
+        import runpy
+        from unittest.mock import Mock, patch
+        check = runpy.run_path(str(ROOT/'scripts/dev/_local_validation/render_stack.py'))['require_idle_test_namespace']
+        busy = '[{"execution": "pending"}]'
+        def observe(stage, *responses):
+            cmd = Mock(side_effect=responses)
+            check(['podman'], {}, 'owned', cmd, stage)
+            self.assertEqual(len(responses), cmd.call_count)
+            self.assertEqual(['podman','exec','owned','temporal','--address','127.0.0.1:7233',
+                              '--namespace','default'], cmd.call_args.args[1][:8])
+        with patch('time.sleep'):
+            observe('before', RuntimeError('not ready'), '[]')
+            observe('after', busy, '{"executions":[]}')
+            for stage, values in [('before', [busy]), ('after', [RuntimeError('lost')]),
+                                  ('after', [busy]*40), ('before', ['malformed'])]:
+                with self.assertRaises((RuntimeError, ValueError)):
+                    observe(stage, *values)
+
     def test_full_and_targeted_keep_original_positions(self):
         plan = self.suite['plan']
         self.assertEqual(('full', list(enumerate(self.targets))), plan(ROOT))

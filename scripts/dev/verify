@@ -530,6 +530,10 @@ def affected(args, run_dir):
                 cmd = [sys.executable, '-IB', 'scripts/dev/_local_validation/render_stack.py', '--output', str(output),
                        '--offline', '--pg18-only', '--gradle', str(args.gradle), '--cache', str(args.cache),
                        '--postgres-archive', str(args.postgres_archive), '--pg18-mode', 'targeted']
+                if suite['needs_temporal'](targets):
+                    if not args.temporal_archive:
+                        raise ValueError('selected PG18 targets require the offline --temporal-archive')
+                    cmd.extend(['--temporal-archive', str(args.temporal_archive)])
                 for target in targets:
                     cmd.extend(['--pg18-target', target])
                 result = run_command(cmd, run_dir, 'pg18', args.timeout)
@@ -562,6 +566,7 @@ def main() -> int:
     selection.add_argument('--head', required=True)
     selection.add_argument('--timeout', type=int, default=1800)
     selection.add_argument('--postgres-archive', type=Path)
+    selection.add_argument('--temporal-archive', type=Path)
     selection.add_argument('--cache', type=Path)
     selection.add_argument('--gradle', type=Path)
     sub.add_parser('guards')

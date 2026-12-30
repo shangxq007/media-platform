@@ -101,7 +101,7 @@ case "${1:-}" in
     while (( $# )); do
       [[ $# -ge 2 && -n "$2" ]] || exit 2
       case "$1" in
-        --gradle|--cache|--postgres-archive|--timeout) options+=("$1" "$2") ;;
+        --gradle|--cache|--postgres-archive|--temporal-archive|--timeout) options+=("$1" "$2") ;;
         *) exit 2 ;;
       esac
       shift 2
