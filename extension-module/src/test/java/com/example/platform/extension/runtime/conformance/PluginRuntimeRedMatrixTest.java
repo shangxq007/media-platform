@@ -4,6 +4,11 @@ import com.example.platform.usage.api.CanonicalActorRef;
 import com.example.platform.usage.api.OperationRef;
 import com.example.platform.usage.api.ProviderRef;
 import com.example.platform.extension.domain.ExtensionTrustLevel;
+import com.example.platform.extension.domain.ExtensionExecutionException;
+import com.example.platform.extension.domain.ExtensionResult;
+import com.example.platform.extension.runtime.PluginRuntimeProviderBinding;
+import com.example.platform.usage.api.RuntimeOutcome;
+import com.example.platform.usage.api.UsageDimension;
 import com.example.platform.extension.runtime.CredentialRef;
 import com.example.platform.extension.runtime.ExecutionMode;
 import com.example.platform.extension.runtime.PluginExecutionRequest;
@@ -14,7 +19,6 @@ import com.example.platform.extension.runtime.PluginRuntimeExecutionException;
 import com.example.platform.extension.runtime.ResourceRequirements;
 import com.example.platform.extension.app.ExtensionRegistryService;
 import com.example.platform.extension.runtime.internal.RuntimeUsageEmitter;
-import com.example.platform.extension.runtime.internal.SecretRefResolver;
 import com.example.platform.extension.runtime.internal.DefaultPluginRuntime;
 import com.example.platform.extension.runtime.internal.TrustPolicyEnforcer;
 import org.junit.jupiter.api.Test;
@@ -27,6 +31,9 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
 
 /**
  * PRV2-RED-001..015 behavioral tests (frozen red/red.json in PRV2-ARSF evidence).
@@ -61,7 +68,7 @@ class PluginRuntimeRedMatrixTest {
     void red002_unsupportedCapabilityNoInvocation() {
         var registry = org.mockito.Mockito.mock(ExtensionRegistryService.class);
         var usage = org.mockito.Mockito.mock(RuntimeUsageEmitter.class);
-        var runtime = new DefaultPluginRuntime(registry, SecretRefResolver.NOOP, null, null, usage);
+        var runtime = new DefaultPluginRuntime(registry, null, null, usage);
         for (String id : List.of("p-1", "whisper", "vision-default", "tesseract", "embedding-default")) {
             var result = runtime.execute(new PluginExecutionRequest("tenant-1", ACTOR, OP, "cap-1",
                     new ProviderRef(id), null, ExecutionMode.TRUSTED_IN_PROCESS, Duration.ofSeconds(30), RES, Set.of()));
@@ -80,7 +87,7 @@ class PluginRuntimeRedMatrixTest {
         org.mockito.Mockito.when(spi.version()).thenReturn("1.0.0");
         org.mockito.Mockito.when(registry.activeBinding("p-1")).thenReturn(java.util.Optional.of(
                 new ExtensionRegistryService.RegisteredBinding(spi, "1.0.0", ExtensionTrustLevel.SEMI_TRUSTED)));
-        var runtime = new DefaultPluginRuntime(registry, SecretRefResolver.NOOP, null, null, usage);
+        var runtime = new DefaultPluginRuntime(registry, null, null, usage);
         var req = request(ExecutionMode.TRUSTED_IN_PROCESS, "tenant-1");
         org.mockito.Mockito.when(spi.trustLevel()).thenReturn(ExtensionTrustLevel.SEMI_TRUSTED);
         assertRefused(runtime.execute(req), PluginRuntimeErrorCategory.RESOURCE_UNAVAILABLE);
@@ -106,7 +113,7 @@ class PluginRuntimeRedMatrixTest {
                 com.example.platform.extension.domain.ExtensionResourceLimits.DEFAULTS);
         registry.registerProviderExtension("p-1", spi, ExtensionTrustLevel.UNTRUSTED, "test");
         var usage = org.mockito.Mockito.mock(RuntimeUsageEmitter.class);
-        var runtime = new DefaultPluginRuntime(registry, SecretRefResolver.NOOP, null, null, usage);
+        var runtime = new DefaultPluginRuntime(registry, null, null, usage);
         assertRefused(runtime.execute(request(ExecutionMode.TRUSTED_IN_PROCESS, "tenant-1")),
                 PluginRuntimeErrorCategory.SECURITY_DENIED);
         org.mockito.Mockito.verify(spi, org.mockito.Mockito.never())
@@ -139,9 +146,9 @@ class PluginRuntimeRedMatrixTest {
 
     @Test
     void red005_secretValueCannotEnterRequest() {
-        // CredentialRef is a reference type; assertNoSecretValues validates shape
         var ref = new CredentialRef("secret-id", "tenant-1", "provider-1");
-        SecretRefResolver.assertNoSecretValues(Set.of(ref));
+        assertEquals("secret-id", ref.secretRef());
+        assertThrows(NullPointerException.class, () -> new CredentialRef(null, "tenant-1", "provider-1"));
         // structurally no value payload exists in the request type
         assertThrows(IllegalArgumentException.class,
                 () -> new CredentialRef("", "tenant-1", "provider-1"));
@@ -238,25 +245,140 @@ class PluginRuntimeRedMatrixTest {
 
     @Test
     void red012_sdkExceptionMapsToCanonicalError() throws Exception {
-        // wrapped SDK exceptions surface as canonical categories (AR-PRV2-08)
-        var registry = org.mockito.Mockito.mock(
-                com.example.platform.extension.app.ExtensionRegistryService.class);
-        var spi = org.mockito.Mockito.mock(
-                com.example.platform.extension.runtime.PluginRuntimeProviderBinding.class);
-        org.mockito.Mockito.when(spi.isAvailable()).thenReturn(true);
-        org.mockito.Mockito.when(spi.version()).thenReturn("1.0.0");
-        org.mockito.Mockito.when(spi.trustLevel()).thenReturn(ExtensionTrustLevel.SEMI_TRUSTED);
-        org.mockito.Mockito.when(spi.execute(
-                org.mockito.ArgumentMatchers.any(com.example.platform.extension.domain.ExtensionContext.class),
-                org.mockito.ArgumentMatchers.anyString()))
-                .thenThrow(new IllegalStateException("openai sdk blew up"));
-        org.mockito.Mockito.when(spi.providerKey()).thenReturn("p-1");
-        org.mockito.Mockito.when(spi.version()).thenReturn("1.0.0");
-        org.mockito.Mockito.when(registry.activeBinding("p-1")).thenReturn(java.util.Optional.of(
-                new ExtensionRegistryService.RegisteredBinding(spi, "1.0.0", ExtensionTrustLevel.SEMI_TRUSTED)));
-        DefaultPluginRuntime runtime = new DefaultPluginRuntime(registry);
-        PluginExecutionResult result = runtime.execute(request(ExecutionMode.TRUSTED_IN_PROCESS, "tenant-1"));
-        assertEquals(PluginRuntimeErrorCategory.EXECUTION_FAILED, result.error().category());
+        var binding = activeBinding();
+        var registry = registryWith(binding);
+        when(binding.execute(any(), eq("{}"))).thenThrow(new IllegalStateException("private-sdk-detail"));
+        var runtime = new DefaultPluginRuntime(registry);
+        var result = runtime.execute(request(ExecutionMode.TRUSTED_IN_PROCESS, "tenant-1"));
+        assertRefused(result, PluginRuntimeErrorCategory.EXECUTION_FAILED);
+        assertEquals("PRV2-500", result.error().code());
+        assertEquals("Plugin execution failed", result.error().message());
+    }
+
+    @Test
+    void missingCredentialSupportAndUnencodableInputFailBeforeBinding() {
+        var registry = mock(ExtensionRegistryService.class);
+        var usage = mock(RuntimeUsageEmitter.class);
+        var runtime = new DefaultPluginRuntime(registry, null, null, usage);
+        for (var tenant : List.of("tenant-1", "other")) {
+            var req = new PluginExecutionRequest("tenant-1", ACTOR, OP, "cap-1", PROVIDER, null,
+                    ExecutionMode.TRUSTED_IN_PROCESS, Duration.ofSeconds(30), RES,
+                    Set.of(new CredentialRef("private-reference", tenant, "p-1")));
+            var result = runtime.execute(req);
+            assertRefused(result, PluginRuntimeErrorCategory.SECURITY_DENIED);
+            assertTrue(!result.toString().contains("private-reference"));
+        }
+        var input = new Object() {
+            @Override public String toString() { throw new AssertionError("must not stringify input"); }
+        };
+        assertRefused(runtime.execute(new PluginExecutionRequest("tenant-1", ACTOR, OP, "cap-1",
+                PROVIDER, input, ExecutionMode.TRUSTED_IN_PROCESS, Duration.ofSeconds(30), RES, Set.of())),
+                PluginRuntimeErrorCategory.VALIDATION);
+        verifyNoInteractions(registry, usage);
+    }
+
+    @Test
+    void staleBindingOrBlankVersionNeverExecutesOrCharges() throws Exception {
+        var binding = activeBinding();
+        var usage = mock(RuntimeUsageEmitter.class);
+        when(binding.version()).thenReturn("2", "");
+        for (String registered : List.of("1.0.0", "")) {
+            var registry = mock(ExtensionRegistryService.class);
+            when(registry.activeBinding("p-1")).thenReturn(java.util.Optional.of(
+                    new ExtensionRegistryService.RegisteredBinding(binding, registered, ExtensionTrustLevel.SEMI_TRUSTED)));
+            var runtime = new DefaultPluginRuntime(registry, null, null, usage);
+            assertRefused(runtime.execute(request(ExecutionMode.TRUSTED_IN_PROCESS, "tenant-1")),
+                    PluginRuntimeErrorCategory.SECURITY_DENIED);
+        }
+        verify(binding, never()).execute(any(), any());
+        verifyNoInteractions(usage);
+    }
+
+    @Test
+    void providerOutcomesAgreeWithObservationAndMeteringWithoutRawDiagnostics() throws Exception {
+        var binding = activeBinding();
+        var registry = registryWith(binding);
+        when(binding.execute(any(), eq("{}")))
+                .thenReturn(ExtensionResult.failure("PRV2-408", "private-timeout"))
+                .thenThrow(new ExtensionExecutionException("p-1", "PRV2-CANCELLED", "private-cancellation"))
+                .thenThrow(new java.util.concurrent.CancellationException("private-cancellation"))
+                .thenReturn(ExtensionResult.failure("private-404", "private-error"))
+                .thenThrow(new ExtensionExecutionException("p-1", "429", "private-rate"));
+        var expected = List.of(RuntimeOutcome.TIMED_OUT, RuntimeOutcome.CANCELLED, RuntimeOutcome.CANCELLED,
+                RuntimeOutcome.FAILED, RuntimeOutcome.FAILED);
+        var categories = List.of(PluginRuntimeErrorCategory.TIMEOUT, PluginRuntimeErrorCategory.CANCELLED,
+                PluginRuntimeErrorCategory.CANCELLED, PluginRuntimeErrorCategory.EXECUTION_FAILED,
+                PluginRuntimeErrorCategory.RATE_LIMITED);
+        for (int i = 0; i < expected.size(); i++) {
+            var usage = new java.util.ArrayList<RuntimeOutcome>();
+            var statuses = new java.util.ArrayList<String>();
+            var runtime = new DefaultPluginRuntime(registry, null, o -> statuses.add(o.status()),
+                    new RuntimeUsageEmitter(fact -> {
+                        if (fact.dimension() == UsageDimension.REQUEST) usage.add(fact.outcome());
+                        return fact;
+                    }));
+            var result = runtime.execute(new PluginExecutionRequest("tenant-1", ACTOR, OperationRef.of("op-" + i, "a"),
+                    "cap-1", PROVIDER, null, ExecutionMode.TRUSTED_IN_PROCESS, Duration.ofSeconds(30), RES, Set.of()));
+            assertEquals(expected.get(i).name(), result.status().name());
+            assertEquals(categories.get(i), result.error().category());
+            assertTrue(!result.toString().contains("private-"));
+            assertEquals(List.of(expected.get(i).name()), statuses);
+            assertEquals(List.of(expected.get(i)), usage);
+        }
+        verify(binding, times(expected.size())).execute(any(), eq("{}"));
+    }
+
+    @Test
+    void cancellationBeforeInvocationHasNoEffects() throws Exception {
+        var binding = activeBinding();
+        var usage = mock(RuntimeUsageEmitter.class);
+        var runtime = new DefaultPluginRuntime(registryWith(binding),
+                p -> { throw new java.util.concurrent.CancellationException("private-cancel"); }, null, usage);
+        var result = runtime.execute(request(ExecutionMode.TRUSTED_IN_PROCESS, "tenant-1"));
+        assertEquals(PluginExecutionStatus.CANCELLED, result.status());
+        assertTrue(!result.toString().contains("private-cancel"));
+        verify(binding, never()).execute(any(), any());
+        verifyNoInteractions(usage);
+    }
+
+    @Test
+    void lostObservationCannotRewriteSuccessOrRepeatAnEffect() throws Exception {
+        var binding = activeBinding();
+        var registry = registryWith(binding);
+        when(binding.execute(any(), eq("{}"))).thenReturn(ExtensionResult.success("ok", java.util.Map.of("count", 1)));
+        var usage = mock(com.example.platform.usage.api.ObservedRuntimeUsageEmissionPort.class);
+        when(usage.emit(any())).thenThrow(new IllegalStateException("private-emission"));
+        var stages = new java.util.ArrayList<String>();
+        var runtime = new DefaultPluginRuntime(registry,
+                p -> {
+                    stages.add(p.phase());
+                    if (p.phase().equals("FINALIZING")) throw new IllegalStateException("private-progress");
+                },
+                o -> { stages.add(o.status()); throw new IllegalStateException("private-observation"); },
+                new RuntimeUsageEmitter(usage));
+        var result = runtime.execute(request(ExecutionMode.TRUSTED_IN_PROCESS, "tenant-1"));
+        assertEquals(PluginExecutionStatus.SUCCEEDED, result.status());
+        assertEquals("ok", result.output());
+        assertEquals(java.util.Map.of("count", 1), result.providerObservations());
+        assertEquals(List.of("RUNNING", "FINALIZING", "SUCCEEDED"), stages);
+        verify(usage).emit(any());
+        verify(binding).execute(any(), eq("{}"));
+    }
+
+    private static PluginRuntimeProviderBinding activeBinding() {
+        var binding = mock(PluginRuntimeProviderBinding.class);
+        when(binding.providerKey()).thenReturn("p-1");
+        when(binding.version()).thenReturn("1.0.0");
+        when(binding.trustLevel()).thenReturn(ExtensionTrustLevel.SEMI_TRUSTED);
+        when(binding.isAvailable()).thenReturn(true);
+        return binding;
+    }
+
+    private static ExtensionRegistryService registryWith(PluginRuntimeProviderBinding binding) {
+        var registry = mock(ExtensionRegistryService.class);
+        when(registry.activeBinding("p-1")).thenReturn(java.util.Optional.of(
+                new ExtensionRegistryService.RegisteredBinding(binding, "1.0.0", ExtensionTrustLevel.SEMI_TRUSTED)));
+        return registry;
     }
 
     @Test

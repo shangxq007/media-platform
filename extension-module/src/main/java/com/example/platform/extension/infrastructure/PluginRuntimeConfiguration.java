@@ -4,7 +4,6 @@ import com.example.platform.extension.app.ExtensionRegistryService;
 import com.example.platform.extension.runtime.PluginRuntime;
 import com.example.platform.extension.runtime.internal.DefaultPluginRuntime;
 import com.example.platform.extension.runtime.internal.RuntimeUsageEmitter;
-import com.example.platform.extension.runtime.internal.SecretRefResolver;
 import com.example.platform.usage.api.ObservedRuntimeUsageEmissionPort;
 
 import org.springframework.context.annotation.Bean;
@@ -24,7 +23,6 @@ public class PluginRuntimeConfiguration {
 
     @Bean
     public PluginRuntime pluginRuntime(ExtensionRegistryService registry, ObservedRuntimeUsageEmissionPort usagePort) {
-        return new DefaultPluginRuntime(registry, SecretRefResolver.NOOP, progress -> {}, observation -> {},
-                new RuntimeUsageEmitter(usagePort));
+        return new DefaultPluginRuntime(registry, null, null, new RuntimeUsageEmitter(usagePort));
     }
 }

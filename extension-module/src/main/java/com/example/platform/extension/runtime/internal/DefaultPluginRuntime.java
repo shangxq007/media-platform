@@ -4,21 +4,20 @@ import com.example.platform.extension.app.ExtensionRegistryService;
 import com.example.platform.extension.domain.ExtensionContext;
 import com.example.platform.extension.domain.ExtensionExecutionException;
 import com.example.platform.extension.domain.ExtensionResult;
-import com.example.platform.extension.domain.ExtensionTrustLevel;
 import com.example.platform.extension.runtime.ExecutionMode;
 import com.example.platform.extension.runtime.PluginExecutionProgress;
 import com.example.platform.extension.runtime.PluginExecutionRequest;
 import com.example.platform.extension.runtime.PluginExecutionResult;
-import com.example.platform.extension.runtime.PluginExecutionStatus;
 import com.example.platform.extension.runtime.PluginRuntime;
-import com.example.platform.extension.runtime.PluginRuntimeError;
 import com.example.platform.extension.runtime.PluginRuntimeErrorCategory;
 import com.example.platform.extension.runtime.PluginRuntimeExecutionException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import com.example.platform.usage.api.RuntimeOutcome;
 
 import java.time.Instant;
-import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CancellationException;
 import java.util.function.Consumer;
 
 /**
@@ -34,89 +33,94 @@ import java.util.function.Consumer;
  */
 public final class DefaultPluginRuntime implements PluginRuntime {
 
+    private static final Logger log = LoggerFactory.getLogger(DefaultPluginRuntime.class);
+
     private final ExtensionRegistryService registry;
-    private final SecretRefResolver secretResolver;
     private final Consumer<PluginExecutionProgress> progressListener;
     private final Consumer<PluginRuntimeObservation> observationSink;
     private final RuntimeUsageEmitter usageEmitter;
 
-    /** Observability records are {@link PluginRuntimeObservation}. */
-
     public DefaultPluginRuntime(ExtensionRegistryService registry) {
-        this(registry, SecretRefResolver.NOOP, p -> {
-        }, o -> {
-        }, null);
+        this(registry, null, null, null);
     }
 
     public DefaultPluginRuntime(ExtensionRegistryService registry,
-                                SecretRefResolver secretResolver,
                                 Consumer<PluginExecutionProgress> progressListener,
                                 Consumer<PluginRuntimeObservation> observationSink,
                                 RuntimeUsageEmitter usageEmitter) {
         this.registry = Objects.requireNonNull(registry, "registry must not be null");
-        this.secretResolver = secretResolver != null ? secretResolver : SecretRefResolver.NOOP;
-        this.progressListener = progressListener != null ? progressListener : p -> {
-        };
-        this.observationSink = observationSink != null ? observationSink : o -> {
-        };
+        this.progressListener = progressListener;
+        this.observationSink = observationSink;
         this.usageEmitter = usageEmitter;
     }
 
     @Override
-    public PluginExecutionResult execute(PluginExecutionRequest request) throws PluginRuntimeExecutionException {
+    public PluginExecutionResult execute(PluginExecutionRequest request) {
         Objects.requireNonNull(request, "request must not be null");
-        SecretRefResolver.assertNoSecretValues(request.secretRefs());
         long started = System.nanoTime();
-
+        PluginExecutionResult result;
         try {
-            var registered = registry.activeBinding(request.providerRef().providerId());
-            if (registered.isEmpty()) {
-                throw new PluginRuntimeExecutionException(PluginRuntimeErrorCategory.CAPABILITY_UNSUPPORTED,
-                        "PRV2-404", "No executable provider binding");
-            }
-            var snapshot = registered.orElseThrow();
-            var binding = snapshot.instance();
-            var trust = snapshot.trust();
-            if (request.executionMode() != ExecutionMode.TRUSTED_IN_PROCESS
-                    || trust == null || trust != binding.trustLevel()
-                    || !request.providerRef().providerId().equals(binding.providerKey())
-                    || snapshot.version() == null || !snapshot.version().equals(binding.version())
-                    || TrustPolicyEnforcer.classify(trust)
-                    == TrustPolicyEnforcer.TrustClassification.ISOLATION_REQUIRED) {
-                throw new PluginRuntimeExecutionException(PluginRuntimeErrorCategory.SECURITY_DENIED,
-                        "PRV2-403", "Binding is not trusted for direct execution");
-            }
-            TrustPolicyEnforcer.enforce(request, trust);
-            if (!binding.isAvailable()) {
-                throw new PluginRuntimeExecutionException(PluginRuntimeErrorCategory.RESOURCE_UNAVAILABLE,
-                        "PRV2-503", "Provider unavailable");
-            }
-
-            progressListener.accept(new PluginExecutionProgress(
-                    "RUNNING", 0, 0, null, Instant.now()));
-
-            PluginExecutionResult result = executeViaBinding(request, snapshot);
-
-            emitObservedUsage(request, result, started);
-
-            progressListener.accept(new PluginExecutionProgress(
-                    "FINALIZING", 1, 1, null, Instant.now()));
-            record(request, result, started);
-            return result;
-        } catch (PluginRuntimeExecutionException e) {
-            PluginExecutionResult result = PluginExecutionResult.failed(
-                    e.category(), e.code(), e.getMessage());
-            record(request, result, started);
-            return result;
-        } catch (RuntimeException e) {
-            // Never leak raw runtime exceptions across the public contract
-            PluginExecutionResult result = PluginExecutionResult.failed(
-                    PluginRuntimeErrorCategory.EXECUTION_FAILED,
-                    "PRV2-500",
-                    "Runtime execution failed: " + safeMessage(e));
-            record(request, result, started);
-            return result;
+            result = executeOnce(request, started);
+        } catch (CancellationException cancelled) {
+            result = PluginExecutionResult.cancelled("Plugin execution cancelled");
+        } catch (RuntimeException failure) {
+            result = executionFailed();
         }
+        if (observationSink != null) {
+            try {
+                record(request, result, started);
+            } catch (RuntimeException failure) {
+                log.warn("Plugin observation could not be recorded");
+            }
+        }
+        return result;
+    }
+
+    private PluginExecutionResult executeOnce(PluginExecutionRequest request, long started) {
+        // This binding has no credential store or typed input codec. Never ignore a
+        // credential requirement or convert an arbitrary payload with toString().
+        if (!request.secretRefs().isEmpty()) {
+            return denied();
+        }
+        if (request.input() != null) {
+            return PluginExecutionResult.failed(PluginRuntimeErrorCategory.VALIDATION,
+                    "PRV2-400", "Unsupported plugin input");
+        }
+        var snapshot = registry.activeBinding(request.providerRef().providerId()).orElse(null);
+        if (snapshot == null) {
+            return unsupported();
+        }
+        var binding = snapshot.instance();
+        var trust = snapshot.trust();
+        if (request.executionMode() != ExecutionMode.TRUSTED_IN_PROCESS
+                || trust == null || trust != binding.trustLevel()
+                || !request.providerRef().providerId().equals(binding.providerKey())
+                || snapshot.version() == null || snapshot.version().isBlank()
+                || !snapshot.version().equals(binding.version())) {
+            return denied();
+        }
+        try {
+            TrustPolicyEnforcer.enforce(request, trust);
+        } catch (PluginRuntimeExecutionException refusal) {
+            return denied();
+        }
+        if (!binding.isAvailable()) {
+            return unavailable();
+        }
+
+        if (progressListener != null) {
+            progressListener.accept(new PluginExecutionProgress("RUNNING", 0, 0, null, Instant.now()));
+        }
+        var result = executeViaBinding(request, snapshot);
+        emitObservedUsage(request, result, started);
+        if (progressListener != null) {
+            try {
+                progressListener.accept(new PluginExecutionProgress("FINALIZING", 1, 1, null, Instant.now()));
+            } catch (RuntimeException failure) {
+                log.warn("Plugin progress could not be recorded");
+            }
+        }
+        return result;
     }
 
     private void emitObservedUsage(
@@ -144,8 +148,8 @@ public final class DefaultPluginRuntime implements PluginRuntime {
                     request.providerRef(), request.capability(), durationMs, outcome,
                     occurredAt, "prv2-" + request.operationRef().operationId());
         } catch (RuntimeException emissionFailure) {
-            // Observation persistence is independently retryable and cannot rewrite the
-            // already-known runtime outcome.
+            // A lost acknowledgement cannot authorize another provider attempt.
+            log.warn("Plugin usage persistence unconfirmed");
         }
     }
 
@@ -161,18 +165,18 @@ public final class DefaultPluginRuntime implements PluginRuntime {
                 .traceId("prv2-" + request.operationRef().operationId())
                 .trustLevel(snapshot.trust())
                 .build();
-        String inputJson = request.input() != null ? request.input().toString() : "{}";
         try {
-            ExtensionResult result = binding.execute(context, inputJson);
-            return toRuntimeResult(result);
-        } catch (ExtensionExecutionException e) {
-            return PluginExecutionResult.failed(mapError(e.getErrorCode(), e.getMessage()));
-        } catch (Exception e) {
-            // SDK / native / HTTP exceptions are wrapped — never leaked (AR-PRV2-08)
-            return PluginExecutionResult.failed(
-                    PluginRuntimeErrorCategory.EXECUTION_FAILED,
-                    "PRV2-500",
-                    "Provider execution failed: " + safeMessage(e));
+            ExtensionResult result = binding.execute(context, "{}");
+            if (result == null) return executionFailed();
+            if (!result.success()) return providerFailure(result.errorCode());
+            return PluginExecutionResult.succeeded(result.outputJson(), java.util.List.of(),
+                    result.metrics().isEmpty() ? null : result.metrics());
+        } catch (ExtensionExecutionException failure) {
+            return providerFailure(failure.getErrorCode());
+        } catch (CancellationException cancelled) {
+            return PluginExecutionResult.cancelled("Plugin execution cancelled");
+        } catch (RuntimeException failure) {
+            return executionFailed();
         }
     }
 
@@ -194,40 +198,39 @@ public final class DefaultPluginRuntime implements PluginRuntime {
                 Instant.now()));
     }
 
-    private PluginExecutionResult toRuntimeResult(ExtensionResult result) {
-        if (result == null) {
-            return PluginExecutionResult.failed(
-                    PluginRuntimeErrorCategory.EXECUTION_FAILED,
-                    "PRV2-500",
-                    "Provider returned null result");
-        }
-        if (result.success()) {
-            Object observations = result.metrics().isEmpty() ? null : Map.copyOf(result.metrics());
-            return PluginExecutionResult.succeeded(result.outputJson(), java.util.List.of(), observations);
-        }
-        return PluginExecutionResult.failed(mapError(result.errorCode(), result.errorMessage()));
+    // Use only known codes. Provider text may carry credentials, paths or other private data.
+    private static PluginExecutionResult providerFailure(String code) {
+        return switch (code == null ? "" : code) {
+            case "404", "PRV2-404" -> unsupported();
+            case "408", "PRV2-408", "TIMEOUT", "TIMED_OUT", "PRV2-TIMEOUT" ->
+                    PluginExecutionResult.timedOut("Plugin execution timed out");
+            case "CANCELLED", "PRV2-CANCELLED" ->
+                    PluginExecutionResult.cancelled("Plugin execution cancelled");
+            case "429", "PRV2-429", "RATE_LIMITED" ->
+                    PluginExecutionResult.failed(PluginRuntimeErrorCategory.RATE_LIMITED,
+                            "PRV2-429", "Plugin rate limit reached");
+            case "RESOURCE_UNAVAILABLE", "RESOURCE_LIMIT_EXCEEDED", "PRV2-503" -> unavailable();
+            default -> executionFailed();
+        };
     }
 
-    private static PluginRuntimeError mapError(String errorCode, String message) {
-        String code = errorCode != null ? errorCode : "PRV2-500";
-        String msg = message != null ? message : "Provider execution failed";
-        PluginRuntimeErrorCategory category;
-        if (code.contains("404")) {
-            category = PluginRuntimeErrorCategory.CAPABILITY_UNSUPPORTED;
-        } else if (code.contains("408")) {
-            category = PluginRuntimeErrorCategory.TIMEOUT;
-        } else if (code.contains("429")) {
-            category = PluginRuntimeErrorCategory.RATE_LIMITED;
-        } else if (code.contains("RESOURCE") || code.contains("LIMIT")) {
-            category = PluginRuntimeErrorCategory.RESOURCE_UNAVAILABLE;
-        } else {
-            category = PluginRuntimeErrorCategory.EXECUTION_FAILED;
-        }
-        return PluginRuntimeError.of(category, code, msg);
+    private static PluginExecutionResult denied() {
+        return PluginExecutionResult.failed(PluginRuntimeErrorCategory.SECURITY_DENIED,
+                "PRV2-403", "Plugin execution denied");
     }
 
-    private static String safeMessage(Throwable t) {
-        String m = t != null ? t.getMessage() : null;
-        return m != null ? m : t != null ? t.getClass().getSimpleName() : "unknown";
+    private static PluginExecutionResult unsupported() {
+        return PluginExecutionResult.failed(PluginRuntimeErrorCategory.CAPABILITY_UNSUPPORTED,
+                "PRV2-404", "No executable provider binding");
+    }
+
+    private static PluginExecutionResult unavailable() {
+        return PluginExecutionResult.failed(PluginRuntimeErrorCategory.RESOURCE_UNAVAILABLE,
+                "PRV2-503", "Provider unavailable");
+    }
+
+    private static PluginExecutionResult executionFailed() {
+        return PluginExecutionResult.failed(PluginRuntimeErrorCategory.EXECUTION_FAILED,
+                "PRV2-500", "Plugin execution failed");
     }
 }

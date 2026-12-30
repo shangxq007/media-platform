@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
+ * Conformance fixture only. This projection does not carry version pins and must not drive execution.
  * Maps a registry {@link PluginSelectionResult} into a canonical
  * {@link PluginExecutionRequest} (frozen handoff, PRV2-ADR-002).
  *

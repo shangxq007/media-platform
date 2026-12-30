@@ -78,8 +78,7 @@ class TrustPolicyEnforcerTest {
         PluginExecutionRequest req = new PluginExecutionRequest(
                 "tenant-1", ACTOR, OP, "cap-1", new ProviderRef("p-1"), null,
                 ExecutionMode.TRUSTED_IN_PROCESS, Duration.ofSeconds(30), RES, Set.of(ref));
-        // assertNoSecretValues must pass (references only) and never throw
-        SecretRefResolver.assertNoSecretValues(req.secretRefs());
+        assertTrue(req.secretRefs().stream().allMatch(r -> r.secretRef() != null && !r.secretRef().isBlank()));
         assertTrue(req.secretRefs().contains(ref));
     }
 
