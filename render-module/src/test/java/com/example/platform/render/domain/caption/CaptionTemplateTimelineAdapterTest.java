@@ -155,6 +155,18 @@ class CaptionTemplateTimelineAdapterTest {
         assertEquals(10.0, spec.totalDuration());
     }
 
+    @Test
+    void decimalAndExponentFrameRatesKeepTheirExactValue() {
+        var request = minimalRequest();
+        var rates = Map.of(29.97, FrameRate.of(2997, 100), 1.25e-4, FrameRate.of(1, 8000));
+        rates.forEach((fps, expected) -> {
+            var input = new CaptionTemplateRenderRequest("p", "s", request.captionSegments(),
+                    request.template(), new CaptionOutputProfileSpec(1920, 1080, fps, "mp4"), Map.of());
+            assertTrue(new CaptionTemplateRenderContractValidator().validate(input).valid());
+            assertEquals(expected, adapter.adapt(input).outputSpec().frameRate());
+        });
+    }
+
     // --- Helpers ---
 
     private CaptionTemplateSpec explicitTemplate() {

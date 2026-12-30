@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import org.springframework.stereotype.Component;
 import com.example.platform.render.domain.interchange.TimelineAudioSpec;
 import com.example.platform.render.domain.interchange.TimelineOutputSpec;
 import com.example.platform.render.domain.interchange.TimelineSpec;
@@ -30,7 +29,6 @@ import com.example.platform.render.domain.legacy.TimelineTrack;
  *
  * <p>Does not call a typed provider plugin, StorageRuntime, or ProductRuntime.</p>
  */
-@Component
 public class CaptionTemplateTimelineAdapter {
 
     /**
@@ -52,19 +50,15 @@ public class CaptionTemplateTimelineAdapter {
         CaptionOutputProfileSpec profile = request.effectiveOutputProfile();
         TimelineOutputSpec outputSpec = toOutputSpec(profile);
 
+        double totalDuration = request.captionSegments().stream()
+                .mapToDouble(CaptionSegmentSpec::endSeconds).max().orElseThrow();
         // Build video track with source product reference
         TimelineAssetRef assetRef = new TimelineAssetRef(
                 request.sourceProductId(),
                 "product://" + request.sourceProductId(),
                 profile.container(),
-                (long) (request.captionSegments().stream()
-                        .mapToDouble(CaptionSegmentSpec::endSeconds)
-                        .max().orElse(5.0)),
+                (long) totalDuration,
                 profile.width(), profile.height(), Map.of(), null);
-
-        double totalDuration = request.captionSegments().stream()
-                .mapToDouble(CaptionSegmentSpec::endSeconds)
-                .max().orElse(5.0);
 
         TimelineClip clip = TimelineClip.of(
                 "clip-source", assetRef, 0, 0, totalDuration);
@@ -93,16 +87,14 @@ public class CaptionTemplateTimelineAdapter {
         com.example.platform.fonttext.typography.FontFamilyName fontFamily =
                 new com.example.platform.fonttext.typography.FontFamilyName(style.font().family());
         int fontSize = style.fontSize() > 0 ? style.fontSize() : 24;
-        String color = style.font() != null && style.font().color() != null
-                ? style.font().color() : "#FFFFFF";
-        String bgColor = style.font() != null ? style.font().backgroundColor() : null;
+        String color = style.font().color() != null ? style.font().color() : "#FFFFFF";
+        String bgColor = style.font().backgroundColor();
 
         String posX = "center";
         String posY = switch (style.placement()) {
             case TOP_CENTER -> "top";
             case CENTER -> "center";
             case BOTTOM_CENTER -> "bottom";
-            default -> "bottom";
         };
 
         return new TimelineTextOverlay(
@@ -123,32 +115,9 @@ public class CaptionTemplateTimelineAdapter {
         return new TimelineOutputSpec(
                 profile.container(),
                 resolution,
-                decimalFpsToFrameRate(profile.fps()),
+                profile.frameRate(),
                 "h264", 8000,
                 TimelineAudioSpec.aacDefault(),
                 "default");
-    }
-
-    /**
-     * Exact rationalization of a legacy decimal fps value (e.g. 29.97 -&gt;
-     * 2997/100). Integer fps maps exactly (30.0 -&gt; 30/1). The decimal
-     * string is parsed to a rational; no binary floating intermediate.
-     */
-    private static com.example.platform.shared.time.FrameRate decimalFpsToFrameRate(double fps) {
-        if (fps <= 0) {
-            return com.example.platform.shared.time.FrameRate.of(30, 1);
-        }
-        if (fps == Math.rint(fps)) {
-            return com.example.platform.shared.time.FrameRate.of((long) fps, 1);
-        }
-        String s = String.valueOf(fps);
-        int dot = s.indexOf('.');
-        if (dot < 0) {
-            return com.example.platform.shared.time.FrameRate.of((long) fps, 1);
-        }
-        String frac = s.substring(dot + 1);
-        long den = (long) Math.pow(10, frac.length());
-        long num = (long) Math.round(fps * den);
-        return com.example.platform.shared.time.FrameRate.of(num, den);
     }
 }

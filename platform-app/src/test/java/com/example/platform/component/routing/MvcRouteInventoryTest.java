@@ -2,7 +2,6 @@ package com.example.platform.component.routing;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import java.nio.file.*;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,30 +21,19 @@ class MvcRouteInventoryTest extends PostgresTestContainerSupport {
     private RequestMappingHandlerMapping requestMappingHandlerMapping;
 
     @Test
-    void captureRouteInventory() throws Exception {
+    void captureRouteInventory() {
         Map<RequestMappingInfo, HandlerMethod> handlerMethods =
                 requestMappingHandlerMapping.getHandlerMethods();
 
-        StringBuilder sb = new StringBuilder();
-        sb.append("=== MVC ROUTE INVENTORY ===\n");
-        sb.append("Total handler mappings: ").append(handlerMethods.size()).append("\n");
-        sb.append("---\n");
-
-        int count = 0;
-        for (var entry : handlerMethods.entrySet()) {
-            RequestMappingInfo info = entry.getKey();
-            HandlerMethod handler = entry.getValue();
-
-            String beanType = handler.getBeanType().getSimpleName();
-            String methodName = handler.getMethod().getName();
-            String fullPathCondition = info.toString();
-
-            sb.append(String.format("[%d] %s | %s.%s%n", count, fullPathCondition, beanType, methodName));
-            count++;
-        }
-
-        sb.append("=== END ===\n");
-        Files.writeString(Path.of("/tmp/mvc-route-inventory.txt"), sb.toString());
+        // The supervised test log owns this inventory, including on assertion failure.
+        System.out.println("Total handler mappings: " + handlerMethods.size());
+        handlerMethods.entrySet().stream()
+                .map(entry -> entry.getKey() + " " + entry.getValue().getBeanType().getSimpleName()
+                        + "." + entry.getValue().getMethod().getName())
+                .sorted().forEach(System.out::println);
+        assertEquals(List.of(), handlerMethods.keySet().stream().flatMap(info -> info.getPatternValues().stream())
+                .filter(path -> path.contains("/caption-template/")).toList(),
+                "The retired caption submission and lookup routes must remain absent");
 
         // AR-W2-PTEH / public-api-contract.tsv: the W2 V1 public surface exposes
         // exactly nine frozen routes under /api/tenants/{tenantId}/workflow-definitions.
@@ -59,7 +47,7 @@ class MvcRouteInventoryTest extends PostgresTestContainerSupport {
                 .count();
         assertEquals((long) EXPECTED_W2_ROUTE_COUNT, w2Routes,
                 "W2 public route count must be exactly " + EXPECTED_W2_ROUTE_COUNT
-                        + " (public-api-contract.tsv); see /tmp/mvc-route-inventory.txt");
+                        + " (public-api-contract.tsv)");
 
         assertSingleGetRoute(handlerMethods, "/healthz",
                 "com.example.platform.health.HealthController", "liveness");
@@ -74,7 +62,7 @@ class MvcRouteInventoryTest extends PostgresTestContainerSupport {
             String handlerMethod) {
         List<Map.Entry<RequestMappingInfo, HandlerMethod>> matchingRoutes = handlerMethods.entrySet()
                 .stream()
-                .filter(entry -> routePatterns(entry.getKey()).contains(path))
+                .filter(entry -> entry.getKey().getPatternValues().contains(path))
                 .filter(entry -> {
                     Set<RequestMethod> methods = entry.getKey().getMethodsCondition().getMethods();
                     return methods.isEmpty() || methods.contains(RequestMethod.GET);
@@ -85,7 +73,7 @@ class MvcRouteInventoryTest extends PostgresTestContainerSupport {
                 "effective application route inventory must contain exactly one GET " + path);
 
         Map.Entry<RequestMappingInfo, HandlerMethod> route = matchingRoutes.get(0);
-        assertEquals(Set.of(path), routePatterns(route.getKey()),
+        assertEquals(Set.of(path), route.getKey().getPatternValues(),
                 "route must declare exactly path " + path);
         assertEquals(Set.of(RequestMethod.GET), route.getKey().getMethodsCondition().getMethods(),
                 path + " must declare exactly the GET method");
@@ -93,16 +81,6 @@ class MvcRouteInventoryTest extends PostgresTestContainerSupport {
                 path + " must be owned by " + controllerType);
         assertEquals(handlerMethod, route.getValue().getMethod().getName(),
                 path + " must be handled by " + controllerType + "." + handlerMethod);
-    }
-
-    private static Set<String> routePatterns(RequestMappingInfo info) {
-        if (info.getPathPatternsCondition() != null) {
-            return info.getPathPatternsCondition().getPatternValues();
-        }
-        if (info.getPatternsCondition() != null) {
-            return info.getPatternsCondition().getPatterns();
-        }
-        return Set.of();
     }
 
     private static final int EXPECTED_W2_ROUTE_COUNT = 9;

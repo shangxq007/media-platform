@@ -4,9 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
-import org.springframework.stereotype.Component;
-
-import org.springframework.stereotype.Component;
 
 /**
  * Validator for CaptionTemplateRenderRequest.
@@ -14,7 +11,6 @@ import org.springframework.stereotype.Component;
  * <p>Internal domain validator — validates request contract before mapping
  * to the existing PLAN_BASED render flow.</p>
  */
-@Component
 public class CaptionTemplateRenderContractValidator {
 
     private static final int MAX_SEGMENTS = 1000;
@@ -32,13 +28,9 @@ public class CaptionTemplateRenderContractValidator {
             "Noto Sans", "Noto Serif", "Arial", "Helvetica", "Times New Roman",
             "sans-serif", "serif", "monospace");
 
-    private static final Set<String> ALLOWED_PLACEMENTS = Set.of(
-            "BOTTOM_CENTER", "TOP_CENTER", "CENTER");
-
     private static final Pattern SCRIPT_TAG = Pattern.compile("<script[^>]*>", Pattern.CASE_INSENSITIVE);
     private static final Pattern ASS_OVERRIDE = Pattern.compile("\\{\\\\[a-zA-Z]");
     private static final Pattern LOCAL_PATH = Pattern.compile("(/tmp/|/home/|/var/|[A-Za-z]:\\\\)");
-    private static final Pattern REMOTE_URL = Pattern.compile("https?://", Pattern.CASE_INSENSITIVE);
 
     /**
      * Validate a caption template render request.
@@ -93,13 +85,18 @@ public class CaptionTemplateRenderContractValidator {
             CaptionSegmentSpec seg = segments.get(i);
             String prefix = "Segment[" + i + "]: ";
 
+            if (seg == null) {
+                errors.add(prefix + "caption is required");
+                continue;
+            }
             if (seg.startMs() < 0) {
                 errors.add(prefix + "startMs must be >= 0");
             }
             if (seg.endMs() <= seg.startMs()) {
                 errors.add(prefix + "endMs must be > startMs");
             }
-            if (seg.endMs() - seg.startMs() > MAX_SEGMENT_DURATION_MS) {
+            if (seg.startMs() >= 0 && seg.endMs() > seg.startMs()
+                    && seg.endMs() - seg.startMs() > MAX_SEGMENT_DURATION_MS) {
                 errors.add(prefix + "duration exceeds maximum");
             }
             if (seg.text() == null || seg.text().isBlank()) {
@@ -126,29 +123,25 @@ public class CaptionTemplateRenderContractValidator {
     }
 
     private void validateStyle(CaptionStyleSpec style, List<String> errors) {
-        // Font
-        if (style.font() != null) {
-            // ROADMAP_19 FINAL TIMELINE AUTHORITY CANONICALIZATION:
-            // missing font family fails closed — no invented font default.
-            if (style.font().family() == null || style.font().family().isBlank()) {
-                errors.add("Font family is required; no implicit font default");
-            } else if (!ALLOWED_FONTS.contains(style.font().family())) {
-                errors.add("Font family not allowed: " + style.font().family());
-            }
-            if (style.font().outlineWidth() < 0 || style.font().outlineWidth() > MAX_OUTLINE_WIDTH) {
+        var font = style.font();
+        if (font == null || font.family() == null || font.family().isBlank()) {
+            errors.add("Font family is required; no implicit font default");
+        } else if (!ALLOWED_FONTS.contains(font.family())) {
+            errors.add("Font family not allowed: " + font.family());
+        }
+        if (font != null) {
+            if (font.outlineWidth() < 0 || font.outlineWidth() > MAX_OUTLINE_WIDTH) {
                 errors.add("Outline width out of range");
             }
-            if (style.font().color() != null && !isValidHexColor(style.font().color())) {
-                errors.add("Invalid font color: " + style.font().color());
+            if (font.color() != null && !isValidHexColor(font.color())) {
+                errors.add("Invalid font color: " + font.color());
             }
-            if (style.font().outlineColor() != null && !isValidHexColor(style.font().outlineColor())) {
+            if (font.outlineColor() != null && !isValidHexColor(font.outlineColor())) {
                 errors.add("Invalid outline color");
             }
         }
-
-        // Placement
-        if (style.placement() != null && !ALLOWED_PLACEMENTS.contains(style.placement().name())) {
-            errors.add("Unknown placement: " + style.placement());
+        if (style.placement() == null) {
+            errors.add("Caption placement is required");
         }
 
         // Font size
@@ -162,7 +155,8 @@ public class CaptionTemplateRenderContractValidator {
         }
 
         // Line height
-        if (style.lineHeight() < MIN_LINE_HEIGHT || style.lineHeight() > MAX_LINE_HEIGHT) {
+        if (!Double.isFinite(style.lineHeight()) || style.lineHeight() < MIN_LINE_HEIGHT
+                || style.lineHeight() > MAX_LINE_HEIGHT) {
             errors.add("lineHeight out of range (" + MIN_LINE_HEIGHT + "-" + MAX_LINE_HEIGHT + ")");
         }
     }
@@ -171,8 +165,10 @@ public class CaptionTemplateRenderContractValidator {
         if (profile.width() <= 0 || profile.height() <= 0) {
             errors.add("Output dimensions must be positive");
         }
-        if (profile.fps() <= 0) {
-            errors.add("FPS must be positive");
+        try {
+            profile.frameRate();
+        } catch (IllegalArgumentException | ArithmeticException invalid) {
+            errors.add("FPS must be positive and representable");
         }
         if (profile.container() != null
                 && !profile.container().equals("mp4")

@@ -11,7 +11,7 @@ import java.util.Map;
  * @param projectId        project identifier (required)
  * @param sourceProductId  source video Product ID (required)
  * @param captionSegments  caption segments with timing (required, non-empty)
- * @param template         caption template/style (null = defaults)
+ * @param template         caption template/style with explicit font family
  * @param outputProfile    output profile (null = 1080p default)
  * @param safeMetadata     safe metadata only
  */

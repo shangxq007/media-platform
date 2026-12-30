@@ -11,11 +11,12 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class CaptionTemplateRenderContractTest {
 
-    private CaptionTemplateRenderContractValidator validator;
+    private final CaptionTemplateRenderContractValidator validator = new CaptionTemplateRenderContractValidator();
 
-    @BeforeEach
-    void setUp() {
-        validator = new CaptionTemplateRenderContractValidator();
+    private void assertRejected(CaptionTemplateRenderRequest request, String reason) {
+        var result = validator.validate(request);
+        assertFalse(result.valid());
+        assertEquals(List.of(reason), result.errors());
     }
 
     // --- Valid requests ---
@@ -53,8 +54,8 @@ class CaptionTemplateRenderContractTest {
     void missingProjectIdFails() {
         CaptionTemplateRenderRequest request = new CaptionTemplateRenderRequest(
                 null, "prod-1", List.of(new CaptionSegmentSpec(0, 1000, "Hi")),
-                null, null, Map.of());
-        assertFalse(validator.validate(request).valid());
+                minimalRequest().template(), null, Map.of());
+        assertRejected(request, "projectId is required");
     }
 
     @Test
@@ -62,8 +63,8 @@ class CaptionTemplateRenderContractTest {
     void blankProjectIdFails() {
         CaptionTemplateRenderRequest request = new CaptionTemplateRenderRequest(
                 "  ", "prod-1", List.of(new CaptionSegmentSpec(0, 1000, "Hi")),
-                null, null, Map.of());
-        assertFalse(validator.validate(request).valid());
+                minimalRequest().template(), null, Map.of());
+        assertRejected(request, "projectId is required");
     }
 
     @Test
@@ -71,24 +72,24 @@ class CaptionTemplateRenderContractTest {
     void missingSourceProductIdFails() {
         CaptionTemplateRenderRequest request = new CaptionTemplateRenderRequest(
                 "proj-1", null, List.of(new CaptionSegmentSpec(0, 1000, "Hi")),
-                null, null, Map.of());
-        assertFalse(validator.validate(request).valid());
+                minimalRequest().template(), null, Map.of());
+        assertRejected(request, "sourceProductId is required");
     }
 
     @Test
     @DisplayName("Empty caption segments fails")
     void emptySegmentsFail() {
         CaptionTemplateRenderRequest request = new CaptionTemplateRenderRequest(
-                "proj-1", "prod-1", List.of(), null, null, Map.of());
-        assertFalse(validator.validate(request).valid());
+                "proj-1", "prod-1", List.of(), minimalRequest().template(), null, Map.of());
+        assertRejected(request, "At least one caption segment is required");
     }
 
     @Test
     @DisplayName("Null caption segments fails")
     void nullSegmentsFail() {
         CaptionTemplateRenderRequest request = new CaptionTemplateRenderRequest(
-                "proj-1", "prod-1", null, null, null, Map.of());
-        assertFalse(validator.validate(request).valid());
+                "proj-1", "prod-1", null, minimalRequest().template(), null, Map.of());
+        assertRejected(request, "At least one caption segment is required");
     }
 
     // --- Segment validation ---
@@ -99,8 +100,8 @@ class CaptionTemplateRenderContractTest {
         CaptionTemplateRenderRequest request = new CaptionTemplateRenderRequest(
                 "proj-1", "prod-1",
                 List.of(new CaptionSegmentSpec(-1, 1000, "Hi")),
-                null, null, Map.of());
-        assertFalse(validator.validate(request).valid());
+                minimalRequest().template(), null, Map.of());
+        assertRejected(request, "Segment[0]: startMs must be >= 0");
     }
 
     @Test
@@ -109,8 +110,8 @@ class CaptionTemplateRenderContractTest {
         CaptionTemplateRenderRequest request = new CaptionTemplateRenderRequest(
                 "proj-1", "prod-1",
                 List.of(new CaptionSegmentSpec(1000, 1000, "Hi")),
-                null, null, Map.of());
-        assertFalse(validator.validate(request).valid());
+                minimalRequest().template(), null, Map.of());
+        assertRejected(request, "Segment[0]: endMs must be > startMs");
     }
 
     @Test
@@ -119,8 +120,8 @@ class CaptionTemplateRenderContractTest {
         CaptionTemplateRenderRequest request = new CaptionTemplateRenderRequest(
                 "proj-1", "prod-1",
                 List.of(new CaptionSegmentSpec(0, 1000, "  ")),
-                null, null, Map.of());
-        assertFalse(validator.validate(request).valid());
+                minimalRequest().template(), null, Map.of());
+        assertRejected(request, "Segment[0]: text must not be blank");
     }
 
     @Test
@@ -131,8 +132,8 @@ class CaptionTemplateRenderContractTest {
             segments.add(new CaptionSegmentSpec(i * 100, (i + 1) * 100, "Text " + i));
         }
         CaptionTemplateRenderRequest request = new CaptionTemplateRenderRequest(
-                "proj-1", "prod-1", segments, null, null, Map.of());
-        assertFalse(validator.validate(request).valid());
+                "proj-1", "prod-1", segments, minimalRequest().template(), null, Map.of());
+        assertRejected(request, "Too many segments: 1001 (max 1000)");
     }
 
     @Test
@@ -142,8 +143,8 @@ class CaptionTemplateRenderContractTest {
         CaptionTemplateRenderRequest request = new CaptionTemplateRenderRequest(
                 "proj-1", "prod-1",
                 List.of(new CaptionSegmentSpec(0, 1000, longText)),
-                null, null, Map.of());
-        assertFalse(validator.validate(request).valid());
+                minimalRequest().template(), null, Map.of());
+        assertRejected(request, "Segment[0]: text too long (10001 max 10000)");
     }
 
     // --- Injection/safety validation ---
@@ -154,8 +155,8 @@ class CaptionTemplateRenderContractTest {
         CaptionTemplateRenderRequest request = new CaptionTemplateRenderRequest(
                 "proj-1", "prod-1",
                 List.of(new CaptionSegmentSpec(0, 1000, "<script>alert(1)</script>")),
-                null, null, Map.of());
-        assertFalse(validator.validate(request).valid());
+                minimalRequest().template(), null, Map.of());
+        assertRejected(request, "Segment[0]: script tags not allowed");
     }
 
     @Test
@@ -164,8 +165,8 @@ class CaptionTemplateRenderContractTest {
         CaptionTemplateRenderRequest request = new CaptionTemplateRenderRequest(
                 "proj-1", "prod-1",
                 List.of(new CaptionSegmentSpec(0, 1000, "Hello {\\b1}world")),
-                null, null, Map.of());
-        assertFalse(validator.validate(request).valid());
+                minimalRequest().template(), null, Map.of());
+        assertRejected(request, "Segment[0]: ASS override codes not allowed in text");
     }
 
     @Test
@@ -174,8 +175,8 @@ class CaptionTemplateRenderContractTest {
         CaptionTemplateRenderRequest request = new CaptionTemplateRenderRequest(
                 "proj-1", "prod-1",
                 List.of(new CaptionSegmentSpec(0, 1000, "See /tmp/secret.txt")),
-                null, null, Map.of());
-        assertFalse(validator.validate(request).valid());
+                minimalRequest().template(), null, Map.of());
+        assertRejected(request, "Segment[0]: local paths not allowed in text");
     }
 
     // --- Style validation ---
@@ -191,7 +192,7 @@ class CaptionTemplateRenderContractTest {
                 "proj-1", "prod-1",
                 List.of(new CaptionSegmentSpec(0, 1000, "Hi")),
                 new CaptionTemplateSpec(null, "test", style), null, Map.of());
-        assertFalse(validator.validate(request).valid());
+        assertRejected(request, "Font family not allowed: EvilFont");
     }
 
     @Test
@@ -205,7 +206,7 @@ class CaptionTemplateRenderContractTest {
                 "proj-1", "prod-1",
                 List.of(new CaptionSegmentSpec(0, 1000, "Hi")),
                 new CaptionTemplateSpec(null, "test", style), null, Map.of());
-        assertFalse(validator.validate(request).valid());
+        assertRejected(request, "Invalid font color: not-a-color");
     }
 
     @Test
@@ -218,7 +219,7 @@ class CaptionTemplateRenderContractTest {
                 "proj-1", "prod-1",
                 List.of(new CaptionSegmentSpec(0, 1000, "Hi")),
                 new CaptionTemplateSpec(null, "test", style), null, Map.of());
-        assertFalse(validator.validate(request).valid());
+        assertRejected(request, "Font size out of range (8-200)");
     }
 
     @Test
@@ -264,8 +265,42 @@ class CaptionTemplateRenderContractTest {
         CaptionTemplateRenderRequest request = new CaptionTemplateRenderRequest(
                 "proj-1", "prod-1",
                 List.of(new CaptionSegmentSpec(0, 1000, "Hi")),
-                null, profile, Map.of());
-        assertFalse(validator.validate(request).valid());
+                minimalRequest().template(), profile, Map.of());
+        assertRejected(request, "Unsupported container: avi");
+    }
+
+    @Test
+    void nullFontIsRejectedByBothBoundaries() {
+        var style = new CaptionStyleSpec(CaptionPlacement.CENTER, null, 24, 2, 1.4, "center");
+        var request = new CaptionTemplateRenderRequest("p", "s", minimalRequest().captionSegments(),
+                new CaptionTemplateSpec(null, "inline", style), null, Map.of());
+        assertRejected(request, "Font family is required; no implicit font default");
+        assertThrows(IllegalArgumentException.class, () -> new CaptionTemplateTimelineAdapter().adapt(request));
+    }
+
+    @Test
+    void nullCaptionAndMissingPlacementAreReportedInsteadOfDereferenced() {
+        var template = minimalRequest().template();
+        assertRejected(new CaptionTemplateRenderRequest("p", "s", java.util.Collections.singletonList(null),
+                template, null, Map.of()), "Segment[0]: caption is required");
+        var style = new CaptionStyleSpec(null, template.style().font(), 24, 2, 1.4, "center");
+        assertRejected(new CaptionTemplateRenderRequest("p", "s", minimalRequest().captionSegments(),
+                new CaptionTemplateSpec(null, "inline", style), null, Map.of()), "Caption placement is required");
+    }
+
+    @Test
+    void nonFiniteOrUnrepresentableRatesNeverReachProjection() {
+        var base = minimalRequest();
+        for (double rate : new double[]{Double.NaN, Double.POSITIVE_INFINITY, 0, -1, 1e-22}) {
+            var request = new CaptionTemplateRenderRequest("p", "s", base.captionSegments(), base.template(),
+                    new CaptionOutputProfileSpec(1920, 1080, rate, "mp4"), Map.of());
+            assertRejected(request, "FPS must be positive and representable");
+            if (rate == 1e-22) {
+                assertThrows(ArithmeticException.class, () -> new CaptionTemplateTimelineAdapter().adapt(request));
+            } else {
+                assertThrows(IllegalArgumentException.class, () -> new CaptionTemplateTimelineAdapter().adapt(request));
+            }
+        }
     }
 
     // --- Contract safety ---
@@ -299,9 +334,11 @@ class CaptionTemplateRenderContractTest {
     @Test
     @DisplayName("Contract does not reference Remotion execution classes")
     void contractNoRemotionExecution() {
-        // Verified by package structure: domain.caption has no remotion imports
         CaptionTemplateRenderRequest request = minimalRequest();
         assertNotNull(request);
+        for (var component : request.getClass().getRecordComponents()) {
+            assertFalse(component.getGenericType().getTypeName().toLowerCase(java.util.Locale.ROOT).contains("remotion"));
+        }
     }
 
     @Test
@@ -309,7 +346,9 @@ class CaptionTemplateRenderContractTest {
     void contractNoProviderSelection() {
         // CaptionTemplateRenderRequest has no providerName field
         CaptionTemplateRenderRequest request = minimalRequest();
-        // No provider field exists on the record
+        assertEquals(List.of("projectId", "sourceProductId", "captionSegments", "template",
+                "outputProfile", "safeMetadata"), java.util.Arrays.stream(request.getClass().getRecordComponents())
+                .map(java.lang.reflect.RecordComponent::getName).toList());
         assertNotNull(request.projectId());
         assertNotNull(request.sourceProductId());
     }

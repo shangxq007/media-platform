@@ -311,35 +311,13 @@ TimelineRevision
 - LocalExecutionPlanRunner (actual execution) remains future work
 - OpenCue submit remains future work
 
-## 9. Caption Template Render Backend MVP (P2C.0–P2C.6)
+## 9. 字幕模板与渲染结果
 
-Caption Template Render backend MVP loop is complete through safe result lookup. A caller can submit caption segments + style + source video Product and receive a READY FINAL_RENDER Product via FFmpeg/libass baseline.
+P2C.0–P2C.6 记录了早期预览验证。提交和结果查询控制器已在 b77c767be 退役。旧版 caption-template 的 render 和 results 地址均不可调用。
 
-| Component | Status |
-|-----------|--------|
-| MVP contract (P2C.0) | ✅ Implemented |
-| Timeline adapter (P2C.1) | ✅ Implemented |
-| API endpoint (P2C.2) | ✅ Implemented |
-| Audit/correlation (P2C.2) | ✅ Implemented |
-| Service E2E smoke (P2C.3) | ✅ Verified |
-| API E2E smoke (P2C.4) | ✅ Verified |
-| Safe result lookup (P2C.5) | ✅ Implemented |
-| Readiness review + demo runbook (P2C.6) | ✅ Documented |
-| Safe delivery resolver | ❌ Future work |
-| Download/preview URL | ❌ Not exposed |
-| Remotion execution | ❌ Not implemented |
-
-**Endpoints:**
-- `POST /api/v1/tenants/{tenantId}/projects/{projectId}/caption-template/render`
-- `GET /api/v1/tenants/{tenantId}/projects/{projectId}/caption-template/results/{outputProductId}`
-
-**Key constraints:**
-- FFmpeg/libass is the only executable provider
-- sourceProductId must be an existing RAW_MEDIA Product asset ID
-- downloadAvailable=false, previewAvailable=false in v0.2
-- No storage/provider internals exposed in public API
-- Remotion remains non-executable
-- Safe delivery resolver is future work
+- 字幕模板仍是内部投影。显式字体、字幕片段和输出参数的约束见 [CaptionTemplateRenderContractValidator](../../../render-module/src/main/java/com/example/platform/render/domain/caption/CaptionTemplateRenderContractValidator.java)。
+- 输出产品标识只说明结果归属。私有下载仍须校验当前权限和实际制品。请沿[开发导航第 06、09 组](current-module-status.md)追踪提交和交付。
+- [结果契约测试](../../../render-module/src/test/java/com/example/platform/render/app/caption/CaptionTemplateRenderDownloadContractTest.java)检查状态、标识和敏感字段。运行时交付仍需独立验证。
 
 ## 10. General Template System Design (P2T.0)
 
@@ -418,7 +396,7 @@ This diagram and the two lists below record the earlier N4–N7.5 and P2X milest
 - Timeline Git (revision chain, diff, merge engine, checkout, rollback)
 - Compile pipeline (NormalizedTimeline → ArtifactGraph → CapabilityGraph → ProviderBinding → RenderExecutionPlan → LocalExecutionPlanRunner)
 - FFmpeg as production baseline provider
-- Caption Template Render backend MVP (P2C.0-P2C.6)
+- Historical Caption Template preview (P2C.0-P2C.6), see section 9 for the current scope
 
 ### Open items at that milestone
 

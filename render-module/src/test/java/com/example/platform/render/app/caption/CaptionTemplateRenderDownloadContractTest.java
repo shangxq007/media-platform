@@ -1,25 +1,27 @@
 package com.example.platform.render.app.caption;
 
-import com.example.platform.render.api.dto.*;
 import com.example.platform.render.domain.caption.*;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Tests for Caption Template Render download/result contract.
- * Proves: response exposes outputProductId, no storage internals,
- * downloadAvailable semantics documented.
- */
+/** Output identity and redaction survive the removal of the old submission DTO. */
 class CaptionTemplateRenderDownloadContractTest {
+    private final CaptionTemplateRenderResult response = CaptionTemplateRenderResult.success(
+            "rj-1", "prod-out-1", CaptionOutputProfileSpec.hd1080p());
+
+    private String resultText() {
+        try {
+            return response.toString() + new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(response);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new AssertionError(e);
+        }
+    }
 
     @Test
     @DisplayName("Success response exposes outputProductId")
     void successResponseExposesOutputProductId() {
-        CaptionTemplateRenderApiResponse response = CaptionTemplateRenderApiResponse.success(
-                "rj-1", "prod-out-1", new CaptionOutputProfileDto(1920, 1080, 30.0, "mp4"));
-
         assertNotNull(response.outputProductId());
         assertEquals("prod-out-1", response.outputProductId());
     }
@@ -27,20 +29,16 @@ class CaptionTemplateRenderDownloadContractTest {
     @Test
     @DisplayName("Success response has ready=true")
     void successResponseReady() {
-        CaptionTemplateRenderApiResponse response = CaptionTemplateRenderApiResponse.success(
-                "rj-1", "prod-out-1", new CaptionOutputProfileDto(1920, 1080, 30.0, "mp4"));
-
         assertTrue(response.ready());
+        assertTrue(response.isSuccess());
+        assertFalse(response.hasValidationErrors());
         assertEquals("READY", response.status());
     }
 
     @Test
     @DisplayName("Response does not expose raw download URL")
     void responseNoRawDownloadUrl() {
-        CaptionTemplateRenderApiResponse response = CaptionTemplateRenderApiResponse.success(
-                "rj-1", "prod-out-1", new CaptionOutputProfileDto(1920, 1080, 30.0, "mp4"));
-
-        String str = response.toString();
+        String str = resultText();
         assertFalse(str.contains("signedUrl"));
         assertFalse(str.contains("downloadUrl"));
         assertFalse(str.contains("presign"));
@@ -49,10 +47,7 @@ class CaptionTemplateRenderDownloadContractTest {
     @Test
     @DisplayName("Response does not expose storage internals")
     void responseNoStorageInternals() {
-        CaptionTemplateRenderApiResponse response = CaptionTemplateRenderApiResponse.success(
-                "rj-1", "prod-out-1", new CaptionOutputProfileDto(1920, 1080, 30.0, "mp4"));
-
-        String str = response.toString();
+        String str = resultText();
         assertFalse(str.contains("bucket"));
         assertFalse(str.contains("objectKey"));
         assertFalse(str.contains("rootPath"));
@@ -64,10 +59,7 @@ class CaptionTemplateRenderDownloadContractTest {
     @Test
     @DisplayName("Response does not expose provider internals")
     void responseNoProviderInternals() {
-        CaptionTemplateRenderApiResponse response = CaptionTemplateRenderApiResponse.success(
-                "rj-1", "prod-out-1", new CaptionOutputProfileDto(1920, 1080, 30.0, "mp4"));
-
-        String str = response.toString();
+        String str = resultText();
         assertFalse(str.contains("providerName"));
         assertFalse(str.contains("backendName"));
         assertFalse(str.contains("executionEnvironment"));
@@ -76,10 +68,7 @@ class CaptionTemplateRenderDownloadContractTest {
     @Test
     @DisplayName("Response does not expose graph/plan/correlation IDs")
     void responseNoInternalIds() {
-        CaptionTemplateRenderApiResponse response = CaptionTemplateRenderApiResponse.success(
-                "rj-1", "prod-out-1", new CaptionOutputProfileDto(1920, 1080, 30.0, "mp4"));
-
-        String str = response.toString();
+        String str = resultText();
         assertFalse(str.contains("renderCorrelationId"));
         assertFalse(str.contains("renderExecutionPlanId"));
         assertFalse(str.contains("artifactGraphId"));
@@ -90,10 +79,9 @@ class CaptionTemplateRenderDownloadContractTest {
     @Test
     @DisplayName("Validation failure response has safe error structure")
     void validationFailureSafe() {
-        CaptionTemplateRenderApiResponse response = CaptionTemplateRenderApiResponse.validationFailed(
-                List.of(new CaptionTemplateValidationErrorDto(
-                        "captionSegments[0].text", "TEXT_BLANK", "Text must not be blank")));
-
+        var response = CaptionTemplateRenderResult.validationFailed(List.of("Text must not be blank"));
+        assertTrue(response.hasValidationErrors());
+        assertFalse(response.isSuccess());
         assertFalse(response.ready());
         assertEquals("VALIDATION_FAILED", response.status());
         assertEquals(1, response.validationErrors().size());
@@ -103,7 +91,9 @@ class CaptionTemplateRenderDownloadContractTest {
     @Test
     @DisplayName("Failed response has safe structure")
     void failedResponseSafe() {
-        CaptionTemplateRenderApiResponse response = CaptionTemplateRenderApiResponse.failed("Internal error");
+        var response = new CaptionTemplateRenderResult(null, null, "FAILED", false, null,
+                List.of(), "Internal error", Map.of());
+        assertFalse(response.isSuccess());
 
         assertFalse(response.ready());
         assertEquals("FAILED", response.status());
@@ -111,14 +101,10 @@ class CaptionTemplateRenderDownloadContractTest {
     }
 
     @Test
-    @DisplayName("v0: outputProductId is the download mechanism (no separate URL)")
+    @DisplayName("Output identity does not grant download access")
     void v0OutputProductIdIsDownloadMechanism() {
-        // v0 contract: outputProductId returned, caller uses existing Product/Storage
-        // mechanism for download. No separate download URL in response.
-        CaptionTemplateRenderApiResponse response = CaptionTemplateRenderApiResponse.success(
-                "rj-1", "prod-out-1", new CaptionOutputProfileDto(1920, 1080, 30.0, "mp4"));
-
         assertNotNull(response.outputProductId());
-        // No downloadAvailable field in v0 — outputProductId is the contract
+        assertFalse(resultText().contains("downloadAvailable"));
+        assertFalse(resultText().contains("previewAvailable"));
     }
 }
