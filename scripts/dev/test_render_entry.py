@@ -230,6 +230,64 @@ class PgDecisionTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(FileNotFoundError):
             self.suite['verified_cases'](Path(tmp))
 
+class BindingEvidenceTest(unittest.TestCase):
+    @staticmethod
+    def encode(*fields):
+        return ''.join(f'{len(value.encode())}:{value}' for value in fields)
+
+    def setUp(self):
+        import base64
+        import runpy
+        self.reader = runpy.run_path(str(ENTRY.parent/'_local_validation/binding_selection.py'))
+        self.catalog = []
+        for name, version in [('bmf.cpu.v1', '1.2.0'), ('ffmpeg.cpu.native-pull.v1', '1.3.0')]:
+            pin = self.encode('ProviderBindingPin', 'providerId', name.split('.')[0], 'implementationId',
+                              name, 'version', version, 'contractVersion', 'v', 'profileReference', 'p', '1', '裁剪')
+            candidate = self.encode('p25a.provider-candidate.v3', 'bindingPin', pin, 'descriptor', 'd',
+                                    'executionContract', 'e', 'capabilityProfile', 'p', 'staticCompatibility', 's')
+            self.catalog.append(base64.b64encode(candidate.encode()).decode())
+        self.catalog.sort()
+
+    def payload(self, policy='13:bmf', count='2'):
+        return self.encode('binding-selection-v1', 'policy', self.encode('bmf-preferred-homogeneous-v1') + policy,
+                           count, *self.catalog)
+
+    def test_selection_includes_both_implementations_under_each_policy(self):
+        for tag, expected in [('13:bmf', 'bmf'), ('16:ffmpeg', 'ffmpeg'), ('0', None)]:
+            restriction, text, pins = self.reader['selection'](self.payload(tag))
+            self.assertEqual(expected, restriction)
+            self.assertIn('裁剪', text)
+            self.assertEqual({('bmf.cpu.v1', '1.2.0'), ('ffmpeg.cpu.native-pull.v1', '1.3.0')}, pins)
+
+    def test_reject_noncanonical_order_framing_and_missing_provider(self):
+        payload = self.payload()
+        bad = [payload + '0:', '0' + payload, self.payload(count='02'), payload[:-1]]
+        self.catalog.reverse()
+        bad.append(self.payload())
+        self.catalog.pop()
+        bad.append(self.payload(count='1'))
+        for value in bad:
+            with self.assertRaises(AssertionError):
+                self.reader['selection'](value)
+
+    def test_bytes_hashes_and_graph_reference_must_agree(self):
+        import hashlib
+        bound = dict(plan='计划', candidates=self.payload(), plan_ref='ref', expected_etg_digest='c'*64)
+        for key in ['plan', 'candidates']:
+            raw = bound[key].encode()
+            bound[key + '_bytes'] = len(raw)
+            bound[key + '_sha256'] = hashlib.sha256(raw).hexdigest()
+        bound.update(plan_digest=bound['plan_sha256'], candidate_set_digest=bound['candidates_sha256'])
+        graph = dict(plan_ref='ref', plan_digest=bound['plan_digest'], graph_digest='c'*64)
+        verify = self.reader['verified_binding']
+        self.assertEqual(('bmf', '计划'), verify(bound.copy(), graph)[:2])
+        for key, value in bound.items():
+            with self.subTest(key=key), self.assertRaises(AssertionError):
+                verify({**bound, key: value + (1 if isinstance(value, int) else 'x')}, graph)
+        with self.assertRaises(ValueError):
+            self.reader['binding_sql']("rj_'")
+
+
 class RenderDeliveryTest(unittest.TestCase):
     def setUp(self):
         import hashlib

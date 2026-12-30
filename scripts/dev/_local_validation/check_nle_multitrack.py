@@ -1,5 +1,5 @@
 """Correlate browser delivery with the formal BMF-bound RenderJob and Temporal run."""
-from binding_selection import selection
+from binding_selection import binding_sql, verified_binding
 import hashlib
 import json
 import os
@@ -13,7 +13,6 @@ output = root / '04-tests/nle-multitrack-browser'
 browser = json.loads((output / 'multitrack-result.json').read_text())
 assert browser['status'] == 'PASS'
 job = browser['render']['jobId']
-assert re.fullmatch(r'rj_[a-zA-Z0-9-]+', job)
 context = json.loads((root / '07-runtime/local-context.json').read_text())
 run = json.loads((root / '07-runtime/run.json').read_text())
 podman = json.loads((root / '07-runtime/podman-base.json').read_text())
@@ -23,15 +22,14 @@ def run_podman(args, data=None):
     return subprocess.run(podman + args, env=environment, input=data, text=True,
                           capture_output=True, check=True, timeout=60).stdout
 
-sql = f"""
+psql = ['exec', '-i', '--user', 'postgres', context['container_id'], 'psql',
+        '-XAt', '-v', 'ON_ERROR_STOP=1', '-U', 'mp_owner', '-d', context['database']]
+
+def read_binding(job):
+    sql = f"""
 select json_build_object(
     'revision', (select timeline_revision_id from render.render_job where id = '{job}'),
-    'binding', (select json_build_object(
-        'ref', plan_ref, 'planDigest', plan_digest, 'graphDigest', expected_etg_digest,
-        'candidateDigest', candidate_set_digest,
-        'candidates', convert_from(candidates_json, 'UTF8'),
-        'plan', convert_from(plan_json, 'UTF8'))
-        from render.render_binding_inputs where render_job_id = '{job}'),
+    'binding', ({binding_sql(job)}),
     'execution', (select row_to_json(g) from
         (select plan_ref, plan_digest, graph_digest, final_artifact_id, final_task_id,
                 task_attempt_id, task_generation, attempt_id, generation
@@ -41,22 +39,21 @@ select json_build_object(
         where render_job_id = '{job}' and artifact_kind = 'RENDER_MASTER') a)
 );
 """
-psql = ['exec', '-i', '--user', 'postgres', context['container_id'], 'psql',
-        '-XAt', '-v', 'ON_ERROR_STOP=1', '-U', 'mp_owner', '-d', context['database']]
-facts = json.loads(run_podman(psql, sql))
-assert facts['revision'] == browser['revisionId']
+    fact = json.loads(run_podman(psql, sql))
+    bound = fact['binding']
+    restriction, plan, candidates, pins = verified_binding(bound, fact['execution'])
+    fact['binding'] = dict(ref=bound['plan_ref'], planDigest=bound['plan_digest'],
+                           graphDigest=bound['expected_etg_digest'], candidateDigest=bound['candidate_set_digest'])
+    return fact, restriction, plan, candidates, pins
+
+
+facts, restriction, plan, candidates, _ = read_binding(job)
+assert facts['revision'] == browser['revisionId'] and restriction == 'bmf'
 binding = facts['binding']
 execution = facts['execution']
-assert binding['ref'] == execution['plan_ref']
-assert binding['planDigest'] == execution['plan_digest']
-assert binding['graphDigest'] == execution['graph_digest']
 assert browser['render']['artifactId'] == execution['final_artifact_id'] == facts['master']['id']
 assert browser['render']['sha256'] == facts['master']['content_digest'].split(':')[-1]
 assert browser['render']['bytes'] == facts['master']['byte_length']
-restriction, candidates = selection(binding.pop('candidates'))
-assert restriction == 'bmf'
-assert 'bmf.cpu.v1' in candidates and 'ffmpeg.cpu.native-pull.v1' in candidates
-plan = binding.pop('plan')
 for operation in ('decode', 'audio-decode', 'multitrack-composite', 'encode-multitrack', 'TIMED_TRACK_INPUT'):
     assert operation in plan, operation
 (output / 'physical-plan.txt').write_text(plan)
@@ -96,19 +93,14 @@ auxiliary_deliveries.extend([browser['composition']['legalFfmpeg'], browser['com
 auxiliary_facts = []
 for delivered in auxiliary_deliveries:
     render_job_id = delivered['renderJobId']
-    assert re.fullmatch(r'rj_[a-zA-Z0-9-]+', render_job_id)
-    fact = json.loads(run_podman(psql, sql.replace(f"'{job}'", f"'{render_job_id}'")))
-    plan = fact['binding'].pop('plan')
+    fact, restriction, plan, _, pins = read_binding(render_job_id)
     fingerprint = re.search(r'15:planFingerprint64:([0-9a-f]{64})', plan)
     assert fingerprint
     fact['logicalFingerprint'] = fingerprint[1]
-    candidate_data = fact['binding'].pop('candidates')
-    restriction, pins = selection(candidate_data)
     assert restriction == (None if delivered.get('policy', delivered.get('provider')) == 'preferred' else delivered.get('provider', 'bmf'))
     ffmpeg = delivered.get('provider') == 'ffmpeg'
-    provider_id, version, excluded = ('ffmpeg.cpu.native-pull.v1','1.3.0','bmf.cpu.v1') if ffmpeg else (
-        'bmf.cpu.v1','1.2.0','ffmpeg.cpu.native-pull.v1')
-    assert provider_id in pins and version in pins and excluded in pins
+    provider_id, version = ('ffmpeg.cpu.native-pull.v1', '1.3.0') if ffmpeg else ('bmf.cpu.v1', '1.2.0')
+    assert (provider_id, version) in pins
     decisions = [json.JSONDecoder().raw_decode(line.split('RENDER_TASK_DECISION ', 1)[1])[0] for line in worker.splitlines()
                  if 'RENDER_TASK_DECISION ' in line]
     executed = [event for event in decisions if event['job'] == render_job_id and event['executed']
@@ -118,8 +110,6 @@ for delivered in auxiliary_deliveries:
     fact['executedFinalTask'] = executed[0]
     assert fact['revision'] == delivered['revisionId']
     assert fact['execution']['task_attempt_id']
-    assert fact['binding']['planDigest'] == fact['execution']['plan_digest']
-    assert fact['binding']['graphDigest'] == fact['execution']['graph_digest']
     assert fact['master']['id'] == fact['execution']['final_artifact_id'] == delivered['finalArtifactId']
     path = Path(delivered['path'])
     assert path.parent == output and path.suffix == '.mp4'

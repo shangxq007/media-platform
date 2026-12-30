@@ -17,6 +17,7 @@ RUN_ID = json.loads((R / '07-runtime/run.json').read_text())['id']
 W = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(W / 'scripts/testinfra'))
 from local_runtime import sandbox_prefix
+from binding_selection import binding_sql, verified_binding
 from render_delivery import completed_render, download
 
 SCENARIO = 'multi-clip-no-audio'
@@ -176,12 +177,9 @@ job = out['renderJobId']
 revision = out['revisionId']
 facts, master = completed_render(psql, job, revision, 240)
 final_artifact = master['id']
-from binding_selection import selection
-restriction, candidates_text = selection(psql(f"""
-select convert_from(candidates_json,'UTF8') from render.render_binding_inputs where render_job_id='{job}'"""))
+bound = json.loads(psql(binding_sql(job)))
+restriction, _, _, _ = verified_binding(bound, facts['graph_execution'])
 assert restriction == 'bmf'
-assert 'bmf.cpu.v1' in candidates_text, 'BMF provider is not in the persisted candidate set'
-assert 'ffmpeg.cpu.native-pull.v1' in candidates_text, 'FFmpeg catalog candidate missing'
 worker_log = (app / 'worker.log').read_text(errors='replace')
 assert 'host-bundle/usr/bin/python3.9' in worker_log, 'the Worker did not execute the BMF runtime Python'
 assert 'BMF_GRAPH_START composite inputs=' in worker_log, 'the Worker executed no BMF multi-input composite graph'
@@ -215,7 +213,7 @@ media = {'sha256': hashlib.sha256(downloaded.read_bytes()).hexdigest(), 'bytes':
          'frames': int(video['nb_read_frames']), 'samples': samples}
 evidence = {'run': json.loads((R / '07-runtime/run.json').read_text()), 'scenario': json.loads((app / 'scenario.json').read_text()),
             'revisionId': out['revisionId'], 'snapshotDigest': out['contentHash'], 'renderJobId': job,
-            'job': facts['job'], 'graphExecution': [facts['graph_execution']], 'artifacts': facts['artifacts'],
+            'job': facts['job'], 'boundGraph': bound, 'graphExecution': [facts['graph_execution']], 'artifacts': facts['artifacts'],
             'finalArtifactId': final_artifact, 'delivery': delivery, 'media': media, 'provider': 'bmf'}
 (app / 'bmf-multi-input-evidence.json').write_text(json.dumps(evidence, indent=2) + '\n')
 print(json.dumps({'E2E': 'PASS', 'revisionId': out['revisionId'], 'renderJobId': job,

@@ -5,7 +5,8 @@ inputs, the Temporal workflow, the Worker process log and the committed Artifact
 formal Delivery API. It never fabricates a job, an attempt, an Artifact or a download.
 """
 from pathlib import Path
-import base64, hashlib, json, os, re, subprocess, sys
+import hashlib, json, os, re, subprocess, sys
+from binding_selection import binding_sql, verified_binding
 
 R = Path(os.environ['MEDIA_PLATFORM_VALIDATION_OUTPUT'])
 RUN = json.loads((R / '07-runtime/run.json').read_text()); RUN_ID = RUN['id']
@@ -52,6 +53,7 @@ http = json.loads((app / 'http-results.json').read_text())
 submit = http.get('formal_render') or http.get('first_render')
 assert submit['status'] == 201, ('formal RenderJob was not accepted', submit)
 job = json.loads(submit['body'])['renderJobId']
+binding = binding_sql(job)
 closure = json.loads((app / 'product-closure.json').read_text())
 final_artifact = closure['access_descriptor']['artifactId']
 evidence['submission'] = {'endpoint': '/api/render-jobs', 'http': submit['status'], 'renderJobId': job,
@@ -69,12 +71,7 @@ facts = json.loads(psql(f"""
 select json_build_object(
  'render_job',(select row_to_json(x) from (select id,status,timeline_snapshot_id,profile,graph_preparation_stage from render.render_job where id='{job}') x),
  'status_history',(select json_agg(json_build_object('from',from_status,'to',to_status,'reason',reason,'at',occurred_at) order by occurred_at) from render.render_job_status_history where job_id='{job}'),
- 'bound_graph',(select json_build_object('plan_ref',plan_ref,'plan_digest',plan_digest,'expected_etg_digest',expected_etg_digest,
-    'candidate_set_digest',candidate_set_digest,'plan_bytes',octet_length(plan_json),'plan_sha256',encode(sha256(plan_json),'hex'),
-    'candidates_bytes',octet_length(candidates_json),'candidates_sha256',encode(sha256(candidates_json),'hex'),
-    'declarations_bytes',octet_length(declarations_json)) from render.render_binding_inputs where render_job_id='{job}'),
- 'plan_text',(select convert_from(plan_json,'UTF8') from render.render_binding_inputs where render_job_id='{job}'),
- 'candidates_text',(select convert_from(candidates_json,'UTF8') from render.render_binding_inputs where render_job_id='{job}'),
+ 'bound_graph',({binding}),
  'graph_execution',(select row_to_json(g) from (select plan_ref,plan_digest,graph_digest,attempt_id,generation,final_task_id,task_attempt_id,task_generation,expected_artifact_id,final_artifact_id,failure_code from render.render_graph_execution where job_id='{job}') g),
  'artifacts',(select json_agg(json_build_object('id',id,'kind',artifact_kind,'state',state,'mediaType',media_type,'digest',content_digest,'bytes',byte_length) order by created_at) from artifacts.artifact where render_job_id='{job}'),
  'replicas',(select json_agg(json_build_object('artifact',artifact_id,'storageProvider',provider_id,'storageObject',storage_object_id,'state',state,'role',role)) from artifacts.artifact_replica r where artifact_id in (select id from artifacts.artifact where render_job_id='{job}')),
@@ -84,25 +81,17 @@ select json_build_object(
  'quota_operations',(select count(*) from entitlement.quota_usage_operation where idempotency_key='render-job:{job}:completion'),
  'events',(select json_agg(json_build_object('type',event_type,'count',n)) from (select event_type,count(*) n from infrastructure.outbox_events where aggregate_id='{job}' group by event_type order by event_type) x)
 )"""))
-plan_text = facts.pop('plan_text')
-# The binding selection frame records the policy and all candidates.
-from binding_selection import selection
-restriction, candidates_text = selection(facts.pop('candidates_text'))
+bound = facts['bound_graph']
+graph = facts['graph_execution']
+restriction, plan_text, candidates_text, pins = verified_binding(bound, graph)
 assert restriction == 'bmf'
 (app / 'bmf-plan-canonical.txt').write_text(plan_text)
 (app / 'bmf-binding-candidates.txt').write_text(candidates_text)
 evidence['persisted'] = facts
 
-bound = facts['bound_graph']; graph = facts['graph_execution']
-assert bound is not None and graph is not None, 'bound graph inputs or graph execution record missing'
-assert bound['expected_etg_digest'] == graph['graph_digest'], ('persisted bound graph digest differs from the dispatched graph', bound, graph)
-assert graph['plan_digest'] == bound['plan_digest'] and graph['plan_ref'] == bound['plan_ref']
 evidence['assertions']['bound_graph_persisted_and_redigested'] = True
-# The full catalog is immutable even under an explicit restriction.
-assert 'bmf.cpu.v1' in candidates_text, 'persisted candidate set does not contain the BMF provider'
-assert 'ffmpeg.cpu.native-pull.v1' in candidates_text, 'FFmpeg catalog candidate missing'
 evidence['assertions']['full_catalog_and_explicit_bmf'] = True
-evidence['candidate_set'] = {'implementations': sorted({token for token in ('bmf.cpu.v1', 'ffmpeg.cpu.native-pull.v1') if token in candidates_text}),
+evidence['candidate_set'] = {'implementations': sorted({name for name, _ in pins}),
                              'sha256': bound['candidates_sha256'], 'bytes': bound['candidates_bytes']}
 for operation, capability in (('decode', 'video.decode'), ('composite', 'render.composite'), ('encode', 'render.output')):
     assert operation in plan_text and capability in plan_text, ('physical plan lacks the expected unit', operation, capability)
