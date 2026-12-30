@@ -4,168 +4,105 @@ import com.example.platform.billing.app.BillingLedgerService;
 import com.example.platform.billing.app.CreditWalletService;
 import com.example.platform.billing.app.SubscriptionBillingService;
 import com.example.platform.billing.domain.BillingLedgerEntry;
-import com.example.platform.billing.domain.CreditWallet;
-import com.example.platform.billing.domain.SubscriptionContractRole;
 import com.example.platform.billing.domain.SubscriptionCommand;
 import com.example.platform.billing.domain.SubscriptionCommandType;
-import com.example.platform.billing.domain.SubscriptionPlan;
-import com.example.platform.commerce.domain.ProductLineType;
-import com.example.platform.entitlement.app.EntitlementService;
-import com.example.platform.entitlement.app.WorkspaceEntitlementPoolService;
-import com.example.platform.entitlement.domain.EntitlementGrant;
-import com.example.platform.entitlement.domain.EntitlementGrantStatus;
-import com.example.platform.entitlement.domain.EntitlementCommandType;
-import com.example.platform.entitlement.domain.EntitlementGrantCommand;
-import com.example.platform.entitlement.domain.WorkspaceEntitlementPool;
-import com.example.platform.shared.commercial.PrincipalRef;
-import com.example.platform.shared.commercial.PrincipalType;
+import com.example.platform.billing.domain.SubscriptionContractRole;
 import com.example.platform.commerce.app.PurchaseFulfillmentCommand;
 import com.example.platform.commerce.app.PurchaseFulfillmentPort;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Service;
-
-import java.time.Instant;
+import com.example.platform.commerce.domain.CommercialOffering;
+import com.example.platform.commerce.domain.ProductLineType;
+import com.example.platform.entitlement.app.EntitlementService;
+import com.example.platform.entitlement.domain.EntitlementCommandType;
+import com.example.platform.entitlement.domain.EntitlementGrantCommand;
+import com.example.platform.shared.commercial.PrincipalRef;
+import com.example.platform.shared.commercial.PrincipalType;
 import java.time.temporal.ChronoUnit;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Applies confirmed purchases to billing contracts and entitlement state (P0/P1 catalog).
- */
+/** Only the existing order transaction may settle a historical purchase. */
 @Service
 public class PurchaseFulfillmentService implements PurchaseFulfillmentPort {
+    private final SubscriptionBillingService subscriptions;
+    private final CreditWalletService wallets;
+    private final BillingLedgerService ledger;
+    private final EntitlementService entitlements;
 
-    private static final Logger log = LoggerFactory.getLogger(PurchaseFulfillmentService.class);
-
-    private final SubscriptionBillingService subscriptionBillingService;
-    private final CreditWalletService creditWalletService;
-    private final EntitlementService entitlementService;
-    private final Optional<WorkspaceEntitlementPoolService> workspaceEntitlementPoolService;
-    private final BillingLedgerService billingLedgerService;
-
-    public PurchaseFulfillmentService(
-            SubscriptionBillingService subscriptionBillingService,
-            CreditWalletService creditWalletService,
-            BillingLedgerService billingLedgerService,
-            EntitlementService entitlementService,
-            Optional<WorkspaceEntitlementPoolService> workspaceEntitlementPoolService) {
-        this.subscriptionBillingService = subscriptionBillingService;
-        this.creditWalletService = creditWalletService;
-        this.billingLedgerService = billingLedgerService;
-        this.entitlementService = entitlementService;
-        this.workspaceEntitlementPoolService = workspaceEntitlementPoolService;
+    public PurchaseFulfillmentService(SubscriptionBillingService subscriptions, CreditWalletService wallets,
+                                      BillingLedgerService ledger, EntitlementService entitlements) {
+        this.subscriptions = subscriptions;
+        this.wallets = wallets;
+        this.ledger = ledger;
+        this.entitlements = entitlements;
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
     public void fulfill(PurchaseFulfillmentCommand command) {
-        ProductLineType lineType = ProductLineType.valueOf(command.lineType());
-        switch (lineType) {
-            case BASE_SUBSCRIPTION -> fulfillBaseSubscription(command);
-            case ADD_ON_SUBSCRIPTION -> fulfillAddonSubscription(command);
-            case CREDIT_PACK -> fulfillCreditPack(command);
-            case SEAT_PACK -> fulfillSeatPack(command);
-            default -> throw new IllegalArgumentException("Unsupported line type: " + command.lineType());
+        var first = command.products().getFirst().offering();
+        String currency = first.priceSnapshot().currency();
+        long credits = 0;
+        CommercialOffering subscription = null;
+        for (var product : command.products()) {
+            var item = product.offering();
+            if (!currency.equals(item.priceSnapshot().currency())) {
+                throw new IllegalStateException("Mixed purchase currencies");
+            }
+            switch (item.productLineType()) {
+                case SEAT_PACK -> throw new IllegalArgumentException(
+                        "Seat-pack allocation requires an explicit supported Workspace allocation contract");
+                case CREDIT_PACK -> {
+                    if (item.creditQuantityMinor() == null || item.creditQuantityMinor() <= 0) {
+                        throw new IllegalArgumentException("Positive credit quantity required");
+                    }
+                    credits = Math.addExact(credits, Math.multiplyExact(item.creditQuantityMinor(), product.quantity()));
+                }
+                case BASE_SUBSCRIPTION, ADD_ON_SUBSCRIPTION -> {
+                    // The original order has one contract ID. Do not replace one obligation with another.
+                    if (subscription != null || product.quantity() != 1 || item.subscriptionPlanReference() == null) {
+                        throw new IllegalStateException("Unresolved historical subscription terms");
+                    }
+                    subscription = item;
+                }
+            }
         }
-        billingLedgerService.writeEntry(
-                command.tenantId(),
-                null,
-                command.userId(),
-                BillingLedgerEntry.TYPE_CHARGE,
-                0L,
-                "USD",
-                "PURCHASE",
-                command.orderId(),
-                "Purchase " + command.productCode() + " (" + command.lineType() + ")");
-        log.info("Fulfilled order {} product {} lineType {} tenant={}",
-                command.orderId(), command.productCode(), command.lineType(), command.tenantId());
+        String description = command.products().size() == 1
+                ? first.productCode() + " (" + first.productLineType() + ")" : command.orderId();
+        if (subscription != null) subscribe(command, subscription);
+        if (credits > 0) {
+            var wallet = wallets.getWalletByTenant(command.tenantId(), command.userId(), currency);
+            if (wallet == null) {
+                wallet = wallets.createWallet(command.tenantId(), null, command.userId(), currency);
+            }
+            wallets.credit(command.tenantId(), wallet.walletId(), credits, "PURCHASE", command.orderId(),
+                    "Credit pack " + (command.products().size() == 1 ? first.productCode() : command.orderId()));
+        }
+        // This is a fulfillment marker. Captured money already belongs to the payment.
+        ledger.writeEntry(command.tenantId(), null, command.userId(), BillingLedgerEntry.TYPE_CHARGE,
+                0L, currency, "PURCHASE", command.orderId(), "Purchase " + description);
     }
 
-    private void fulfillBaseSubscription(PurchaseFulfillmentCommand command) {
-        ensurePlan(command.planKey(), command.productCode(), Map.of());
-        PrincipalRef principal = PrincipalRef.tenantScoped(
+    private void subscribe(PurchaseFulfillmentCommand command, CommercialOffering item) {
+        var principal = PrincipalRef.tenantScoped(
                 command.tenantId(), PrincipalType.ORGANIZATION, command.tenantId());
-        subscriptionBillingService.execute(new SubscriptionCommand(
+        boolean base = item.productLineType() == ProductLineType.BASE_SUBSCRIPTION;
+        String key = "purchase:" + command.orderId() + (base ? ":base-" : ":addon-");
+        // SubscriptionBillingService checks the historical plan before replacing any active contract.
+        subscriptions.execute(new SubscriptionCommand(
                 SubscriptionCommandType.CREATE, principal, "sub_" + command.orderId(),
-                command.planKey(), command.productCode(), command.periodDays(),
-                SubscriptionContractRole.BASE, 0,
-                "purchase:" + command.orderId() + ":base-subscription",
-                "commerce", "confirmed purchase", "purchase-" + command.orderId(),
+                item.subscriptionPlanReference().key(), item.productCode(), command.periodDays(),
+                base ? SubscriptionContractRole.BASE : SubscriptionContractRole.ADD_ON, 0,
+                key + "subscription", "commerce", "confirmed purchase", "purchase-" + command.orderId(),
                 command.occurredAt()));
-        if (command.bundleKey() != null && !command.bundleKey().isBlank()) {
-            PrincipalRef organization = PrincipalRef.tenantScoped(
-                    command.tenantId(), PrincipalType.ORGANIZATION, command.tenantId());
-            grantBundle(command, organization, "base-entitlement");
-        }
-    }
-
-    private void fulfillAddonSubscription(PurchaseFulfillmentCommand command) {
-        ensurePlan(command.planKey(), command.productCode(), Map.of("addon", 1L));
-        PrincipalRef principal = PrincipalRef.tenantScoped(
-                command.tenantId(), PrincipalType.ORGANIZATION, command.tenantId());
-        subscriptionBillingService.execute(new SubscriptionCommand(
-                SubscriptionCommandType.CREATE, principal, "sub_" + command.orderId(),
-                command.planKey(), command.productCode(), command.periodDays(),
-                SubscriptionContractRole.ADD_ON, 0,
-                "purchase:" + command.orderId() + ":addon-subscription",
-                "commerce", "confirmed purchase", "purchase-" + command.orderId(),
-                command.occurredAt()));
-
-        if (command.bundleKey() != null && !command.bundleKey().isBlank()) {
-            grantBundle(command, principal, "addon-entitlement");
-        }
-    }
-
-    private void grantBundle(
-            PurchaseFulfillmentCommand command, PrincipalRef principal, String commandSuffix) {
-        entitlementService.execute(new EntitlementGrantCommand(
-                EntitlementCommandType.GRANT, principal,
-                "ent_" + command.orderId() + "_" + principal.principalType().name().toLowerCase(),
-                command.bundleKey(), command.quotaProfileCode(), "COMMERCE_PURCHASE",
-                command.orderId(), "purchase:" + command.orderId() + ":" + commandSuffix,
-                "commerce", "confirmed purchase", "purchase-" + command.orderId(),
-                command.occurredAt(),
+        var bundle = item.entitlementBundleReference();
+        if (bundle == null) return;
+        var quota = item.quotaProfileReference();
+        entitlements.execute(new EntitlementGrantCommand(
+                EntitlementCommandType.GRANT, principal, "ent_" + command.orderId() + "_organization",
+                bundle.key(), quota == null ? null : quota.key(), "COMMERCE_PURCHASE",
+                command.orderId(), key + "entitlement", "commerce", "confirmed purchase",
+                "purchase-" + command.orderId(), command.occurredAt(),
                 command.occurredAt().plus(command.periodDays(), ChronoUnit.DAYS), 0));
-    }
-
-    private void fulfillCreditPack(PurchaseFulfillmentCommand command) {
-        long amount = command.creditAmountMinor() != null ? command.creditAmountMinor() : 0L;
-        if (amount <= 0) {
-            throw new IllegalArgumentException("Credit pack requires creditAmountMinor");
-        }
-        CreditWallet wallet = creditWalletService.getWalletByTenant(command.tenantId(), command.userId());
-        if (wallet == null) {
-            wallet = creditWalletService.createWallet(
-                    command.tenantId(), null, command.userId(), "USD");
-        }
-        creditWalletService.credit(
-                command.tenantId(),
-                wallet.walletId(),
-                amount,
-                "PURCHASE",
-                command.orderId(),
-                "Credit pack " + command.productCode());
-    }
-
-    private void fulfillSeatPack(PurchaseFulfillmentCommand command) {
-        // A tenant is the beneficiary, not an invented Workspace allocation target.
-        throw new IllegalArgumentException("Seat-pack allocation requires an explicit supported Workspace allocation contract");
-    }
-
-    private void ensurePlan(String planKey, String productCode, Map<String, Long> defaultQuota) {
-        if (planKey == null || planKey.isBlank()) {
-            throw new IllegalArgumentException("Plan key required for subscription fulfillment");
-        }
-        if (subscriptionBillingService.getPlan(planKey) == null) {
-            subscriptionBillingService.createPlan(
-                    planKey,
-                    productCode,
-                    "Catalog plan " + productCode,
-                    "MONTHLY",
-                    0L,
-                    "USD",
-                    defaultQuota);
-        }
     }
 }

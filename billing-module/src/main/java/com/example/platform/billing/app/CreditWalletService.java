@@ -191,8 +191,13 @@ public class CreditWalletService {
 
     @Transactional(readOnly = true)
     public CreditWallet getWalletByTenant(String tenantId, String userId) {
+        return getWalletByTenant(tenantId, userId, "USD");
+    }
+
+    @Transactional(readOnly = true)
+    public CreditWallet getWalletByTenant(String tenantId, String userId, String currency) {
         return repository.findWalletByPrincipal(
-                PrincipalRef.tenantScoped(tenantId, PrincipalType.USER, userId), "USD").orElse(null);
+                PrincipalRef.tenantScoped(tenantId, PrincipalType.USER, userId), currency).orElse(null);
     }
 
     @Transactional

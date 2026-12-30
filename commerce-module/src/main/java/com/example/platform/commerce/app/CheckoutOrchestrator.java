@@ -81,19 +81,18 @@ public class CheckoutOrchestrator implements CheckoutOrderPort {
                     || !session.amountSnapshot().equals(offering.priceSnapshot())) {
                 throw new IllegalStateException("Checkout snapshot differs from pinned offering");
             }
-            var products = session.cartId() == null ? List.of(CommerceCatalogService.project(offering))
+            var products = session.cartId() == null ? List.of(new CanonicalProduct(offering, 1))
                     : carts.resolveLines(session.cartId(), session.userId());
             Money total = new Money(0, captured.currency());
             for (var product : products) {
-                total = total.add(new Money(product.priceMinor(), product.currencyCode()));
+                total = total.add(product.total());
             }
             if (!total.equals(captured)) {
                 throw new IllegalStateException("Captured amount differs from pinned terms");
             }
             var order = recordOrder(session, "CONFIRMED", total.amountMinor());
-            for (var product : products) {
-                fulfillment.fulfill(toFulfillmentCommand(order.orderId(), session.tenantId(), session.userId(), product));
-            }
+            fulfillment.fulfill(new PurchaseFulfillmentCommand(order.orderId(), session.tenantId(),
+                    session.userId(), products, 30, java.time.Instant.now()));
             orderConfirmedCounter.increment();
             return order;
         } finally {
@@ -158,25 +157,5 @@ public class CheckoutOrchestrator implements CheckoutOrderPort {
     public long getActiveSessionsCount(String tenantId) {
         TenantGuard.assertSameTenant(tenantId);
         return sessions.countActiveForTenant(tenantId);
-    }
-
-    private static PurchaseFulfillmentCommand toFulfillmentCommand(
-            String orderId, String tenantId, String userId, CanonicalProduct product) {
-        return new PurchaseFulfillmentCommand(
-                orderId,
-                tenantId,
-                userId,
-                product.productCode(),
-                product.purchaseModeName(),
-                product.lineType().name(),
-                product.planKey(),
-                product.tierKey(),
-                product.bundleKey(),
-                product.quotaProfileCode(),
-                product.creditAmountMinor(),
-                product.includedSeats(),
-                product.seatFeatureKey(),
-                30,
-                java.time.Instant.now());
     }
 }

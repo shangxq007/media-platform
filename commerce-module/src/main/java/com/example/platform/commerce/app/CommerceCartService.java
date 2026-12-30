@@ -35,8 +35,7 @@ public class CommerceCartService {
                     || !line.currencyCodeSnapshot().equals(offering.priceSnapshot().currency())) {
                 throw new IllegalStateException("Cart snapshot differs from pinned offering");
             }
-            var product = CommerceCatalogService.project(offering);
-            for (int i = 0; i < line.quantity(); i++) products.add(product);
+            products.add(new CanonicalProduct(offering, line.quantity()));
         }
         return List.copyOf(products);
     }

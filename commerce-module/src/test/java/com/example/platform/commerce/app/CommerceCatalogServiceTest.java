@@ -28,13 +28,13 @@ class CommerceCatalogServiceTest {
     @Test
     void historicalProductsKeepTheirOwnContract() {
         var scope = com.example.platform.commerce.domain.CatalogReadScope.tenant("tenant-1");
-        var pro = CommerceCatalogService.project(catalog.requireHistorical(scope, "offer-pro_monthly", 1));
-        assertEquals(ProductLineType.BASE_SUBSCRIPTION, pro.lineType());
+        var pro = catalog.requireHistorical(scope, "offer-pro_monthly", 1);
+        assertEquals(ProductLineType.BASE_SUBSCRIPTION, pro.productLineType());
         assertEquals(PurchaseMode.SUBSCRIPTION, pro.purchaseMode());
-        assertEquals("pro_monthly", pro.planKey());
-        assertEquals(ProductLineType.ADD_ON_SUBSCRIPTION, CommerceCatalogService.project(
-                catalog.requireHistorical(scope, "offer-addon_gpu_monthly", 1)).lineType());
-        assertEquals(5000L, CommerceCatalogService.project(
-                catalog.requireHistorical(scope, "offer-credit_pack_50", 1)).creditAmountMinor());
+        assertEquals("pro_monthly", pro.subscriptionPlanReference().key());
+        assertEquals("bundle-pro_monthly", pro.entitlementBundleReference().key());
+        assertEquals(ProductLineType.ADD_ON_SUBSCRIPTION,
+                catalog.requireHistorical(scope, "offer-addon_gpu_monthly", 1).productLineType());
+        assertEquals(5000L, catalog.requireHistorical(scope, "offer-credit_pack_50", 1).creditQuantityMinor());
     }
 }

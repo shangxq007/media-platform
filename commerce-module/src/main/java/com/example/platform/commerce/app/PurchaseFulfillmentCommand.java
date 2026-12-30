@@ -1,32 +1,18 @@
 package com.example.platform.commerce.app;
 
+import com.example.platform.commerce.domain.CanonicalProduct;
 import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
 
-/**
- * Internal command emitted after a purchase order is confirmed.
- * Fulfillment applies billing projection and entitlement side effects per catalog line type.
- */
+/** One locked, confirmed order. The wallet and ledger both deduplicate by order. */
 public record PurchaseFulfillmentCommand(
-        String orderId,
-        String tenantId,
-        String userId,
-        String productCode,
-        String purchaseMode,
-        String lineType,
-        String planKey,
-        String tierKey,
-        String bundleKey,
-        String quotaProfileCode,
-        Long creditAmountMinor,
-        Integer includedSeats,
-        String seatFeatureKey,
-        int periodDays,
-        Instant occurredAt) {
+        String orderId, String tenantId, String userId, List<CanonicalProduct> products,
+        int periodDays, Instant occurredAt) {
 
     public PurchaseFulfillmentCommand {
-        if (periodDays <= 0) {
-            periodDays = 30;
-        }
-        if (occurredAt == null) throw new IllegalArgumentException("occurredAt is required");
+        products = List.copyOf(products);
+        if (products.isEmpty() || periodDays <= 0) throw new IllegalArgumentException("Invalid purchase terms");
+        Objects.requireNonNull(occurredAt, "occurredAt");
     }
 }

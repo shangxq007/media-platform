@@ -6,7 +6,7 @@ public record CartLineItem(String productCode, int quantity, String productId, S
 
     public CartLineItem {
         if (quantity < 1) {
-            quantity = 1;
+            throw new IllegalArgumentException("Invalid stored cart quantity");
         }
     }
 }

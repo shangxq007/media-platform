@@ -72,14 +72,15 @@ class CheckoutOrchestratorTest {
     @Test void cartUsesAllPinnedLinesAndRejectsTheSingleOfferAmount() {
         pending("owner", "cart");
         when(carts.resolveLines("cart", "owner")).thenReturn(java.util.List.of(
-                CommerceCatalogService.project(CatalogTestFixtures.offering("pro_monthly")),
-                CommerceCatalogService.project(CatalogTestFixtures.offering("credit_pack_50"))));
+                new CanonicalProduct(CatalogTestFixtures.offering("pro_monthly"), 1),
+                new CanonicalProduct(CatalogTestFixtures.offering("credit_pack_50"), 1)));
         assertThrows(IllegalStateException.class, () -> service.confirmCheckout("session", PAYER, "cart", PRICE));
         verifyNoInteractions(fulfillment);
         verify(sessions, never()).closePending(anyString(), anyString());
         var order = service.confirmCheckout("session", PAYER, "cart", new Money(14999, "USD"));
         assertEquals(14999, order.amountMinorSnapshot());
-        verify(fulfillment, times(2)).fulfill(argThat(c -> order.orderId().equals(c.orderId())));
+        verify(fulfillment).fulfill(argThat(c -> order.orderId().equals(c.orderId())
+                && c.products().size() == 2 && c.products().getLast().offering().creditQuantityMinor() == 5000));
     }
 
     @Test void confirmCheckoutCreatesOrderWithCorrectValue() {
@@ -94,6 +95,8 @@ class CheckoutOrchestratorTest {
         assertEquals("price-pro_monthly", event.commercialPriceReference().key());
         assertEquals(9999, event.amountMinorSnapshot());
         assertEquals("USD", event.currencyCodeSnapshot());
-        verify(fulfillment).fulfill(argThat(c -> c.userId().equals("owner") && c.tenantId().equals("tenant-1")));
+        verify(fulfillment).fulfill(argThat(c -> c.userId().equals("owner") && c.tenantId().equals("tenant-1")
+                && c.products().getFirst().offering().entitlementBundleReference()
+                        .equals(new AuthorityReference("bundle-pro_monthly", 1))));
     }
 }

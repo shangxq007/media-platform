@@ -16,7 +16,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -45,7 +46,11 @@ class CommercePaymentPortIntegrationTest extends PostgresTestContainerSupport {
     private final PaymentOutboxDispatcher dispatcher;
     private final JdbcTemplate jdbc;
     private final ApplicationContext context;
-    @MockitoBean PurchaseFulfillmentPort fulfillment;
+    @MockitoSpyBean PurchaseFulfillmentPort wired;
+    private PurchaseFulfillmentPort fulfillment;
+    @BeforeEach void observeFulfillment() {
+        fulfillment = AopTestUtils.getUltimateTargetObject(wired);
+    }
     @AfterEach void clear(){TenantContext.clear();}
 
     @Test void subscriptionHistoryRemainsReadableWithoutCancellationOrCycleWrites() {
@@ -192,18 +197,23 @@ class CommercePaymentPortIntegrationTest extends PostgresTestContainerSupport {
                 PaymentState.SETTLED,"test-digest",((Number)row.get("version")).longValue(),"test","test","test",now,now,true);
         authority.applyWebhook(command);authority.applyWebhook(command);
         TenantContext.clear(); // scheduled dispatch has no HTTP/request tenant context
-        doThrow(new IllegalStateException("controlled downstream rejection")).when(fulfillment).fulfill(any());
+        doAnswer(call -> {
+            call.callRealMethod();
+            throw new IllegalStateException("controlled downstream rejection");
+        }).when(fulfillment).fulfill(any());
         assertThrows(IllegalStateException.class,dispatcher::dispatchNext);
         assertNull(TenantContext.get());
         assertEquals(0,jdbc.queryForObject("select count(*) from commerce.purchase_order where checkout_session_id=?",Integer.class,sessionId));
         assertEquals(1,jdbc.queryForObject("select count(*) from payment.payment_outbox where checkout_session_id=? and dispatched_at is null",Integer.class,sessionId));
         assertEquals("PENDING",jdbc.queryForObject("select session_status from commerce.checkout_session where id=?",String.class,sessionId));
-        doNothing().when(fulfillment).fulfill(any());
+        assertFulfillment(tenant, 0);
+        doCallRealMethod().when(fulfillment).fulfill(any());
         assertTrue(dispatcher.dispatchNext()); assertFalse(dispatcher.dispatchNext());
         assertNull(TenantContext.get());
         assertEquals(1,jdbc.queryForObject("select count(*) from commerce.purchase_order where checkout_session_id=?",Integer.class,sessionId));
         assertEquals(0,jdbc.queryForObject("select count(*) from payment.payment_outbox where checkout_session_id=? and dispatched_at is null",Integer.class,sessionId));
         assertEquals("COMPLETED",jdbc.queryForObject("select session_status from commerce.checkout_session where id=?",String.class,sessionId));
+        assertFulfillment(tenant, 1);
         verify(fulfillment,times(2)).fulfill(argThat(c->"persisted-actor".equals(c.userId())&&tenant.equals(c.tenantId())));
         clearInvocations(fulfillment);
         TenantContext.set(tenant);
@@ -220,6 +230,7 @@ class CommercePaymentPortIntegrationTest extends PostgresTestContainerSupport {
         assertEquals(1, prior.offeringVersion());
         assertEquals("price-pro", prior.commercialPriceReference().key());
         assertEquals(prior, orders.confirmCheckout(sessionId, payer, null, captured));
+        assertFulfillment(tenant, 1);
         assertEquals(java.util.List.of(prior), checkout.getRecentEvents(tenant, 10));
         assertEquals(9999, checkout.getTotalRevenueForTenant(tenant));
         assertThrows(IllegalStateException.class, () -> checkout.cancelCheckout(sessionId));
@@ -227,6 +238,26 @@ class CommercePaymentPortIntegrationTest extends PostgresTestContainerSupport {
         TenantContext.set("foreign");
         assertThrows(IllegalArgumentException.class, () -> orders.confirmCheckout(sessionId, payer, null, captured));
         verifyNoInteractions(fulfillment);
+    }
+
+    private void assertFulfillment(String tenant, int expected) {
+        assertEquals(expected, jdbc.queryForObject("""
+                SELECT count(*) FROM billing.subscription_contract
+                WHERE tenant_id=? AND subject_type='ORGANIZATION' AND subject_id=?
+                  AND contract_role='BASE' AND contract_state='ACTIVE' AND plan_key='pro_monthly'
+                """, Integer.class, tenant, tenant));
+        assertEquals(expected, jdbc.queryForObject("""
+                SELECT count(*) FROM entitlement.entitlement_grant
+                WHERE tenant_id=? AND subject_type='ORGANIZATION' AND subject_id=?
+                  AND source_type='COMMERCE_PURCHASE' AND bundle_code='default_features'
+                  AND quota_profile_code='pro_quota' AND grant_status='ACTIVE'
+                  AND expires_at=effective_at + interval '30 days'
+                """, Integer.class, tenant, tenant));
+        assertEquals(expected, jdbc.queryForObject("""
+                SELECT count(*) FROM billing.billing_ledger_entry
+                WHERE tenant_id=? AND principal_id='persisted-actor' AND reference_type='PURCHASE'
+                  AND currency_code='USD' AND amount_minor=0
+                """, Integer.class, tenant));
     }
 
     @Test void outstandingSessionsRejectUnattributedSettlementAndPreserveCancellation() {

@@ -28,8 +28,10 @@ class CommerceCartServiceTest {
                 List.of(line("basic_monthly", 2), line("credit_pack_50", 1)), Instant.EPOCH, Instant.EPOCH);
         when(carts.findById("cart")).thenReturn(Optional.of(cart));
         var products = service.resolveLines("cart", "user-1");
-        assertEquals(3, products.size());
-        assertEquals(10998, products.stream().mapToLong(CanonicalProduct::priceMinor).sum());
+        assertEquals(2, products.size());
+        assertEquals(3, products.stream().mapToInt(CanonicalProduct::quantity).sum());
+        assertEquals(10998, products.stream().mapToLong(p -> p.total().amountMinor()).sum());
+        assertThrows(IllegalArgumentException.class, () -> line("basic_monthly", 0));
         assertThrows(IllegalStateException.class, () -> service.resolveLines("cart", "other"));
         TenantContext.set("foreign");
         assertThrows(com.example.platform.shared.web.PlatformException.class, () -> service.resolveLines("cart", "user-1"));
