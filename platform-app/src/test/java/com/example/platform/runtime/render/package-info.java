@@ -4,6 +4,7 @@
  */
 @org.springframework.modulith.ApplicationModule(
         id = "worker-render-tests",
+        displayName = "Worker Render Tests",
         allowedDependencies = {
             "runtime",
             "artifact :: domain", "audio :: mix", "config", "config :: interoperability",
