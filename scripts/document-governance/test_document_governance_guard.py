@@ -18,7 +18,7 @@ from pathlib import Path
 GOV_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(GOV_DIR))
 
-from check_markdown_links import check_broken_link_guard  # noqa: E402
+from check_markdown_links import check_broken_link_guard, identity_key  # noqa: E402
 from check_semantic_bodies import check_semantic_body_guard, strip_front_matter  # noqa: E402
 
 BASELINE_DIR = "docs/architecture/governance/automated-guards"
@@ -114,6 +114,24 @@ def main() -> int:
               check_broken_link_guard(commits["c4"], commits["c3"], str(root)), True)
         check("DG-011 invalid ref fails closed",
               check_broken_link_guard("does-not-exist", commits["c3"], str(root)), False, "INVALID_DIFF_INPUT")
+
+        protected = root / BASELINE_DIR / "protected-document-baseline.json"
+        saved = protected.read_bytes()
+        protected.unlink()
+        check("DG-006 uncommitted baseline removal cannot excuse a body change",
+              check_semantic_body_guard(commits["c5"], commits["c1"], str(root)), False, "PROTECTED_BASELINE_CHANGE")
+        missing = commit(root, "missing protected baseline")
+        protected.write_bytes(saved)
+        check("DG-006 working copy cannot supply a missing committed baseline",
+              check_semantic_body_guard(missing, commits["c5"], str(root)), False, "INVALID_PROTECTED_BASELINE")
+        debt = root / BASELINE_DIR / "broken-link-debt-baseline.json"
+        debt.write_text(json.dumps({"entries": [{"identity_key": identity_key("docs/bad.md", "docs/missing.md")}]}))
+        check("DG-011 working copy cannot forgive a broken link",
+              check_broken_link_guard(commits["c3"], commits["c2"], str(root)), False, "INTRODUCED_BROKEN_LINK")
+        accepted = commit(root, "accepted link debt")
+        debt.write_text("{}")
+        check("DG-011 reads the debt accepted by the specified commit",
+              check_broken_link_guard(accepted, commits["c2"], str(root)), True)
 
     failed = [name for name, ok, _ in results if not ok]
     for name, ok, detail in results:

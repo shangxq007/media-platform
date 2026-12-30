@@ -15,35 +15,13 @@ does not depend on uncommitted or untracked files.
 """
 
 import hashlib
-import json
-import os
 import posixpath
 import re
-import subprocess
+
+from document_snapshot import baseline, read_blob, resolve_commit, tree_paths
 
 LINK_PATTERN = re.compile(r'\[([^\]]*)\]\(([^)]+)\)')
 EXTERNAL_PREFIXES = ('http://', 'https://', 'mailto:', 'ftp:', 'data:', 'javascript:', 'tel:')
-
-
-def _git(repo_root, *args):
-    result = subprocess.run(["git", "-C", repo_root, *args], capture_output=True)
-    if result.returncode != 0:
-        raise RuntimeError("git " + " ".join(args) + " failed: " +
-                           result.stderr.decode("utf-8", "ignore").strip()[:200])
-    return result.stdout
-
-
-def resolve_commit(repo_root, ref):
-    return _git(repo_root, "rev-parse", "--verify", "--quiet", ref + "^{commit}").decode().strip()
-
-
-def tree_paths(repo_root, commit):
-    output = _git(repo_root, "ls-tree", "-r", "--name-only", "-z", commit).decode("utf-8", "ignore")
-    return {path for path in output.split("\0") if path}
-
-
-def read_blob(repo_root, commit, path):
-    return _git(repo_root, "show", commit + ":" + path).decode("utf-8", "ignore")
 
 
 def identity_key(source_path, resolved_target):
@@ -83,24 +61,24 @@ def scan_links(repo_root, commit, paths):
 
 def check_broken_link_guard(head, base, repo_root):
     """DG-011: no broken link may be introduced between base and head."""
-    baseline_path = os.path.join(repo_root, "docs/architecture/governance/automated-guards/broken-link-debt-baseline.json")
-
     try:
         head_commit = resolve_commit(repo_root, head)
         base_commit = resolve_commit(repo_root, base)
-        head_broken = {link["identity_key"]: link for link in scan_links(repo_root, head_commit, tree_paths(repo_root, head_commit))}
-        base_broken = {link["identity_key"] for link in scan_links(repo_root, base_commit, tree_paths(repo_root, base_commit))}
-    except RuntimeError as error:
+        current_paths = tree_paths(repo_root, head_commit)
+        head_broken = {link["identity_key"]: link for link in scan_links(repo_root, head_commit, current_paths)}
+        if base_commit == head_commit:
+            base_broken = set(head_broken)
+        else:
+            base_broken = {link["identity_key"] for link in scan_links(
+                repo_root, base_commit, tree_paths(repo_root, base_commit))}
+        debt = set()
+        if "docs/architecture/governance/automated-guards/broken-link-debt-baseline.json" in current_paths:
+            document = baseline(repo_root, head_commit, "broken-link-debt-baseline.json")
+            debt = {entry["identity_key"] for entry in document.get("entries", document.get("broken_links", []))}
+    except (RuntimeError, ValueError, KeyError, TypeError) as error:
         return {"passed": False, "violations": [{
             "code": "INVALID_DIFF_INPUT", "severity": "ERROR", "head": head, "base": base,
             "message": str(error)}], "metrics": {}}
-
-    if os.path.exists(baseline_path):
-        with open(baseline_path) as baseline_file:
-            baseline = json.load(baseline_file)
-        debt = {entry["identity_key"] for entry in baseline.get("entries", baseline.get("broken_links", []))}
-    else:
-        debt = set()
 
     introduced_keys = set(head_broken) - base_broken - debt
     resolved = base_broken - set(head_broken)

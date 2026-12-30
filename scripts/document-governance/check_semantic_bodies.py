@@ -11,9 +11,7 @@ and ``governance_decision``), mirroring the existing schema-intent precedent.
 """
 
 import hashlib
-import json
-import os
-import subprocess
+from document_snapshot import baseline, read_blob, resolve_commit
 
 
 def strip_front_matter(content):
@@ -25,35 +23,8 @@ def strip_front_matter(content):
     return content
 
 
-def load_json(path):
-    with open(path) as f:
-        return json.load(f)
-
-
-def _git(repo_root, *args):
-    result = subprocess.run(["git", "-C", repo_root, *args], capture_output=True)
-    if result.returncode != 0:
-        raise RuntimeError("git " + " ".join(args) + " failed: " +
-                           result.stderr.decode("utf-8", "ignore").strip()[:200])
-    return result.stdout
-
-
-def resolve_commit(repo_root, ref):
-    return _git(repo_root, "rev-parse", "--verify", "--quiet", ref + "^{commit}").decode().strip()
-
-
-def read_body_at(repo_root, commit, path):
-    raw = _git(repo_root, "show", commit + ":" + path)
-    return strip_front_matter(raw.decode("utf-8", "ignore"))
-
-
 def check_semantic_body_guard(head, base, repo_root):
     """DG-006: protected semantic bodies match their pinned governance hash."""
-    baseline_path = os.path.join(repo_root, "docs/architecture/governance/automated-guards/protected-document-baseline.json")
-
-    if not os.path.exists(baseline_path):
-        return {"passed": True, "violations": [], "metrics": {"note": "No protected baseline present"}}
-
     try:
         commit = resolve_commit(repo_root, head)
     except RuntimeError as error:
@@ -61,15 +32,27 @@ def check_semantic_body_guard(head, base, repo_root):
             "code": "INVALID_HEAD_REF", "severity": "ERROR", "ref": head, "message": str(error)}],
             "metrics": {"checked": 0}}
 
-    baseline = load_json(baseline_path)
+    try:
+        document = baseline(repo_root, commit, "protected-document-baseline.json")
+        entries = document["protected_documents"]
+        if not isinstance(entries, list) or not entries or document.get("total", len(entries)) != len(entries):
+            raise ValueError("Invalid protected document inventory")
+        if any(not isinstance(item["path"], str) or not item["path"] for item in entries):
+            raise ValueError("Invalid protected path")
+        if len({item["path"] for item in entries}) != len(entries):
+            raise ValueError("Duplicate protected document")
+    except (RuntimeError, ValueError, KeyError, TypeError):
+        return {"passed": False, "violations": [{
+            "code": "INVALID_PROTECTED_BASELINE", "severity": "ERROR", "commit": commit}],
+            "metrics": {"checked": 0}}
     violations = []
     checked = 0
 
-    for entry in baseline.get("protected_documents", []):
+    for entry in entries:
         path = entry["path"]
         try:
-            body = read_body_at(repo_root, commit, path)
-        except RuntimeError:
+            body = strip_front_matter(read_blob(repo_root, commit, path))
+        except (RuntimeError, UnicodeError):
             # A missing protected document is a real violation, not a skip.
             violations.append({
                 "code": "PROTECTED_DOCUMENT_MISSING", "severity": "ERROR",
