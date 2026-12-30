@@ -1,5 +1,7 @@
 package com.example.platform.commerce.app;
 
+import com.example.platform.commerce.infrastructure.ProductCatalogJdbcRepository;
+
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -8,9 +10,17 @@ import com.example.platform.shared.commercial.Money;
 import java.time.Instant;
 
 final class CatalogTestFixtures {
-    static CommerceCatalogService catalog() {
-        CommerceCatalogService service = mock(CommerceCatalogService.class);
-        when(service.requireHistorical(any(), anyString(), anyLong())).thenAnswer(i -> offeringById(i.getArgument(1)));
+    static ProductCatalogJdbcRepository catalog() {
+        ProductCatalogJdbcRepository service = mock(ProductCatalogJdbcRepository.class);
+        when(service.requireHistorical(any(), anyString(), anyLong())).thenAnswer(i -> {
+            CatalogReadScope scope = i.getArgument(0);
+            var result = offeringById(i.getArgument(1));
+            if (!scope.tenantId().equals("tenant-1") || !result.offeringId().equals(i.getArgument(1))
+                    || result.offeringVersion() != i.<Long>getArgument(2)) {
+                throw new IllegalArgumentException("Unknown historical test offering");
+            }
+            return result;
+        });
         return service;
     }
     static CommercialOffering offeringById(String id) { return offering(id.replace("offer-", "")); }

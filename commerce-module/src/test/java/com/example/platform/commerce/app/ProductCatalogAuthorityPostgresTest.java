@@ -18,14 +18,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class ProductCatalogAuthorityPostgresTest extends PostgresTestContainerSupport {
     private static DataSource dataSource;
     private static JdbcTemplate jdbc;
-    private static CommerceCatalogService reader;
+    private static ProductCatalogJdbcRepository reader;
     private static final CatalogReadScope SCOPE = CatalogReadScope.tenant("tenant-a");
 
     @BeforeAll static void schema() {
         TestDatabaseSchema.migrateApplication();
         dataSource = createDataSource();
         jdbc = new JdbcTemplate(dataSource);
-        reader = new CommerceCatalogService(new ProductCatalogJdbcRepository(jdbc));
+        reader = new ProductCatalogJdbcRepository(jdbc);
         jdbc.update("""
                 insert into commerce.commerce_product
                   (id,product_code,product_line_type,display_name,lifecycle_state,version,created_at,updated_at)

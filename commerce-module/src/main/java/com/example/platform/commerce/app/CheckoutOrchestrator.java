@@ -1,5 +1,7 @@
 package com.example.platform.commerce.app;
 
+import com.example.platform.commerce.infrastructure.ProductCatalogJdbcRepository;
+
 import com.example.platform.shared.commercial.Money;
 import com.example.platform.shared.commercial.PrincipalRef;
 import com.example.platform.shared.commercial.PrincipalType;
@@ -20,7 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** Existing payment outbox obligations only. Never creates a checkout or initiates payment. */
 @Service
 public class CheckoutOrchestrator implements CheckoutOrderPort {
-    private final CommerceCatalogService catalog;
+    private final ProductCatalogJdbcRepository catalog;
     private final CommerceCartService carts;
     private final CheckoutSessionRepository sessions;
     private final PurchaseOrderRepository orders;
@@ -30,7 +32,7 @@ public class CheckoutOrchestrator implements CheckoutOrderPort {
     private final Timer checkoutDurationTimer;
     private final Timer revenueCalculationTimer;
 
-    public CheckoutOrchestrator(CommerceCatalogService catalog, CommerceCartService carts,
+    public CheckoutOrchestrator(ProductCatalogJdbcRepository catalog, CommerceCartService carts,
             CheckoutSessionRepository sessions, PurchaseOrderRepository orders,
             PurchaseFulfillmentPort fulfillment, MeterRegistry meterRegistry) {
         this.catalog = catalog;

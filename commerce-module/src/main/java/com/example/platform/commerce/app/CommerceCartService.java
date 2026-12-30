@@ -1,5 +1,7 @@
 package com.example.platform.commerce.app;
 
+import com.example.platform.commerce.infrastructure.ProductCatalogJdbcRepository;
+
 import com.example.platform.commerce.domain.CanonicalProduct;
 import com.example.platform.commerce.domain.CatalogReadScope;
 import com.example.platform.commerce.infrastructure.CommerceCartRepository;
@@ -11,10 +13,10 @@ import org.springframework.stereotype.Service;
 /** Resolve a persisted cart for an outstanding settlement. There are no cart mutations. */
 @Service
 public class CommerceCartService {
-    private final CommerceCatalogService catalog;
+    private final ProductCatalogJdbcRepository catalog;
     private final CommerceCartRepository carts;
 
-    public CommerceCartService(CommerceCatalogService catalog, CommerceCartRepository carts) {
+    public CommerceCartService(ProductCatalogJdbcRepository catalog, CommerceCartRepository carts) {
         this.catalog = catalog;
         this.carts = carts;
     }

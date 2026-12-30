@@ -1,5 +1,7 @@
 package com.example.platform.commerce.app;
 
+import com.example.platform.commerce.infrastructure.ProductCatalogJdbcRepository;
+
 import com.example.platform.commerce.api.checkout.CheckoutOrderPort.Settlement;
 import com.example.platform.shared.commercial.Money;
 import com.example.platform.shared.commercial.PrincipalRef;
@@ -19,7 +21,7 @@ class CheckoutOrchestratorTest {
     private static final PrincipalRef PAYER = PrincipalRef.tenantScoped("tenant-1", PrincipalType.USER, "owner");
     private static final Money PRICE = new Money(9999, "USD");
     private final CommerceCartService carts = mock(CommerceCartService.class);
-    private final CommerceCatalogService catalog = CatalogTestFixtures.catalog();
+    private final ProductCatalogJdbcRepository catalog = CatalogTestFixtures.catalog();
     private final CheckoutSessionRepository sessions = mock(CheckoutSessionRepository.class);
     private final PurchaseOrderRepository orders = mock(PurchaseOrderRepository.class);
     private final PurchaseFulfillmentPort fulfillment = mock(PurchaseFulfillmentPort.class);

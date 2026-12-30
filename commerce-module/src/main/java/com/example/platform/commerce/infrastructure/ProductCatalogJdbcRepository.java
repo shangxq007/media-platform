@@ -6,7 +6,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
-import java.util.Optional;
+import com.example.platform.shared.web.TenantGuard;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -17,11 +17,13 @@ public class ProductCatalogJdbcRepository {
 
     public ProductCatalogJdbcRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
-    public Optional<CommercialOffering> findHistorical(CatalogReadScope scope, String id, long offeringVersion) {
+    public CommercialOffering requireHistorical(CatalogReadScope scope, String id, long offeringVersion) {
+        TenantGuard.assertSameTenant(scope.tenantId());
         return jdbc.query("""
                 SELECT o.*,p.product_code,p.product_line_type,p.display_name FROM commerce.commercial_offering o JOIN commerce.commerce_product p ON p.id=o.product_id
                 WHERE o.id=? AND o.offering_version=? AND (o.tenant_scope='GLOBAL' OR o.tenant_scope=?)
-                """, this::mapOffering, id, offeringVersion, scope.tenantId()).stream().findFirst();
+                """, this::mapOffering, id, offeringVersion, scope.tenantId()).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Historical offering not found"));
     }
 
     private CommercialOffering mapOffering(ResultSet rs, int row) throws SQLException {

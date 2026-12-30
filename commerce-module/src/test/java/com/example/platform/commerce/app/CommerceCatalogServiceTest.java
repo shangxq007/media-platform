@@ -11,23 +11,35 @@ import static org.mockito.Mockito.mock;
 
 class CommerceCatalogServiceTest {
 
-    private final CommerceCatalogService catalog = CatalogTestFixtures.catalog();
+    private final ProductCatalogJdbcRepository catalog = CatalogTestFixtures.catalog();
 
     @Test
     void springWiresTheHistoricalReader() {
-        var repository = mock(ProductCatalogJdbcRepository.class);
+        var jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
         try (var context = new AnnotationConfigApplicationContext()) {
-            context.registerBean(ProductCatalogJdbcRepository.class, () -> repository);
-            context.register(CommerceCatalogService.class);
+            context.registerBean(org.springframework.jdbc.core.JdbcTemplate.class, () -> jdbc);
+            context.register(ProductCatalogJdbcRepository.class);
             context.refresh();
-
-            assertNotNull(context.getBean(CommerceCatalogService.class));
+            var reader = context.getBean(ProductCatalogJdbcRepository.class);
+            assertNotNull(reader);
+            assertThrows(ClassNotFoundException.class,
+                    () -> Class.forName("com.example.platform.commerce.app.CommerceCatalogService"));
+            var scope = com.example.platform.commerce.domain.CatalogReadScope.tenant("tenant-1");
+            try {
+                com.example.platform.shared.web.TenantContext.set("other");
+                assertThrows(com.example.platform.shared.web.PlatformException.class,
+                        () -> reader.requireHistorical(scope, "offer", 1));
+                org.mockito.Mockito.verifyNoInteractions(jdbc);
+            } finally {
+                com.example.platform.shared.web.TenantContext.clear();
+            }
         }
     }
 
     @Test
     void historicalProductsKeepTheirOwnContract() {
         var scope = com.example.platform.commerce.domain.CatalogReadScope.tenant("tenant-1");
+        assertThrows(IllegalArgumentException.class, () -> catalog.requireHistorical(scope, "offer-pro_monthly", 2));
         var pro = catalog.requireHistorical(scope, "offer-pro_monthly", 1);
         assertEquals(ProductLineType.BASE_SUBSCRIPTION, pro.productLineType());
         assertEquals(PurchaseMode.SUBSCRIPTION, pro.purchaseMode());
