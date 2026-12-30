@@ -1,11 +1,8 @@
 # Feature Flag Governance
 
-> **Module:** `policy-governance-module`
-> **Last Updated:** 2026-05-19
-
 ## Overview
 
-The feature flag system provides on/off signals for features, UI elements, experiments, and gradual rollouts. It supports both a local in-memory provider and the OpenFeature standard SDK.
+[FeatureFlagController](../../platform-app/src/main/java/com/example/platform/web/FeatureFlagController.java) handles HTTP requests. It uses the authenticated account's tenant membership and checks a selected workspace through [WorkspaceService.currentMembership](../../identity-access-module/src/main/java/com/example/platform/identity/app/WorkspaceService.java). An active member of a suspended workspace cannot use its scope. The policy module owns definitions, targeting and evaluation under [ADR-027](../architecture/adr/ADR-027-openfeature-platform-foundation.md). A flag grants no permissions or quota.
 
 ## Implementation Status
 
@@ -35,14 +32,14 @@ graph TB
     end
 
     subgraph Provider["Provider Layer"]
-        LFP["LocalFeatureFlagProvider<br/>ConcurrentHashMap-based"]
+        LFP["LocalFeatureFlagProvider<br/>PostgreSQL by default"]
         OFE["OpenFeatureFlagEvaluator<br/>OpenFeature SDK wrapper"]
     end
 
     FC --> FFS
-    FFS --> FFA
+    FC --> FFA
     FFS --> LFP
-    FFS --> OFE
+    OFE --> LFP
 
     subgraph Domain["Domain Models"]
         FD["FeatureFlagDefinition"]
@@ -61,7 +58,7 @@ graph TB
 
 1. **Feature Flag ≠ Entitlement**: Feature flags provide on/off signals. Entitlements define product capabilities per tier. Both feed into `AccessDecisionService`.
 
-2. **LocalFeatureFlagProvider as Default**: OpenFeature remote provider is opt-in. Local provider supports percentage rollout, tenant/workspace/user/role/group/tier/region targeting, and time windows.
+2. **LocalFeatureFlagProvider as Default**: The SDK is in-process. Local provider supports percentage rollout, tenant/workspace/user/role/group/tier/region targeting, and time windows.
 
 3. **Decision Flow**: Feature flags are evaluated as part of `AccessDecisionService.check()` → `AccessDecisionFeatureFlagService.evaluateForAccessDecision()`.
 
@@ -161,15 +158,17 @@ The `LocalFeatureFlagProvider.evaluate()` follows this algorithm:
 
 ## REST API
 
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/v1/feature-flags` | List all flags |
-| POST | `/api/v1/feature-flags` | Create flag |
-| GET | `/api/v1/feature-flags/{id}` | Get flag details |
-| PUT | `/api/v1/feature-flags/{id}` | Update flag |
-| DELETE | `/api/v1/feature-flags/{id}` | Delete flag |
-| POST | `/api/v1/feature-flags/{id}/evaluate` | Evaluate flag |
-| GET | `/api/v1/feature-flags/{id}/audit` | Audit log |
+| Method | Path | Contract |
+|--------|------|----------|
+| GET | `/api/me/feature-flags` | Decisions for non-archived flags with a false fallback |
+| POST | `/api/feature-flags/evaluate` | Evaluate a key using the current member and optional verified workspace |
+| POST | `/api/feature-flags/batch-evaluate` | Reject inconsistent scopes before evaluating any item |
+| GET, POST | `/api/admin/feature-flags` | List or create global definitions |
+| GET, PUT | `/api/admin/feature-flags/{flagKey}` | Inspect or replace a definition |
+| POST | `/api/admin/feature-flags/{flagKey}/{action}` | Change state via `enable`, `disable` or `archive`, or append a rule via `rules` |
+| GET | `/api/admin/feature-flags/{flagKey}/evaluations` | Recent events in the current tenant, filtered before applying the limit |
+
+Management requires both the persisted tenant ADMIN role and platform administrator status. Personal results only include the decision's key, enabled value, variant, reason code and evaluation time. See [EnabledAdminSecurityTest](../../platform-app/src/test/java/com/example/platform/component/authentication/EnabledAdminSecurityTest.java) for rejection of other tenants, suspended workspaces and mixed batches. The latest 10,000 events in this process form a bounded diagnostic view. AuditPort remains responsible for audit delivery.
 
 ## Audit Events (15+ types)
 
@@ -213,11 +212,7 @@ Audit events are stored in-memory (capped at 10,000 events) and forwarded to `Au
 
 ## OpenFeature Integration
 
-- `OpenFeatureFlagEvaluator` wraps the OpenFeature Java SDK
-- Supports boolean, string, number, and JSON flag types
-- Falls back to default value on SDK errors
-- `OpenFeatureContextMapper` maps `FeatureFlagContext` to OpenFeature `EvaluationContext`
-- Remote provider (LaunchDarkly, flagd, Unleash) can be configured via `app.features.unleash.*`
+The in-process SDK uses the platform provider. The HTTP evaluation path calls FeatureFlagService. Remote service deployment is deferred by ADR-027.
 
 ## Notification-Related Feature Flags
 
@@ -265,6 +260,6 @@ When a notification feature is disabled by a flag, the following error codes app
 | `FF-403-003` | 403 | Navigation disabled by flag |
 | `NOTIFICATION-403-002` | 403 | Notification access denied |
 
-## 🔴 Production Blocker
+## Persistence
 
-Remote provider not configured; state not persisted across restarts. All feature flags are stored in-memory via `ConcurrentHashMap`. A restart loses all flag definitions and targeting rules.
+PostgreSQL stores definitions and targeting rules. In-memory storage is reserved for tests or explicit local development. A missing JDBC store outside local development fails startup.

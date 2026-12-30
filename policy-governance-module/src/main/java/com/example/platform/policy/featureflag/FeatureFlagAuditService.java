@@ -12,7 +12,8 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.ArrayDeque;
+import com.example.platform.shared.web.TenantContext;
 
 @Service
 public class FeatureFlagAuditService {
@@ -21,8 +22,7 @@ public class FeatureFlagAuditService {
     private static final int MAX_IN_MEMORY_EVENTS = 10000;
 
     private final AuditPort auditPort;
-    private final List<FeatureFlagAuditEvent> recentEvents = new ArrayList<>();
-    private final ConcurrentHashMap<String, List<FeatureFlagAuditEvent>> eventsByFlag = new ConcurrentHashMap<>();
+    private final ArrayDeque<FeatureFlagAuditEvent> recentEvents = new ArrayDeque<>();
 
     public FeatureFlagAuditService(AuditPort auditPort) {
         this.auditPort = auditPort;
@@ -180,28 +180,40 @@ public class FeatureFlagAuditService {
     }
 
     public List<FeatureFlagAuditEvent> getRecentEvents(int limit) {
-        synchronized (recentEvents) {
-            int fromIndex = Math.max(0, recentEvents.size() - limit);
-            return List.copyOf(recentEvents.subList(fromIndex, recentEvents.size()));
-        }
+        return recent(limit, event -> true);
     }
 
     public List<FeatureFlagAuditEvent> getEventsByFlag(String flagKey) {
-        return List.copyOf(eventsByFlag.getOrDefault(flagKey, List.of()));
+        return recent(MAX_IN_MEMORY_EVENTS, event -> event.flagKey().equals(flagKey));
+    }
+
+    public List<FeatureFlagAuditEvent> recentForTenant(String flagKey, String tenant, int limit) {
+        if (tenant == null || tenant.isBlank()) return List.of();
+        return recent(limit, event -> flagKey.equals(event.flagKey()) && tenant.equals(event.tenantId()));
+    }
+
+    private List<FeatureFlagAuditEvent> recent(int limit, java.util.function.Predicate<FeatureFlagAuditEvent> match) {
+        if (limit <= 0) return List.of();
+        var results = new ArrayList<FeatureFlagAuditEvent>();
+        synchronized (recentEvents) {
+            var events = recentEvents.descendingIterator();
+            while (events.hasNext() && results.size() < limit) {
+                var event = events.next();
+                if (match.test(event)) results.add(event);
+            }
+        }
+        return List.copyOf(results.reversed());
     }
 
     private void recordEvent(String eventType, String flagKey, String actor, Map<String, Object> details) {
         String id = ("ffaud_" + java.util.UUID.randomUUID().toString().replace("-", ""));
         FeatureFlagAuditEvent event = new FeatureFlagAuditEvent(
-                id, eventType, flagKey, actor, details, OffsetDateTime.now()
+                id, eventType, flagKey, actor, java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(details)), OffsetDateTime.now(), TenantContext.get()
         );
         synchronized (recentEvents) {
-            recentEvents.add(event);
-            if (recentEvents.size() > MAX_IN_MEMORY_EVENTS) {
-                recentEvents.remove(0);
-            }
+            if (recentEvents.size() == MAX_IN_MEMORY_EVENTS) recentEvents.removeFirst();
+            recentEvents.addLast(event);
         }
-        eventsByFlag.computeIfAbsent(flagKey, k -> new ArrayList<>()).add(event);
         if (auditPort != null) {
             auditPort.record(actor != null ? actor : "system", eventType, "FEATURE_FLAG",
                     "feature_flag", flagKey, details);
@@ -215,6 +227,7 @@ public class FeatureFlagAuditService {
             String flagKey,
             String actor,
             Map<String, Object> details,
-            OffsetDateTime occurredAt
+            OffsetDateTime occurredAt,
+            String tenantId
     ) {}
 }

@@ -52,6 +52,7 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
     private JwtTestHelper jwtHelper;
 
     private static String ordinaryMemberId;
+    private static String adminMemberId;
     private static final StringBuilder evidence = new StringBuilder();
 
     @BeforeAll
@@ -70,6 +71,7 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
         db.update("""
                 insert into identity.workspace(id,tenant_id,name,status,created_at,updated_at) values
                 ('admin-ws','tenant-1','Workspace','ACTIVE',now(),now()),
+                ('suspended-ws','tenant-1','Suspended','SUSPENDED',now(),now()),
                 ('foreign-ws','other-tenant','Other','ACTIVE',now(),now())
                 """);
         db.update("""
@@ -84,11 +86,13 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
                     subject + "@test.invalid", subject.equals("test-user") ? "MEMBER" : "ADMIN");
             if (subject.equals("test-user")) ordinaryMemberId = membership.membershipId();
             if (subject.equals("test-admin")) {
+                adminMemberId = membership.membershipId();
                 accounts.setPlatformAdministrator(operator, account, true);
                 db.update("""
                         insert into identity.workspace_member(id,workspace_id,user_id,role,status,joined_at,updated_at)
-                        values ('test-member','admin-ws',?,'VIEWER','ACTIVE',now(),now())
-                        """, membership.membershipId());
+                        values ('test-member','admin-ws',?,'VIEWER','ACTIVE',now(),now()),
+                               ('suspended-member','suspended-ws',?,'VIEWER','ACTIVE',now(),now())
+                        """, adminMemberId, adminMemberId);
                 Assertions.assertEquals(1, db.update("""
                         insert into identity.user_role_assignment(id,tenant_id,project_id,user_id,role_id,created_at)
                         select 'test-read','tenant-1','owned',?,id,now() from identity.role where role_key='VIEWER'
@@ -162,6 +166,10 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
     }
 
     private HttpResponse<String> httpPost(String path, String token, String body) throws Exception {
+        return httpPost(path, token, body, null);
+    }
+
+    private HttpResponse<String> httpPost(String path, String token, String body, String workspace) throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder()
             .uri(URI.create(baseUrl + path))
             .POST(HttpRequest.BodyPublishers.ofString(body != null ? body : "{}"))
@@ -169,6 +177,7 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
         if (token != null) {
             builder.header("Authorization", "Bearer " + token);
         }
+        if (workspace != null) builder.header("X-Workspace-Id", workspace);
         return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 
@@ -302,6 +311,77 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
         Assertions.assertEquals(200, edited.statusCode());
         Assertions.assertFalse(json.readTree(edited.body()).required("enabled").booleanValue());
         Assertions.assertEquals(200, httpPost(item + "/enable", operator, "{}").statusCode());
+    }
+
+    @Test
+    void globalFlagAdministrationAndPersonalEvaluationsUseDifferentScopes() throws Exception {
+        var admin = jwtHelper.adminToken();
+        var local = jwtHelper.createToken("tenant-admin", "tenant-1", java.util.List.of("ADMIN"));
+        var member = jwtHelper.createToken("test-user", "tenant-1", java.util.List.of("ADMIN"));
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        String flags = "/api/admin/feature-flags";
+        String body = """
+                {"flagKey":"scope-check","name":"Internal definition","owner":"private-owner",
+                 "flagType":"BOOLEAN","defaultValue":true,"targetingRules":[
+                   {"ruleId":"internal-rule","flagKey":"scope-check","priority":1,"enabled":true,
+                    "workspaceId":"admin-ws","userId":"%s","tenantId":"tenant-1"}]}
+                """.formatted(adminMemberId);
+        Assertions.assertNotEquals("test-admin", adminMemberId);
+        for (var denied : java.util.List.of(local, member)) {
+            Assertions.assertEquals(403, httpGet(flags, denied).statusCode());
+            Assertions.assertEquals(403, httpPost(flags, denied, body).statusCode());
+        }
+        Assertions.assertEquals(201, httpPost(flags, admin, body).statusCode());
+        String path = flags + "/scope-check";
+        Assertions.assertEquals(403, httpGet(path, local).statusCode());
+        Assertions.assertEquals(403, httpPost(path + "/disable", local, "{}").statusCode());
+        Assertions.assertEquals(403, httpGet(path + "/evaluations", local).statusCode());
+        Assertions.assertEquals(400, httpPost(path + "/rules", admin, "{}").statusCode());
+
+        String evaluate = "/api/feature-flags/evaluate";
+        String batch = "/api/feature-flags/batch-evaluate";
+        String scoped = """
+                {"flagKey":"scope-check","context":{"workspaceId":"admin-ws","userId":"%s","tenantId":"tenant-1"}}
+                """.formatted(adminMemberId);
+        var response = httpPost(evaluate, admin, scoped, "admin-ws");
+        Assertions.assertEquals(200, response.statusCode());
+        var decision = json.readTree(response.body()).required("decision");
+        Assertions.assertTrue(decision.required("enabled").asBoolean());
+        Assertions.assertEquals("RULE_MATCHED", decision.required("reasonCode").asText());
+        for (String field : java.util.List.of("details", "providerType", "userId", "tenantId", "matchedRule")) {
+            Assertions.assertFalse(decision.has(field), field);
+        }
+        var personal = httpGet("/api/me/feature-flags", member);
+        Assertions.assertEquals(200, personal.statusCode());
+        var values = json.readTree(personal.body());
+        var own = java.util.stream.StreamSupport.stream(values.spliterator(), false)
+                .map(row -> row.required("decision"))
+                .filter(d -> d.required("flagKey").asText().equals("scope-check")).findFirst().orElseThrow();
+        Assertions.assertFalse(own.required("enabled").asBoolean());
+        Assertions.assertEquals("NO_MATCHING_RULE", own.required("reasonCode").asText());
+        for (String hidden : java.util.List.of("targetingRules", "internal-rule", "private-owner", adminMemberId)) {
+            Assertions.assertFalse(personal.body().contains(hidden));
+        }
+
+        String item = "{\"flagKey\":\"scope-check\"}";
+        for (String ws : java.util.List.of("foreign-ws", "suspended-ws", "missing-ws")) {
+            Assertions.assertEquals(403, httpPost(evaluate, admin, item, ws).statusCode(), ws);
+        }
+        Assertions.assertEquals(403, httpPost(evaluate, member, item, "admin-ws").statusCode());
+        Assertions.assertEquals(403, httpPost(evaluate, admin, scoped).statusCode());
+        Assertions.assertEquals(403, httpPost(evaluate, admin, scoped.replace(adminMemberId, "test-admin"), "admin-ws").statusCode());
+        var paired = httpPost(batch, admin, "[" + scoped + "," + item + "]", "admin-ws");
+        Assertions.assertEquals(200, paired.statusCode());
+        Assertions.assertEquals(2, json.readTree(paired.body()).size());
+        Assertions.assertFalse(paired.body().contains("internal-rule"));
+        var latest = json.readTree(httpGet(path + "/evaluations?limit=1", admin).body());
+        Assertions.assertEquals(1, latest.size());
+        Assertions.assertEquals(adminMemberId, latest.get(0).required("actor").asText());
+        for (var bad : java.util.List.of(scoped.replace("tenant-1", "other-tenant"),
+                scoped.replace("admin-ws", "foreign-ws"), scoped.replace(adminMemberId, ordinaryMemberId))) {
+            Assertions.assertEquals(403, httpPost(batch, admin, "[" + scoped + "," + bad + "]", "admin-ws").statusCode());
+        }
+        Assertions.assertEquals(latest, json.readTree(httpGet(path + "/evaluations?limit=1", admin).body()));
     }
 
     @Test

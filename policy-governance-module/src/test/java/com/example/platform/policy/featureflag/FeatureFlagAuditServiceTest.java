@@ -16,6 +16,28 @@ class FeatureFlagAuditServiceTest {
 
     private FeatureFlagAuditService auditService;
 
+    @Test
+    void recentEventsAreLimitedAfterScopeFilteringAndDoNotLeakAcrossTenants() {
+        try {
+            com.example.platform.shared.web.TenantContext.set("first");
+            auditService.auditFlagEnabled("test", "old");
+            auditService.auditFlagDisabled("test", "new");
+            auditService.auditFlagEnabled("other", "unrelated");
+            com.example.platform.shared.web.TenantContext.set("second");
+            auditService.auditFlagEnabled("test", "foreign");
+        } finally {
+            com.example.platform.shared.web.TenantContext.clear();
+        }
+        var events = auditService.recentForTenant("test", "first", 1);
+        assertEquals(1, events.size());
+        assertEquals("new", events.getFirst().actor());
+        assertThrows(UnsupportedOperationException.class, () -> events.getFirst().details().clear());
+        assertTrue(auditService.recentForTenant("test", null, 1).isEmpty());
+        assertTrue(auditService.recentForTenant("test", "first", 0).isEmpty());
+        assertEquals(List.of("old", "new"), auditService.recentForTenant("test", "first", 5)
+                .stream().map(FeatureFlagAuditEvent::actor).toList());
+    }
+
     @BeforeEach
     void setUp() {
         auditService = new FeatureFlagAuditService(new NoopAuditPort());
