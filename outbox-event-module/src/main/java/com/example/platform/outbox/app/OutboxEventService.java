@@ -65,30 +65,19 @@ public class OutboxEventService {
     // -------------------------------------------------------------------------
 
     public Map<String, Object> overview() {
-        Integer pending = dsl.fetchCount(
-                dsl.selectOne().from(OUTBOX_EVENTS).where(OUTBOX_EVENTS.STATUS.eq(STATUS_PENDING))
-        );
-        Integer processing = dsl.fetchCount(
-                dsl.selectOne().from(OUTBOX_EVENTS).where(OUTBOX_EVENTS.STATUS.eq(STATUS_PROCESSING))
-        );
-        Integer processed = dsl.fetchCount(
-                dsl.selectOne().from(OUTBOX_EVENTS).where(OUTBOX_EVENTS.STATUS.eq(STATUS_PROCESSED))
-        );
-        Integer failed = dsl.fetchCount(
-                dsl.selectOne().from(OUTBOX_EVENTS).where(OUTBOX_EVENTS.STATUS.eq(STATUS_FAILED))
-        );
-        Integer deadLetter = dsl.fetchCount(
-                dsl.selectOne().from(OUTBOX_EVENTS).where(OUTBOX_EVENTS.STATUS.eq(STATUS_DEAD_LETTER))
-        );
+        var count = DSL.count();
+        var counts = dsl.select(OUTBOX_EVENTS.STATUS, count)
+                .from(OUTBOX_EVENTS).groupBy(OUTBOX_EVENTS.STATUS)
+                .fetchMap(OUTBOX_EVENTS.STATUS, count);
         return Map.of(
                 "module", "outbox-event-module",
                 "status", "active",
                 "description", "Outbox event module — persistence, dispatch, and retry.",
-                "pending", pending,
-                "processing", processing,
-                "processed", processed,
-                "failed", failed,
-                "deadLetter", deadLetter
+                "pending", counts.getOrDefault(STATUS_PENDING, 0),
+                "processing", counts.getOrDefault(STATUS_PROCESSING, 0),
+                "processed", counts.getOrDefault(STATUS_PROCESSED, 0),
+                "failed", counts.getOrDefault(STATUS_FAILED, 0),
+                "deadLetter", counts.getOrDefault(STATUS_DEAD_LETTER, 0)
         );
     }
 
@@ -103,10 +92,8 @@ public class OutboxEventService {
                         OUTBOX_EVENTS.RETRY_COUNT,
                         OUTBOX_EVENTS.MAX_RETRIES,
                         OUTBOX_EVENTS.LAST_ERROR_CODE,
-                        OUTBOX_EVENTS.LAST_ERROR_MESSAGE,
                         OUTBOX_EVENTS.NEXT_ATTEMPT_AT,
                         OUTBOX_EVENTS.LOCKED_AT,
-                        OUTBOX_EVENTS.LOCKED_BY,
                         OUTBOX_EVENTS.CREATED_AT,
                         OUTBOX_EVENTS.PUBLISHED_AT
                 )
@@ -125,7 +112,6 @@ public class OutboxEventService {
                         OUTBOX_EVENTS.STATUS,
                         OUTBOX_EVENTS.RETRY_COUNT,
                         OUTBOX_EVENTS.LAST_ERROR_CODE,
-                        OUTBOX_EVENTS.LAST_ERROR_MESSAGE,
                         OUTBOX_EVENTS.CREATED_AT
                 )
                 .from(OUTBOX_EVENTS)
@@ -146,7 +132,6 @@ public class OutboxEventService {
                         OUTBOX_EVENTS.RETRY_COUNT,
                         OUTBOX_EVENTS.MAX_RETRIES,
                         OUTBOX_EVENTS.LAST_ERROR_CODE,
-                        OUTBOX_EVENTS.LAST_ERROR_MESSAGE,
                         OUTBOX_EVENTS.NEXT_ATTEMPT_AT,
                         OUTBOX_EVENTS.CREATED_AT
                 )

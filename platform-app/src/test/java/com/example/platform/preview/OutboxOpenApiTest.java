@@ -7,6 +7,7 @@ import java.nio.file.*;
 import java.util.HashSet;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.ActiveProfiles;
@@ -21,6 +22,55 @@ import static org.junit.jupiter.api.Assertions.*;
         "app.security.jwt.secret-key=isolated-contract-test-key-at-least-256-bits"})
 class OutboxOpenApiTest extends PostgresTestContainerSupport {
     @LocalServerPort int port;
+
+    private static final Set<String> RETIRED_WRITES = Set.of(
+            "/api/internal/outbox/process-once", "/api/outbox/dispatch",
+            "/api/outbox/process-once/{outboxId}", "/api/outbox/process-batch",
+            "/api/outbox/retry/{outboxId}", "/api/outbox/dead-letter/{outboxId}",
+            "/api/outbox/retry-due");
+
+    @Test
+    void globalReadsRequireAnActivePlatformAdministratorAndCannotDispatch(
+            @Autowired org.springframework.jdbc.core.JdbcTemplate db,
+            @Autowired com.example.platform.identity.app.AccountMembershipService accounts,
+            @Autowired com.example.platform.security.JwtProperties signing) throws Exception {
+        var operator = com.example.platform.shared.authorization.CanonicalActor.system(
+                "system:identity-provisioning", null);
+        String tenant = "events-" + java.util.UUID.randomUUID();
+        db.update("insert into identity.tenant(id,name,status,created_at) values (?,?,'ACTIVE',now())",
+                tenant, tenant);
+        String account = accounts.provisionVerifiedAccount(operator, "urn:media-platform:local-hmac", tenant);
+        accounts.createMembership(operator, account, tenant, tenant, tenant + "@test.invalid", "ADMIN");
+        var key = io.jsonwebtoken.security.Keys.hmacShaKeyFor(
+                signing.secretKey().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String token = io.jsonwebtoken.Jwts.builder().subject(tenant).claim("tenantId", tenant)
+                .claim("platformAdministrator", true).claim("roles", java.util.List.of("ADMIN"))
+                .expiration(java.util.Date.from(java.time.Instant.now().plusSeconds(300)))
+                .signWith(key).compact();
+        var client = HttpClient.newHttpClient();
+        var reads = Set.of("outbox/overview", "outbox/recent", "outbox/failed",
+                "outbox/dead-letter", "internal/outbox/events");
+        for (boolean enabled : new boolean[]{false, true, false}) {
+            accounts.setPlatformAdministrator(operator, account, enabled);
+            for (String path : reads) {
+                var request = authenticated("/api/" + path, token).GET().build();
+                assertEquals(enabled ? 200 : 403, client.send(request,
+                        HttpResponse.BodyHandlers.discarding()).statusCode(), path);
+            }
+            if (enabled) {
+                for (String path : RETIRED_WRITES) {
+                    var request = authenticated(path.replace("{outboxId}", "absent"), token)
+                            .POST(HttpRequest.BodyPublishers.noBody()).build();
+                    assertEquals(404, client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode(), path);
+                }
+            }
+        }
+    }
+
+    private HttpRequest.Builder authenticated(String path, String token) {
+        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .timeout(java.time.Duration.ofSeconds(15)).header("Authorization", "Bearer " + token);
+    }
 
     @Test void outboxRegistrationDoesNotRenameUnrelatedClientMethods() throws Exception {
         assertContract(port, true);
@@ -43,6 +93,7 @@ class OutboxOpenApiTest extends PostgresTestContainerSupport {
             assertEquals(128, config.path(key).path("maxLength").asInt());
         }
         var paths = schema.path("paths");
+        for (String path : RETIRED_WRITES) assertFalse(paths.has(path), path);
         for (String path : Set.of("/api/projects/{projectId}/dashboard",
                 "/api/projects/{projectId}/dashboard/health", "/api/projects/{projectId}/dashboard/activity",
                 "/api/projects/{projectId}/dashboard/pending", "/api/render/presets", "/api/render/profiles",

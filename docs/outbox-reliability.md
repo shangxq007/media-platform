@@ -1,221 +1,37 @@
 # Outbox Reliability Guide
 
-## Overview
+## 如何核查事件是否还会投递
 
-The outbox-event-module implements the [Transactional Outbox](https://microservices.io/patterns/data/transactional-outbox.html) pattern with full reliability guarantees: exactly-once processing semantics via idempotency keys, exponential backoff retry, dead letter handling, and concurrency-safe dispatch via `SELECT FOR UPDATE`.
+业务服务在业务事务内调用 [OutboxEventService](../outbox-event-module/src/main/java/com/example/platform/outbox/app/OutboxEventService.java) 写入事件。事务提交后，[OutboxEventDispatcher](../outbox-event-module/src/main/java/com/example/platform/outbox/app/OutboxEventDispatcher.java) 按到期时间领取，按注册的类型、版本、聚合身份和租户解码后投递。只装配部分事件目录的角色按本地登记范围领取。
 
-## Status Machine
+查看 `infrastructure.outbox_events` 的状态时，先核对原事件标识及业务端回执。投递已发生、确认尚未保存时可能重试。各处理方须按自己的业务身份去重，单看队列状态不能确认扣费、发信或交付是否发生。
 
-```
-                    ┌──────────┐
-                    │ PENDING  │
-                    └────┬─────┘
-                         │ lockForProcessing()
-                         ▼
-                    ┌────────────┐
-            ┌──────│ PROCESSING │──────┐
-            │      └────────────┘      │
-            │ success                  │ failure
-            ▼                          ▼
-     ┌────────────┐           ┌──────────────┐
-     │ PROCESSED  │           │   FAILED     │
-     └────────────┘           └──────┬───────┘
-                                     │ retryCount < maxRetries
-                                     │ (exponential backoff)
-                                     │
-                              resetDueFailedEvents()
-                                     │
-                                     ▼
-                               ┌──────────┐
-                               │ PENDING  │ (re-queued)
-                               └──────────┘
-                                     │
-                                     │ retryCount >= maxRetries
-                                     ▼
-                               ┌─────────────┐
-                               │ DEAD_LETTER │
-                               └─────────────┘
-```
+| 状态 | 下一步 |
+| --- | --- |
+| PENDING | 到期后可由调度器原子领取 |
+| PROCESSING | 当前领取者续租，凭事件标识、令牌和有效租期确认结果 |
+| PROCESSED | 已确认，保留事件和回执 |
+| FAILED | 按该行的重试次数、上限和下次尝试时间处理 |
+| DEAD_LETTER | 停止自动投递，核对错误码、历史与业务回执 |
 
-### Status Descriptions
+## 重复提交与恢复
 
-| Status | Meaning |
-|--------|---------|
-| `PENDING` | Event is waiting to be dispatched. |
-| `PROCESSING` | Event is currently being processed (row is locked). |
-| `PROCESSED` | Event was successfully dispatched. Terminal state. |
-| `FAILED` | Event failed dispatch; will be retried after `next_attempt_at`. |
-| `DEAD_LETTER` | Event exceeded `maxRetries`; no more attempts. Terminal state. |
+同一个非空幂等键的写入在事务中串行化。若租户、事件类型、版本或聚合身份不同，写入会被拒绝。相同范围内，PENDING 或 FAILED 的再次提交可能更新载荷并重置重试状态。其他状态返回已有标识。排查未知结果时保留原始事件和回执，避免用再次提交来查询状态。
 
-## Retry Strategy
+默认轮询间隔为 3 秒，重试检查间隔为 30 秒，租期为 60 秒。默认失败上限为 3 次，前两次失败分别退避 2 秒、4 秒。实际调度取决于配置和持久化记录。达到上限或载荷无法按注册契约解释时会进入隔离状态。
 
-### Exponential Backoff
+进程重启后，重试任务调用 `recoverExpiredClaims` 分批检查过期领取。它跳过已锁行，处理过期租约并隔离缺少领取信息的行。仍有效的领取由当前处理者续租。保留失败原因和次数，避免直接重置状态、时间或令牌。人工处置前由对应业务方核对已有结果和恢复权限。
 
-When an event fails, the next attempt is scheduled using exponential backoff:
+## 谁能查看全局状态
 
-```
-nextAttemptAt = now + (baseDelay × 2^retryCount)
-```
+启用调度器时，[OutboxController](../outbox-event-module/src/main/java/com/example/platform/outbox/api/OutboxController.java) 只提供读取。请求须经身份系统验证，并具备当前账户的平台管理员资格。项目读取权限、租户管理员角色或客户端自行提供的声明均不足以读取全局事件。
 
-With the default `baseDelay = 1000ms`:
+| GET 路径 | 返回内容 |
+| --- | --- |
+| `/api/outbox/overview` | 同一条查询中的五种状态计数 |
+| `/api/outbox/recent`、`/api/internal/outbox/events` | 最近事件，默认 20 条 |
+| `/api/outbox/failed`、`/api/outbox/dead-letter` | 失败或隔离事件，默认 50 条 |
 
-| Retry Count | Backoff |
-|-------------|---------|
-| 1 | 2 seconds |
-| 2 | 4 seconds |
-| 3 | 8 seconds |
+列表最多 200 条，省去载荷、领取令牌和原始错误消息。HTTP 手动投递、重试和隔离入口已退役。项目评审走项目授权后读取评审记录。预览模式关闭调度器时，上表路径不注册。
 
-The default `maxRetries` is 3. After 3 failures, the event moves to `DEAD_LETTER`.
-
-### Configuration
-
-| Property | Default | Description |
-|----------|---------|-------------|
-| `app.outbox.max-retries` | 3 | Maximum retry attempts per event |
-| `app.outbox.dispatch-interval-ms` | 3000 | Interval for scheduled dispatch (ms) |
-
-## Idempotency Guarantees
-
-### Append-Level Idempotency
-
-When `appendEvent()` is called with an `idempotencyKey`:
-
-1. **Key exists + PROCESSED** → returns existing event ID (no duplicate)
-2. **Key exists + PENDING/FAILED** → updates payload, resets to PENDING, returns existing ID
-3. **Key exists + PROCESSING/DEAD_LETTER** → returns existing ID (no modification)
-4. **Key does not exist** → creates new event
-
-### Handler-Level Idempotency
-
-`OutboxBackedNotificationEventPublisher` generates deterministic idempotency keys for each event type:
-
-| Event Type | Idempotency Key Pattern |
-|------------|------------------------|
-| `render.job.created` | `render.job.created:{renderJobId}` |
-| `render.job.status.changed` | `render.job.status.changed:{renderJobId}:{oldStatus}:{newStatus}` |
-| `render.job.completed` | `render.job.completed:{renderJobId}` |
-| `render.job.failed` | `render.job.failed:{renderJobId}` |
-| `artifact.created` | `artifact.created:{artifactId}` |
-
-This ensures that even if the publisher is called multiple times with the same logical event, only one outbox event is created/dispatched.
-
-## Concurrency Safety
-
-### SELECT FOR UPDATE
-
-`lockForProcessing()` uses `SELECT ... FOR UPDATE` to lock the row before dispatch. This prevents:
-
-- Two dispatcher instances from processing the same event
-- A scheduled dispatch and a manual API call from colliding
-
-The lock is released when the event transitions to PROCESSED, FAILED, or DEAD_LETTER.
-
-### Lock Fields
-
-| Field | Purpose |
-|-------|---------|
-| `locked_at` | Timestamp when the event was locked |
-| `locked_by` | UUID of the processor instance |
-
-## Dead Letter Handling
-
-### Automatic
-
-Events automatically move to `DEAD_LETTER` when `retryCount >= maxRetries`.
-
-### Manual
-
-Use the API to manually dead-letter an event:
-
-```bash
-POST /api/v1/outbox/dead-letter/{outboxId}?reason=Business+reason
-```
-
-### Recovery
-
-Dead-lettered events can be re-queued by directly updating the database:
-
-```sql
-UPDATE outbox_events
-SET status = 'PENDING', retry_count = 0, next_attempt_at = NULL,
-    last_error_code = NULL, last_error_message = NULL
-WHERE id = :outboxId AND status = 'DEAD_LETTER';
-```
-
-## Event Type Routing
-
-The dispatcher routes events based on `event_type`:
-
-| Event Type | Spring Event Class |
-|------------|-------------------|
-| `render.job.created` | `RenderJobCreatedEvent` |
-| `render.job.status.changed` | `RenderJobStatusChangedEvent` |
-| `render.job.completed` | `RenderJobCompletedEvent` |
-| `render.job.failed` | `RenderJobFailedEvent` |
-| `artifact.created` | `ArtifactCreatedEvent` |
-| `notification.event.published` | String marker (for notification delivery) |
-| Unknown types | Dead-lettered with `UNKNOWN_EVENT_TYPE` error |
-
-## API Endpoints
-
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET` | `/api/v1/outbox/overview` | Status counts (pending, processing, processed, failed, deadLetter) |
-| `GET` | `/api/v1/outbox/recent?limit=20` | Recent events in descending time order |
-| `POST` | `/api/v1/outbox/process-once/{outboxId}` | Manually process a single event |
-| `POST` | `/api/v1/outbox/process-batch?limit=100` | Manually trigger batch processing |
-| `GET` | `/api/v1/outbox/failed?limit=50` | List failed events |
-| `POST` | `/api/v1/outbox/retry/{outboxId}` | Manually retry a failed event |
-| `POST` | `/api/v1/outbox/dead-letter/{outboxId}?reason=...` | Move event to dead letter |
-
-## Database Schema
-
-### Columns
-
-| Column | Type | Description |
-|--------|------|-------------|
-| `id` | varchar(64) PK | Event identifier (prefixed `obx_`) |
-| `aggregate_type` | varchar(100) | Aggregate root type |
-| `aggregate_id` | varchar(100) | Aggregate root ID |
-| `event_type` | varchar(150) | Event type discriminator |
-| `event_version` | int | Schema version of the event |
-| `payload` | text | JSON payload |
-| `status` | varchar(50) | One of: PENDING, PROCESSING, PROCESSED, FAILED, DEAD_LETTER |
-| `retry_count` | int | Current retry count |
-| `max_retries` | int | Maximum retries (default 3) |
-| `next_attempt_at` | timestamp | Next retry time (exponential backoff) |
-| `idempotency_key` | varchar(255) | Idempotency key for deduplication |
-| `last_error_code` | varchar(100) | Error code from last failure |
-| `last_error_message` | text | Error message from last failure |
-| `locked_at` | timestamp | When the event was locked for processing |
-| `locked_by` | varchar(255) | Processor instance UUID |
-| `created_at` | timestamp | Event creation time |
-| `published_at` | timestamp | When the event was successfully dispatched |
-
-### Key Indexes
-
-| Index | Columns | Purpose |
-|-------|---------|---------|
-| `ix_outbox_events_status_created_at` | (status, created_at) | Dispatch polling |
-| `ix_outbox_events_status_next_attempt` | (status, next_attempt_at) | Retry scheduling |
-| `ix_outbox_events_idempotency_key` | (idempotency_key) | Idempotency lookups |
-| `ix_outbox_events_locked_at` | (locked_at) | Stale lock recovery |
-
-## Recovery After Crash
-
-If a processor crashes while an event is in `PROCESSING` state:
-
-1. The event remains locked with `locked_at` set
-2. A monitoring query can find stale locks:
-   ```sql
-   SELECT * FROM outbox_events
-   WHERE status = 'PROCESSING'
-     AND locked_at < NOW() - INTERVAL '5 minutes';
-   ```
-3. Reset stale locks:
-   ```sql
-   UPDATE outbox_events
-   SET status = 'PENDING', locked_at = NULL, locked_by = NULL
-   WHERE status = 'PROCESSING'
-     AND locked_at < NOW() - INTERVAL '5 minutes';
-   ```
+[数据库用例](../outbox-event-module/src/test/java/com/example/platform/outbox/app/OutboxEventServiceTest.java) 覆盖领取、状态与失败记录。[HTTP 用例](../platform-app/src/test/java/com/example/platform/preview/OutboxOpenApiTest.java) 核对授权、撤销、旧入口缺席和操作标识。

@@ -243,6 +243,28 @@ class OutboxEventServiceTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void oneOverviewIncludesEveryStateWithoutExposingFailureTextOrLiveClaims() {
+        service.append(OutboxTestEvents.order("pending", "value", null));
+        var active = claim(service.append(OutboxTestEvents.order("active", "value", null)));
+        ack(service.append(OutboxTestEvents.order("done", "value", null)));
+        fail(service.append(OutboxTestEvents.order("failed", "value", null)), "ERROR", "private text");
+        service.markDeadLetter(service.append(OutboxTestEvents.order("dead", "value", null)), "private text");
+        var summary = service.overview();
+        for (String key : List.of("pending", "processing", "processed", "failed", "deadLetter")) {
+            assertEquals(1, summary.get(key), key);
+        }
+        assertEquals(1, service.failedEvents(10).size());
+        assertEquals(1, service.deadLetterEvents(10).size());
+        for (var rows : List.of(service.recent(10), service.failedEvents(10), service.deadLetterEvents(10))) {
+            for (var row : rows) {
+                assertTrue(java.util.Collections.disjoint(row.keySet(),
+                        List.of("payload", "locked_by", "last_error_message")));
+            }
+        }
+        assertTrue(service.markProcessed(active));
+    }
+
+    @Test
     void recentReturnsEventsInDescendingOrder() {
         service.append(OutboxTestEvents.order("ord-1", "v1", null));
         service.append(OutboxTestEvents.order("ord-2", "v2", null));
