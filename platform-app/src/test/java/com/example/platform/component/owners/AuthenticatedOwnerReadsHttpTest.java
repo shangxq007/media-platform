@@ -193,16 +193,23 @@ class AuthenticatedOwnerReadsHttpTest extends PostgresTestContainerSupport {
     assertEquals("[]", json.readTree(hidden.body()).toString());
    }
   }
+  var review = Map.of("acceptanceCriteriaMet", true, "documentationUpdated", true, "manifestUpdated", true,
+          "testsPass", true, "hasHighRiskChanges", false, "hasHumanReviewItems", false,
+          "hasScopeCreep", false, "hasFalseClaims", false);
   for (var stranger : List.of(peer, other)) {
    assertEquals(404, read(stranger, detail, false).statusCode());
    for (var action : List.of("complete", "fail", "evaluate", "mark-reviewed")) {
-    assertEquals(404, promptPost(stranger, detail + "/" + action, Map.of()).statusCode(), action);
+    assertEquals(404, promptPost(stranger, detail + "/" + action,
+            action.equals("evaluate") ? review : Map.of()).statusCode(), action);
    }
   }
-  assertEquals(403, promptPost(a, detail + "/evaluate", Map.of("evaluatorUserId",peer.id())).statusCode());
+  assertEquals(400, promptPost(a, detail + "/evaluate", Map.of()).statusCode());
+  var misattributed = new HashMap<String,Object>(review);
+  misattributed.put("evaluatorUserId",peer.id());
+  assertEquals(403, promptPost(a, detail + "/evaluate", misattributed).statusCode());
   assertEquals(403, promptPost(a, detail + "/mark-reviewed", Map.of("reviewerUserId",peer.id())).statusCode());
   assertEquals(403, promptPost(a, detail + "/mark-reviewed", Map.of()).statusCode());
-  var evaluation = promptPost(a, detail + "/evaluate", Map.of());
+  var evaluation = promptPost(a, detail + "/evaluate", review);
   assertEquals(200, evaluation.statusCode());
   assertEquals(a.id(), json.readTree(evaluation.body()).path("evaluatorUserId").asText());
   assertEquals(200, promptPost(a, detail + "/complete", Map.of("outputSummary","done")).statusCode());

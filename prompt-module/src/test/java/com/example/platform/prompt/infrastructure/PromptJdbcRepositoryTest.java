@@ -76,6 +76,11 @@ class PromptJdbcRepositoryTest extends PostgresTestContainerSupport {
         var elsewhere = CanonicalActor.user("owner", "other", Set.of("ADMIN"), "test");
         var one = new PromptTemplateService(Optional.of(repository), null);
         var two = new PromptTemplateService(Optional.of(new PromptJdbcRepository(new JdbcTemplate(dataSource))), null);
+        var createdAt = OffsetDateTime.now();
+        repository.insertTemplate(new PromptTemplate("pt-1", "Legacy", "desc", "general", List.of(),
+                owner.actorId(), PromptTemplateStatus.ACTIVE, "1.0.0", null, createdAt, createdAt));
+        repository.saveVersion(new PromptTemplateVersion("pv-1", "pt-1", "1.0.0", "prior", "{}",
+                "init", owner.actorId(), createdAt, "abc", null, false));
         var prior = new PromptExecutionRun("pe-17", "pt-1", "1.0.0", owner.tenantId(), owner.actorId(),
                 "local", "test", "hash", "preview", "{}", null, PromptExecutionStatus.PENDING, PromptRiskLevel.LOW,
                 1, 0, OffsetDateTime.now(), null, null, null, null, null);
