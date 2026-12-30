@@ -583,6 +583,8 @@ class TaskGArchitectureGuardTest {
                 "examples/QualityCheckWorkflowStepExtension", "infrastructure/PluginManagerConfiguration",
                 "app/ExtensionCatalogService", "app/ExtensionRouter", "app/ExtensionResourceLimiter")) {
             assertThat(extension.resolve(removed + ".java")).doesNotExist();
+            assertThat(REPO_ROOT.resolve("provider-plugin-runtime-module/src/main/java/com/example/platform/extension")
+                    .resolve(removed + ".java")).doesNotExist();
             assertThat(REPO_ROOT.resolve("media-capability-contracts/src/main/java/com/example/platform/extension")
                     .resolve(removed + ".java")).doesNotExist();
         }

@@ -28,7 +28,7 @@ class TemporalWorkflowArchitectureTest {
     private static final Path ADAPTER = APP.resolve("mediatask");
     private static final Path RENDER = source("render", "render");
     private static final Path CAPABILITIES = ROOT.resolve("media-capability-contracts/src/main/java");
-    private static final Path EXTENSION = source("extension", "extension");
+    private static final Path EXTENSION = source("provider-plugin-runtime", "extension");
     private static final List<Path> WORKFLOWS = List.of(
             TEMPORAL.resolve("PlanWalkWorkflowImpl.java"),
             MEDIA.resolve("MediaTaskWorkflowImpl.java"),
@@ -173,7 +173,7 @@ class TemporalWorkflowArchitectureTest {
         for (Path file : sources(CAPABILITIES)) assertFalse(read(file).contains("io.temporal"), "AR-T8 " + file);
         assertFalse(read(ROOT.resolve("media-capability-contracts/build.gradle.kts")).contains("io.temporal"), "AR-T8 build");
         for (Path file : sources(EXTENSION)) assertFalse(read(file).contains("io.temporal"), "AR-T8 " + file);
-        assertFalse(read(ROOT.resolve("extension-module/build.gradle.kts")).contains("io.temporal"), "AR-T8 build");
+        assertFalse(read(ROOT.resolve("provider-plugin-runtime-module/build.gradle.kts")).contains("io.temporal"), "AR-T8 build");
     }
 
     @Test

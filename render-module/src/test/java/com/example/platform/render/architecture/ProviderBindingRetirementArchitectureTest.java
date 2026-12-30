@@ -103,9 +103,9 @@ class ProviderBindingRetirementArchitectureTest {
         Path root = repositoryRoot();
         List<String> violations = new ArrayList<>();
         for (String path : List.of(
-                "extension-module/src/main/java/com/example/platform/extension/domain/PermissionDescriptor.java",
-                "extension-module/src/main/java/com/example/platform/extension/domain/PluginGuarantee.java",
-                "extension-module/src/main/java/com/example/platform/extension/domain/ResourceRequirement.java")) {
+                "provider-plugin-runtime-module/src/main/java/com/example/platform/extension/domain/PermissionDescriptor.java",
+                "provider-plugin-runtime-module/src/main/java/com/example/platform/extension/domain/PluginGuarantee.java",
+                "provider-plugin-runtime-module/src/main/java/com/example/platform/extension/domain/ResourceRequirement.java")) {
             String source = Files.readString(root.resolve(path));
             if (source.toLowerCase().contains("ffmpeg")) {
                 violations.add(path);

@@ -468,7 +468,7 @@ def main() -> None:
 
     runtime_build = (PLUGIN_RUNTIME / "build.gradle.kts").read_text()
     required_runtime_dependencies = (
-        'project(":extension-module")',
+        'project(":media-capability-contracts")',
         'project(":worker-fabric-module")',
         'project(":media-execution-plan-module")',
         'project(":sandbox-isolation-module")',

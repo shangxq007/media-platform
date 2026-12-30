@@ -27,7 +27,6 @@ dependencies {
     implementation(project(":media-execution-plan-module"))
     implementation(project(":worker-fabric-module"))
     implementation(project(":sandbox-isolation-module"))
-    implementation(project(":extension-module"))
     // #20 timed-text rasterization lowering reads the typed TimedTextMaterializationRequirement
     // and its authored StyledText/TextFrame values (no cycle: font-text -> shared-kernel only).
     compileOnly(project(":font-text-module"))

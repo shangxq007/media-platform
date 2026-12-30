@@ -27,7 +27,6 @@ dependencies {
     implementation(project(":media-execution-plan-module"))
     implementation(project(":worker-fabric-module"))
     implementation(project(":sandbox-isolation-module"))
-    implementation(project(":extension-module"))
     implementation(project(":shared-kernel"))
 
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.3")

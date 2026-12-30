@@ -1,6 +1,5 @@
 package com.example.platform.config;
 
-import com.example.platform.extension.api.port.PluginRegistrationPort;
 import com.example.platform.providerplugin.execution.RuntimeExecutionBackends;
 import com.example.platform.sandbox.execution.ExecutionRequest;
 import com.example.platform.sandbox.execution.ExecutionBackendRegistry;
@@ -13,7 +12,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.mock;
 
 class ProviderRuntimeExecutionCompositionTest {
     @TempDir Path plugins;
@@ -24,7 +22,6 @@ class ProviderRuntimeExecutionCompositionTest {
                 .withUserConfiguration(ProviderPluginManagerConfiguration.class)
                 .withPropertyValues("app.extensions.plugins-dir=" + plugins,
                         "platform.bmf-provider.enabled=" + bmfEnabled)
-                .withBean(PluginRegistrationPort.class, () -> mock(PluginRegistrationPort.class))
                 .run(context -> {
                     assertThat(context).hasNotFailed().hasSingleBean(ExecutionBackendRegistry.class);
                     var registry = context.getBean(ExecutionBackendRegistry.class);

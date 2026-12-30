@@ -743,7 +743,7 @@ def assert_authority_test_selection() -> None:
             subprocess.run(["bash", script, group], cwd=root, check=True)
             assert description == invoked.read_bytes(), group
             invoked.unlink()
-        billing = classifier.task_filters(root, ["billing"])["extension-module"]
+        billing = classifier.task_filters(root, ["billing"])["platform-app"]
         assert "*RuntimeObservedUsageEmitterTest" in billing
     assert 'exec python3 -IB scripts/dev/verify affected' in runner
     import runpy

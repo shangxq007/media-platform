@@ -18,8 +18,8 @@ class I4UsageLineageArchitectureTest {
 
     private static final Path USAGE_API = Path.of(
             "../usage-contract-module/src/main/java/com/example/platform/usage/api");
-    private static final Path EXTENSION_RUNTIME = Path.of(
-            "../extension-module/src/main/java/com/example/platform/extension/runtime");
+    private static final Path PROVIDER_RUNTIME = Path.of(
+            "../provider-plugin-runtime-module/src/main/java/com/example/platform");
     private static final Path RENDER_MAIN = Path.of(
             "../render-module/src/main/java/com/example/platform/render");
     private static final Path BILLING_MAIN = Path.of("src/main/java/com/example/platform/billing");
@@ -27,7 +27,7 @@ class I4UsageLineageArchitectureTest {
     @Test
     void neutralObservationOwnershipAndRuntimeImportDirection() throws IOException {
         assertTrue(Files.exists(USAGE_API.resolve("ObservedRuntimeUsage.java")));
-        for (Path source : javaFiles(EXTENSION_RUNTIME)) {
+        for (Path source : javaFiles(PROVIDER_RUNTIME)) {
             assertFalse(code(source).contains("com.example.platform.billing."),
                     "runtime must import no Billing app/domain/pricing/type: " + source);
         }

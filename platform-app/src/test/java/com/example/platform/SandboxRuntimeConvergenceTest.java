@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * PMPR-S1 convergence guards (PMPR-S1-AR-01..10 core subset).
@@ -46,12 +47,13 @@ class SandboxRuntimeConvergenceTest {
                 "settings.gradle.kts must not include sandbox-runtime-module");
     }
 
-    /** PMPR-S1-AR-02: PluginRuntime single execution authority. */
     @Test
-    void ar02PluginRuntimeSingleAuthority() {
-        String cfg = read("extension-module/src/main/java/com/example/platform/extension/infrastructure/PluginRuntimeConfiguration.java");
-        assertFalse(cfg.contains("ProviderExtensionSpiRuntimeAdapter"),
-                "DefaultPluginRuntime must not depend on the SPI compatibility adapter");
+    void onlyTypedHostLoadsProviderContributions() {
+        assertFalse(exists("extension-module/build.gradle.kts"));
+        assertFalse(read("settings.gradle.kts").contains("extension-module"));
+        var host = read("provider-plugin-runtime-module/src/main/java/com/example/platform/providerplugin/ProviderPluginHost.java");
+        assertTrue(host.contains("pluginRegistry.registerRuntime(descriptor)"));
+        assertFalse(host.contains("ProviderExtensionSpiRuntimeAdapter"));
     }
 
     /** PMPR-S1-AR-03: Sandbox Runtime peer @ApplicationModule absent. */
@@ -94,9 +96,9 @@ class SandboxRuntimeConvergenceTest {
     /** PMPR-S1-AR-09: untrusted in-process execution denied. */
     @Test
     void ar09UntrustedInProcessDenied() {
-        String trust = read("extension-module/src/main/java/com/example/platform/extension/runtime/internal/TrustPolicyEnforcer.java");
-        assertFalse(trust.contains("ALLOW_UNTRUSTED_IN_PROCESS"),
-                "untrusted in-process execution must be denied");
+        String trust = read("provider-plugin-runtime-module/src/main/java/com/example/platform/extension/app/PluginDescriptorValidator.java");
+        assertTrue(trust.contains("!= ExtensionTrustLevel.FULLY_TRUSTED"));
+        assertFalse(trust.contains("ALLOW_UNTRUSTED_IN_PROCESS"));
     }
 
 }

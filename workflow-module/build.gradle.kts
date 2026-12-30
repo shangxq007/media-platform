@@ -42,12 +42,12 @@ dependencies {
 // Architecture tests read production sources, including adapters outside this module.
 // Register them as file inputs without introducing an application classpath dependency.
 tasks.named<Test>("test") {
-    val sources = listOf("workflow", "render", "extension", "media-execution-plan").map {
+    val sources = listOf("workflow", "render", "provider-plugin-runtime", "media-execution-plan").map {
         rootProject.file("$it-module/src/main/java")
     }
     inputs.files(sources, rootProject.file("artifact-module/src/main/java"),
         rootProject.file("shared-kernel/src/main/java"), rootProject.file("platform-app/src/main/java/com/example/platform/runtime"),
-        rootProject.file("extension-module/build.gradle.kts"),
+        rootProject.file("provider-plugin-runtime-module/build.gradle.kts"),
         rootProject.file("media-capability-contracts/src/main/java"),
         rootProject.file("media-capability-contracts/build.gradle.kts"), rootProject.file("settings.gradle.kts"))
         .withPropertyName("temporalArchitectureSources")

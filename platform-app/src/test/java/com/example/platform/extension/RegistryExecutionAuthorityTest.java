@@ -45,23 +45,17 @@ class RegistryExecutionAuthorityTest {
         }
     }
 
-    /** PMPR-S1-AR-REGISTRY-01: ExtensionRegistryService exposes no effect-execution authority. */
     @Test
     void registryHasNoEffectExecutionAuthority() {
-        String reg = read("extension-module/src/main/java/com/example/platform/extension/app/ExtensionRegistryService.java");
-        assertFalse(reg.contains("public ExtensionResult executeProvider("),
-                "executeProvider must be removed from ExtensionRegistryService");
-        assertFalse(reg.contains("public ExtensionResult executePromptExtension("),
-                "executePromptExtension must be removed (no production callers)");
-        assertFalse(reg.contains("public ExtensionResult executeWorkflowStep("),
-                "executeWorkflowStep must be removed (no production callers)");
-        assertFalse(reg.contains("sandboxExecutionService"),
-                "registry must not hold a sandbox execution service");
+        String registry = read("provider-plugin-runtime-module/src/main/java/com/example/platform/extension/app/PluginRegistryImpl.java");
+        for (String forbidden : java.util.List.of("executeProvider(", "executePromptExtension(",
+                "executeWorkflowStep(", "sandboxExecutionService", "processBuilder", "ProcessBuilder")) {
+            assertFalse(registry.contains(forbidden), forbidden);
+        }
     }
 
-    /** PMPR-S1-AR-RUNTIME-02: production consumers execute only through PluginRuntime. */
     @Test
-    void productionConsumersUsePluginRuntimeOnly() throws IOException {
+    void assetProvidersCannotExecuteGenericPlugins() throws IOException {
         Path providers = repoRoot().resolve(
                 "render-module/src/main/java/com/example/platform/render/infrastructure/asset/provider");
         try (var files = Files.walk(providers)) {
@@ -70,10 +64,7 @@ class RegistryExecutionAuthorityTest {
             for (var file : consumers) {
                 String src = Files.readString(file);
                 assertFalse(src.contains("legacy-media-disabled"), file::toString);
-                if (src.contains(".executeProvider(")) {
-                    assertFalse(src.replace("pluginRuntime.executeProvider(", "").contains(".executeProvider("),
-                            file::toString);
-                }
+                assertFalse(src.contains(".executeProvider("), file::toString);
             }
         }
         for (String retired : java.util.List.of("api.ExtensionController", "app.CliToolInvocationService",
@@ -87,24 +78,20 @@ class RegistryExecutionAuthorityTest {
 
     @Test
     void obsoleteManagementCannotDiscardAnActiveBinding() {
-        var registry = com.example.platform.extension.app.ExtensionRegistryService.class;
-        var removed = java.util.Set.of("createRollbackPoint", "rollbackExtension", "registerPromptExtension",
-                "registerWorkflowStepExtension", "getRouter");
-        assertTrue(java.util.Arrays.stream(registry.getMethods()).noneMatch(m -> removed.contains(m.getName())));
-        assertTrue(java.util.Arrays.stream(com.example.platform.extension.runtime.PluginRuntime.class.getMethods())
-                .noneMatch(m -> m.getName().equals("executeProvider")));
+        for (String name : java.util.List.of("app.ExtensionRegistryService", "runtime.PluginRuntime",
+                "runtime.internal.DefaultPluginRuntime", "api.port.ProviderContributions", "app.PluginMatcher")) {
+            org.junit.jupiter.api.Assertions.assertThrows(ClassNotFoundException.class,
+                    () -> Class.forName("com.example.platform.extension." + name));
+        }
     }
 
     /** Registry retains registration/metadata responsibilities. */
     @Test
     void registryRetainsMetadataResponsibilities() throws ReflectiveOperationException {
-        var registry = com.example.platform.extension.app.ExtensionRegistryService.class;
-        var port = com.example.platform.extension.api.port.ProviderContributions.class;
-        assertTrue(port.isAssignableFrom(registry));
-        var binding = com.example.platform.extension.runtime.PluginRuntimeProviderBinding.class;
-        assertTrue(registry.getMethod("registerProviderExtension", String.class, binding,
-                com.example.platform.extension.domain.ExtensionTrustLevel.class, String.class)
-                .getReturnType() == void.class);
-        assertTrue(registry.getMethod("findProviderBinding", String.class).getReturnType() == binding);
+        var registry = com.example.platform.extension.app.PluginRegistryImpl.class;
+        assertTrue(com.example.platform.extension.api.port.PluginRegistrationPort.class.isAssignableFrom(registry));
+        assertTrue(com.example.platform.extension.api.port.CapabilityRegistryPort.class.isAssignableFrom(registry));
+        assertTrue(registry.getMethod("registerRuntime", com.example.platform.extension.domain.PluginDescriptor.class)
+                .getReturnType() == com.example.platform.extension.api.port.PluginRegistrationPort.Registration.class);
     }
 }

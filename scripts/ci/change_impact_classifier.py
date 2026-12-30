@@ -88,8 +88,9 @@ KNOWN_BACKEND_VERIFICATION_PATHS = {AUTHORITY_TEST_ENTRYPOINT, H8_GUARD_PATH, H7
 LOCAL_GROUPS = (
     (("identity-access-module/", "delivery-module/", "workflow-module/"), ("identity",)),
     (("observability-module/", "audit-compliance-module/"), ("observation",)),
-    (("billing-module/", "entitlement-module/", "ai-module/", "extension-module/"), ("billing",)),
-    (("bmf-provider-module/", "provider-plugin-runtime-module/", "worker-fabric-module/", "sandbox-isolation-module/"), ("execution",)),
+    (("billing-module/", "entitlement-module/", "ai-module/"), ("billing",)),
+    (("provider-plugin-runtime-module/", "media-capability-contracts/"), ("execution", "identity", "billing")),
+    (("bmf-provider-module/", "worker-fabric-module/", "sandbox-isolation-module/"), ("execution",)),
     (("outbox-event-module/", "notification-module/"), ("outbox",)),
     (("artifact-module/", "storage-module/", "media-module/", "remote-render-worker/"), ("execution",)),
     (("timeline-module/", "operation-module/"), ("identity", "execution")),

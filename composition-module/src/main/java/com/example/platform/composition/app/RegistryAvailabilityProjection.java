@@ -2,24 +2,19 @@ package com.example.platform.composition.app;
 
 import com.example.platform.composition.domain.CompositionModels.*;
 import org.springframework.stereotype.Component;
-import com.example.platform.extension.domain.PluginDescriptor;
-import com.example.platform.shared.identity.CapabilityId;
-import com.example.platform.shared.identity.ContractVersion;
+import com.example.platform.extension.api.port.CompatibleRegistration;
 import java.util.*;
 
 @Component
 public final class RegistryAvailabilityProjection implements CompositionProviderBoundCapabilityAuthority {
-    private final com.example.platform.extension.api.port.CapabilityRegistryPort capabilities;
-    private final com.example.platform.extension.api.port.PluginRegistryPort providers;
+    private final CompatibleRegistration registrations;
     private final Map<String, CapabilityAvailability> entries = new LinkedHashMap<>();
     // Composition cannot yet materialize this output. A plugin declaration cannot add an adapter.
     private static final Map<String, String> PENDING_PLATFORM_DISPATCH = Map.of(
             "media.transcode:1.0", "MATERIALIZATION_REQUIRED: no typed output adapter is registered");
 
-    public RegistryAvailabilityProjection(com.example.platform.extension.api.port.CapabilityRegistryPort capabilities,
-                                         com.example.platform.extension.api.port.PluginRegistryPort providers) {
-        this.capabilities=capabilities;
-        this.providers=providers;
+    public RegistryAvailabilityProjection(CompatibleRegistration registrations) {
+        this.registrations = registrations;
         // Public contract allowlist only. Registry eligibility does not reserve a Worker or quote a price.
         register(new CapabilityAvailability("media.cover-image", "1.0", new ContractRef("Artifact", "1"), new ContractRef("Artifact", "1"), Set.of("image"), Set.of("video/mp4", "video/webm", "video/quicktime", "video/x-matroska"), Set.of(ExecutionMode.ASYNCHRONOUS), Availability.UNAVAILABLE, "Artifact-sourced cover capability", null, new Reliability(true, true, 3), Set.of("media.template"), Set.of("media.application")));
         // Capabilities expose only the platform Artifact contract. Raw provider
@@ -46,33 +41,14 @@ public final class RegistryAvailabilityProjection implements CompositionProvider
         if (candidate.isEmpty()) return Optional.empty();
         var p = candidate.get();
         return Optional.of(new ProviderBoundCapability(c.capabilityId(), c.version(),
-                p.pluginId() + "@" + p.pluginVersion(), c.version(), c.input().name(), c.input().version(),
+                p, c.version(), c.input().name(), c.input().version(),
                 c.output().name(), c.output().version()));
     }
-    private Optional<PluginDescriptor> compatibleRegistration(CapabilityAvailability contract) {
+    private Optional<String> compatibleRegistration(CapabilityAvailability contract) {
         if (PENDING_PLATFORM_DISPATCH.containsKey(contract.capabilityId() + ":" + contract.version()))
             return Optional.empty();
-        var id = CapabilityId.of(contract.capabilityId());
-        var version = ContractVersion.parse(contract.version());
-        // Keep registry order. Never repeat selection over a broader set of plugin packages.
-        for (var implementation : capabilities.findImplementationsForContractVersion(id, version)) {
-            if (!implementation.capabilityId().equals(id) || !implementation.contractVersion().equals(version))
-                continue;
-            var plugin = providers.findByPluginId(implementation.pluginId());
-            if (plugin.isEmpty()) continue;
-            var manifest = plugin.get();
-            if (!manifest.pluginId().equals(implementation.pluginId())) continue;
-            boolean compatible = manifest.capabilities().stream().anyMatch(c ->
-                    c.capabilityId().equals(contract.capabilityId())
-                    && c.capabilityContractVersion().equals(contract.version())
-                    && c.inputReferenceType().equals(contract.input().name())
-                    && c.outputReferenceType().equals(contract.output().name()));
-            if (!compatible || !providers.healthOf(manifest.pluginId()).eligible()) continue;
-            if (capabilities.findImplementationById(implementation.implementationId()).filter(implementation::equals).isPresent()
-                    && providers.findByPluginIdAndVersion(manifest.pluginId(), manifest.pluginVersion())
-                            .filter(manifest::equals).isPresent()) return plugin;
-        }
-        return Optional.empty();
+        return registrations.find(contract.capabilityId(), contract.version(),
+                contract.input().name(), contract.output().name());
     }
 
     private CapabilityAvailability project(CapabilityAvailability contract) {

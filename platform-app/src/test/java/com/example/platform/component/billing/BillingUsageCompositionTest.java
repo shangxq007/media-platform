@@ -1,7 +1,6 @@
 package com.example.platform.component.billing;
 import com.example.platform.PlatformBeanConfiguration;
 
-import com.example.platform.extension.runtime.PluginRuntime;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.usage.api.*;
 import com.example.platform.usage.app.ObservedRuntimeUsageEmissionService;
@@ -71,7 +70,8 @@ class BillingUsageCompositionTest extends PostgresTestContainerSupport {
         assertEquals(1, context.getBeansOfType(ObservedRuntimeUsageOutboxPublisher.class).size());
         assertInstanceOf(ObservedRuntimeUsageEmissionService.class, AopTestUtils.getUltimateTargetObject(emission));
         com.example.platform.ai.GatewayUsage.verify(context, emission);
-        com.example.platform.extension.runtime.PluginUsage.verify(context, emission);
+        assertThrows(ClassNotFoundException.class, () -> Class.forName(
+                "com.example.platform.extension.runtime.PluginRuntime"));
     }
 
     @Test @Transactional void platformPortPersistsObservationAndOutboxIdempotently() {
@@ -91,9 +91,15 @@ class BillingUsageCompositionTest extends PostgresTestContainerSupport {
                 Integer.class, saved.observedUsageId()));
     }
 
-    @Test @Transactional void composedPluginUsageConsumerPersistsRequestAndDuration() {
-        com.example.platform.extension.runtime.PluginUsage.emit(context);
+    @Test @Transactional void replayedUsagePersistsRequestAndDurationOnce() {
+        var facts = new RuntimeUsageFixture(emission);
+        for (int delivery = 0; delivery < 2; delivery++) {
+            facts.emitBaseFacts("ep32-runtime-tenant", new CanonicalActorRef("ep32-user", "USER"),
+                    OperationRef.of("ep32-operation", "ep32-attempt"), new ProviderRef("ep32-provider"),
+                    "ep32-capability", 12, RuntimeOutcome.SUCCEEDED, java.time.Instant.parse("2026-09-12T00:00:00Z"), "ep32-trace");
+        }
         var observations = repository.findByTenant("ep32-runtime-tenant");
+        assertEquals(2, observations.size());
         assertEquals(java.util.Set.of(UsageDimension.REQUEST, UsageDimension.DURATION),
                 observations.stream().map(ObservedRuntimeUsage::dimension).collect(java.util.stream.Collectors.toSet()));
         for (var observation : observations) assertEquals(1, jdbc.queryForObject(

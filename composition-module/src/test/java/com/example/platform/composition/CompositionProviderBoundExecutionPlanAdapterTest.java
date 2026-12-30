@@ -123,7 +123,7 @@ class CompositionProviderBoundExecutionPlanAdapterTest {
     private static void assertHealthyBinding(boolean compatibleFirst) {
         var health = new PluginHealthRegistry();
         var registry = new PluginRegistryImpl(new PluginDescriptorValidator(), health);
-        var catalog = new RegistryAvailabilityProjection(registry, registry);
+        var catalog = new RegistryAvailabilityProjection(com.example.platform.extension.api.port.PluginRegistries.lookup(registry, registry));
         var workflow = workflow(Lifecycle.PUBLISHED);
         var order = compatibleFirst ? List.of("media.beta", "media.alpha") : List.of("media.alpha", "media.beta");
         var handles = new HashMap<String, com.example.platform.extension.api.port.PluginRegistrationPort.Registration>();

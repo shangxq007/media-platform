@@ -2,7 +2,8 @@ plugins { id("java-library") }
 
 dependencies {
     api(project(":shared-kernel"))
-    api(project(":extension-module"))
+    api(project(":media-capability-contracts"))
+    testImplementation(project(":provider-plugin-runtime-module"))
     implementation(project(":platform-algorithms:graph"))
     implementation(project(":identity-access-module"))
     implementation(project(":artifact-module"))

@@ -38,7 +38,6 @@ import org.springframework.scheduling.annotation.EnableScheduling;
     "com.example.platform.config",
     "com.example.platform.openapi",
     "com.example.platform.delivery",
-    "com.example.platform.extension",
     "com.example.platform.observability",
     "com.example.platform.outbox",
     "com.example.platform.prompt",

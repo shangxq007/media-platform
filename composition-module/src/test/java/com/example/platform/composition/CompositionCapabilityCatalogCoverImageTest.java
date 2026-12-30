@@ -35,7 +35,7 @@ class CompositionCapabilityCatalogCoverImageTest {
 
     private static RegistryAvailabilityProjection catalog() {
         var registry = PluginRegistries.standalone();
-        return new RegistryAvailabilityProjection((CapabilityRegistryPort) registry, registry);
+        return new RegistryAvailabilityProjection(com.example.platform.extension.api.port.PluginRegistries.lookup((CapabilityRegistryPort) registry, registry));
     }
 
     /** Registry-backed projection plus the registry it was built over (for provider registration). */
@@ -44,7 +44,7 @@ class CompositionCapabilityCatalogCoverImageTest {
     static Composition composition() {
         PluginRegistrationPort registry = PluginRegistries.standalone();
         return new Composition(registry,
-                new RegistryAvailabilityProjection((CapabilityRegistryPort) registry, registry));
+                new RegistryAvailabilityProjection(com.example.platform.extension.api.port.PluginRegistries.lookup((CapabilityRegistryPort) registry, registry)));
     }
 
     /** A provider contribution declaring one capability with the given reference-type names. */
@@ -271,7 +271,7 @@ class CompositionCapabilityCatalogCoverImageTest {
         org.mockito.Mockito.doReturn(new com.example.platform.extension.domain.PluginHealth(
                 "media.beta", com.example.platform.extension.domain.PluginHealth.State.UNHEALTHY))
                 .when(plugins).healthOf("media.beta");
-        var projection = new RegistryAvailabilityProjection((CapabilityRegistryPort) fixture.registry(), plugins);
+        var projection = new RegistryAvailabilityProjection(com.example.platform.extension.api.port.PluginRegistries.lookup((CapabilityRegistryPort) fixture.registry(), plugins));
         assertThat(availabilityOf(projection, "media.cover-image")).isEqualTo(Availability.UNAVAILABLE);
         assertThat(projection.resolveProviderBound("media.cover-image", "1.0")).isEmpty();
     }
@@ -294,7 +294,7 @@ class CompositionCapabilityCatalogCoverImageTest {
         var stale = org.mockito.Mockito.spy((CapabilityRegistryPort) fixture.registry());
         org.mockito.Mockito.doReturn(java.util.Optional.empty()).when(stale)
                 .findImplementationById(org.mockito.ArgumentMatchers.any());
-        var projection = new RegistryAvailabilityProjection(stale, fixture.registry());
+        var projection = new RegistryAvailabilityProjection(com.example.platform.extension.api.port.PluginRegistries.lookup(stale, fixture.registry()));
         assertThat(availabilityOf(projection, "media.thumbnail")).isEqualTo(Availability.UNAVAILABLE);
         assertThat(projection.resolveProviderBound("media.thumbnail", "1.0")).isEmpty();
     }

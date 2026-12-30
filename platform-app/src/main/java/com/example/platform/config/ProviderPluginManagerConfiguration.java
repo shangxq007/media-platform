@@ -1,6 +1,9 @@
 package com.example.platform.config;
 
 import com.example.platform.extension.api.port.PluginRegistrationPort;
+import com.example.platform.extension.api.port.CompatibleRegistration;
+import com.example.platform.extension.api.port.PluginRegistries;
+import com.example.platform.extension.app.PluginRegistryImpl;
 import com.example.platform.providerplugin.ProviderPluginHost;
 import com.example.platform.providerplugin.execution.LocalProcessExecutionBackend;
 import com.example.platform.providerplugin.execution.RuntimeExecutionBackends;
@@ -18,6 +21,17 @@ import org.springframework.context.annotation.Configuration;
 /** Starts the canonical typed PF4J provider host without concrete provider dependencies. */
 @Configuration
 public class ProviderPluginManagerConfiguration {
+
+    @Bean
+    PluginRegistryImpl pluginRegistry() {
+        return new PluginRegistryImpl(new com.example.platform.extension.app.PluginDescriptorValidator(),
+                new com.example.platform.extension.app.PluginHealthRegistry());
+    }
+
+    @Bean
+    CompatibleRegistration compatibleRegistration(PluginRegistryImpl registry) {
+        return PluginRegistries.lookup(registry, registry);
+    }
 
     /** BMF is available only through the typed provider catalog and native Worker binding. */
     @Bean

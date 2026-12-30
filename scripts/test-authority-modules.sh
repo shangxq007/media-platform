@@ -25,7 +25,7 @@ case "${1:-}" in
     gradle_selection --no-daemon --console=plain \
       :workflow-module:test :operation-module:test \
       :identity-access-module:test --tests '*PermissionServiceTest' --tests '*RbacAuthorizationDecisionPortTest' --tests '*ProjectReadAuthorizationTest' \
-      :extension-module:test --tests '*PluginRegistry*' --tests '*Capability*' \
+      :provider-plugin-runtime-module:test --tests '*PluginRegistry*' --tests '*PluginRegistration*' --tests '*PluginDescriptor*' --tests '*Capability*' \
       :render-module:test --tests '*CanonicalOperationInvocationServiceTest' --tests '*CanonicalOperationInvocationArchitectureTest' --tests '*ConstrainedGraphSafetyRulesTest' \
       :platform-app:test --tests '*WorkflowFoundationIntegrationTest' --tests '*WorkflowProductionAssemblyTest' --tests '*UserWorkflowDefinitionApiTest' --tests '*ModularityTest'
     ;;
@@ -63,9 +63,8 @@ case "${1:-}" in
       :outbox-event-module:test --tests '*OutboxEventServiceTest' \
       :ai-module:test --tests '*AiUsageEmissionTest' \
       :render-module:test --tests '*RenderLifecycleBoundaryTest' \
-      :extension-module:test --tests '*RuntimeObservedUsageEmitterTest' \
-        --tests '*PluginRuntimeRedMatrixTest' --tests '*PluginRuntimeArchitectureGuardTest' \
-      :platform-app:test --tests '*BillingUsageCompositionTest' --tests '*SandboxRuntimeConvergenceTest' --tests '*ModularityTest'
+      :provider-plugin-runtime-module:test --tests '*PluginRegistration*' --tests '*ProviderPlugin*' \
+      :platform-app:test --tests '*RuntimeObservedUsageEmitterTest' --tests '*RegistryExecutionAuthorityTest' --tests '*BillingUsageCompositionTest' --tests '*SandboxRuntimeConvergenceTest' --tests '*ModularityTest'
     ;;
   execution)
     gradle_selection --no-daemon --console=plain \
@@ -86,7 +85,7 @@ case "${1:-}" in
       :outbox-event-module:test \
       :billing-module:test --tests '*Usage*' --tests '*CostObservationEmissionServiceTest' \
       :notification-module:test :render-module:test --tests '*RenderOutboxEventsTest' --tests '*RenderLifecycleBoundaryTest' \
-      :platform-app:test --tests '*BillingUsageCompositionTest' --tests '*OutboxNotificationCompositionTest' --tests '*NotificationIngressPersistenceTest' --tests '*ModularityTest'
+      :platform-app:test --tests '*RuntimeObservedUsageEmitterTest' --tests '*RegistryExecutionAuthorityTest' --tests '*BillingUsageCompositionTest' --tests '*OutboxNotificationCompositionTest' --tests '*NotificationIngressPersistenceTest' --tests '*ModularityTest'
     ;;
   render-read)
     gradle_selection --no-daemon --console=plain \

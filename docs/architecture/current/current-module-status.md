@@ -19,7 +19,7 @@ owner: platform
 
 十二组是阅读顺序，每个源工程只列一次主归属。原有十九项职责继续由原组件决定。跨组排查顺着方法调用查下一位责任方。工程边界见[模块依赖图](../03-module-architecture.md)，变更依据见[有效决定](../../governance/OWNER_DECISIONS.md)。
 
-按 [Gradle 设置](../../../settings.gradle.kts)统计，默认构建包含 **46 个源工程**，连同保留的可选源码共 **47 个**。根工程与隐式父工程 `platform-algorithms` 只参与组织，默认项目模型共 48 项。没有复合构建引入的额外源工程。生成的 jOOQ 类型随 `typed-schema-module` 计一次。OpenDAL 仍在默认构建中。角色包、部署容器、测试夹具不另算工程。
+按 [Gradle 设置](../../../settings.gradle.kts)统计，默认构建包含 **45 个源工程**，连同保留的可选源码共 **46 个**。根工程与隐式父工程 `platform-algorithms` 只参与组织，默认项目模型共 47 项。没有复合构建引入的额外源工程。生成的 jOOQ 类型随 `typed-schema-module` 计一次。OpenDAL 仍在默认构建中。角色包、部署容器、测试夹具不另算工程。
 
 **TARGET**　中长期希望将默认源工程控制在 30 个以内。每次合并需核对职责、传递依赖、角色包和回滚。远端渲染 Worker 不应因合并获得计费或用量依赖。数量不参与产品验收。
 
@@ -95,7 +95,7 @@ owner: platform
 
 [`ProviderPluginHostLifecycleTest.load_failure_stops_and_unloads_pf4j_and_clears_partial_typed_catalog`](../../../provider-plugin-runtime-module/src/test/java/com/example/platform/providerplugin/ProviderPluginHostLifecycleTest.java) 验证加载失败后的回收。FFmpeg 和 BMF 的契约分别查 [`FfmpegProviderPluginContributionTest`](../../../ffmpeg-provider-module/src/test/java/com/example/platform/ffmpeg/FfmpegProviderPluginContributionTest.java) 与 [`BmfCpuProviderContractTest`](../../../bmf-provider-module/src/test/java/com/example/platform/bmf/BmfCpuProviderContractTest.java)。
 
-主归属工程　[`provider-plugin-runtime-module`](../../../provider-plugin-runtime-module/build.gradle.kts)、[`ffmpeg-provider-module`](../../../ffmpeg-provider-module/build.gradle.kts)、[`bmf-provider-module`](../../../bmf-provider-module/build.gradle.kts)、[`bmf-provider-plugin-module`](../../../bmf-provider-plugin-module/build.gradle.kts)、[`extension-module`](../../../extension-module/build.gradle.kts)
+主归属工程　[`provider-plugin-runtime-module`](../../../provider-plugin-runtime-module/build.gradle.kts)、[`ffmpeg-provider-module`](../../../ffmpeg-provider-module/build.gradle.kts)、[`bmf-provider-module`](../../../bmf-provider-module/build.gradle.kts)、[`bmf-provider-plugin-module`](../../../bmf-provider-plugin-module/build.gradle.kts)
 
 ## 08 调度、执行与隔离
 
@@ -163,7 +163,7 @@ owner: platform
 
 | 候选处理 | 依据与保留条件 |
 |---|---|
-| Render → Extension | 保留类型导出的 api 边。只撤销重复的 implementation 声明，复核变体、解析闭包和消费者 |
+| 能力查询与插件注册 | 渲染计划、工作流和组合读取 media-capability-contracts。provider-plugin-runtime-module 负责注册、验证兼容性、加载和失败清理。API 与独立 Worker 使用各自的宿主实例 |
 | StubChatProvider | 限测试源集。未配置时拒绝，无许可时不派发。历史字符串仍可读取 |
 | AiTimelineProposalService 与 TimelinePatchApplicationService | 前者执行内存变换，后者仍有持久化方法及集成测试。两个包均为公开 NamedInterface。保留接口待 Owner 逐项决定。新写入只允许共享提案和 Operation，检查所有新增调用点 |
 | FFmpeg、OpenDAL、复合资源、远端及沙箱 Worker | 打包、服务加载、独立进程与外部模板不能由主应用依赖图排除。逐一验证消费者和历史引用后再裁定。Spring AI 仍为 HOLD |
@@ -184,7 +184,6 @@ owner: platform
 | config-module | `config-module` | CLOSED | **0%** | ⚠️ No tests | Zero test files |
 | cloud-resource-module | `cloud-resource-module` | CLOSED | 11% | ⚠️ Stub | Stub provider only |
 | secrets-config-module | `secrets-config-module` | CLOSED | — | ⚠️ Disabled (preview) | Vault integration disabled by default |
-| extension-module | `extension-module` | CLOSED | — | ✅ Stable | PF4J plugin framework |
 | datasource-module | `datasource-module` | CLOSED | — | ✅ Stable | Multi-datasource routing |
 | observability-module | `observability-module` | CLOSED | — | ✅ Stable | Sentry + OpenTelemetry |
 | outbox-event-module | `outbox-event-module` | CLOSED | — | ⚠️ Disabled (preview) | Dispatcher disabled in preview |
@@ -215,7 +214,7 @@ owner: platform
 
 | Status | Count | Modules |
 |--------|-------|---------|
-| ✅ Stable | 16 | shared-kernel, platform-app, render-module, notification-module, storage-module, prompt-module, extension-module, datasource-module, observability-module, audit-compliance-module, identity-access-module, billing-module, entitlement-module, policy-governance-module, artifact-catalog-module, user-analytics-module, remote-render-worker, product-layer-module |
+| ✅ Stable | 15 | shared-kernel, platform-app, render-module, notification-module, storage-module, prompt-module, datasource-module, observability-module, audit-compliance-module, identity-access-module, billing-module, entitlement-module, policy-governance-module, artifact-catalog-module, user-analytics-module, remote-render-worker, product-layer-module |
 | ⚠️ Disabled (preview) | 9 | workflow-module, delivery-module, outbox-event-module, scheduler-module, commerce-module, payment-module, sandbox-runtime-module, sandbox-worker, federation-query-module |
 | ⚠️ Isolated | 2 | ai-module, spring-ai-adapter |
 | ⚠️ Low Coverage | 3 | quota-billing-module, config-module, cloud-resource-module |

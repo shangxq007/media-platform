@@ -20,7 +20,7 @@ tasks.withType<JavaCompile>().configureEach {
 }
 
 dependencies {
-    api(project(":extension-module"))
+    api(project(":media-capability-contracts"))
     api(project(":worker-fabric-module"))
     api(project(":media-execution-plan-module"))
     api(project(":sandbox-isolation-module"))

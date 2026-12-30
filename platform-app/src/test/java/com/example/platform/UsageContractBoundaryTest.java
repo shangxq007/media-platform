@@ -13,7 +13,7 @@ class UsageContractBoundaryTest {
     @Test void producersUseOnlyOwnerPublishedObservationContracts() throws Exception {
         Path root=Path.of("").toAbsolutePath();
         while(!Files.exists(root.resolve("AGENTS.md"))) root=root.getParent();
-        for(String module:new String[]{"ai-module","extension-module","render-module","storage-module","usage-contract-module"}) {
+        for(String module:new String[]{"ai-module","provider-plugin-runtime-module","media-capability-contracts","render-module","storage-module","usage-contract-module"}) {
             try(var files=Files.walk(root.resolve(module+"/src/main/java"))) {
                 for(Path file:files.filter(p->p.toString().endsWith(".java")).toList())
                     assertFalse(privateOrSharedContract(Files.readString(file)),file.toString());

@@ -30,7 +30,7 @@
             "execution :: planning",
             "execution :: provider",
             "execution :: taskgraph",
-            "extension :: contracts",
+            "extension :: contracts", "extension :: app",
             "extension :: domain",
             "identity :: authorization",
             "identity :: projects",

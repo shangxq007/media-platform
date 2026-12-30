@@ -17,7 +17,6 @@ include(
     "delivery-module",
     "prompt-module",
     "secrets-config-module",
-    "extension-module",
     "observability-module",
     "outbox-event-module",
     "audit-compliance-module",
