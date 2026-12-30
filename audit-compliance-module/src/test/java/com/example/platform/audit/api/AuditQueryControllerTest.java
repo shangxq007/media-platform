@@ -105,6 +105,20 @@ class AuditQueryControllerTest {
     }
 
     @Test
+    void csvProtectsFormulaCellsAndPropagatesWriteFailure() throws Exception {
+        assertEquals("'  =1+1", AuditQueryController.csvEscape("  =1+1"));
+        assertEquals("\"a,b\"", AuditQueryController.csvEscape("a,b"));
+        assertEquals("'\t1", AuditQueryController.csvEscape("\t1"));
+        var response = mock(jakarta.servlet.http.HttpServletResponse.class);
+        var writer = mock(java.io.PrintWriter.class);
+        when(response.getWriter()).thenReturn(writer);
+        when(writer.checkError()).thenReturn(true);
+        assertThrows(java.io.IOException.class, () -> controller.exportCsv(5000, null, null, null, null,
+                null, null, null, null, null, null, response));
+        verify(queryService).exportRecords(any(), eq(1000));
+    }
+
+    @Test
     void listCategories_returnsAllCategories() {
         ResponseEntity<java.util.List<String>> response = controller.listCategories();
 

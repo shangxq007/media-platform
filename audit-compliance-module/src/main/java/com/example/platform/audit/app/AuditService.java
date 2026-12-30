@@ -7,7 +7,6 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.jooq.DSLContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,7 +16,6 @@ import org.springframework.stereotype.Service;
 @Service
 public class AuditService {
     private static final Logger log = LoggerFactory.getLogger(AuditService.class);
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     private final DSLContext dsl;
     private final Optional<AuditAlertService> alertService;
@@ -27,14 +25,8 @@ public class AuditService {
         this.alertService = Optional.ofNullable(alertService);
     }
 
-    private static org.jooq.Condition visibleScope() {
-        String tenant = TenantContext.get();
-        return tenant == null ? org.jooq.impl.DSL.falseCondition()
-                : AUDIT_RECORDS.EVENT_TENANT.eq(tenant).and(AUDIT_RECORDS.EVENT_SCOPE.eq("TENANT"));
-    }
-
     public Map<String, Object> overview() {
-        int total = dsl.fetchCount(AUDIT_RECORDS, visibleScope());
+        int total = dsl.fetchCount(AUDIT_RECORDS, AuditQueryService.visibleScope());
         return Map.of(
                 "module", "audit-compliance-module",
                 "status", "active",
@@ -86,7 +78,7 @@ public class AuditService {
                         resourceId,
                         payload == null ? null : AuditPayloadJson.toJson(payload),
                         categoryName,
-                        LocalDateTime.now(), tenant, tenant == null ? "SYSTEM" : "TENANT"
+                        LocalDateTime.now(java.time.ZoneOffset.UTC), tenant, tenant == null ? "SYSTEM" : "TENANT"
                 )
                 .onConflict(AUDIT_RECORDS.ID).doNothing().execute();
         if(inserted==0)return id;
@@ -106,44 +98,36 @@ public class AuditService {
     }
 
     public List<Map<String, Object>> recent(int limit) {
-        return dsl.select().from(AUDIT_RECORDS).where(visibleScope())
-                .orderBy(AUDIT_RECORDS.CREATED_AT.desc())
-                .limit(limit)
-                .fetchMaps();
+        return records(AuditQueryService.visibleScope(), limit);
     }
 
     public List<Map<String, Object>> findByCategory(AuditCategory category, int limit) {
-        return dsl.select().from(AUDIT_RECORDS).where(visibleScope())
-                .and(AUDIT_RECORDS.CATEGORY.eq(category.name()))
-                .orderBy(AUDIT_RECORDS.CREATED_AT.desc())
-                .limit(limit)
-                .fetchMaps();
+        return records(AuditQueryService.visibleScope().and(AUDIT_RECORDS.CATEGORY.eq(category.name())), limit);
     }
 
     public List<Map<String, Object>> findByResource(String resourceType, String resourceId) {
-        return dsl.select().from(AUDIT_RECORDS).where(visibleScope())
-                .and(AUDIT_RECORDS.RESOURCE_TYPE.eq(resourceType))
-                .and(AUDIT_RECORDS.RESOURCE_ID.eq(resourceId))
-                .orderBy(AUDIT_RECORDS.CREATED_AT.desc())
-                .fetchMaps();
+        return records(AuditQueryService.visibleScope().and(AUDIT_RECORDS.RESOURCE_TYPE.eq(resourceType))
+                .and(AUDIT_RECORDS.RESOURCE_ID.eq(resourceId)), null);
     }
 
-    @SuppressWarnings("unchecked")
-    private static String extractResultFromPayload(Object payload) {
-        if (payload instanceof Map<?, ?> map) {
-            Object result = map.get("result");
-            return result != null ? result.toString() : null;
-        }
-        if (payload instanceof String str && !str.isBlank()) {
-            try {
-                Map<?, ?> map = OBJECT_MAPPER.readValue(str, Map.class);
-                Object result = map.get("result");
-                return result != null ? result.toString() : null;
-            } catch (Exception e) {
-                return null;
+    private List<Map<String, Object>> records(org.jooq.Condition where, Integer limit) {
+        var selection = dsl.selectFrom(AUDIT_RECORDS).where(where)
+                .orderBy(AUDIT_RECORDS.CREATED_AT.desc(), AUDIT_RECORDS.ID.asc());
+        if (limit != null) selection.limit(limit);
+        return selection.fetch(record -> {
+            var row = record.intoMap();
+            row.remove("event_scope");
+            row.remove("event_tenant");
+            if (record.getPayload() != null) {
+                var payload = AuditPayloadJson.read(record.getPayload());
+                row.put("payload", AuditPayloadJson.toJson(AuditQueryService.sanitizePayload(payload)));
             }
-        }
-        return null;
+            return row;
+        });
     }
 
+    private static String extractResultFromPayload(Object payload) {
+        if (payload instanceof String str) payload = AuditPayloadJson.read(str);
+        return payload instanceof Map<?, ?> map ? java.util.Objects.toString(map.get("result"), null) : null;
+    }
 }

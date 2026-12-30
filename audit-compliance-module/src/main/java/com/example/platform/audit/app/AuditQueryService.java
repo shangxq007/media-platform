@@ -4,252 +4,132 @@ import com.example.platform.audit.api.dto.AuditRecordDetail;
 import com.example.platform.audit.api.dto.AuditRecordPage;
 import com.example.platform.audit.api.dto.AuditRecordQuery;
 import com.example.platform.audit.api.dto.AuditRecordSummary;
-import org.springframework.stereotype.Service;
-
+import com.example.platform.typedschema.jooq.generated.policy.tables.records.AuditRecordsRecord;
+import com.example.platform.shared.web.TenantContext;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.*;
-import java.util.stream.Collectors;
+import org.jooq.Condition;
+import org.jooq.DSLContext;
+import org.jooq.Field;
+import org.jooq.JSONB;
+import org.jooq.impl.DSL;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Query service for audit records.
- *
- * <p>Provides filtered, paginated access to audit_records.
- * All queries are tenant-scoped when TenantContext is available.
- */
+import static com.example.platform.typedschema.jooq.generated.policy.tables.AuditRecords.AUDIT_RECORDS;
+
 @Service
 public class AuditQueryService {
+    private final DSLContext dsl;
 
-    private final AuditService auditService;
-
-    public AuditQueryService(AuditService auditService) {
-        this.auditService = auditService;
+    public AuditQueryService(DSLContext dsl) {
+        this.dsl = dsl;
     }
 
-    /**
-     * Query audit records with filters and pagination.
-     *
-     * @param query the query parameters
-     * @return a page of audit record summaries
-     */
+    static Condition visibleScope() {
+        String tenant = TenantContext.get();
+        return tenant == null || tenant.isBlank() ? DSL.falseCondition()
+                : AUDIT_RECORDS.EVENT_TENANT.eq(tenant).and(AUDIT_RECORDS.EVENT_SCOPE.eq("TENANT"));
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AuditRecordPage query(AuditRecordQuery query) {
-        // For now, delegate to existing AuditService methods based on the most specific filter.
-        // A future optimization would add a single jOOQ query with dynamic WHERE clauses.
-        List<Map<String, Object>> allRecords;
-
-        if (query.category() != null) {
-            AuditCategory category = parseCategory(query.category());
-            allRecords = auditService.findByCategory(category, 1000);
-        } else if (query.resourceType() != null && query.resourceId() != null) {
-            allRecords = auditService.findByResource(query.resourceType(), query.resourceId());
-        } else {
-            allRecords = auditService.recent(1000);
-        }
-
-        // Apply additional filters in-memory (for first version; optimize to DB query later)
-        List<Map<String, Object>> filtered = allRecords.stream()
-                .filter(r -> query.action() == null || query.action().equals(r.get("action")))
-                .filter(r -> query.actorType() == null || query.actorType().equals(r.get("actor_type")))
-                .filter(r -> query.actorId() == null || query.actorId().equals(r.get("actor_id")))
-                .filter(r -> query.resourceType() == null || query.resourceType().equals(r.get("resource_type")))
-                .filter(r -> query.resourceId() == null || query.resourceId().equals(r.get("resource_id")))
-                .filter(r -> matchesTimeRange(r, query.from(), query.to()))
-                .filter(r -> matchesPayloadResult(r, query.result()))
-                .filter(r -> matchesPayloadTenantId(r, query.targetTenantId()))
-                .collect(java.util.stream.Collectors.toList());
-
-        // Sort by created_at DESC (default)
-        filtered.sort((a, b) -> {
-            Object ta = a.get("created_at");
-            Object tb = b.get("created_at");
-            if (ta == null && tb == null) return 0;
-            if (ta == null) return 1;
-            if (tb == null) return -1;
-            return -ta.toString().compareTo(tb.toString());
-        });
-
-        // Paginate
-        int total = filtered.size();
-        int page = Math.max(query.page(), 0);
-        int size = clamp(query.size(), 1, 200);
-        int fromIndex = page * size;
-        int toIndex = Math.min(fromIndex + size, total);
-
-        List<AuditRecordSummary> items;
-        if (fromIndex >= total) {
-            items = List.of();
-        } else {
-            items = filtered.subList(fromIndex, toIndex).stream()
-                    .map(this::toSummary)
-                    .toList();
-        }
-
-        return new AuditRecordPage(items, page, size, total);
+        var where = filters(query);
+        long total = dsl.select(DSL.count().cast(Long.class)).from(AUDIT_RECORDS)
+                .where(where).fetchSingle().value1();
+        long offset = (long) query.page() * query.size();
+        return new AuditRecordPage(offset >= total ? List.of() : summaries(where, offset, query.size()),
+                query.page(), query.size(), total);
     }
 
-    /**
-     * Get a single audit record by ID.
-     */
     public Optional<AuditRecordDetail> findById(String id) {
-        List<Map<String, Object>> records = auditService.recent(1000);
-        return records.stream()
-                .filter(r -> id.equals(r.get("id")))
-                .findFirst()
-                .map(this::toDetail);
+        return dsl.fetchOptional(AUDIT_RECORDS, visibleScope().and(AUDIT_RECORDS.ID.eq(id)))
+                .map(row -> new AuditRecordDetail(row.getId(), timestamp(row), row.getCategory(), row.getAction(),
+                        row.getActorType(), row.getActorId(), row.getResourceType(), row.getResourceId(),
+                        sanitizePayload(AuditPayloadJson.read(row.getPayload()))));
     }
 
-    /**
-     * Export records for CSV — returns all matching records up to limit, sorted by createdAt DESC.
-     * No pagination, no payload (summary fields only).
-     */
     public List<AuditRecordSummary> exportRecords(AuditRecordQuery query, int limit) {
-        int effectiveLimit = Math.min(Math.max(limit, 1), 10000);
+        return summaries(filters(query), 0, Math.clamp(limit, 1, 1000));
+    }
 
-        List<Map<String, Object>> allRecords;
-        if (query.category() != null) {
-            AuditCategory category = parseCategory(query.category());
-            allRecords = auditService.findByCategory(category, effectiveLimit);
-        } else if (query.resourceType() != null && query.resourceId() != null) {
-            allRecords = auditService.findByResource(query.resourceType(), query.resourceId());
-        } else {
-            allRecords = auditService.recent(effectiveLimit);
+    private List<AuditRecordSummary> summaries(Condition where, long offset, int limit) {
+        return dsl.selectFrom(AUDIT_RECORDS).where(where)
+                .orderBy(AUDIT_RECORDS.CREATED_AT.desc(), AUDIT_RECORDS.ID.asc())
+                .limit(limit).offset(offset).fetch(row -> {
+                    var payload = AuditPayloadJson.read(row.getPayload());
+                    return new AuditRecordSummary(row.getId(), timestamp(row), row.getCategory(), row.getAction(),
+                            row.getActorType(), row.getActorId(), row.getResourceType(), row.getResourceId(),
+                            field(payload, "targetTenantId"), field(payload, "result"),
+                            field(payload, "requestId"), field(payload, "traceId"));
+                });
+    }
+
+    private static String timestamp(AuditRecordsRecord row) {
+        return row.getCreatedAt().toInstant(ZoneOffset.UTC).toString();
+    }
+
+    private static String field(Map<String, Object> payload, String key) {
+        return payload.get(key) instanceof String value ? value : null;
+    }
+
+    private static Condition filters(AuditRecordQuery query) {
+        var a = AUDIT_RECORDS;
+        Condition where = visibleScope();
+        if (query.category() != null) where = where.and(a.CATEGORY.eq(parseCategory(query.category()).name()));
+        if (query.action() != null) where = where.and(a.ACTION.eq(query.action()));
+        if (query.actorType() != null) where = where.and(a.ACTOR_TYPE.eq(query.actorType()));
+        if (query.actorId() != null) where = where.and(a.ACTOR_ID.eq(query.actorId()));
+        if (query.resourceType() != null) where = where.and(a.RESOURCE_TYPE.eq(query.resourceType()));
+        if (query.resourceId() != null) where = where.and(a.RESOURCE_ID.eq(query.resourceId()));
+        if (query.from() != null) where = where.and(a.CREATED_AT.ge(bound(query.from())));
+        if (query.to() != null) where = where.and(a.CREATED_AT.le(bound(query.to())));
+        if (query.targetTenantId() != null || query.result() != null) {
+            // Historical payloads are nullable text. A malformed row has no searchable JSON fields.
+            Field<JSONB> payload = DSL.when(DSL.function(DSL.name("pg_input_is_valid"), Boolean.class,
+                    a.PAYLOAD, DSL.inline("jsonb")), a.PAYLOAD.cast(JSONB.class));
+            if (query.targetTenantId() != null)
+                where = where.and(DSL.jsonbGetAttributeAsText(payload, "targetTenantId").eq(query.targetTenantId()));
+            if (query.result() != null)
+                where = where.and(DSL.jsonbGetAttributeAsText(payload, "result").eq(query.result()));
         }
-
-        List<Map<String, Object>> filtered = allRecords.stream()
-                .filter(r -> query.action() == null || query.action().equals(r.get("action")))
-                .filter(r -> query.actorType() == null || query.actorType().equals(r.get("actor_type")))
-                .filter(r -> query.actorId() == null || query.actorId().equals(r.get("actor_id")))
-                .filter(r -> query.resourceType() == null || query.resourceType().equals(r.get("resource_type")))
-                .filter(r -> query.resourceId() == null || query.resourceId().equals(r.get("resource_id")))
-                .filter(r -> matchesTimeRange(r, query.from(), query.to()))
-                .filter(r -> matchesPayloadResult(r, query.result()))
-                .filter(r -> matchesPayloadTenantId(r, query.targetTenantId()))
-                .collect(Collectors.toList());
-
-        filtered.sort((a, b) -> {
-            Object ta = a.get("created_at");
-            Object tb = b.get("created_at");
-            if (ta == null && tb == null) return 0;
-            if (ta == null) return 1;
-            if (tb == null) return -1;
-            return -ta.toString().compareTo(tb.toString());
-        });
-
-        return filtered.stream()
-                .limit(effectiveLimit)
-                .map(this::toSummary)
-                .toList();
+        return where;
     }
 
-    // ==================== Mapping ====================
-
-    private AuditRecordSummary toSummary(Map<String, Object> row) {
-        return new AuditRecordSummary(
-                (String) row.get("id"),
-                (String) row.get("created_at"),
-                (String) row.get("category"),
-                (String) row.get("action"),
-                (String) row.get("actor_type"),
-                (String) row.get("actor_id"),
-                (String) row.get("resource_type"),
-                (String) row.get("resource_id"),
-                extractPayloadField(row, "targetTenantId"),
-                extractPayloadField(row, "result"),
-                extractPayloadField(row, "requestId"),
-                extractPayloadField(row, "traceId")
-        );
-    }
-
-    private AuditRecordDetail toDetail(Map<String, Object> row) {
-        String rawPayload = (String) row.get("payload");
-        Map<String, Object> payload = parsePayload(rawPayload);
-        return new AuditRecordDetail(
-                (String) row.get("id"),
-                (String) row.get("created_at"),
-                (String) row.get("category"),
-                (String) row.get("action"),
-                (String) row.get("actor_type"),
-                (String) row.get("actor_id"),
-                (String) row.get("resource_type"),
-                (String) row.get("resource_id"),
-                sanitizePayload(payload)
-        );
-    }
-
-    // ==================== Filter helpers ====================
-
-    private static boolean matchesTimeRange(Map<String, Object> row, String from, String to) {
-        String createdAt = (String) row.get("created_at");
-        if (createdAt == null) return false;
-        if (from != null && createdAt.compareTo(from) < 0) return false;
-        if (to != null && createdAt.compareTo(to) > 0) return false;
-        return true;
-    }
-
-    private static boolean matchesPayloadResult(Map<String, Object> row, String result) {
-        if (result == null) return true;
-        String payloadResult = extractPayloadField(row, "result");
-        return result.equals(payloadResult);
-    }
-
-    private static boolean matchesPayloadTenantId(Map<String, Object> row, String tenantId) {
-        if (tenantId == null) return true;
-        String payloadTenantId = extractPayloadField(row, "targetTenantId");
-        return tenantId.equals(payloadTenantId);
-    }
-
-    private static String extractPayloadField(Map<String, Object> row, String field) {
-        String rawPayload = (String) row.get("payload");
-        if (rawPayload == null || rawPayload.isBlank()) return null;
+    private static LocalDateTime bound(String input) {
         try {
-            Map<?, ?> payload = new com.fasterxml.jackson.databind.ObjectMapper()
-                    .readValue(rawPayload, Map.class);
-            Object value = payload.get(field);
-            return value != null ? value.toString() : null;
-        } catch (Exception e) {
-            return null;
+            var time = DateTimeFormatter.ISO_DATE_TIME.parseBest(input, OffsetDateTime::from, LocalDateTime::from);
+            return time instanceof OffsetDateTime offset
+                    ? LocalDateTime.ofInstant(offset.toInstant(), ZoneOffset.UTC) : LocalDateTime.from(time);
+        } catch (DateTimeParseException invalid) {
+            throw new IllegalArgumentException("Invalid audit time bound");
         }
     }
-
-    @SuppressWarnings("unchecked")
-    private static Map<String, Object> parsePayload(String rawPayload) {
-        if (rawPayload == null || rawPayload.isBlank()) return Map.of();
-        try {
-            return new com.fasterxml.jackson.databind.ObjectMapper()
-                    .readValue(rawPayload, Map.class);
-        } catch (Exception e) {
-            return Map.of();
-        }
-    }
-
-    // ==================== Sanitization ====================
 
     private static final Set<String> SENSITIVE_KEYS = Set.of(
-            "authorization", "cookie", "token", "accesstoken", "refreshtoken",
-            "apikey", "api_key", "key", "secret", "password", "passwd",
-            "signedurl", "signed_url", "virtualkey", "virtual_key",
-            "litellmkey", "litellm_key", "bearer"
-    );
+            "authorization", "cookie", "token", "accesstoken", "refreshtoken", "apikey", "key",
+            "secret", "password", "passwd", "signedurl", "virtualkey", "litellmkey", "bearer",
+            "provider", "providerid", "backend", "backendid", "workerid", "workernode",
+            "storageuri", "storageref", "downloadurl", "url", "bucket", "localpath", "path",
+            "credential", "credentials", "clientsecret", "privatekey", "connectionstring");
 
-    /**
-     * Recursively sanitize payload map, replacing sensitive values with [REDACTED].
-     */
-    @SuppressWarnings("unchecked")
     static Map<String, Object> sanitizePayload(Map<String, Object> payload) {
         Map<String, Object> sanitized = new LinkedHashMap<>();
-        for (Map.Entry<String, Object> entry : payload.entrySet()) {
-            String key = entry.getKey().toLowerCase().replace("-", "").replace("_", "");
-            if (SENSITIVE_KEYS.contains(key)) {
-                sanitized.put(entry.getKey(), "[REDACTED]");
-            } else if (entry.getValue() instanceof Map<?, ?> nested) {
-                sanitized.put(entry.getKey(), sanitizePayload((Map<String, Object>) nested));
-            } else if (entry.getValue() instanceof List<?> list) {
-                sanitized.put(entry.getKey(), list.stream()
-                        .map(item -> item instanceof Map<?, ?> m ? sanitizePayload((Map<String, Object>) m) : item)
-                        .toList());
-            } else {
-                sanitized.put(entry.getKey(), entry.getValue());
-            }
-        }
+        payload.forEach((key, value) -> {
+            String normalized = key.toLowerCase(Locale.ROOT).replace("-", "").replace("_", "");
+            sanitized.put(key, SENSITIVE_KEYS.contains(normalized) ? "[REDACTED]" : sanitize(value));
+        });
         return sanitized;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Object sanitize(Object value) {
+        if (value instanceof Map<?, ?> nested) return sanitizePayload((Map<String, Object>) nested);
+        if (value instanceof List<?> list) return list.stream().map(AuditQueryService::sanitize).toList();
+        return value;
     }
 
     private static AuditCategory parseCategory(String category) {
@@ -257,13 +137,9 @@ public class AuditQueryService {
             return AuditCategory.UNKNOWN;
         }
         try {
-            return AuditCategory.valueOf(category.toUpperCase());
+            return AuditCategory.valueOf(category.toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
             return AuditCategory.UNKNOWN;
         }
-    }
-
-    private static int clamp(int value, int min, int max) {
-        return Math.max(min, Math.min(max, value));
     }
 }

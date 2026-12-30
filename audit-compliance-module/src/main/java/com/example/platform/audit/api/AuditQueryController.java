@@ -27,7 +27,6 @@ public class AuditQueryController {
 
     private static final Logger log = LoggerFactory.getLogger(AuditQueryController.class);
     private static final int MAX_EXPORT_LIMIT = 1000;
-    private static final int DEFAULT_EXPORT_LIMIT = 1000;
 
     private final AuditQueryService queryService;
 
@@ -87,7 +86,7 @@ public class AuditQueryController {
      * Export audit records as CSV.
      *
      * <p>Reuses the same query parameters as listRecords, but returns all matching
-     * records up to {@code limit} (default 1000, max 10000) as a CSV file download.
+     * records up to {@code limit} (default 1000, max 1000) as a CSV file download.
      *
      * <p>Payload is NOT exported — only summary fields.
      * CSV injection is prevented by prefixing dangerous cell values.
@@ -105,7 +104,7 @@ public class AuditQueryController {
             @RequestParam(required = false) String result,
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to,
-            HttpServletResponse response) {
+            HttpServletResponse response) throws java.io.IOException {
 
         access.requireAdministrator();
         int effectiveLimit = Math.min(Math.max(limit, 1), MAX_EXPORT_LIMIT);
@@ -124,30 +123,28 @@ public class AuditQueryController {
         response.setContentType("text/csv; charset=utf-8");
         response.setHeader("Content-Disposition", "attachment; filename=\"" + filename + "\"");
 
-        try {
-            PrintWriter writer = response.getWriter();
-            // CSV header
-            writer.println("createdAt,category,action,actorType,actorId,resourceType,resourceId,targetTenantId,result,requestId,traceId");
+        PrintWriter writer = response.getWriter();
+        // CSV header
+        writer.println("createdAt,category,action,actorType,actorId,resourceType,resourceId,targetTenantId,result,requestId,traceId");
 
-            for (AuditRecordSummary r : records) {
-                writer.println(String.join(",",
-                        csvEscape(r.createdAt()),
-                        csvEscape(r.category()),
-                        csvEscape(r.action()),
-                        csvEscape(r.actorType()),
-                        csvEscape(r.actorId()),
-                        csvEscape(r.resourceType()),
-                        csvEscape(r.resourceId()),
-                        csvEscape(r.targetTenantId()),
-                        csvEscape(r.result()),
-                        csvEscape(r.requestId()),
-                        csvEscape(r.traceId())
-                ));
-            }
+        for (AuditRecordSummary r : records) {
+            writer.println(String.join(",",
+                    csvEscape(r.createdAt()),
+                    csvEscape(r.category()),
+                    csvEscape(r.action()),
+                    csvEscape(r.actorType()),
+                    csvEscape(r.actorId()),
+                    csvEscape(r.resourceType()),
+                    csvEscape(r.resourceId()),
+                    csvEscape(r.targetTenantId()),
+                    csvEscape(r.result()),
+                    csvEscape(r.requestId()),
+                    csvEscape(r.traceId())
+            ));
+        }
 
-            writer.flush();
-        } catch (Exception e) {
-            log.error("Failed to write CSV export: {}", e.getMessage());
+        if (writer.checkError()) {
+            throw new java.io.IOException("Audit CSV export incomplete");
         }
     }
 
@@ -161,9 +158,10 @@ public class AuditQueryController {
         if (value == null) return "";
         // CSV injection prevention: prefix dangerous leading chars
         if (!value.isEmpty()) {
-            char first = value.charAt(0);
+            String trimmed = value.stripLeading();
+            char first = trimmed.isEmpty() ? value.charAt(0) : trimmed.charAt(0);
             if (first == '=' || first == '+' || first == '-' || first == '@' ||
-                    first == '\t' || first == '\r') {
+                    value.charAt(0) == '\t' || value.charAt(0) == '\r' || value.charAt(0) == '\n') {
                 value = "'" + value;
             }
         }
