@@ -164,6 +164,47 @@ class MeBillingControllerTenantTest {
     }
 
     @Test
+    void personalWalletAndHistorySerializeEveryCentWithoutRounding() throws Exception {
+        TenantContext.set("t");
+        var request = new MockHttpServletRequest();
+        request.setAttribute("jwt.subject", "u");
+        var principal = PrincipalRef.tenantScoped("t", PrincipalType.USER, "u");
+        long cents = 9_007_199_254_740_993L;
+        var balance = new com.example.platform.shared.commercial.Money(cents, "USD");
+        var wallet = new com.example.platform.billing.domain.CreditWallet(
+                "w", principal, balance, "ACTIVE", 2, Instant.EPOCH, Instant.EPOCH);
+        var txn = new com.example.platform.billing.domain.CreditTransaction(
+                "tx", "t", "w", null, "CREDIT", balance, balance, "PURCHASE", "o", "credit",
+                "key", "fingerprint", Instant.EPOCH);
+        when(creditWalletService.getWalletByTenant("t", "u", "USD")).thenReturn(wallet);
+        when(creditWalletService.getTransactions("t", "w")).thenReturn(List.of(txn));
+        var json = new com.fasterxml.jackson.databind.ObjectMapper()
+                .enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
+        var summary = json.readTree(json.writeValueAsBytes(controller.getCredits(request).getBody()));
+        assertEquals(cents, summary.required("balanceMinor").longValue());
+        assertEquals("USD", summary.required("currency").asText());
+        var expected = new java.math.BigDecimal("90071992547409.93");
+        assertEquals(expected, summary.required("balance").decimalValue());
+        var statement = json.readTree(json.writeValueAsBytes(controller.creditTransactions(request).getBody()));
+        var row = statement.at("/transactions/0");
+        assertEquals(expected, row.required("amount").decimalValue());
+        assertEquals(expected, row.required("balanceAfter").decimalValue());
+        verify(creditWalletService, times(2)).getWalletByTenant("t", "u", "USD");
+    }
+
+    @Test
+    void noMemberWalletReturnsZeroWithoutReadingAnyTransactions() {
+        TenantContext.set("t");
+        var request = new MockHttpServletRequest();
+        request.setAttribute("jwt.subject", "u");
+        assertEquals(java.util.Map.of("walletId", "", "balanceMinor", 0,
+                "balance", new java.math.BigDecimal("0.00"), "currency", "USD", "status", "NONE"),
+                controller.getCredits(request).getBody());
+        assertEquals(List.of(), controller.creditTransactions(request).getBody().get("transactions"));
+        verify(creditWalletService, never()).getTransactions(anyString(), anyString());
+    }
+
+    @Test
     void aLargeOffsetCannotWrapAndTotalIsIndependentOfTheRequestedPage() {
         TenantContext.set("t");
         var req = new MockHttpServletRequest();
@@ -171,7 +212,7 @@ class MeBillingControllerTenantTest {
         req.addParameter("page", "2147483647");
         var wallet = mock(com.example.platform.billing.domain.CreditWallet.class);
         when(wallet.walletId()).thenReturn("w");
-        when(creditWalletService.getWalletByTenant("t", "u")).thenReturn(wallet);
+        when(creditWalletService.getWalletByTenant("t", "u", "USD")).thenReturn(wallet);
         when(creditWalletService.getTransactions("t", "w"))
                 .thenReturn(List.of(mock(com.example.platform.billing.domain.CreditTransaction.class)));
         assertEquals(java.util.Map.of("transactions", List.of(), "total", 1,

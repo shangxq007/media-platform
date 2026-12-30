@@ -22,6 +22,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.*;
 
@@ -29,6 +30,8 @@ import java.util.*;
 @RequestMapping("/api/billing/me")
 public class MeBillingController {
 
+    // The member endpoints have always selected the USD wallet. Fulfillment uses the order currency.
+    private static final Currency MEMBER_CURRENCY = Currency.getInstance("USD");
     private final SubscriptionBillingService subscriptionBillingService;
     private final CreditWalletService creditWalletService;
     private final BillingLedgerService billingLedgerService;
@@ -105,19 +108,20 @@ public class MeBillingController {
     @GetMapping("/credits")
     public ResponseEntity<Map<String, Object>> getCredits(HttpServletRequest req) {
         BillingSubject subject = resolveSubject(req);
-        CreditWallet wallet = creditWalletService.getWalletByTenant(subject.tenantId(), subject.userId());
+        CreditWallet wallet = creditWalletService.getWalletByTenant(
+                subject.tenantId(), subject.userId(), MEMBER_CURRENCY.getCurrencyCode());
         if (wallet == null) {
             return ResponseEntity.ok(Map.of(
                     "walletId", "",
                     "balanceMinor", 0,
-                    "balance", 0.0,
-                    "currency", "USD",
+                    "balance", walletAmount(0),
+                    "currency", MEMBER_CURRENCY.getCurrencyCode(),
                     "status", "NONE"));
         }
         return ResponseEntity.ok(Map.of(
                 "walletId", wallet.walletId(),
                 "balanceMinor", wallet.balanceMinor(),
-                "balance", wallet.balanceMinor() / 100.0,
+                "balance", walletAmount(wallet.balanceMinor()),
                 "currency", wallet.currencyCode(),
                 "status", wallet.status()));
     }
@@ -141,10 +145,11 @@ public class MeBillingController {
         BillingSubject subject = resolveSubject(req);
         int page = pageParameter(req, "page", 0, 0, Integer.MAX_VALUE);
         int size = pageParameter(req, "size", 20, 1, 200);
-        CreditWallet wallet = creditWalletService.getWalletByTenant(subject.tenantId(), subject.userId());
+        CreditWallet wallet = creditWalletService.getWalletByTenant(
+                subject.tenantId(), subject.userId(), MEMBER_CURRENCY.getCurrencyCode());
         List<CreditTransaction> all = wallet == null ? List.of()
                 : creditWalletService.getTransactions(subject.tenantId(), wallet.walletId());
-        var txns = page(all, page, size).stream().map(this::transactionToMap).toList();
+        var txns = page(all, page, size).stream().map(MeBillingController::transactionToMap).toList();
         return ResponseEntity.ok(Map.of("transactions", txns, "total", all.size(), "page", page, "size", size));
     }
 
@@ -192,7 +197,7 @@ public class MeBillingController {
                     row.put("type", entry.entryType());
                     row.put("amountMinor", entry.amountMinor());
                     int digits = Currency.getInstance(entry.currencyCode()).getDefaultFractionDigits();
-                    if (digits >= 0) row.put("amount", java.math.BigDecimal.valueOf(entry.amountMinor(), digits));
+                    if (digits >= 0) row.put("amount", BigDecimal.valueOf(entry.amountMinor(), digits));
                     row.put("currency", entry.currencyCode());
                     // The ledger posting is complete. Payment and refund outcomes have separate owners.
                     row.put("status", "COMPLETED");
@@ -218,13 +223,17 @@ public class MeBillingController {
         return map;
     }
 
-    private Map<String, Object> transactionToMap(CreditTransaction txn) {
+    private static BigDecimal walletAmount(long minor) {
+        return BigDecimal.valueOf(minor, MEMBER_CURRENCY.getDefaultFractionDigits());
+    }
+
+    private static Map<String, Object> transactionToMap(CreditTransaction txn) {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("transactionId", txn.transactionId());
         map.put("walletId", txn.walletId());
         map.put("type", txn.transactionType());
-        map.put("amount", txn.amountMinor() / 100.0);
-        map.put("balanceAfter", txn.balanceAfterMinor() / 100.0);
+        map.put("amount", walletAmount(txn.amountMinor()));
+        map.put("balanceAfter", walletAmount(txn.balanceAfterMinor()));
         map.put("description", txn.description());
         map.put("referenceId", txn.referenceId());
         map.put("createdAt", txn.createdAt().toString());

@@ -190,11 +190,6 @@ public class CreditWalletService {
     }
 
     @Transactional(readOnly = true)
-    public CreditWallet getWalletByTenant(String tenantId, String userId) {
-        return getWalletByTenant(tenantId, userId, "USD");
-    }
-
-    @Transactional(readOnly = true)
     public CreditWallet getWalletByTenant(String tenantId, String userId, String currency) {
         return repository.findWalletByPrincipal(
                 PrincipalRef.tenantScoped(tenantId, PrincipalType.USER, userId), currency).orElse(null);
@@ -212,25 +207,8 @@ public class CreditWalletService {
                 .wallet();
     }
 
-    @Transactional
-    public CreditWallet debit(String tenantId, String walletId, long amountMinor,
-                              String referenceType, String referenceId, String description) {
-        CreditWallet wallet = repository.findWalletForUpdate(tenantId, walletId)
-                .orElseThrow(() -> new IllegalStateException("Wallet not found in tenant"));
-        return execute(CreditWalletCommand.debit(wallet.principal(), walletId,
-                new Money(amountMinor, wallet.currencyCode()), wallet.version(), referenceType,
-                referenceId, description, "wallet:debit:" + tenantId + ":" + referenceType
-                        + ":" + referenceId, "billing", description, "wallet-debit", Instant.now()))
-                .wallet();
-    }
-
     @Transactional(readOnly = true)
     public List<CreditTransaction> getTransactions(String tenantId, String walletId) {
         return repository.findTransactions(tenantId, walletId);
-    }
-
-    @Transactional(readOnly = true)
-    public List<CreditWallet> getWalletsByTenant(String tenantId) {
-        return repository.findWalletsByTenant(tenantId);
     }
 }

@@ -158,6 +158,26 @@ class CreditWalletAuthorityPostgresTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void formerDebitKeyStillReplaysItsOriginalReceiptAfterServiceRestart() {
+        createWallet("w", "tenant-a", "USD");
+        var owner = principal("tenant-a");
+        service.execute(CreditWalletCommand.credit(owner, "w", new Money(100, "USD"), 1,
+                "PURCHASE", "order", "credit", "credit-key", "actor", "credit", "trace", NOW));
+        String key = "wallet:debit:tenant-a:USAGE:event";
+        var debit = CreditWalletCommand.debit(owner, "w", new Money(35, "USD"), 2,
+                "USAGE", "event", "usage", key, "billing", "usage", "wallet-debit", NOW);
+        var receipt = service.execute(debit);
+        assertEquals(new Money(65, "USD"), receipt.wallet().balance());
+        restartService();
+        assertEquals(receipt, service.execute(debit));
+        assertThrows(IllegalStateException.class, () -> service.execute(CreditWalletCommand.debit(
+                owner, "w", new Money(36, "USD"), 2,
+                "USAGE", "event", "usage", key, "billing", "usage", "wallet-debit", NOW)));
+        assertEquals(2, service.getTransactions("tenant-a", "w").size());
+        assertEquals(receipt.wallet(), service.getWalletByTenant("tenant-a", "user-1", "USD"));
+    }
+
+    @Test
     void tenantIsolationFailsClosed() {
         createWallet("wallet-tenant", "tenant-a", "USD");
         assertThrows(IllegalStateException.class, () -> service.execute(
@@ -167,7 +187,12 @@ class CreditWalletAuthorityPostgresTest extends PostgresTestContainerSupport {
                 CreditWalletCommand.credit(principal("tenant-b"), "wallet-tenant",
                         new Money(1, "USD"), 1, "TOPUP", "x", "credit",
                         "cross-tenant", "actor", "credit", "trace", NOW)));
-        assertEquals(0, repository.findWalletsByTenant("tenant-b").size());
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT count(*) FROM billing.credit_wallet WHERE tenant_id = ?", Integer.class, "tenant-b"));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT count(*) FROM billing.credit_wallet_command WHERE tenant_id = ?", Integer.class, "tenant-b"));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT count(*) FROM billing.credit_transaction WHERE tenant_id = ?", Integer.class, "tenant-b"));
     }
 
     @Test

@@ -60,8 +60,6 @@ workflow-module.RenderActivitiesImpl.deliveryAfterRenderPort|OPTIONAL_CONSTRUCTO
 workflow-module.TemporalWorkerStartupVerifier.workerFactory|OPTIONAL_CONSTRUCTOR_OR_PARAMETER|Optional bean: WorkerFactory may not be configured
 
 # ── MULTI_CONSTRUCTOR_SELECTOR ────────────────────────────────────────────────
-billing-module.CreditWalletService|MULTI_CONSTRUCTOR_SELECTOR|Has no-arg + @Autowired constructors; @Autowired selects DI constructor
-billing-module.SubscriptionBillingService|MULTI_CONSTRUCTOR_SELECTOR|Has no-arg + @Autowired constructors; @Autowired selects DI constructor
 entitlement-module.AccessDecisionService|MULTI_CONSTRUCTOR_SELECTOR|Has 2 constructors; @Autowired selects DI constructor
 prompt-module.PromptTemplateService|MULTI_CONSTRUCTOR_SELECTOR|Has 2 constructors; @Autowired selects DI constructor
 render-module.PlanBasedTimelineRevisionRenderService|MULTI_CONSTRUCTOR_SELECTOR|Has 2 constructors; @Autowired selects DI constructor

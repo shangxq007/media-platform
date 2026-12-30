@@ -111,11 +111,6 @@ public class CreditWalletJdbcRepository {
                 .stream().findFirst();
     }
 
-    public List<CreditWallet> findWalletsByTenant(String tenantId) {
-        return jdbc.query("SELECT * FROM billing.credit_wallet WHERE tenant_id = ? ORDER BY created_at",
-                this::mapWallet, tenantId);
-    }
-
     public CreditWallet updateWallet(CreditWallet wallet, Money balance,
                                      long expectedVersion, Instant at) {
         int updated = jdbc.update("""
