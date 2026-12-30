@@ -16,7 +16,7 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Real database/key validation and actual filter/resolver; no mocked authentication success. */
-class ApiKeyAuthenticationContextTest extends ApiKeyPostgresFixture {
+class ApiKeyAuthenticationContextTest extends IdentityPostgresFixture {
     IdentityAccessService identity;
     ApiKeyAuthFilter filter;
     ApiKeyCanonicalActorResolver resolver = new ApiKeyCanonicalActorResolver();

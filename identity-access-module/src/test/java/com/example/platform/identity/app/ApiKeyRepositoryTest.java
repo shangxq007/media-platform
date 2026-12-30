@@ -10,7 +10,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 
-class ApiKeyRepositoryTest extends ApiKeyPostgresFixture {
+class ApiKeyRepositoryTest extends IdentityPostgresFixture {
 
     private ApiKeyRepository repository;
 
@@ -42,7 +42,10 @@ class ApiKeyRepositoryTest extends ApiKeyPostgresFixture {
         repository.save(new ApiKeyRecord("ak_1", "t1", "fp1", "hash1", "p1", Instant.now(), null, null));
         repository.save(new ApiKeyRecord("ak_2", "t1", "fp2", "hash2", "p2", Instant.now(), null, null));
 
-        List<ApiKeyRecord> all = repository.findAll();
+        repository.save(new ApiKeyRecord("ak_3", "t2", "fp3", "hash3", "p3", Instant.now(), null, null));
+        List<ApiKeyRecord> all = repository.findByTenant("t1");
+        assertEquals(List.of("ak_3"), repository.findByTenant("t2").stream().map(ApiKeyRecord::id).toList());
+        assertTrue(all.stream().allMatch(row -> row.tenantId().equals("t1")));
         assertEquals(2, all.size());
     }
 

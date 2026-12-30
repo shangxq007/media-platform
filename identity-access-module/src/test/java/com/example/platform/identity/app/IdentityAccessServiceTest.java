@@ -14,7 +14,7 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-class IdentityAccessServiceTest extends ApiKeyPostgresFixture {
+class IdentityAccessServiceTest extends IdentityPostgresFixture {
 
     private IdentityProperties properties;
     private IdentityAccessService service;
@@ -37,15 +37,15 @@ class IdentityAccessServiceTest extends ApiKeyPostgresFixture {
     void restartingKeepsBindingsAndRevocationsAndRejectsConflictingConfiguration() {
         var repository = new ApiKeyRepository(dsl);
         assertTrue(service.revoke("test-key-alpha"));
-        var original = service.listRecords();
+        var original = service.listRecords("default-tenant");
         var restarted = new IdentityAccessService(properties, repository);
-        assertEquals(original, restarted.listRecords());
+        assertEquals(original, restarted.listRecords("default-tenant"));
         assertFalse(restarted.validateApiKey("test-key-alpha"));
         assertEquals("principal-b", restarted.principalOf("test-key-beta"));
         properties.setApiKeys(Map.of("test-key-beta", "other"));
         org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
                 () -> new IdentityAccessService(properties, repository));
-        assertEquals(original, restarted.listRecords());
+        assertEquals(original, restarted.listRecords("default-tenant"));
     }
 
     @Test
@@ -181,7 +181,7 @@ class IdentityAccessServiceTest extends ApiKeyPostgresFixture {
 
     @Test
     void overviewReturnsCorrectCounts() {
-        Map<String, Object> overview = service.overview();
+        Map<String, Object> overview = service.overview("default-tenant");
         assertEquals("identity-access-module", overview.get("module"));
         assertEquals("active", overview.get("status"));
         assertEquals(2, overview.get("apiKeyCount"));
@@ -192,7 +192,7 @@ class IdentityAccessServiceTest extends ApiKeyPostgresFixture {
     @Test
     void overviewReflectsRevokedCount() {
         service.revoke("test-key-alpha");
-        Map<String, Object> overview = service.overview();
+        Map<String, Object> overview = service.overview("default-tenant");
         assertEquals(2, overview.get("apiKeyCount"));
         assertEquals(1L, overview.get("activeKeyCount"));
         assertEquals(1L, overview.get("revokedKeyCount"));
@@ -200,17 +200,17 @@ class IdentityAccessServiceTest extends ApiKeyPostgresFixture {
 
     @Test
     void serviceAccountsExcludesRevoked() {
-        List<Map<String, String>> accounts = service.serviceAccounts();
+        List<Map<String, String>> accounts = service.serviceAccounts("default-tenant");
         assertEquals(2, accounts.size());
         service.revoke("test-key-alpha");
-        accounts = service.serviceAccounts();
+        accounts = service.serviceAccounts("default-tenant");
         assertEquals(1, accounts.size());
         assertEquals("principal-b", accounts.get(0).get("principal"));
     }
 
     @Test
     void listRecordsReturnsAllRecords() {
-        List<ApiKeyRecord> records = service.listRecords();
+        List<ApiKeyRecord> records = service.listRecords("default-tenant");
         assertEquals(2, records.size());
     }
 

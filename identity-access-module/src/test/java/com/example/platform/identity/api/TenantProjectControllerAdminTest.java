@@ -19,6 +19,18 @@ class TenantProjectControllerAdminTest {
     private final AdminAuditPublisher auditPublisher = mock(AdminAuditPublisher.class);
     private final TenantProjectController controller = new TenantProjectController(service, auditPublisher);
 
+    @Test void createTenantRequiresThePlatformFactEvenWithTenantAdminRole() {
+        var request = new MockHttpServletRequest();
+        request.addUserRole("ADMIN");
+        var input = new com.example.platform.identity.api.dto.CreateTenantRequest("local");
+        assertThrows(SecurityException.class, () -> controller.createTenant(input, request));
+        verifyNoInteractions(service);
+        request.setAttribute("identity.platformAdministrator", true);
+        when(service.createTenant(input)).thenReturn(new TenantResponse("t1", "local", "ACTIVE", Instant.EPOCH));
+        assertEquals("t1", controller.createTenant(input, request).id());
+        verify(service).createTenant(input);
+    }
+
     // ========== OAuth2 / Spring Security path ==========
 
     @Test

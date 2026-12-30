@@ -53,18 +53,16 @@ public class IdentityAccessService {
         return hash.substring(0, 8);
     }
 
-    public Map<String, Object> overview() {
-        List<ApiKeyRecord> allRecords = apiKeyRepository.findAll();
-        long activeCount = allRecords.stream().filter(r -> !r.isRevoked()).count();
-        long revokedCount = allRecords.stream().filter(ApiKeyRecord::isRevoked).count();
+    public Map<String, Object> overview(String tenantId) {
+        var counts = apiKeyRepository.counts(tenantId);
         return Map.of(
                 "module", "identity-access-module",
                 "status", "active",
                 "description", "身份与访问控制模块，负责 API Key 与服务账号鉴权骨架。",
                 "apiKeyAuthEnabled", identityProperties.isApiKeyAuthEnabled(),
-                "apiKeyCount", allRecords.size(),
-                "activeKeyCount", activeCount,
-                "revokedKeyCount", revokedCount
+                "apiKeyCount", counts.total(),
+                "activeKeyCount", counts.total() - counts.revoked(),
+                "revokedKeyCount", counts.revoked()
         );
     }
 
@@ -89,12 +87,9 @@ public class IdentityAccessService {
         return activeKey(apiKey).map(ApiKeyRecord::principal).orElse(null);
     }
 
-    public List<Map<String, String>> serviceAccounts() {
-        return apiKeyRepository.findAll().stream()
-                .filter(r -> !r.isRevoked())
-                .map(r -> Map.of("principal", r.principal()))
-                .distinct()
-                .toList();
+    public List<Map<String, String>> serviceAccounts(String tenantId) {
+        return apiKeyRepository.activePrincipals(tenantId).stream()
+                .map(principal -> Map.of("principal", principal)).toList();
     }
 
     public void recordUsage(String apiKey) {
@@ -116,8 +111,8 @@ public class IdentityAccessService {
         return apiKeyRepository.findByFingerprint(fingerprint).orElse(null);
     }
 
-    public List<ApiKeyRecord> listRecords() {
-        return apiKeyRepository.findAll();
+    List<ApiKeyRecord> listRecords(String tenantId) {
+        return apiKeyRepository.findByTenant(tenantId);
     }
 
     public void storeRecord(ApiKeyRecord record) {

@@ -22,6 +22,27 @@ class ProjectReadAuthorizationTest {
     final TenantProjectService service = new TenantProjectService(mock(TenantRepository.class), projects,
             mock(UserRepository.class), mock(IdentityAccessService.class), actors, authorization, workspaces);
     final CanonicalActor actor = CanonicalActor.user("reader", "tenant", Set.of(), "test");
+    @Test void identityAdministrationRejectsMissingScopeAndServicePrincipalsBeforeStorage() {
+        var users = mock(UserRepository.class);
+        var keys = mock(IdentityAccessService.class);
+        var tenants = mock(TenantRepository.class);
+        var gate = new TenantProjectService(tenants, projects, users, keys, actors, authorization, workspaces);
+        when(actors.resolveCurrentActor()).thenReturn(Optional.of(actor));
+        assertThrows(IllegalArgumentException.class, () -> gate.listUsers("tenant"));
+        TenantContext.set("tenant");
+        when(actors.resolveCurrentActor()).thenReturn(Optional.of(CanonicalActor.apiKey(
+                actor.actorId(), "tenant", Set.of("ADMIN"), "api-key")));
+        assertThrows(AuthorizationDeniedException.class, () -> gate.listApiKeys("tenant"));
+        verifyNoInteractions(tenants, authorization, users, keys);
+        when(actors.resolveCurrentActor()).thenReturn(Optional.of(actor));
+        doReturn(AuthorizationDecision.deny("RBAC_DENY", "test")).when(authorization).decide(any());
+        assertThrows(AuthorizationDeniedException.class, () -> gate.createApiKey("tenant",
+                new com.example.platform.identity.api.dto.CreateApiKeyRequest("unavailable")));
+        assertThrows(AuthorizationDeniedException.class, () -> gate.createUser("tenant",
+                new com.example.platform.identity.api.dto.CreateUserRequest("member", "member@test.invalid", "ADMIN")));
+        verifyNoInteractions(tenants, users, keys);
+    }
+
     @Test void explicitSelectionIntersectsWorkspaceAndCurrentReadPermission() {
         TenantContext.set("tenant");
         when(actors.resolveCurrentActor()).thenReturn(Optional.of(actor));

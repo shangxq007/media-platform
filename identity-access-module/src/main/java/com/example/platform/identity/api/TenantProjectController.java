@@ -23,7 +23,9 @@ public class TenantProjectController {
     }
 
     @PostMapping("/tenants")
-    public TenantResponse createTenant(@Valid @RequestBody CreateTenantRequest request) {
+    public TenantResponse createTenant(@Valid @RequestBody CreateTenantRequest request,
+                                       jakarta.servlet.http.HttpServletRequest http) {
+        if (!isAdmin(http)) throw new SecurityException("Platform administrator required");
         return service.createTenant(request);
     }
 
@@ -76,7 +78,7 @@ public class TenantProjectController {
 
     /**
      * List all tenants (platform admin only).
-     * Requires ADMIN role via SecurityHttpRules / requireAdminRole check.
+     * Requires the platform administrator fact from authenticated Account membership.
      */
     @GetMapping("/admin/tenants")
     public List<TenantResponse> listAllTenants(
@@ -99,7 +101,7 @@ public class TenantProjectController {
     }
 
     /**
-     * Check ADMIN role via both OAuth2 SecurityContext and Legacy JWT request attribute.
+     * Both supported authentication filters bind this fact from persisted Account membership.
      */
     private static boolean isAdmin(jakarta.servlet.http.HttpServletRequest request) {
         // Listing all tenants requires an explicit Account-level fact, not a tenant ADMIN role.

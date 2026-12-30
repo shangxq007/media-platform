@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Optional;
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
 import static com.example.platform.typedschema.jooq.generated.identity.tables.ApiKey.API_KEY;
 
@@ -62,11 +63,25 @@ public class ApiKeyRepository {
                 ? Optional.of(mapRecord(matches.getFirst())) : Optional.empty();
     }
 
-    public List<ApiKeyRecord> findAll() {
-        return dsl.select()
-                .from(API_KEY)
-                .orderBy(API_KEY.CREATED_AT.desc())
-                .fetch(this::mapRecord);
+    public List<ApiKeyRecord> findByTenant(String tenantId) {
+        return dsl.selectFrom(API_KEY).where(API_KEY.TENANT_ID.eq(tenantId))
+                .orderBy(API_KEY.CREATED_AT.desc(), API_KEY.ID).fetch(this::mapRecord);
+    }
+
+    record Counts(int total, long revoked) {}
+
+    Counts counts(String tenantId) {
+        return dsl.select(DSL.count(), DSL.count(API_KEY.REVOKED_AT))
+                .from(API_KEY).where(API_KEY.TENANT_ID.eq(tenantId))
+                .fetchSingle(row -> new Counts(row.value1(), row.value2()));
+    }
+
+    List<String> activePrincipals(String tenantId) {
+        return dsl.select(API_KEY.PRINCIPAL).from(API_KEY)
+                .where(API_KEY.TENANT_ID.eq(tenantId).and(API_KEY.REVOKED_AT.isNull()))
+                .groupBy(API_KEY.PRINCIPAL)
+                .orderBy(DSL.max(API_KEY.CREATED_AT).desc(), API_KEY.PRINCIPAL)
+                .fetch(API_KEY.PRINCIPAL);
     }
 
     public void updateLastUsedAt(String hashedKey, OffsetDateTime lastUsedAt) {

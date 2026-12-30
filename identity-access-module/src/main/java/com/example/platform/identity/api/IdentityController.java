@@ -1,6 +1,7 @@
 package com.example.platform.identity.api;
 
 import com.example.platform.identity.app.IdentityAccessService;
+import com.example.platform.identity.app.TenantProjectService;
 import com.example.platform.identity.api.authorization.CanonicalActorResolver;
 import com.example.platform.shared.web.TenantContext;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -17,19 +18,22 @@ public class IdentityController {
     private final IdentityAccessService service;
     private final CanonicalActorResolver actors;
 
-    public IdentityController(IdentityAccessService service, CanonicalActorResolver actors) {
+    private final TenantProjectService tenants;
+
+    public IdentityController(IdentityAccessService service, CanonicalActorResolver actors, TenantProjectService tenants) {
+        this.tenants = tenants;
         this.actors = actors;
         this.service = service;
     }
 
     @GetMapping("/overview")
     public Map<String, Object> overview() {
-        return service.overview();
+        return service.overview(tenants.requireTenantAdministrator(TenantContext.get()));
     }
 
     @GetMapping("/service-accounts")
     public List<Map<String, String>> serviceAccounts() {
-        return service.serviceAccounts();
+        return service.serviceAccounts(tenants.requireTenantAdministrator(TenantContext.get()));
     }
 
     @GetMapping("/validate")

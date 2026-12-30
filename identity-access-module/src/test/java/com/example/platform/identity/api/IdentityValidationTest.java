@@ -16,7 +16,7 @@ class IdentityValidationTest {
         var keys = mock(ApiKeyRepository.class);
         var service = new IdentityAccessService(new IdentityProperties(), keys);
         CanonicalActorResolver actors = () -> Optional.of(CanonicalActor.user("a", "t", Set.of(), "local"));
-        var controller = new IdentityController(service, actors);
+        var controller = new IdentityController(service, actors, mock(TenantProjectService.class));
         TenantContext.set("t");
         try {
             for (String input : new String[]{null, "", "  "}) {

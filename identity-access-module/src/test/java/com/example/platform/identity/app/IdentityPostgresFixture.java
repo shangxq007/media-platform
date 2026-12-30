@@ -10,7 +10,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 
 /** Exercise the migrated identity schema without replacing tables or clearing other rows. */
-abstract class ApiKeyPostgresFixture extends PostgresTestContainerSupport {
+abstract class IdentityPostgresFixture extends PostgresTestContainerSupport {
     private Connection connection;
     DSLContext dsl;
 

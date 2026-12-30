@@ -22,6 +22,11 @@ public class TenantProjectService implements ProjectReadQuery {
     private final AuthorizationDecisionPort authorization;
     private static final AuthorizationAction READ = new AuthorizationAction("READ", AuthorizationResourceType.PROJECT, "Read Project");
 
+    private static final AuthorizationAction TENANT_ADMIN = new AuthorizationAction(
+            "ADMIN", AuthorizationResourceType.TENANT, "Manage tenant identities");
+    private static final AuthorizationAction TENANT_READ = new AuthorizationAction(
+            "READ", AuthorizationResourceType.TENANT, "Read tenant");
+
     private final TenantRepository tenantRepository;
     private final ProjectRepository projectRepository;
     private final UserRepository userRepository;
@@ -48,10 +53,8 @@ public class TenantProjectService implements ProjectReadQuery {
     }
 
     public TenantResponse getTenant(String tenantId) {
-        assertTenantAccess(tenantId);
-        Tenant tenant = tenantRepository.findById(tenantId)
-                .orElseThrow(() -> new IllegalArgumentException("Tenant not found: " + tenantId));
-        return TenantResponse.from(tenant);
+        requireTenantPermission(tenantId, TENANT_READ);
+        return TenantResponse.from(requireTenant(tenantId));
     }
 
     @org.springframework.transaction.annotation.Transactional
@@ -156,9 +159,8 @@ public class TenantProjectService implements ProjectReadQuery {
     }
 
     public UserResponse createUser(String tenantId, CreateUserRequest request) {
-        assertTenantAccess(tenantId);
-        Tenant tenant = tenantRepository.findById(tenantId)
-                .orElseThrow(() -> new IllegalArgumentException("Tenant not found: " + tenantId));
+        requireTenantAdministrator(tenantId);
+        requireTenant(tenantId);
         String id = ("usr_" + java.util.UUID.randomUUID().toString().replace("-", ""));
         User user = new User(id, tenantId, request.username(), request.email(),
                 request.roleOrDefault(), User.UserStatus.ACTIVE, Instant.now());
@@ -167,16 +169,15 @@ public class TenantProjectService implements ProjectReadQuery {
     }
 
     public List<UserResponse> listUsers(String tenantId) {
-        assertTenantAccess(tenantId);
+        requireTenantAdministrator(tenantId);
         return userRepository.findByTenantId(tenantId).stream()
                 .map(UserResponse::from)
                 .collect(Collectors.toList());
     }
 
     public CreateApiKeyResponse createApiKey(String tenantId, CreateApiKeyRequest request) {
-        assertTenantAccess(tenantId);
-        Tenant tenant = tenantRepository.findById(tenantId)
-                .orElseThrow(() -> new IllegalArgumentException("Tenant not found: " + tenantId));
+        requireTenantAdministrator(tenantId);
+        requireTenant(tenantId);
         String plainKey = "ak_" + UUID.randomUUID().toString().replace("-", "")
                 + UUID.randomUUID().toString().replace("-", "");
         String hashedKey = identityAccessService.hashApiKey(plainKey);
@@ -189,9 +190,8 @@ public class TenantProjectService implements ProjectReadQuery {
     }
 
     public List<ApiKeySummaryResponse> listApiKeys(String tenantId) {
-        assertTenantAccess(tenantId);
-        return identityAccessService.listRecords().stream()
-                .filter(record -> tenantId.equals(record.tenantId()))
+        requireTenantAdministrator(tenantId);
+        return identityAccessService.listRecords(tenantId).stream()
                 .map(ApiKeySummaryResponse::from)
                 .collect(Collectors.toList());
     }
@@ -208,15 +208,25 @@ public class TenantProjectService implements ProjectReadQuery {
                 .collect(Collectors.toList());
     }
 
-    /**
-     * Verifies that the current TenantContext matches the given tenantId.
-     * Throws IllegalArgumentException (mapped to 404) on mismatch to avoid
-     * leaking cross-tenant resource existence.
-     */
-    private void assertTenantAccess(String tenantId) {
-        String currentTenant = TenantContext.get();
-        if (currentTenant != null && !currentTenant.equals(tenantId)) {
-            throw new IllegalArgumentException("Resource not found for tenant: " + tenantId);
+    private Tenant requireTenant(String tenantId) {
+        return tenantRepository.findById(tenantId)
+                .orElseThrow(() -> new IllegalArgumentException("Tenant not found"));
+    }
+
+    public String requireTenantAdministrator(String tenantId) {
+        return requireTenantPermission(tenantId, TENANT_ADMIN).tenantId();
+    }
+
+    private CanonicalActor requireTenantPermission(String tenantId, AuthorizationAction action) {
+        if (tenantId == null || tenantId.isBlank() || !tenantId.equals(TenantContext.get())) {
+            throw new IllegalArgumentException("Resource not found");
         }
+        var actor = requireReadActor(tenantId);
+        if (action == TENANT_ADMIN && actor.actorType() != ActorType.USER)
+            throw new AuthorizationDeniedException(AuthorizationDecision.deny("RBAC_DENY", "IDENTITY"));
+        authorization.requireAuthorized(new AuthorizationRequest(actor, action,
+                new AuthorizableResourceRef(AuthorizationResourceType.TENANT, tenantId, tenantId),
+                new AuthorizationContext("identity-surface", null, Map.of())));
+        return actor;
     }
 }
