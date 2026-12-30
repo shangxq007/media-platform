@@ -67,12 +67,7 @@ class DualDistributionPluginConformanceTest {
             ExternalProviderClosedLoopHarness.Outcome embeddedOutcome =
                     ExternalProviderClosedLoopHarness.success(
                             embeddedContribution, executable, temp.resolve("embedded-run"), source, "embedded");
-            assertThat(modularOutcome.outputBytes()).isEqualTo(embeddedOutcome.outputBytes());
-            assertThat(modularOutcome.contentDigest()).isEqualTo(embeddedOutcome.contentDigest());
-            assertThat(modularOutcome.commitCount()).isEqualTo(1);
-            assertThat(modularOutcome.completionCount()).isEqualTo(1);
-            assertThat(embeddedOutcome.commitCount()).isEqualTo(1);
-            assertThat(embeddedOutcome.completionCount()).isEqualTo(1);
+            assertSamePublication(modularOutcome, embeddedOutcome);
 
             var modularFailure = ExternalProviderClosedLoopHarness.failure(
                     modularContribution, executable, temp.resolve("modular-failure"),
@@ -181,13 +176,8 @@ class DualDistributionPluginConformanceTest {
         }
     }
 
-    private void assertSameFrame(ProviderPluginContribution modular, ProviderPluginContribution embedded,
-                                 Path executable, byte[] source, String capability, MediaFrameExtractParametersV1 parameters)
-            throws Exception {
-        var external = ExternalProviderClosedLoopHarness.frame(modular, executable, temp.resolve("modular-" + capability),
-                source, capability, parameters);
-        var bundled = ExternalProviderClosedLoopHarness.frame(embedded, executable, temp.resolve("embedded-" + capability),
-                source, capability, parameters);
+    private static void assertSamePublication(ExternalProviderClosedLoopHarness.Outcome external,
+                                              ExternalProviderClosedLoopHarness.Outcome bundled) {
         for (var result : List.of(external, bundled)) {
             assertThat(result.commitCount()).isOne();
             assertThat(result.completionCount()).isOne();
@@ -195,6 +185,16 @@ class DualDistributionPluginConformanceTest {
         }
         assertThat(external.contentDigest()).isEqualTo(bundled.contentDigest());
         assertThat(external.outputBytes()).isEqualTo(bundled.outputBytes());
+    }
+
+    private void assertSameFrame(ProviderPluginContribution modular, ProviderPluginContribution embedded,
+                                 Path executable, byte[] source, String capability, MediaFrameExtractParametersV1 parameters)
+            throws Exception {
+        var external = ExternalProviderClosedLoopHarness.frame(modular, executable, temp.resolve("modular-" + capability),
+                source, capability, parameters);
+        var bundled = ExternalProviderClosedLoopHarness.frame(embedded, executable, temp.resolve("embedded-" + capability),
+                source, capability, parameters);
+        assertSamePublication(external, bundled);
         boolean cover = capability.equals("media.cover-image");
         try (var stream = new javax.imageio.stream.MemoryCacheImageInputStream(
                 new java.io.ByteArrayInputStream(external.outputBytes()))) {

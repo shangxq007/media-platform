@@ -1,5 +1,7 @@
 package com.example.platform.distribution;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import com.example.platform.artifact.app.ArtifactPinService.ArtifactPin;
 import com.example.platform.artifact.domain.Artifact;
 import com.example.platform.artifact.domain.ArtifactCommitRequest;
@@ -69,6 +71,7 @@ import com.example.platform.workerfabric.domain.CompletionAuthorityPort;
 import com.example.platform.workerfabric.domain.CompletionDecision;
 import com.example.platform.workerfabric.domain.CompletionEventId;
 import com.example.platform.workerfabric.domain.CompletionEvidence;
+import com.example.platform.workerfabric.domain.ObservedExecutionState;
 import com.example.platform.workerfabric.domain.ExecutionAttemptId;
 import com.example.platform.workerfabric.domain.ExecutionOwnershipGeneration;
 import com.example.platform.workerfabric.domain.RemoteExecutionId;
@@ -155,12 +158,15 @@ final class ExternalProviderClosedLoopHarness {
                 .orElseThrow()) {
             output = stored.readAllBytes();
         }
-        if (!digest(output).matches(committed.artifactCommitResult().artifact().contentDigest())) {
-            throw new AssertionError("committed digest does not describe the retrieved bytes");
-        }
+        var artifact = committed.artifactCommitResult().artifact();
+        assertThat(digest(output).matches(artifact.contentDigest())).isTrue();
+        assertThat(harness.index.pending).isEmpty();
+        assertThat(harness.index.winners.values()).singleElement()
+                .extracting(winner -> winner.record().artifactPin())
+                .isEqualTo(new ArtifactPin(artifact.artifactId(), artifact.contentDigest()));
         return new Outcome(
                 output,
-                committed.artifactCommitResult().artifact().contentDigest(),
+                artifact.contentDigest(),
                 harness.authority.commitCount,
                 harness.completionCount,
                 harness.index.winners.size());
@@ -184,6 +190,7 @@ final class ExternalProviderClosedLoopHarness {
         } catch (ProviderNativeExecutionFailure expected) {
             code = expected.code();
         }
+        assertThat(harness.index.pending).isEmpty();
         return new FailureOutcome(
                 code, harness.authority.commitCount, harness.completionCount,
                 harness.index.winners.size());
@@ -272,8 +279,8 @@ final class ExternalProviderClosedLoopHarness {
                     new OutputStagingArea(root.resolve("staging")),
                     new ArtifactOutputCommitOrchestrator(
                             authority, Map.of(storage.providerId(), storage), metrics),
-                    new FencedReuseCompletionOrchestrator(index, completionAuthority()),
-                    Map.of(contributionPin(graph), binding),
+                    new FencedReuseCompletionOrchestrator(index, completionAuthority(execution)),
+                    Map.of(task.providerBindingPin(), binding),
                     metrics, (ignoredPublicationTask, ignoredPublicationContext, publicationAction) -> publicationAction.commit());
             return orchestrator.execute(new RuntimeClosedLoopRequest(
                     TENANT, graph, Set.of(task.id()),
@@ -281,13 +288,21 @@ final class ExternalProviderClosedLoopHarness {
                     Map.of(task.id(), execution)));
         }
 
-        private static com.example.platform.execution.domain.provider.ProviderBindingPin contributionPin(
-                ProviderBoundExecutableTaskGraph graph) {
-            return graph.tasks().getFirst().providerBindingPin();
-        }
-
-        private CompletionAuthorityPort completionAuthority() {
-            return (evidence, artifactCommitEvidence) -> {
+        private CompletionAuthorityPort completionAuthority(TaskRuntimeExecution execution) {
+            return (evidence, commit) -> {
+                assertThat(evidence.expectedExecutableTaskId()).isEqualTo(execution.runtimeContext().executableTaskId());
+                assertThat(evidence.backendExecutionHandle()).isEqualTo(execution.backendExecutionHandle());
+                assertThat(evidence.completionEventId()).isEqualTo(execution.completionEventId());
+                assertThat(evidence.backendReportedState()).isEqualTo(ObservedExecutionState.SUCCEEDED);
+                assertThat(evidence.expectedOutputValidation().isValid()).isTrue();
+                var expected = execution.artifactCommitMetadata();
+                assertThat(commit.artifactId()).isEqualTo(expected.artifactId());
+                var artifact = authority.getArtifact(TENANT, commit.artifactId()).orElseThrow();
+                assertThat(artifact.artifactKind()).isEqualTo(expected.artifactKind());
+                assertThat(artifact.mediaType()).isEqualTo(expected.mediaType());
+                assertThat(index.winners).isEmpty();
+                assertThat(index.purgePendingBefore(artifact.createdAt())).isZero();
+                assertThat(index.pending).hasSize(1);
                 completionCount++;
                 return CompletionDecision.COMPLETED;
             };
@@ -463,8 +478,8 @@ final class ExternalProviderClosedLoopHarness {
                 ReusableArtifactPublication publication, CompletionEvidence evidence) {
             String id = id(publication.record().tenantId(),
                     publication.record().executionReuseKey());
-            winners.put(id, publication);
-            pending.remove(id);
+            assertThat(pending.remove(id)).isEqualTo(publication);
+            assertThat(winners.putIfAbsent(id, publication)).isNull();
             return ReusePublicationResult.ACTIVATED_WINNER;
         }
 
@@ -477,8 +492,8 @@ final class ExternalProviderClosedLoopHarness {
         @Override
         public int purgePendingBefore(Instant cutoff) {
             int size = pending.size();
-            pending.clear();
-            return size;
+            pending.values().removeIf(entry -> entry.record().publishedAt().isBefore(cutoff));
+            return size - pending.size();
         }
 
         private static String id(String tenant, ExecutionReuseKey key) {
