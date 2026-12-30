@@ -130,6 +130,45 @@ class GuardTest(unittest.TestCase):
         code = "import runpy,sys; runpy.run_path(sys.argv[2])['check'](['/'])"
         self.assertNotEqual(0, self.launch(code))
 
+    def test_reap_exited_orphan_before_cleanup_deadline_and_keep_command_failure(self):
+        # The intermediate parent exits without waiting. The command cannot
+        # finish its cleanup until its orphaned grandchild has been reaped.
+        code = """
+import os, time
+readfd, writefd = os.pipe()
+parent = os.fork()
+if parent == 0:
+    os.close(readfd)
+    orphan = os.fork()
+    if orphan == 0:
+        os._exit(0)
+    os.write(writefd, str(orphan).encode())
+    os._exit(0)
+os.close(writefd)
+orphan = int(os.read(readfd, 40))
+os.close(readfd)
+os.waitpid(parent, 0)
+deadline = time.monotonic() + 3
+while time.monotonic() < deadline:
+    try:
+        os.kill(orphan, 0)
+    except ProcessLookupError:
+        raise SystemExit(23)
+    time.sleep(.01)
+raise SystemExit(42)
+"""
+        self.assertEqual(23, self.launch(code))
+        record = self.record()
+        self.assertEqual("settled", record["state"])
+        self.assertEqual(23, record["result"])
+        self.assertEqual(1, record["adopted_exits_while_running"])
+
+    def test_reaper_leaves_primary_status_to_popen(self):
+        with subprocess.Popen([sys.executable, "-IB", "-c", "raise SystemExit(37)"]) as primary:
+            os.waitid(os.P_PID, primary.pid, os.WEXITED | os.WNOWAIT)
+            self.assertEqual(0, guard.reap_adopted(primary.pid))
+            self.assertEqual(37, primary.wait())
+
     def test_warmup_two_jobs_and_failure(self):
         code = ("import runpy,sys,pathlib; runpy.run_path(sys.argv[2])['check']([sys.argv[1]]); "
                 "(pathlib.Path(sys.argv[1])/'result').write_bytes(bytes(65536))")

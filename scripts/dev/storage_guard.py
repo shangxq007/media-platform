@@ -194,6 +194,22 @@ def sample(r, deep=True):
         budget(row["end"], r["floor"], r["margin"], remaining)
 
 
+def reap_adopted(primary_pid):
+    """Reap exited orphans while the workload is still running its own cleanup checks."""
+    # Peek first. Popen alone owns the primary status, even when the command exits
+    # between this check and the wait for an adopted descendant. Limit work per
+    # interval so continuous exits cannot starve metering or interruption checks.
+    count = 0
+    for _ in range(64):
+        ready = os.waitid(os.P_ALL, 0, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        if ready is None or ready.si_pid == primary_pid:
+            break
+        pid, _ = os.waitpid(ready.si_pid, os.WNOHANG)
+        require(pid == ready.si_pid, "adopted child exit not confirmed")
+        count += 1
+    return count
+
+
 def run(a):
     state = private_state(a.state)
     # One exclusive holder for ALL participating filesystems. This intentionally
@@ -260,6 +276,9 @@ def run(a):
             try:
                 child.wait(timeout=0.1)
             except subprocess.TimeoutExpired:
+                reaped = reap_adopted(child.pid)
+                if reaped:
+                    r["adopted_exits_while_running"] = r.get("adopted_exits_while_running", 0) + reaped
                 deep = time.monotonic() - last >= 1
                 sample(r, deep)
                 if deep:
