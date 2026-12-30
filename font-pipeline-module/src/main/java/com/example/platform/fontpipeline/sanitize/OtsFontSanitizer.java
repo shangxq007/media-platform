@@ -70,6 +70,9 @@ public final class OtsFontSanitizer implements FontSanitizer {
     @Override
     public SanitizedFontResult sanitize(FontSanitizeRequest request) {
         Objects.requireNonNull(request, "request");
+        if (!Files.isExecutable(Path.of(OTS_EXECUTABLE))) {
+            return unavailable(request, List.of(), "ots-sanitize is unavailable");
+        }
         Path workspace = null;
         try {
             workspace = Files.createTempDirectory("font-ots-sandbox-");
@@ -96,17 +99,23 @@ public final class OtsFontSanitizer implements FontSanitizer {
         }
     }
 
-    private static SanitizedFontResult classify(
+    static SanitizedFontResult classify(
             FontSanitizeRequest request, SandboxExecutionResult execution, Path outputFile) throws IOException {
         List<String> diagnostics = diagnostics(execution);
         Optional<SandboxFailure> failure = execution.failure();
-        boolean infrastructureFailure =
-                failure.isPresent() && failure.get().code() != SandboxFailureCode.PROCESS_CRASHED;
-        boolean hasExitCode = execution.exitCode().isPresent();
-        int exitCode = hasExitCode ? execution.exitCode().getAsInt() : -1;
-
-        if (!infrastructureFailure && hasExitCode && exitCode == 0) {
-            byte[] sanitizedBytes = Files.exists(outputFile) ? Files.readAllBytes(outputFile) : new byte[0];
+        if (execution.exitCode().isEmpty()
+                || (failure.isPresent() && failure.get().code() != SandboxFailureCode.PROCESS_CRASHED)) {
+            return unavailable(request, diagnostics, failure.map(SandboxFailure::message).orElse("missing process status"));
+        }
+        if (execution.exitCode().getAsInt() != 0 || failure.isPresent()) {
+            return new SanitizedFontResult(FontSecurityState.RAW, null, request.sourceDigest(), null,
+                    SanitizationOutcome.REJECTED, diagnostics);
+        }
+        if (!Files.isRegularFile(outputFile, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            return unavailable(request, diagnostics, "ots-sanitize produced no regular output");
+        }
+        try (var stream = Files.newInputStream(outputFile, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            byte[] sanitizedBytes = stream.readAllBytes();
             if (sanitizedBytes.length == 0) {
                 return unavailable(request, diagnostics, "ots-sanitize produced no output bytes");
             }
@@ -118,16 +127,6 @@ public final class OtsFontSanitizer implements FontSanitizer {
                     SanitizationOutcome.SANITIZED,
                     diagnostics);
         }
-        if (!infrastructureFailure && hasExitCode) {
-            return new SanitizedFontResult(
-                    FontSecurityState.RAW,
-                    null,
-                    request.sourceDigest(),
-                    null,
-                    SanitizationOutcome.REJECTED,
-                    diagnostics);
-        }
-        return unavailable(request, diagnostics, failure.map(SandboxFailure::message).orElse(""));
     }
 
     private static SanitizedFontResult unavailable(

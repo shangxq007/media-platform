@@ -16,6 +16,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Disabled response examples have no production registration or executable path. */
 class FontToolAdapterSkeletonTest {
 
     @Test
@@ -61,7 +62,9 @@ class FontToolAdapterSkeletonTest {
         PyftsubsetFontSubsetter subsetter = new PyftsubsetFontSubsetter();
         FontSubsetResult result = subsetter.subset(Path.of("/tmp/test.ttf"),
                 Set.of(0x41, 0x42), FontSubsetter.SubsetOptions.defaultWoff2());
+        assertFalse(result.cacheable());
         assertNull(result.cacheKey());
+        assertNull(result.subsetUri());
         assertEquals("pyftsubset", result.strategy());
     }
 

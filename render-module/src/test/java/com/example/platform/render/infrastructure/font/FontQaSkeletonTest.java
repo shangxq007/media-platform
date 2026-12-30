@@ -18,6 +18,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Legacy disabled results only. Runtime failure classification is in OtsFontFailureTest. */
 class FontQaSkeletonTest {
 
     @Test
@@ -32,10 +33,13 @@ class FontQaSkeletonTest {
     @Test
     void otsScannerCommandNotFoundReturnsError() {
         OTSFontSecurityScanner scanner = new OTSFontSecurityScanner()
-                .enabled(true)
-                .otsCommand(Path.of("/nonexistent/ots-sanitize"));
+                .enabled(true);
         FontSecurityResult result = scanner.scan(Path.of("/tmp/test.ttf"));
         assertNotNull(result);
+        assertFalse(scanner.productionSafe());
+        assertEquals("REJECTED", result.scanStatus());
+        assertTrue(result.warnings().contains("unavailable"));
+        assertEquals("REJECTED", scanner.scan(java.io.InputStream.nullInputStream(), "test.ttf").scanStatus());
     }
 
     @Test
@@ -132,5 +136,9 @@ class FontQaSkeletonTest {
         FontToolsCoverageChecker checker = new FontToolsCoverageChecker();
         FontCoverageChecker.CoverageResult result = checker.checkCoverage(Set.of(0x4E2D), Set.of("Han"));
         assertNotNull(result);
+        assertFalse(checker.enabled());
+        assertEquals(Set.of(0x4E2D), result.missingCodePoints());
+        assertEquals(Set.of("Han"), result.missingScripts());
+        assertTrue(result.supportedScripts().isEmpty());
     }
 }
