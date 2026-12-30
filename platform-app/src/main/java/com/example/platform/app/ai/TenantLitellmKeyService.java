@@ -4,18 +4,12 @@ import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-/**
- * Resolves LiteLLM API key: per-tenant virtual key when configured, else platform master key.
- * Tenant keys may be stored inline (MVP) or in Vault ({@code vault_ref}).
- */
+/** Maintains tenant key references and exposes masked administrative views only. */
 @Service
 public class TenantLitellmKeyService {
 
     private final TenantLitellmKeyRepository repository;
     private final TenantLitellmKeyCredentialService credentialService;
-
-    @Value("${spring.ai.openai.api-key:}")
-    private String platformMasterKey;
 
     @Value("${app.ai.providers.openai.tenant-virtual-keys-enabled:false}")
     private boolean tenantVirtualKeysEnabled;
@@ -36,27 +30,6 @@ public class TenantLitellmKeyService {
 
     public boolean isVaultAvailable() {
         return credentialService.isVaultAvailable();
-    }
-
-    public ResolvedLitellmKey resolveForTenant(String tenantId) {
-        if (tenantVirtualKeysEnabled && tenantId != null && !tenantId.isBlank()) {
-            Optional<TenantLitellmKeyRepository.TenantLitellmKeyRecord> record =
-                    repository.findByTenantId(tenantId);
-            if (record.isPresent() && record.get().enabled()) {
-                Optional<String> key = credentialService.resolveVirtualKey(
-                        record.get().virtualKey(), record.get().vaultRef());
-                if (key.isPresent()) {
-                    String source = record.get().vaultRef() != null && !record.get().vaultRef().isBlank()
-                            ? "tenant-virtual-key-vault"
-                            : "tenant-virtual-key";
-                    return new ResolvedLitellmKey(key.get(), source, true);
-                }
-            }
-        }
-        return new ResolvedLitellmKey(
-                platformMasterKey,
-                tenantVirtualKeysEnabled ? "platform-master-key" : "platform-default",
-                false);
     }
 
     public Optional<TenantLitellmKeyView> getView(String tenantId) {
@@ -100,10 +73,6 @@ public class TenantLitellmKeyService {
             return "****";
         }
         return key.substring(0, 4) + "..." + key.substring(key.length() - 4);
-    }
-
-    public record ResolvedLitellmKey(String apiKey, String source, boolean tenantScoped) {
-        @Override public String toString() { return "ResolvedLitellmKey[REDACTED]"; }
     }
 
     public record TenantLitellmKeyView(

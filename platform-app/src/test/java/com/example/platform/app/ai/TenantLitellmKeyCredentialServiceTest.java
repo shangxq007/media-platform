@@ -12,8 +12,6 @@ import static org.mockito.Mockito.when;
 import com.example.platform.secrets.api.port.SecretRefRegistryPort;
 import com.example.platform.secrets.api.port.SecretResolver;
 import com.example.platform.secrets.api.port.SecretsConfigPort;
-import java.util.Map;
-import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -63,10 +61,4 @@ class TenantLitellmKeyCredentialServiceTest {
         assertThrows(IllegalStateException.class, () -> service.persist("ten-3", "sk-x", null));
     }
 
-    @Test
-    void resolveFromVaultRef() {
-        when(secretResolver.resolveMap(any())).thenReturn(Map.of("virtualKey", "sk-resolved"));
-        Optional<String> key = service.resolveVirtualKey(null, "vault:secret/data/x");
-        assertEquals("sk-resolved", key.orElseThrow());
-    }
 }

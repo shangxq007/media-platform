@@ -3,8 +3,6 @@ package com.example.platform.app.ai;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -12,7 +10,6 @@ import com.example.platform.secrets.api.port.SecretRefRegistryPort;
 import com.example.platform.secrets.api.port.SecretResolver;
 import com.example.platform.secrets.api.port.SecretsConfigPort;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
-import java.util.Optional;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.BeforeEach;
@@ -55,29 +52,21 @@ class TenantLitellmKeyServiceTest extends PostgresTestContainerSupport {
         ReflectionTestUtils.setField(credentialService, "tenantKeysVaultBacked", false);
 
         service = new TenantLitellmKeyService(new TenantLitellmKeyRepository(dsl), credentialService);
-        ReflectionTestUtils.setField(service, "platformMasterKey", "sk-master");
         ReflectionTestUtils.setField(service, "tenantVirtualKeysEnabled", true);
     }
 
     @Test
-    void resolvesTenantVirtualKeyWhenPresentInline() {
+    void tenantViewsMaskInlineValuesAndDoNotSubstitutePlatformCredentials() {
         service.upsert("tenant-a", "sk-tenant-a", "alias-a", true);
-        TenantLitellmKeyService.ResolvedLitellmKey resolved = service.resolveForTenant("tenant-a");
-        assertEquals("sk-tenant-a", resolved.apiKey());
-        assertTrue(resolved.tenantScoped());
+        var view = service.getView("tenant-a").orElseThrow();
+        assertEquals(TenantLitellmKeyService.maskKey("sk-tenant-a"), view.maskedVirtualKey());
+        assertFalse(view.toString().contains("sk-tenant-a"));
+        assertTrue(service.getView("tenant-x").isEmpty());
     }
 
     @Test
-    void fallsBackToMasterWhenTenantKeyMissing() {
-        TenantLitellmKeyService.ResolvedLitellmKey resolved = service.resolveForTenant("tenant-x");
-        assertEquals("sk-master", resolved.apiKey());
-        assertFalse(resolved.tenantScoped());
-    }
-
-    @Test
-    void resolvesFromVaultRefWhenStored() throws Exception {
+    void vaultViewsDoNotReadSecretMaterial() {
         SecretResolver secretResolver = mock(SecretResolver.class);
-        when(secretResolver.resolve(any())).thenReturn(Optional.of("sk-from-vault"));
 
         SecretRefRegistryPort registry = mock(SecretRefRegistryPort.class);
         SecretsConfigPort secretsConfig = mock(SecretsConfigPort.class);
@@ -90,21 +79,19 @@ class TenantLitellmKeyServiceTest extends PostgresTestContainerSupport {
         repository.upsert("tenant-v", null, "vault:secret/data/ai-litellm/tenants/t1/litellm", "alias", true);
 
         TenantLitellmKeyService vaultService = new TenantLitellmKeyService(repository, vaultCredentials);
-        ReflectionTestUtils.setField(vaultService, "platformMasterKey", "sk-master");
         ReflectionTestUtils.setField(vaultService, "tenantVirtualKeysEnabled", true);
 
-        TenantLitellmKeyService.ResolvedLitellmKey resolved = vaultService.resolveForTenant("tenant-v");
-        assertEquals("sk-from-vault", resolved.apiKey());
-        assertEquals("tenant-virtual-key-vault", resolved.source());
         var view = vaultService.getView("tenant-v").orElseThrow();
         assertEquals("vault", view.storageBackend());
         assertEquals("****", view.maskedVirtualKey());
+        org.mockito.Mockito.verifyNoInteractions(secretResolver);
     }
 
     @Test
     void masksKeyForView() {
         assertEquals("****", TenantLitellmKeyService.maskKey("12345678"));
-        assertFalse(new TenantLitellmKeyService.ResolvedLitellmKey("private-marker", "source", true)
+        assertFalse(new TenantLitellmKeyCredentialService.StoredLitellmKey("private-marker", null,
+                TenantLitellmKeyCredentialService.StorageBackend.INLINE)
                 .toString().contains("private-marker"));
         assertEquals("sk-1...-xyz", TenantLitellmKeyService.maskKey("sk-12345-xyz"));
     }

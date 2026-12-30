@@ -5,7 +5,6 @@ import com.example.platform.secrets.api.port.SecretRefRegistryPort;
 import com.example.platform.secrets.api.port.SecretResolver;
 import com.example.platform.secrets.api.port.SecretsConfigPort;
 import java.util.Map;
-import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -64,29 +63,6 @@ public class TenantLitellmKeyCredentialService {
                 "Inline LiteLLM keys are disabled; enable Vault-backed mode "
                         + "(app.ai.providers.openai.tenant-keys-vault-backed=true) "
                         + "or app.secrets.inline-credentials-enabled=true for development");
-    }
-
-    public Optional<String> resolveVirtualKey(String inlineKey, String vaultRef) {
-        if (vaultRef != null && !vaultRef.isBlank()) {
-            try {
-                SecretRef ref = SecretRef.parse(vaultRef);
-                if (ref.field() != null && !ref.field().isBlank()) {
-                    return secretResolver.resolve(ref);
-                }
-                Map<String, String> map = secretResolver.resolveMap(ref);
-                String fromMap = map.get(CREDENTIAL_FIELD);
-                if (fromMap != null && !fromMap.isBlank()) {
-                    return Optional.of(fromMap);
-                }
-                return secretResolver.resolve(SecretRef.vaultField(ref.path(), CREDENTIAL_FIELD));
-            } catch (Exception e) {
-                throw new IllegalStateException("Failed to resolve tenant credential", e);
-            }
-        }
-        if (inlineKey != null && !inlineKey.isBlank()) {
-            return Optional.of(inlineKey);
-        }
-        return Optional.empty();
     }
 
     public void revoke(String vaultRef) {
