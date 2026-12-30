@@ -161,6 +161,13 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
     void removedRoutes_authorizedReturn404() throws Exception {
         String admin = jwtHelper.adminToken();
         String[][] routes = {
+            {"POST", "/api/admin/billing/pricing-rules"},
+            {"GET", "/api/admin/billing/pricing-rules"},
+            {"POST", "/api/admin/billing/pricing-rules/price-pro/archive"},
+            {"POST", "/api/admin/billing/pricing-preview"},
+            {"POST", "/api/admin/billing/custom-pricing"},
+            {"POST", "/api/admin/billing/discount-policies"},
+            {"GET", "/api/admin/billing/discount-policies"},
             {"GET", "/api/render/jobs/rj1"},
             {"GET", "/api/render/jobs"},
             {"POST", "/api/render/jobs"},

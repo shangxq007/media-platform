@@ -116,6 +116,17 @@ class CommercialPricingRatingAuthorityPostgresTest extends PostgresTestContainer
     }
 
     @Test
+    void persistedUnknownModelCannotBecomeAUsageBasedQuote() {
+        pricing.saveRule(rule(tenant, tenant, "api", 7, 5, "USD", EFFECTIVE, null));
+        assertEquals(1, jdbc.update("""
+                UPDATE billing.pricing_rule SET pricing_model = 'UNKNOWN'
+                WHERE tenant_id = ? AND rule_key = ? AND rule_version = 7
+                """, tenant, tenant));
+        var command = new PricingQuoteCommand(tenant, null, "api", 3, tenant, 7, EFFECTIVE, Map.of());
+        assertThrows(IllegalArgumentException.class, () -> pricing.previewPricing(command));
+    }
+
+    @Test
     void pricingPersistsExactVersionEffectivityAndTenantOverride() {
         pricing.saveOverride(new com.example.platform.billing.domain.CustomPricingRule(
                 "override-a", tenant, "workspace-a", "api", 1,
@@ -131,6 +142,7 @@ class CommercialPricingRatingAuthorityPostgresTest extends PostgresTestContainer
 
         assertEquals(new Money(15, "USD"), global.amount());
         assertEquals(new Money(9, "USD"), overridden.amount());
+        assertEquals(PricingModel.USAGE_BASED, overridden.pricingModel());
         assertEquals(1L, overridden.pricingRuleVersion());
         assertEquals("override-a", overridden.overrideRuleId());
         assertEquals(rule("GLOBAL", "rule-api", "api", 1, 5, "USD",

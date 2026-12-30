@@ -2,7 +2,6 @@ package com.example.platform.billing.api;
 
 import com.example.platform.billing.api.dto.*;
 import com.example.platform.billing.app.*;
-import com.example.platform.billing.domain.*;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -14,16 +13,13 @@ public class UsageBillingController {
 
     private final UsageMeteringService usageMeteringService;
     private final BillingLedgerService billingLedgerService;
-    private final BillingDecisionService billingDecisionService;
     private final PricingRuleService pricingRuleService;
 
     public UsageBillingController(UsageMeteringService usageMeteringService,
                                    BillingLedgerService billingLedgerService,
-                                   BillingDecisionService billingDecisionService,
                                    PricingRuleService pricingRuleService) {
         this.usageMeteringService = usageMeteringService;
         this.billingLedgerService = billingLedgerService;
-        this.billingDecisionService = billingDecisionService;
         this.pricingRuleService = pricingRuleService;
     }
 
@@ -34,12 +30,10 @@ public class UsageBillingController {
                 new PricingQuoteCommand(tenantId, null, request.meterKey(),
                         request.quantityBaseUnits(), request.pricingRuleKey(),
                         request.pricingRuleVersion(), request.pricedAt(), Map.of()));
-        PricingRule rule = pricingRuleService.requireEffectiveRule(tenantId,
-                request.pricingRuleKey(), request.pricingRuleVersion(), request.pricedAt());
         return new QuoteResponse(
                 tenantId, request.meterKey(), request.quantityBaseUnits(),
                 request.unit(), preview.estimatedAmountMinor(), preview.currencyCode(),
-                rule.pricingModel().name(), preview.pricingRuleId(), preview.pricingRuleVersion());
+                preview.pricingModel().name(), preview.pricingRuleId(), preview.pricingRuleVersion());
     }
 
     @GetMapping("/usage")

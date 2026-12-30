@@ -65,15 +65,19 @@ class I5PricingRatingArchitectureTest {
     }
 
     @Test
-    void pricingApiCarriesStableRuleVersionAndDoesNotDefaultUnknownModels() throws IOException {
-        String create = Files.readString(ROOT.resolve(
-                "billing-module/src/main/java/com/example/platform/billing/api/dto/CreatePricingRuleRequest.java"));
-        String response = Files.readString(ROOT.resolve(
-                "billing-module/src/main/java/com/example/platform/billing/api/dto/PricingRuleResponse.java"));
-        String controller = Files.readString(ROOT.resolve(
-                "billing-module/src/main/java/com/example/platform/billing/api/PricingRuleController.java"));
-        assertTrue(create.contains("long ruleVersion"));
-        assertTrue(response.contains("long ruleVersion"));
-        assertFalse(controller.contains("model = PricingModel.USAGE_BASED"));
+    void pricingApiCarriesStableRuleVersionAndDoesNotDefaultUnknownModels() throws ReflectiveOperationException {
+        for (Class<?> dto : List.of(com.example.platform.billing.api.dto.QuoteRequest.class,
+                com.example.platform.billing.api.dto.QuoteResponse.class)) {
+            assertTrue(dto.getMethod("pricingRuleVersion").getReturnType() == long.class);
+        }
+        assertTrue(com.example.platform.billing.domain.PricingRule.class
+                .getMethod("version").getReturnType() == long.class);
+        for (String retired : List.of("PricingRuleController", "dto.CreatePricingRuleRequest",
+                "dto.PricingRuleResponse")) {
+            org.junit.jupiter.api.Assertions.assertThrows(ClassNotFoundException.class,
+                    () -> Class.forName("com.example.platform.billing.api." + retired));
+        }
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> com.example.platform.billing.domain.PricingModel.valueOf("UNKNOWN"));
     }
 }

@@ -89,7 +89,7 @@ class BillingCycleServiceTest extends PostgresTestContainerSupport {
                 500L, "USD", "USAGE_CYCLE", "DURATION", "Overage DURATION: 50 units");
         meterUsage(150, "cycle-150");
         var preview = quoteObservedOverage(150);
-        assertEquals(50L, preview.quantity());
+        assertEquals(50L, preview.quantityBaseUnits());
         assertEquals(500L, preview.estimatedAmountMinor());
         assertEquals(history.amountMinor(), preview.estimatedAmountMinor());
         assertEquals(history.currencyCode(), preview.currencyCode());
@@ -105,7 +105,7 @@ class BillingCycleServiceTest extends PostgresTestContainerSupport {
     void noChargeWhenWithinIncludedQuota() {
         meterUsage(50, "cycle-50");
         var preview = quoteObservedOverage(50);
-        assertEquals(0L, preview.quantity());
+        assertEquals(0L, preview.quantityBaseUnits());
         assertEquals(0L, preview.estimatedAmountMinor());
         assertTrue(ledger().getLedger(tenant).isEmpty());
         assertNoWalletMovement();

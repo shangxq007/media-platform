@@ -10,7 +10,6 @@ import com.example.platform.shared.commercial.Money;
 import java.math.BigInteger;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Service;
@@ -73,31 +72,6 @@ public class PricingRuleService {
     }
 
     @Transactional
-    public CustomPricingRule createCustomPricing(String tenantId, String workspaceId,
-                                                  String meterKey, Long overridePriceMinor,
-                                                  String currencyCode, long discountNumerator,
-                                                  long discountDenominator,
-                                                  Instant effectiveFrom, Instant effectiveTo) {
-        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
-        CustomPricingRule rule = new CustomPricingRule(("cpr_" + java.util.UUID.randomUUID().toString().replace("-", "")), tenantId,
-                workspaceId, meterKey, 1,
-                overridePriceMinor == null ? null : new Money(overridePriceMinor, currencyCode),
-                discountNumerator, discountDenominator,
-                effectiveFrom == null ? now : effectiveFrom, effectiveTo, "ACTIVE", now);
-        return repository.saveOverride(rule);
-    }
-
-    @Transactional(readOnly = true)
-    public CustomPricingRule getCustomPricing(String tenantId, String ruleId) {
-        return repository.findOverrideById(tenantId, ruleId).orElse(null);
-    }
-
-    @Transactional(readOnly = true)
-    public List<CustomPricingRule> getCustomPricingForTenant(String tenantId) {
-        return repository.findOverridesByTenant(tenantId);
-    }
-
-    @Transactional
     public DiscountPolicy createDiscountPolicy(String tenantId, String policyKey, long version,
                                                 String meterKey, String currencyCode,
                                                 String name, String description, String discountType,
@@ -111,16 +85,6 @@ public class PricingRuleService {
                 discountType, discountNumerator, discountDenominator,
                 flatAmountMinor, conditions, "ACTIVE", effectiveFrom == null ? now : effectiveFrom,
                 effectiveTo, now));
-    }
-
-    @Transactional(readOnly = true)
-    public DiscountPolicy getDiscountPolicy(String tenantId, String policyKey, long version) {
-        return repository.findDiscount(tenantId, policyKey, version).orElse(null);
-    }
-
-    @Transactional(readOnly = true)
-    public List<DiscountPolicy> listDiscountPolicies() {
-        return repository.findDiscountsByTenant("GLOBAL", Instant.now());
     }
 
     @Transactional(readOnly = true)
@@ -183,16 +147,8 @@ public class PricingRuleService {
             };
         }
 
-        Map<String, String> breakdown = new LinkedHashMap<>();
-        breakdown.put("baseAmountMinor", Long.toString(base.amountMinor()));
-        breakdown.put("currency", base.currency());
-        breakdown.put("quantityBaseUnits", Long.toString(command.quantityBaseUnits()));
-        breakdown.put("pricingRuleId", rule.ruleId());
-        breakdown.put("pricingRuleVersion", Long.toString(rule.version()));
-        if (overrideId != null) breakdown.put("overrideRuleId", overrideId);
-        return new PricingPreviewResult(command.tenantId(), command.meterKey(),
-                command.quantityBaseUnits(), adjusted, rule.ruleId(), rule.version(), overrideId,
-                Map.copyOf(breakdown));
+        return new PricingPreviewResult(command.quantityBaseUnits(), adjusted, rule.ruleId(),
+                rule.version(), rule.pricingModel(), overrideId);
     }
 
     private static Money applyFractionDiscount(Money amount, long numerator, long denominator) {
@@ -213,11 +169,9 @@ public class PricingRuleService {
     }
 
     public record PricingPreviewResult(
-            String tenantId, String meterKey, long quantityBaseUnits, Money amount,
-            String pricingRuleId, long pricingRuleVersion, String overrideRuleId,
-            Map<String, String> breakdown) {
+            long quantityBaseUnits, Money amount, String pricingRuleId, long pricingRuleVersion,
+            PricingModel pricingModel, String overrideRuleId) {
         public long estimatedAmountMinor() { return amount.amountMinor(); }
         public String currencyCode() { return amount.currency(); }
-        public long quantity() { return quantityBaseUnits; }
     }
 }

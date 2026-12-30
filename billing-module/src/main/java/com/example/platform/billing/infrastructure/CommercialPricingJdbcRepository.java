@@ -121,13 +121,6 @@ public class CommercialPricingJdbcRepository {
                 .findFirst();
     }
 
-    public List<CustomPricingRule> findOverridesByTenant(String tenantId) {
-        return jdbc.query("""
-                SELECT * FROM billing.custom_pricing_rule WHERE tenant_id = ?
-                ORDER BY meter_key, rule_version
-                """, this::mapOverride, tenantId);
-    }
-
     public Optional<CustomPricingRule> findOverrideById(String tenantId, String id) {
         return jdbc.query("SELECT * FROM billing.custom_pricing_rule WHERE tenant_id = ? AND id = ?",
                 this::mapOverride, tenantId, id).stream().findFirst();
@@ -180,14 +173,6 @@ public class CommercialPricingJdbcRepository {
                 ORDER BY CASE WHEN tenant_id = ? THEN 0 ELSE 1 END, policy_key, rule_version
                 """, this::mapDiscount, tenantId, meterKey, Timestamp.from(at),
                 Timestamp.from(at), tenantId);
-    }
-
-    public List<DiscountPolicy> findDiscountsByTenant(String tenantId, Instant at) {
-        return jdbc.query("""
-                SELECT * FROM billing.discount_policy WHERE tenant_id = ? AND status = 'ACTIVE'
-                AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?)
-                ORDER BY policy_key, rule_version
-                """, this::mapDiscount, tenantId, Timestamp.from(at), Timestamp.from(at));
     }
 
     private PricingRule mapRule(ResultSet rs, int row) throws SQLException {
