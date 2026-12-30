@@ -10,6 +10,46 @@ import org.junit.jupiter.api.Test;
 
 /** Real Temporal SDK test server. Controlled activities test control flow, not owner effects or PostgreSQL. */
 class PlanWalkSdkTest {
+    @Test
+    void genericQueueRejectsForeignPlansAndPinsBeforeSchedulingAnyActivity() {
+        var codec = new WorkflowPlanCodec();
+        var shot = ShotProductionPlan.forProject("tenant", "project");
+        var child = new Node("child", Kind.SUBWORKFLOW, null, null, 0, 0, null, null, null, null, null,
+                new ChildPin(codec.digest(shot), shot));
+        var nested = WorkflowPlanTest.plan(List.of(child), List.of());
+        var timer = WorkflowPlanTest.plan(List.of(WorkflowPlanTest.timer("wait")), List.of());
+        try (var env = TestWorkflowEnvironment.newInstance()) {
+            var worker = env.newWorker("workflow-process");
+            worker.registerWorkflowImplementationTypes(PlanWalkWorkflowImpl.class);
+            var effects = new Effects();
+            worker.registerActivitiesImplementations(effects);
+            env.start();
+            var client = env.getWorkflowClient();
+            for (var run : List.of("shot", "nested", "wrong-id", "wrong-run", "wrong-digest")) {
+                var plan = switch (run) {
+                    case "shot" -> shot;
+                    case "nested" -> nested;
+                    default -> timer;
+                };
+                var id = WorkflowStepIdentity.workflowId(run.equals("wrong-id") ? "another" : run);
+                var options = WorkflowOptions.newBuilder().setTaskQueue("workflow-process").setWorkflowId(id)
+                        .setWorkflowExecutionTimeout(java.time.Duration.ofSeconds(30))
+                        .setMemo(Map.of("workflowRunId", run.equals("wrong-run") ? "other" : run,
+                                "planDigest", run.equals("wrong-digest") ? "stale" : codec.digest(plan))).build();
+                var workflow = client.newWorkflowStub(PlanWalkWorkflow.class, options);
+                var json = codec.encode(plan);
+                assertThatThrownBy(() -> workflow.execute(run, json, Map.of(), null))
+                        .isInstanceOf(io.temporal.client.WorkflowFailedException.class)
+                        .hasRootCauseInstanceOf(io.temporal.failure.ApplicationFailure.class)
+                        .hasStackTraceContaining("WORKFLOW_INVALID_STATE");
+                assertThat(client.fetchHistory(id).getEvents()).noneMatch(event ->
+                        event.getEventType() == io.temporal.api.enums.v1.EventType.EVENT_TYPE_ACTIVITY_TASK_SCHEDULED);
+                assertThat(effects.completed).isEmpty();
+                assertThat(effects.status).isNull();
+            }
+        }
+    }
+
     @Test void sequenceChoiceParallelAndTimerExecuteInSdk() {
         var nodes=List.of(Node.control("root",Kind.SEQUENCE),Node.control("parallel",Kind.PARALLEL),
                 WorkflowPlanTest.timer("a"),WorkflowPlanTest.timer("b"),

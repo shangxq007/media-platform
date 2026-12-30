@@ -5,6 +5,16 @@ import static com.example.platform.workflow.plan.WorkflowPlan.*;
 
 /** Validates the entire pinned tree before any effect can be scheduled. */
 public final class WorkflowPlanValidator {
+    /** Dedicated activities cannot be reached through a generic parent or a child pin. */
+    public static boolean requiresDedicatedQueue(WorkflowPlan plan) {
+        if (ShotProductionPlan.DEFINITION.equals(plan.definitionId()) || CreativePlan.matches(plan)) return true;
+        for (var node : plan.nodes()) {
+            if (node.kind() == Kind.PRODUCE_SHOT_PICTURE
+                    || (node.childPlan() != null && requiresDedicatedQueue(node.childPlan().plan()))) return true;
+        }
+        return false;
+    }
+
     public void validate(WorkflowPlan plan) { validate(plan, 1, new HashSet<>()); }
     private void validate(WorkflowPlan plan, int depth, Set<String> ancestors) {
         if (depth > 8) fail("Subworkflow nesting exceeds 8");

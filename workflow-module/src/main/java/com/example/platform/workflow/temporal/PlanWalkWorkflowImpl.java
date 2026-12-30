@@ -41,6 +41,15 @@ public final class PlanWalkWorkflowImpl implements PlanWalkWorkflow {
         this.runId = runId;
         this.inputs = Map.copyOf(inputs);
         var plan = codec.decode(planJson);
+        // Check before advancing any branch, including a pinned child. Preserve prior histories.
+        if ("workflow-process".equals(Workflow.getInfo().getTaskQueue())
+                && Workflow.getVersion("process-queue-pins-v1", Workflow.DEFAULT_VERSION, 1) != Workflow.DEFAULT_VERSION
+                && (!WorkflowStepIdentity.workflowId(runId).equals(Workflow.getInfo().getWorkflowId())
+                        || !runId.equals(Workflow.getMemo("workflowRunId", String.class))
+                        || !codec.digest(plan).equals(Workflow.getMemo("planDigest", String.class))
+                        || WorkflowPlanValidator.requiresDedicatedQueue(plan))) {
+            throw ApplicationFailure.newNonRetryableFailure("Wrong process queue or pins", "WORKFLOW_INVALID_STATE");
+        }
         register(plan);
         state =
                 cursorJson == null

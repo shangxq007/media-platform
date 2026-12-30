@@ -22,6 +22,10 @@ public final class WorkflowStepIdentity {
         }
     }
 
+    public static String workflowId(String runId) {
+        return "workflow-run:" + runId;
+    }
+
     public static String root(String nodeId) {
         return at(nodeId, "root/" + nodeId);
     }

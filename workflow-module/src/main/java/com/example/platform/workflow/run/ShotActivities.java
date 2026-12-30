@@ -1,7 +1,6 @@
 package com.example.platform.workflow.run;
 
-import com.example.platform.workflow.plan.CreativePlan;
-import com.example.platform.workflow.plan.ShotProductionPlan;
+import com.example.platform.workflow.plan.WorkflowPlanValidator;
 import com.example.platform.workflow.plan.WorkflowPlan;
 import com.example.platform.workflow.temporal.ShotResultActivities;
 import io.temporal.activity.Activity;
@@ -43,21 +42,22 @@ public class ShotActivities {
             }
             var run = super.lockedRun(runId);
             var plan = codec.decode(run.planJson());
-            if (!run.workflowPlanDigest().equals(codec.digest(plan)) || !ordinary(plan)) {
+            if (!run.tenantId().equals(plan.tenantId()) || !run.projectId().equals(plan.projectId())
+                    || !run.definitionId().equals(plan.definitionId()) || run.definitionVersion() != plan.definitionVersion()
+                    || !run.workflowPlanDigest().equals(codec.digest(plan))
+                    || WorkflowPlanValidator.requiresDedicatedQueue(plan) || containsOperation(plan)) {
                 throw ApplicationFailure.newNonRetryableFailure("Not a pinned process plan", "WORKFLOW_INVALID_STATE");
             }
             return run;
         }
 
         // Leave historical effects and their receipts with the original owner.
-        private static boolean ordinary(WorkflowPlan plan) {
-            if (ShotProductionPlan.DEFINITION.equals(plan.definitionId()) || CreativePlan.matches(plan)) return false;
+        private static boolean containsOperation(WorkflowPlan plan) {
             for (var node : plan.nodes()) {
-                if (node.operation() != null || node.kind() == WorkflowPlan.Kind.PRODUCE_SHOT_PICTURE
-                        || node.kind() == WorkflowPlan.Kind.OPERATION_INVOCATION
-                        || (node.childPlan() != null && !ordinary(node.childPlan().plan()))) return false;
+                if (node.operation() != null || node.kind() == WorkflowPlan.Kind.OPERATION_INVOCATION
+                        || (node.childPlan() != null && containsOperation(node.childPlan().plan()))) return true;
             }
-            return true;
+            return false;
         }
     }
 

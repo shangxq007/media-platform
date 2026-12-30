@@ -119,6 +119,6 @@ public class WorkflowDispatch {
     }
 
     public static String workflowId(String runId) {
-        return "workflow-run:" + runId;
+        return com.example.platform.workflow.plan.WorkflowStepIdentity.workflowId(runId);
     }
 }
