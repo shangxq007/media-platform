@@ -13,7 +13,7 @@ final class StorageDeliveryDesignExamples {
     }
 
     private static StorageDeliveryProfile labMinioS3SignedUrl() {
-        return new StorageDeliveryProfile(new StorageDeliveryProfileId("lab-minio-s3-signed-url"),
+        return new StorageDeliveryProfile(StorageDeliveryProfileId.LAB_MINIO_S3_SIGNED_URL,
             StorageDeliveryProfileStatus.DESIGN_ONLY, false, false,
             StorageProviderType.S3_COMPATIBLE, StorageBackendType.MINIO,
             StorageAccessMode.SIGNED_URL, AccessDescriptorContractType.SIGNED_URL,
@@ -29,7 +29,7 @@ final class StorageDeliveryDesignExamples {
     }
 
     static StorageDeliveryProfile exportBundleR2() {
-        return new StorageDeliveryProfile(new StorageDeliveryProfileId("export-bundle-r2"),
+        return new StorageDeliveryProfile(StorageDeliveryProfileId.EXPORT_BUNDLE_R2,
             StorageDeliveryProfileStatus.DESIGN_ONLY, false, false,
             StorageProviderType.EXPORT_BUNDLE, StorageBackendType.R2,
             StorageAccessMode.EXPORT_BUNDLE, AccessDescriptorContractType.EXPORT_BUNDLE,
@@ -37,7 +37,7 @@ final class StorageDeliveryDesignExamples {
     }
 
     private static StorageDeliveryProfile privateRenderArtifactsR2() {
-        return new StorageDeliveryProfile(new StorageDeliveryProfileId("private-render-artifacts-r2"),
+        return new StorageDeliveryProfile(StorageDeliveryProfileId.PRIVATE_RENDER_ARTIFACTS_R2,
             StorageDeliveryProfileStatus.DESIGN_ONLY, false, false,
             StorageProviderType.S3_COMPATIBLE, StorageBackendType.R2,
             StorageAccessMode.NO_PUBLIC_ACCESS, AccessDescriptorContractType.NO_PUBLIC_ACCESS,
@@ -45,7 +45,7 @@ final class StorageDeliveryDesignExamples {
     }
 
     private static StorageDeliveryProfile internalCacheLocal() {
-        return new StorageDeliveryProfile(new StorageDeliveryProfileId("internal-cache-local"),
+        return new StorageDeliveryProfile(StorageDeliveryProfileId.INTERNAL_CACHE_LOCAL,
             StorageDeliveryProfileStatus.DESIGN_ONLY, false, false,
             StorageProviderType.INTERNAL_CACHE, StorageBackendType.LOCAL_FS,
             StorageAccessMode.NO_PUBLIC_ACCESS, AccessDescriptorContractType.NOT_USER_FACING,
