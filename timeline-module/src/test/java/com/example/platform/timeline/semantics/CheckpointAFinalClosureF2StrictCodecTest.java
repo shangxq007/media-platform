@@ -269,6 +269,42 @@ class CheckpointAFinalClosureF2StrictCodecTest {
         assertThrows(IllegalStateException.class, () -> flatBinding(range));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"18446744073709551617", "-18446744073709551615"})
+    void oversizedIntegersCannotBecomeOne(String encoded) throws Exception {
+        JsonNode bad = MAPPER.readTree(encoded);
+        for (boolean first : new boolean[] {true, false}) {
+            JsonNode a = first ? bad : num(1);
+            JsonNode b = first ? num(1) : bad;
+            assertThrows(IllegalStateException.class, () -> flatBinding(flatRange(a, b, num(1), num(1))));
+            assertThrows(IllegalStateException.class, () -> flatBinding(flatRange(num(1), num(1), a, b)));
+            var transition = transitionNode(a, b);
+            var automation = automationNode(MAPPER.createArrayNode().add(automationKeyframeNode(a, b, numD(0.5))));
+            assertThrows(IllegalArgumentException.class,
+                    () -> TransitionCanonicalSemantics.fromCanonicalJson("t", transition.toString()));
+            assertThrows(IllegalArgumentException.class,
+                    () -> AutomationCanonicalSemantics.fromCanonicalJson("a", automation.toString()));
+        }
+    }
+
+    @Test
+    void exactLimitsAndPositionRatesSurvive() {
+        assertEquals(MediaTime.ofTicks(Long.MAX_VALUE, 1), TransitionCanonicalSemantics.fromCanonicalValue(
+                "t", transitionNode(num(Long.MAX_VALUE), num(1))).duration());
+        var keys = MAPPER.createArrayNode().add(automationKeyframeNode(num(1), num(Long.MAX_VALUE), numD(0.5)));
+        assertEquals(MediaTime.ofTicks(1, Long.MAX_VALUE), AutomationCanonicalSemantics.fromCanonicalValue(
+                "a", automationNode(keys)).keyframes().getFirst().time());
+        assertThrows(IllegalStateException.class,
+                () -> flatBinding(flatRange(num(2147483648L), num(1), num(1), num(1))));
+        var range = flatRange(num(30), num(1), num(1), num(25));
+        var rate = ((ObjectNode) range.get("duration")).putObject("rate");
+        rate.put("num", 25).put("den", 1);
+        var typed = (MediaStreamSourceBinding) flatBinding(range);
+        assertEquals(MediaTime.ofTicks(31, 30), typed.sourceRange().end());
+        rate.put("den", 0);
+        assertThrows(IllegalStateException.class, () -> flatBinding(range));
+    }
+
     @Test
     void flatRangeValidExactTypedRange() {
         TimelineSourceBinding decoded = flatBinding(

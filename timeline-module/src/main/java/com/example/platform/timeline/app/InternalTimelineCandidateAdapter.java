@@ -10,7 +10,6 @@ import com.example.platform.timeline.canonicalmodel.TimelineModelPath;
 import com.example.platform.timeline.canonicalmodel.TimelineSourceRef;
 import com.example.platform.timeline.canonicalmodel.CanonicalTransition;
 import com.example.platform.timeline.canonicalmodel.CanonicalAutomationCurve;
-import com.example.platform.timeline.canonicalmodel.CanonicalAutomationKeyframe;
 import com.example.platform.shared.time.FrameRate;
 import com.example.platform.shared.time.MediaTime;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -193,10 +192,6 @@ public final class InternalTimelineCandidateAdapter {
                 .fromCanonicalValue(id, curveNode);
     }
 
-    private static MediaTime mediaTimeFromTicks(long ticks, long timeScale) {
-        return MediaTime.ofTicks(ticks, timeScale);
-    }
-
     private static TimelineCandidate.Track mapTrack(JsonNode trackNode) {
         String trackId = trackNode.path("id").asText("");
         if (trackId.isBlank() || !trackId.equals(trackId.strip())) {
@@ -207,7 +202,15 @@ public final class InternalTimelineCandidateAdapter {
                             "Track identifier must be nonblank and already normalized"));
         }
         TimelineCandidate.TrackType type = mapType(trackNode.path("type").asText("VIDEO"), trackId);
-        int zOrder = trackNode.path("zIndex").asInt(0);
+        JsonNode zIndex = trackNode.path("zIndex");
+        if (!zIndex.isMissingNode() && (!zIndex.isIntegralNumber() || !zIndex.canConvertToInt())) {
+            throw new TimelineCanonicalRejectionException(
+                    new TimelineCanonicalRejectionException.AdapterDiagnostic(
+                            TimelineCanonicalRejectionException.Code.TIMELINE_SCHEMA_UNSUPPORTED,
+                            TimelineModelPath.root().field("composition").field("tracks").id(trackId).field("zIndex"),
+                            "Track zIndex must be an exact 32-bit integer"));
+        }
+        int zOrder = zIndex.isMissingNode() ? 0 : zIndex.intValue();
         List<TimelineCandidate.Clip> clips = new ArrayList<>();
         JsonNode clipNodes = trackNode.path("clips");
         if (clipNodes.isArray()) {
@@ -250,10 +253,11 @@ public final class InternalTimelineCandidateAdapter {
                             TimelineModelPath.root().field("composition").field("tracks").field("clips").id(clipId).field("sourceRef"),
                             "Source reference (assetId) must be nonblank and already normalized"));
         }
+        JsonNode timeline = clipNode.path("timelineRange");
         FrameRate rate = clipRateOf(clipNode);
-        MediaTime timelineStart = rangeStart(clipNode.path("timelineRange"), "timelineRange", clipId, rate);
-        MediaTime sourceStart = sourceRangeStart(clipNode, clipId, rate);
-        MediaTime duration = rangeDuration(clipNode.path("timelineRange"), "timelineRange", clipId, rate);
+        MediaTime timelineStart = positionTime(timeline, "timelineRange", clipId, rate, false);
+        MediaTime sourceStart = positionTime(clipNode.path("sourceRange"), "sourceRange", clipId, rate, false);
+        MediaTime duration = positionTime(timeline, "timelineRange", clipId, rate, true);
         // CHECKPOINT_A: carry the full typed source semantics of the clip
         // (kind/asset/stream/artifact/digest/temporal mapping).
         // R4-B: the TYPED TimelineSourceBinding is the merge-path authority;
@@ -425,66 +429,26 @@ public final class InternalTimelineCandidateAdapter {
         return out;
     }
 
-    /** Exact rational frame conversion via MediaTime.ofFrames(frames, rate.num, rate.den); zero floating-point loss. */
-    private static MediaTime ofFrames(long frames, FrameRate rate) {
-        try {
-            return MediaTime.ofFrames(frames, rate.numerator().longValueExact(), rate.denominator());
-        } catch (ArithmeticException | IllegalArgumentException invalid) {
-            throw new TimelineCanonicalRejectionException(
-                    new TimelineCanonicalRejectionException.AdapterDiagnostic(
-                            TimelineCanonicalRejectionException.Code.TIMELINE_TIMING_INVALID,
-                            TimelineModelPath.root().field("composition").field("tracks").field("clips").field("timing"),
-                            "Internal timeline time value invalid or out of range"));
-        }
-    }
-
-    private static MediaTime rangeStart(JsonNode range, String field, String clipId, FrameRate rate) {
-        if (range.isMissingNode() || range.isNull()) {
-            return MediaTime.ZERO; // missing range start defaults to zero (existing convention)
-        }
-        int frame = range.path("start").path("frame").asInt(-1);
-        if (frame < 0) {
-            throw new TimelineCanonicalRejectionException(
-                    new TimelineCanonicalRejectionException.AdapterDiagnostic(
-                            TimelineCanonicalRejectionException.Code.TIMELINE_TIMING_INVALID,
-                            TimelineModelPath.root().field("composition").field("tracks").field("clips").id(clipId).field(field),
-                            "Clip timing frame must be non-negative"));
-        }
-        return ofFrames(frame, rate);
-    }
-
-    private static MediaTime sourceRangeStart(JsonNode clipNode, String clipId, FrameRate rate) {
-        JsonNode sourceRange = clipNode.path("sourceRange");
-        if (sourceRange.isMissingNode() || sourceRange.isNull()) {
+    private static MediaTime positionTime(
+            JsonNode range, String field, String clipId, FrameRate fallback, boolean duration) {
+        if (!duration && (range.isMissingNode() || range.isNull())) {
             return MediaTime.ZERO;
         }
-        int frame = sourceRange.path("start").path("frame").asInt(-1);
-        if (frame < 0) {
-            throw new TimelineCanonicalRejectionException(
-                    new TimelineCanonicalRejectionException.AdapterDiagnostic(
-                            TimelineCanonicalRejectionException.Code.TIMELINE_TIMING_INVALID,
-                            TimelineModelPath.root().field("composition").field("tracks").field("clips").id(clipId).field("sourceRange"),
-                            "Clip source range frame must be non-negative"));
+        JsonNode position = range.path(duration ? "duration" : "start");
+        JsonNode frame = position.path("frame");
+        try {
+            if (frame.isIntegralNumber() && frame.canConvertToInt() && frame.intValue() >= (duration ? 1 : 0)) {
+                FrameRate rate = position.has("rate") && (duration || "sourceRange".equals(field))
+                        ? TimelineFrameRateCodec.parse(position.path("rate"), false) : fallback;
+                return MediaTime.ofFrames(frame.intValue(), rate.numerator().longValueExact(), rate.denominator());
+            }
+        } catch (ArithmeticException | TimelineFrameRateCodec.InvalidCanonicalRateException invalid) {
+            // Preserve the adapter rejection code for invalid wire positions.
         }
-        return ofFrames(frame, rate);
-    }
-
-    private static MediaTime rangeDuration(JsonNode range, String field, String clipId, FrameRate rate) {
-        if (range.isMissingNode() || range.isNull()) {
-            throw new TimelineCanonicalRejectionException(
-                    new TimelineCanonicalRejectionException.AdapterDiagnostic(
-                            TimelineCanonicalRejectionException.Code.TIMELINE_TIMING_INVALID,
-                            TimelineModelPath.root().field("composition").field("tracks").field("clips").id(clipId).field(field),
-                            "Clip timing range is missing"));
-        }
-        int frame = range.path("duration").path("frame").asInt(-1);
-        if (frame <= 0) {
-            throw new TimelineCanonicalRejectionException(
-                    new TimelineCanonicalRejectionException.AdapterDiagnostic(
-                            TimelineCanonicalRejectionException.Code.TIMELINE_TIMING_INVALID,
-                            TimelineModelPath.root().field("composition").field("tracks").field("clips").id(clipId).field(field),
-                            "Clip duration must be positive"));
-        }
-        return ofFrames(frame, rate);
+        throw new TimelineCanonicalRejectionException(
+                new TimelineCanonicalRejectionException.AdapterDiagnostic(
+                        TimelineCanonicalRejectionException.Code.TIMELINE_TIMING_INVALID,
+                        TimelineModelPath.root().field("composition").field("tracks").field("clips").id(clipId).field(field),
+                        "Invalid frame or rate for clip " + (duration ? "duration" : "start")));
     }
 }

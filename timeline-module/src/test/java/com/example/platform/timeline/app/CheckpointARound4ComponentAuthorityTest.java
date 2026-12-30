@@ -188,6 +188,50 @@ class CheckpointARound4ComponentAuthorityTest {
     }
 
     @Test
+    void hugeTimesFailDuringImportAndPatchWithoutChangingBase() {
+        var limit = new java.math.BigInteger("18446744073709551617");
+        var base = emptySnap("r0");
+        var target = withAutomations(withTransitions(base, List.of(transition("t1", Map.of()))),
+                List.of(automation("a1", "opacity", List.of(kf("key", 1, 0.5)))));
+        var ops = diff(base, target);
+        assertEquals(2, ops.size());
+        assertEquals(TimelinePatchApplicationStatus.APPLIED, apply(base, ops).status());
+        for (var op : ops) {
+            var root = com.example.platform.timeline.api.serialization.InternalTimelineJson.mapper().createObjectNode();
+            root.put("schemaVersion", "1.0").put("id", "tl-1");
+            var composition = root.putObject("composition");
+            String name;
+            ObjectNode value;
+            if (op.type() == TimelineChangeType.TRANSITION_CHANGED) {
+                name = "transition";
+                value = TransitionCanonicalSemantics.canonicalValue(target.transitions().getFirst());
+                value.put("durationTicks", limit);
+                composition.putArray("transitions").add(value.deepCopy().put("id", "t1"));
+            } else {
+                assertEquals(TimelineChangeType.AUTOMATION_CHANGED, op.type());
+                name = "automation";
+                value = AutomationCanonicalSemantics.canonicalValue(target.automations().getFirst());
+                ((ObjectNode) value.at("/keyframes/0")).put("timeTimeScale", limit);
+                composition.putArray("automations").add(value.deepCopy().put("automationId", "a1"));
+            }
+            var rejected = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                    () -> InternalTimelineCandidateAdapter.map("p1", root.toString()));
+            assertTrue(rejected.getMessage().contains("64-bit"));
+            var meta = new LinkedHashMap<>(op.safeMetadata());
+            meta.put(name, value.toString());
+            var invalid = new com.example.platform.timeline.diff.TimelineChangeOperation(
+                    op.id(), op.type(), op.scope(), op.path(), op.beforeValue(), op.afterValue(), meta);
+            var result = apply(base, List.of(invalid));
+            assertEquals(TimelinePatchApplicationStatus.VALIDATION_FAILED, result.status());
+            assertEquals(com.example.platform.timeline.diff.application.TimelinePatchApplicationIssueCode.INVALID_PAYLOAD,
+                    result.issues().getFirst().code());
+            assertTrue(result.issues().getFirst().message().contains("64-bit"));
+            org.junit.jupiter.api.Assertions.assertNull(result.patchedSnapshot());
+        }
+        assertTrue(base.transitions().isEmpty() && base.automations().isEmpty());
+    }
+
+    @Test
     void transitionMissingCanonicalPayloadFailsClosed() {
         // A MODIFY op whose safeMetadata lacks the complete canonical payload
         // must FAIL CLOSED — no field-by-field defaults invented.

@@ -224,20 +224,45 @@ class CheckpointARound5SourceBindingClosureTest {
     }
 
     @Test
-    void sourceKindAloneIsNotBindingIntent() {
+    void sourceKindAloneIsNotBindingIntent() throws Exception {
         // A legacy clip carrying ONLY sourceKind (no stream/artifact/digest,
         // no binding-specific fields) is not a binding intent — null binding,
         // NOT fail-closed.
-        try {
-            ObjectNode root = (ObjectNode) MAPPER.readTree(internalPayload(true, false));
-            ((ObjectNode) root.path("composition").path("tracks").get(0).path("clips").get(0))
-                    .remove("sourceBinding");
-            TimelineCandidate candidate = map(MAPPER.writeValueAsString(root));
-            assertNull(candidate.tracks().get(0).clips().get(0).sourceBinding(),
-                    "lone sourceKind is a legacy projection, not binding intent");
-        } catch (Exception e) {
-            throw new IllegalStateException(e);
+        String absent = internalPayload(false, false);
+        assertNull(map(absent).tracks().getFirst().clips().getFirst().sourceBinding());
+        var root = (ObjectNode) MAPPER.readTree(absent);
+        var clip = (ObjectNode) root.at("/composition/tracks/0/clips/0");
+        clip.put("sourceKind", "MEDIA_STREAM");
+        assertNull(map(root.toString()).tracks().getFirst().clips().getFirst().sourceBinding(),
+                "lone sourceKind is a legacy projection, not binding intent");
+    }
+
+    @Test
+    void frameAndRateBoundsAlsoApplyDuringImport() throws Exception {
+        var root = (ObjectNode) MAPPER.readTree(internalPayload(false, true));
+        var clip = (ObjectNode) root.at("/composition/tracks/0/clips/0");
+        var source = (ObjectNode) clip.at("/sourceRange/start");
+        source.put("frame", 25);
+        ((ObjectNode) source.get("rate")).put("num", 25);
+        var duration = (ObjectNode) clip.at("/timelineRange/duration");
+        ((ObjectNode) duration.get("rate")).put("num", 24);
+        var candidate = map(root.toString()).tracks().getFirst().clips().getFirst();
+        assertEquals(MediaTime.ofTicks(1, 1), candidate.sourceStart());
+        assertEquals(MediaTime.ofTicks(5, 4), candidate.duration());
+        for (String invalid : List.of("4294967297", "-4294967295", "1.5", "\"1\"", "true")) {
+            for (String pointer : List.of("/timelineRange/start", "/timelineRange/duration", "/sourceRange/start")) {
+                var position = (ObjectNode) clip.at(pointer);
+                JsonNode valid = position.replace("frame", MAPPER.readTree(invalid));
+                var failure = assertThrows(TimelineCanonicalRejectionException.class, () -> map(root.toString()));
+                assertEquals(TimelineCanonicalRejectionException.Code.TIMELINE_TIMING_INVALID,
+                        failure.adapterDiagnostics().getFirst().code());
+                position.set("frame", valid);
+            }
         }
+        ((ObjectNode) clip.at("/sourceRange/duration")).put("frame", new java.math.BigInteger("18446744073709551617"));
+        var rejected = assertThrows(TimelineCanonicalRejectionException.class, () -> map(root.toString()));
+        assertEquals(TimelineCanonicalRejectionException.Code.TIMELINE_SOURCE_REF_INVALID,
+                rejected.adapterDiagnostics().getFirst().code());
     }
 
     @Test

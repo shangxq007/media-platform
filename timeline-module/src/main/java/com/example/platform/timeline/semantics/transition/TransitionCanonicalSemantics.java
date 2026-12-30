@@ -102,12 +102,13 @@ public final class TransitionCanonicalSemantics {
         // coercion of strings/booleans/objects/arrays into numbers.
         JsonNode ticksNode = node.path("durationTicks");
         JsonNode scaleNode = node.path("durationTimeScale");
-        if (!ticksNode.isIntegralNumber() || !scaleNode.isIntegralNumber()) {
+        if (!ticksNode.isIntegralNumber() || !ticksNode.canConvertToLong()
+                || !scaleNode.isIntegralNumber() || !scaleNode.canConvertToLong()) {
             throw new IllegalArgumentException(
-                    "Transition durationTicks/durationTimeScale must be integral JSON numbers");
+                    "Transition durationTicks/durationTimeScale must be exact signed 64-bit integers");
         }
-        long ticks = ticksNode.asLong();
-        long timeScale = scaleNode.asLong();
+        long ticks = ticksNode.longValue();
+        long timeScale = scaleNode.longValue();
         if (ticks <= 0 || timeScale <= 0) {
             throw new IllegalArgumentException(
                     "Transition duration must be positive (ticks=" + ticks

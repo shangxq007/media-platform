@@ -99,13 +99,14 @@ public final class AutomationCanonicalSemantics {
             // coercion of strings/booleans/objects/arrays into numbers.
             JsonNode ticksNode = k.path("timeTicks");
             JsonNode scaleNode = k.path("timeTimeScale");
-            if (!ticksNode.isIntegralNumber() || !scaleNode.isIntegralNumber()) {
+            if (!ticksNode.isIntegralNumber() || !ticksNode.canConvertToLong()
+                    || !scaleNode.isIntegralNumber() || !scaleNode.canConvertToLong()) {
                 throw new IllegalArgumentException(
                         "Automation keyframe '" + keyframeId
-                                + "' timeTicks/timeTimeScale must be integral JSON numbers");
+                                + "' timeTicks/timeTimeScale must be exact signed 64-bit integers");
             }
-            long timeTicks = ticksNode.asLong();
-            long timeTimeScale = scaleNode.asLong();
+            long timeTicks = ticksNode.longValue();
+            long timeTimeScale = scaleNode.longValue();
             if (timeTimeScale <= 0) {
                 throw new IllegalArgumentException(
                         "Automation keyframe '" + keyframeId

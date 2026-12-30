@@ -3,7 +3,9 @@ package com.example.platform.timeline.semantics.clip;
 import com.example.platform.media.domain.stream.MediaStreamId;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
+import com.example.platform.shared.time.FrameRate;
 import com.example.platform.shared.time.MediaTime;
+import com.example.platform.timeline.api.serialization.TimelineFrameRateCodec;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.MapperFeature;
@@ -205,46 +207,26 @@ public final class TimelineSourceBindingCanonicalSemantics {
             throw new IllegalStateException(
                     "Flat sourceBinding requires sourceRange.start and sourceRange.duration objects");
         }
-        JsonNode rateNode = startNode.path("rate");
-        if (!rateNode.isObject() || rateNode.isEmpty()) {
-            throw new IllegalStateException(
-                    "Flat sourceBinding requires sourceRange.start.rate object");
-        }
-        JsonNode numNode = rateNode.path("num");
-        JsonNode denNode = rateNode.path("den");
-        if (!numNode.isIntegralNumber() || !denNode.isIntegralNumber()) {
-            throw new IllegalStateException(
-                    "Flat sourceBinding requires integral sourceRange.start.rate.num/den");
-        }
-        long fpsNum = numNode.asLong();
-        long fpsDen = denNode.asLong();
-        if (fpsNum <= 0 || fpsDen <= 0) {
-            throw new IllegalStateException(
-                    "Flat sourceBinding requires positive rate.num/den (got "
-                            + fpsNum + "/" + fpsDen + ")");
-        }
-        JsonNode startFrameNode = startNode.path("frame");
-        JsonNode durationFrameNode = durationNode.path("frame");
-        if (!startFrameNode.isIntegralNumber() || !durationFrameNode.isIntegralNumber()) {
-            throw new IllegalStateException(
-                    "Flat sourceBinding requires integral sourceRange.start.frame and duration.frame");
-        }
-        long startFrame = startFrameNode.asLong();
-        long durationFrame = durationFrameNode.asLong();
-        if (startFrame < 0 || durationFrame < 0) {
-            throw new IllegalStateException(
-                    "Flat sourceBinding requires non-negative frame values");
-        }
         try {
-            // frame N @ fps num/den → time = N * den / num seconds
-            // (exact rational: ticks = N*den, timeScale = num).
-            MediaTime start = MediaTime.ofTicks(Math.multiplyExact(startFrame, fpsDen), fpsNum);
-            MediaTime duration = MediaTime.ofTicks(Math.multiplyExact(durationFrame, fpsDen), fpsNum);
-            return new MediaClip.TimeRange(start, start.add(duration));
+            FrameRate rate = TimelineFrameRateCodec.parse(startNode.path("rate"), false);
+            FrameRate durationRate = durationNode.has("rate")
+                    ? TimelineFrameRateCodec.parse(durationNode.path("rate"), false) : rate;
+            MediaTime start = frameTime(startNode, rate);
+            return new MediaClip.TimeRange(start, start.add(frameTime(durationNode, durationRate)));
+        } catch (TimelineFrameRateCodec.InvalidCanonicalRateException invalid) {
+            throw new IllegalStateException("Invalid flat sourceBinding frame rate", invalid);
         } catch (ArithmeticException overflow) {
             throw new IllegalStateException(
                     "Flat sourceBinding sourceRange arithmetic overflow", overflow);
         }
+    }
+
+    private static MediaTime frameTime(JsonNode position, FrameRate rate) {
+        JsonNode frame = position.path("frame");
+        if (!frame.isIntegralNumber() || !frame.canConvertToLong() || frame.longValue() < 0) {
+            throw new IllegalStateException("Flat sourceBinding requires non-negative integer frames");
+        }
+        return MediaTime.ofFrames(frame.longValue(), rate.numerator().longValueExact(), rate.denominator());
     }
 
     /** Deterministic fingerprint — SHA-256 over canonical value; no delimiter

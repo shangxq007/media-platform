@@ -62,19 +62,10 @@ public final class TimelineFrameRateCodec {
         if (!node.isIntegralNumber()) {
             throw invalid(field + " must be an exact integer, got " + node.getNodeType());
         }
-        // BigInteger JSON numbers (>= 2^63) are rejected before narrowing.
-        if (node.isBigInteger()) {
-            java.math.BigInteger v = node.bigIntegerValue();
-            if (v.compareTo(java.math.BigInteger.valueOf(Integer.MAX_VALUE)) > 0
-                    || v.compareTo(java.math.BigInteger.valueOf(Integer.MIN_VALUE)) < 0) {
-                throw invalid(field + " out of int32 wire domain: " + v);
-            }
+        if (!node.canConvertToInt()) {
+            throw invalid(field + " out of int32 wire domain: " + node);
         }
-        long v = node.longValue(); // safe: integral number within long after BigInteger check
-        if (v > Integer.MAX_VALUE || v < Integer.MIN_VALUE) {
-            throw invalid(field + " out of int32 wire domain: " + v);
-        }
-        return v;
+        return node.longValue();
     }
 
     private static InvalidCanonicalRateException invalid(String message) {
