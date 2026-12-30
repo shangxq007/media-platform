@@ -9,7 +9,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 /**
  * Basic font validator that performs file-level validation without external tools.
@@ -32,15 +31,6 @@ public class BasicFontValidator implements FontValidator {
 
     private static final long MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
     private static final int HEADER_READ_SIZE = 36; // Enough for WOFF2 header
-
-    // Magic bytes
-    private static final byte[] TTF_MAGIC = {0x00, 0x01, 0x00, 0x00};
-    private static final byte[] OTF_MAGIC = {'O', 'T', 'T', 'O'};
-    private static final byte[] WOFF_MAGIC = {'w', 'O', 'F', 'F'};
-    private static final byte[] WOFF2_MAGIC = {'w', 'O', 'F', '2'};
-    private static final byte[] TTC_MAGIC = {'t', 't', 'c', 'f'};
-
-    private static final Set<String> SUPPORTED_EXTENSIONS = Set.of(".ttf", ".otf", ".woff", ".woff2");
 
     @Override
     public String validatorName() {
@@ -90,7 +80,7 @@ public class BasicFontValidator implements FontValidator {
         }
 
         // Detect format by magic bytes
-        String format = detectFormat(header);
+        String format = FontSignature.format(header);
         if (format == null) {
             return FontValidationResult.failed(validatorName(), "Unrecognized font format (magic bytes mismatch)");
         }
@@ -151,7 +141,7 @@ public class BasicFontValidator implements FontValidator {
             return FontValidationResult.failed(validatorName(), "Font data too small to be valid");
         }
 
-        String format = detectFormat(header);
+        String format = FontSignature.format(header);
         if (format == null) {
             return FontValidationResult.failed(validatorName(), "Unrecognized font format");
         }
@@ -168,22 +158,5 @@ public class BasicFontValidator implements FontValidator {
                 null, null, null, null,
                 true, true, true, true, true, true, true, true
         );
-    }
-
-    private String detectFormat(byte[] header) {
-        if (matchesMagic(header, TTF_MAGIC)) return "ttf";
-        if (matchesMagic(header, OTF_MAGIC)) return "otf";
-        if (matchesMagic(header, WOFF_MAGIC)) return "woff";
-        if (matchesMagic(header, WOFF2_MAGIC)) return "woff2";
-        if (matchesMagic(header, TTC_MAGIC)) return "ttc";
-        return null;
-    }
-
-    private boolean matchesMagic(byte[] header, byte[] magic) {
-        if (header.length < magic.length) return false;
-        for (int i = 0; i < magic.length; i++) {
-            if (header[i] != magic[i]) return false;
-        }
-        return true;
     }
 }

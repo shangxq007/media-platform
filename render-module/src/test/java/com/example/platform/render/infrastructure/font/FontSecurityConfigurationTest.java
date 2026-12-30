@@ -29,7 +29,7 @@ class FontSecurityConfigurationTest {
         // Path traversal in filename should be rejected
         var result = scanner.scan((java.io.InputStream) null, "../../../etc/passwd.ttf");
         assertNotNull(result);
-        // Should be rejected (null input)
+        assertEquals("REJECTED", result.scanStatus());
     }
 
     @Test
@@ -45,7 +45,7 @@ class FontSecurityConfigurationTest {
 
             var result = scanner.scan(tempFile);
             assertNotNull(result);
-            // Should pass basic validation (magic bytes match)
+            assertEquals("PASSED", result.scanStatus());
         } finally {
             java.nio.file.Files.deleteIfExists(tempFile);
         }

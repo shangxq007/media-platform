@@ -60,11 +60,13 @@ public interface FontSecurityScanner {
 
 ### BasicFontSecurityScanner
 
-生产环境推荐实现，至少包含：
+默认扫描器对文件和调用者提供的流执行同一组入口检查。文件必须是常规文件，流保留调用者的所有权。原始名称、扩展名和四字节文件头须相符。WOFF2 使用 `wOF2`，旧版 `wOFF` 会被拒绝。摘要只覆盖本次实际读取的字节，读取错误或超过上限即拒绝，无需临时副本。
+
+此结果仅证明下列入口检查通过。正式字体目录的隔离净化和解析另由 `OtsFontSanitizer` 和 `DefaultFontPipelineOrchestrator` 负责。
 
 | 检查项 | 说明 |
 |--------|------|
-| 文件大小限制 | 最大 50MB |
+| 文件大小限制 | 最大 50 MiB |
 | 扩展名白名单 | .ttf, .otf, .woff2 |
 | MIME sniffing | 检查 MIME 类型 |
 | magic bytes 检查 | 验证文件头 |

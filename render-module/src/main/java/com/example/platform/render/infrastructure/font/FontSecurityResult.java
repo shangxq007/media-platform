@@ -14,6 +14,10 @@ public record FontSecurityResult(
         boolean pathSafe,
         boolean extensionWhitelisted
 ) {
+    public FontSecurityResult {
+        warnings = List.copyOf(warnings);
+    }
+
     public static FontSecurityResult rejected(String scanner, List<String> warnings) {
         return new FontSecurityResult(scanner, "REJECTED", java.time.Instant.now().toString(),
                 false, warnings, null, null, false, false, false);
