@@ -25,7 +25,7 @@ dependencies {
     implementation(project(":ai-module"))
     api(project(":storage-module"))
     api(project(":artifact-module")) // GCR-2: canonical Artifact authority (frozen direction: Render -> Artifact; no cycle: artifact-module no longer depends on render)
-    api(project(":extension-module"))
+    api(project(":media-capability-contracts"))
     api(project(":outbox-event-module"))
     api("org.springframework.boot:spring-boot-starter")
     api("org.springframework.boot:spring-boot-starter-web")

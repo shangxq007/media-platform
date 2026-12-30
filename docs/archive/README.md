@@ -29,7 +29,7 @@ blocks_v5: false
 > 以下资料记录早期实现。查找当前代码和测试请从[十二组导航](../architecture/current/current-module-status.md)进入。
 >
 > - [旧库说明](database-schema.md)中的修复和重建步骤会影响已有数据。请保留历史数据，按[迁移基线](../database/flyway-migration-baseline.md)核对升级路径。
-> - [旧扩展示例](extension-module-boundary.md)中的直接命令入口已经退役。[当前入口](../../extension-module/src/main/java/com/example/platform/extension/api/ExtensionController.java)校验平台管理权限，仅接受已注册的工具配方。
+> - [旧扩展示例](extension-module-boundary.md)中的管理和命令接口已退役。现行插件的注册与验证见[开发导航](../architecture/current/current-module-status.md)。
 > - 旧运维手册中的清卷、批量撤权、停用鉴权、手改租约和重排终态任务均不可沿用。保护历史记录和未决操作，按[现行开发说明](../README-ZH.md)核对范围。
 
 按阅读顺序与主题整理的入口；实现细节以 **Gradle 依赖与源码** 为准。

@@ -89,7 +89,7 @@ public class OpenApiConfiguration {
         return GroupedOpenApi.builder()
                 .group("public-v1")
                 .displayName("Public API v1")
-                .pathsToMatch("/api/extensions/**", "/api/audit/**")
+                .pathsToMatch("/api/audit/**")
                 .build();
     }
 

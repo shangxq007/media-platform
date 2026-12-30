@@ -20,10 +20,9 @@ class RegistryExecutionAuthorityTest {
     void packagedCliConfigurationDoesNotPublishTestExecutables() throws IOException {
         var yaml = new org.springframework.boot.env.YamlPropertySourceLoader();
         var sources = yaml.load("defaults", new org.springframework.core.io.ClassPathResource("application.yml"));
-        assertTrue(sources.stream().anyMatch(source -> source.containsProperty("app.cli-tools.tools.melt.executable-key")));
         for (var source : sources) {
-            assertFalse(source.containsProperty("app.cli-tools.tools.noop.executable-key"));
-            assertFalse(source.containsProperty("app.cli-tools.executables.binary-true"));
+            assertFalse(java.util.Arrays.stream(((org.springframework.core.env.EnumerablePropertySource<?>)
+                    source).getPropertyNames()).anyMatch(name -> name.startsWith("app.cli-tools.")));
         }
     }
 
@@ -77,22 +76,11 @@ class RegistryExecutionAuthorityTest {
                 }
             }
         }
-        String ctrl = read("extension-module/src/main/java/com/example/platform/extension/api/ExtensionController.java");
-        assertFalse(ctrl.contains("executeProvider("));
-        assertFalse(ctrl.contains("PluginRuntime"));
-        var endpoints = java.util.Arrays.stream(com.example.platform.extension.api.ExtensionController.class.getDeclaredMethods())
-                .map(method -> org.springframework.core.annotation.AnnotatedElementUtils.findMergedAnnotation(
-                        method, org.springframework.web.bind.annotation.RequestMapping.class))
-                .filter(java.util.Objects::nonNull)
-                .flatMap(route -> java.util.Arrays.stream(route.path()).map(path -> route.method()[0].name() + " " + path))
-                .collect(java.util.stream.Collectors.toSet());
-        org.junit.jupiter.api.Assertions.assertEquals(java.util.Set.of("GET /catalog", "GET /{key}", "GET /{key}/history",
-                "GET /cli-tools", "POST /cli-tools/{toolKey}/run",
-                "GET /{key}/audit-events", "GET /audit-events/recent"), endpoints);
-        assertFalse(endpoints.contains("POST /tool-run"));
-        assertTrue(java.util.Arrays.stream(com.example.platform.extension.api.ExtensionController.class.getDeclaredMethods())
-                .flatMap(m -> java.util.Arrays.stream(m.getParameterTypes()))
-                .noneMatch(com.example.platform.extension.domain.ToolRunRequest.class::equals));
+        for (String retired : java.util.List.of("api.ExtensionController", "app.CliToolInvocationService",
+                "api.port.ToolRunner", "config.CliToolRegistryBootstrap", "app.ToolRegistry")) {
+            org.junit.jupiter.api.Assertions.assertThrows(ClassNotFoundException.class,
+                    () -> Class.forName("com.example.platform.extension." + retired));
+        }
         org.junit.jupiter.api.Assertions.assertThrows(ClassNotFoundException.class,
                 () -> Class.forName("com.example.platform.render.app.asset.AiProviderPluginRegistry"));
     }

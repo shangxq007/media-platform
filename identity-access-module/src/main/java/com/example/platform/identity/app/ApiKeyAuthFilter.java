@@ -21,7 +21,6 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
 
     private static final String API_KEY_HEADER = "X-API-Key";
     private static final Set<String> PROTECTED_PREFIXES = Set.of(
-            "/api/extensions",
             "/api/audit",
             "/api/outbox",
             "/api/render",

@@ -10,20 +10,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ExtensionPublishedContractsTest {
-    @Test void publicToolCatalogKeepsValidationAndImmutableDefinitions() {
-        ToolCatalog catalog=new ToolRegistry();
-        assertThrows(IllegalArgumentException.class,()->catalog.registerExecutable("bad","../bin/tool"));
-        catalog.registerExecutable("tool","/usr/bin/test-tool");
-        List<ToolCapability> capabilities=new ArrayList<>(List.of(new ToolCapability("read", "Read")));
-        var definition=new ToolDefinition("tool","Tool","test","/usr/bin/test-tool",capabilities,ToolExecutionSafetyPolicy.defaults());
-        catalog.registerTool(definition);capabilities.clear();assertEquals(1,catalog.findTool("tool").orElseThrow().capabilities().size());
-        assertEquals("/usr/bin/test-tool",catalog.resolveExecutable("tool"));assertTrue(catalog.isAllowedExecutable("/usr/bin/test-tool"));
-        assertThrows(UnsupportedOperationException.class,()->catalog.findTool("tool").orElseThrow().capabilities().add(null));
-        assertThrows(UnsupportedOperationException.class,()->catalog.listTools().clear());
-        assertThrows(UnsupportedOperationException.class,()->catalog.validateEnvironment().tools().clear());
-        assertThrows(IllegalArgumentException.class,()->catalog.registerTool(new ToolDefinition("denied","Denied","test","/usr/bin/unlisted",List.of(),ToolExecutionSafetyPolicy.defaults())));
-        assertEquals(1,catalog.listTools().size());assertTrue(catalog.findTool("denied").isEmpty());
-    }
     @Test void providerCallbackAndAuditFailureDoNotPublishOrReplaceABinding() {
         var audit=mock(AuditPort.class);
         var events=new ExtensionAuditService(audit);var owner=new ExtensionRegistryService(events);

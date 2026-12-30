@@ -150,24 +150,6 @@ app:
     flagd:
       enabled: false
       endpoint: ""
-  cli-tools:
-    executables:
-      melt: ${MEDIA_MELT_PATH:/usr/bin/melt}
-      gst-launch-1.0: ${MEDIA_GSTREAMER_PATH:/usr/bin/gst-launch-1.0}
-      MP4Box: ${MEDIA_MP4BOX_PATH:/usr/bin/MP4Box}
-    tools:
-      melt:
-        executable-key: melt
-        args: []
-        timeout-millis: 600000
-      gst-launch-1.0:
-        executable-key: gst-launch-1.0
-        args: []
-        timeout-millis: 600000
-      MP4Box:
-        executable-key: MP4Box
-        args: []
-        timeout-millis: 300000
   analytics:
     scheduler:
       profiles-cron: "0 0 2 * * ?"

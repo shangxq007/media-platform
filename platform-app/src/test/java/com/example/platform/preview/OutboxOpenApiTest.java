@@ -148,11 +148,12 @@ class OutboxOpenApiTest extends PostgresTestContainerSupport {
             assertEquals(200, response.statusCode(), group);
             var paths = json.readTree(response.body()).path("paths");
             assertFalse(paths.isEmpty(), group);
-            paths.fieldNames().forEachRemaining(path ->
-                    assertEquals("internal".equals(group), path.startsWith("/api/internal/"), path));
+            paths.fieldNames().forEachRemaining(path -> {
+                assertFalse(path.startsWith("/api/extensions/"), path);
+                assertEquals("internal".equals(group), path.startsWith("/api/internal/"), path);
+            });
             switch (group) {
                 case "public-v1" -> {
-                    assertTrue(paths.has("/api/extensions/catalog"));
                     assertTrue(paths.has("/api/audit/compliance/overview"));
                 }
                 case "internal" -> assertTrue(paths.has("/api/internal/outbox/events"));

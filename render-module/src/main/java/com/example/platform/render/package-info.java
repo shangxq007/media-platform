@@ -21,8 +21,6 @@
             "storage :: domain", "storage :: contract", "artifact :: events", "artifact :: app", "artifact :: domain",
             "outbox :: coordination", "outbox :: app", "outbox :: events",
             "workflow",
-            "extension",
-            "extension :: contracts",
             "extension :: domain",
             "media", "media :: assets",
             "audio",
@@ -45,7 +43,6 @@
             "fontpipeline :: manifest",
             "fontpipeline :: sanitize"
         ,
-            "extension :: runtime",
             "typedschema :: jooq-tables"
         ,
             "shared :: digest",
