@@ -11,7 +11,9 @@ import urllib.error
 import urllib.request
 
 PROJECT = 'project-fr-e2e'
+REPLAY_KEY = 'bmf-r1-delivery'
 OUTPUTS = {
+    REPLAY_KEY: ('delivery-download.mp4', 'delivery-http.json'),
     'bmf-multi-delivery': ('scenario-delivery.mp4', 'delivery-http.json'),
     'batch-delivery': ('batch-delivery.mp4', 'batch-delivery.json'),
     'split-delivery': ('split-delivery.mp4', 'split-delivery.json'),
@@ -55,12 +57,56 @@ def completed_render(psql, job, revision, timeout):
     return facts, master
 
 
+def committed_chain(facts, executions, source, final):
+    """Correlate equal-content stages by the winning attempt and its exact Artifact ID."""
+    graph = facts['graph_execution']
+    assert graph['failure_code'] is None and graph['final_artifact_id'] == graph['expected_artifact_id'] == final
+    assert len(facts['artifacts']) == len(executions) == 3
+    artifacts = {item['id']: item for item in facts['artifacts']}
+    assert len(artifacts) == 3
+    assert all(item['state'] == 'AVAILABLE' and re.fullmatch('[a-f0-9]{64}', item['digest'])
+               for item in artifacts.values())
+    by_op = {item['operation']: item for item in executions}
+    assert set(by_op) == {'decode', 'composite', 'encode'}
+
+    def index(key):
+        rows = facts[key]
+        result = {(row['task'], row['attempt'], row['generation']): row for row in rows}
+        assert len(result) == len(rows) == 3
+        return result
+
+    completed = index('completions')
+    assert completed.keys() == index('assignments').keys() == index('attempts').keys()
+    assert all(row['state'] == 'SUCCEEDED' for row in facts['attempts'])
+    assert set(artifacts) == {row['artifact'] for row in completed.values()}
+    assert len({task for task, _, _ in completed}) == 3
+    assert len({attempt for _, attempt, _ in completed}) == 3
+    previous = source
+    for op in ('decode', 'composite', 'encode'):
+        item = by_op[op]
+        assert item['inputArtifactId'] == previous['id'] and item['inputContentDigest'] == previous['digest']
+        assert item['inputBytes'] == previous['bytes'] > 0
+        key = item['taskId'], item['attemptId'], item['generation']
+        assert key in completed
+        current = artifacts[completed.pop(key)['artifact']]
+        assert current['bytes'] == item['producedBytes'] == item['stagedBytes'] > 0
+        assert current['digest'] == item['stagedDigest']
+        if op == 'encode':
+            assert current['kind'] == 'RENDER_MASTER' and current['id'] == final
+            assert key == (graph['final_task_id'], graph['task_attempt_id'], graph['task_generation'])
+        else:
+            assert current['kind'] == 'DERIVED_MEDIA'
+        previous = current
+    return previous
+
+
 def download(prefix, env, app, key, job, revision, master):
     video, receipt = OUTPUTS[key]
     subprocess.run(prefix + ['/usr/bin/python3', '-IB', __file__, key, job, revision, master['id']],
                    env=env, check=True, timeout=240)
     result = json.loads((app / receipt).read_text())
     path = app / video
+    assert re.fullmatch(r'dlv_[0-9a-f]{32}', result['delivery'])
     assert result['status'] == 'READY' and result['downloadHttp'] == 200
     assert result['artifactId'] == master['id'] and result['sourceRenderJobId'] == job
     assert result['timelineRevisionId'] == revision
@@ -80,6 +126,8 @@ def fetch(key, job, revision, artifact):
     base = 'http://127.0.0.1:18080/api/projects/' + PROJECT + '/deliveries'
     token = Path('token').read_text()
 
+    result_headers = {}
+
     def call(path, data=None):
         headers = {'Authorization': 'Bearer ' + token}
         if data is not None:
@@ -87,6 +135,9 @@ def fetch(key, job, revision, artifact):
         request = urllib.request.Request(base + path, data, headers)
         try:
             with urllib.request.urlopen(request, timeout=120) as response:
+                if path.endswith('/result') and key == REPLAY_KEY:
+                    result_headers.update(contentType=response.headers.get('Content-Type'),
+                                          contentDisposition=response.headers.get('Content-Disposition'))
                 return response.status, response.read()
         except urllib.error.HTTPError as error:
             with error:
@@ -98,11 +149,14 @@ def fetch(key, job, revision, artifact):
         status, response = call('', body)
         if status == 201:
             break
-        if status not in (403, 409) or time.monotonic() > deadline:
+        if key == REPLAY_KEY or status not in (403, 409) or time.monotonic() > deadline:
             raise AssertionError(('delivery rejected', status))
         time.sleep(2)
     delivery = json.loads(response)['deliveryId']
     assert re.fullmatch(r'dlv_[0-9a-f]{32}', delivery)
+    if key == REPLAY_KEY:
+        repeat, replay = call('', body)
+        assert repeat == 200 and json.loads(replay)['deliveryId'] == delivery, 'delivery idempotency'
     deadline = time.monotonic() + 60
     while True:
         status, response = call('/' + delivery)
@@ -122,6 +176,9 @@ def fetch(key, job, revision, artifact):
     result = dict(delivery=delivery, status=view['status'], artifactId=view['artifactId'],
                   sourceRenderJobId=job, timelineRevisionId=revision, downloadHttp=status,
                   sha256=hashlib.sha256(content).hexdigest(), bytes=len(content))
+    if key == REPLAY_KEY:
+        result.update(createHttp=201, repeatCreateHttp=repeat, resultPath=view['resultPath'],
+                      runId=job, **result_headers)
     Path(receipt).write_text(json.dumps(result, indent=2))
 
 

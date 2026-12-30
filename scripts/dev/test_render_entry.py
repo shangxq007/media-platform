@@ -322,16 +322,47 @@ class RenderDeliveryTest(unittest.TestCase):
             with patch.dict(record, updates), self.assertRaises(AssertionError):
                 self.completed()
 
+    def test_equal_bytes_are_not_interchangeable_across_attempts(self):
+        from unittest.mock import patch
+        graph = dict(final_artifact_id='master', expected_artifact_id='master', failure_code=None,
+                     final_task_id='encode', task_attempt_id='a2', task_generation=12)
+        facts = dict(graph_execution=graph, artifacts=[], attempts=[], assignments=[], completions=[])
+        source = previous = dict(id='source', digest='b'*64, bytes=2)
+        stages = []
+        for i, op in enumerate(['decode', 'composite', 'encode']):
+            output = self.master.copy() if i == 2 else dict(self.master, id=str(i), kind='DERIVED_MEDIA')
+            key = dict(task=op, attempt='a' + str(i), generation=10+i)
+            facts['artifacts'].append(output)
+            facts['attempts'].append(dict(key, state='SUCCEEDED'))
+            facts['assignments'].append(key)
+            facts['completions'].append(dict(key, artifact=output['id']))
+            stages.append(dict(taskId=op, attemptId=key['attempt'], generation=10+i,
+                               operation=op, inputArtifactId=previous['id'], inputContentDigest=previous['digest'],
+                               inputBytes=previous['bytes'], producedBytes=output['bytes'],
+                               stagedBytes=output['bytes'], stagedDigest=output['digest']))
+            previous = output
+        verify = self.module['committed_chain']
+        self.assertEqual(self.master, verify(facts, stages[::-1], source, 'master'))
+        for row, override in [
+                (facts['completions'][0], dict(artifact='1')), (facts['assignments'][0], dict(generation=22)),
+                (facts['attempts'][0], dict(state='FAILED')), (graph, dict(task_attempt_id='a1')),
+                (facts['artifacts'][0], dict(state='QUARANTINED')), (stages[1], dict(stagedBytes=4)),
+                (stages[2], dict(inputArtifactId='0')), (stages[1], dict(stagedDigest='0'*64)),
+                (stages[2], dict(operation='decode')), (stages[0], dict(taskId='foreign'))]:
+            with self.subTest(override=override), patch.dict(row, override), self.assertRaises(AssertionError):
+                verify(facts, stages, source, 'master')
+
     def test_private_receipt_and_bytes_remain_bound(self):
         import contextlib
         import io
         import json
         from unittest.mock import patch
         view = dict(deliveryId='dlv_' + 'a'*32, projectId='project-fr-e2e', sourceRenderJobId=self.job,
-                    timelineRevisionId='rev', artifactId=self.master['id'], status='READY')
+                    timelineRevisionId='rev', artifactId=self.master['id'], status='READY', resultPath='result')
 
         def reply(status, data):
             stream = io.BytesIO(data)
+            stream.headers = {"Content-Type": "video/mp4"}
             stream.status = status
             return stream
 
@@ -350,12 +381,25 @@ class RenderDeliveryTest(unittest.TestCase):
             created = json.dumps(view).encode()
             with patch('os.readlink', return_value='fixture'):
                 for key, (video, receipt) in self.module['OUTPUTS'].items():
-                    http.side_effect = [reply(201, created), reply(200, created), reply(200, self.body)]
+                    replay = key == self.module['REPLAY_KEY']
+                    replies = [reply(201, created)]
+                    if replay:
+                        replies.append(reply(200, created))
+                    http.side_effect = replies + [reply(200, created), reply(200, self.body)]
                     result, path = self.module['download'](['sandbox'], {}, root, key, self.job, 'rev', self.master)
                     self.assertEqual(root/video, path)
                     self.assertEqual(self.body, path.read_bytes())
                     self.assertEqual(result, json.loads((root/receipt).read_text()))
                     self.assertEqual(key, http.call_args_list[-3].args[0].get_header('Idempotency-key'))
+                    if replay:
+                        self.assertEqual(result['repeatCreateHttp'], 200)
+                        self.assertEqual(result['contentType'], 'video/mp4')
+                        self.assertEqual(http.call_args_list[-4].args[0].data, http.call_args_list[-3].args[0].data)
+                        self.assertEqual(key, http.call_args_list[-4].args[0].get_header('Idempotency-key'))
+                http.side_effect = [reply(201, created), reply(200, b'{"deliveryId":"wrong"}')]
+                with self.assertRaisesRegex(AssertionError, 'delivery idempotency'):
+                    self.module['fetch'](self.module['REPLAY_KEY'], self.job, 'rev', self.master['id'])
+                key = 'split-delivery'
                 for field in ('artifactId', 'timelineRevisionId', 'sourceRenderJobId', 'deliveryId', 'projectId'):
                     http.side_effect = [reply(201, created), reply(200, json.dumps(view | {field: 'other'}).encode())]
                     with self.assertRaises(AssertionError):
