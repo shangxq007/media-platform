@@ -28,10 +28,10 @@ dependencies {
     implementation(project(":sandbox-isolation-module"))
     implementation(project(":media-execution-plan-module"))
     implementation(project(":worker-fabric-module"))
-    compileOnly(project(":extension-module"))
+    compileOnly(project(":media-capability-contracts"))
 
     testImplementation(project(":render-module"))
-    testImplementation(project(":extension-module"))
+    testImplementation(project(":media-capability-contracts"))
     testImplementation(project(":artifact-module"))
     testImplementation(project(":shared-kernel"))
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.3")

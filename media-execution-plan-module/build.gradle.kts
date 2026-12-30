@@ -28,7 +28,6 @@ dependencies {
     api(project(":media-capability-contracts"))
     api(project(":artifact-module")) // Public ArtifactCapabilityRequest carries the owning typed Artifact pin.
     api(project(":render-plan-contracts"))
-    implementation(project(":extension-module"))
     implementation(project(":audio-module"))
     implementation(project(":color-image-module"))
     // TEST-ONLY: font-text domain fixtures for the T2 bridge tests; #21

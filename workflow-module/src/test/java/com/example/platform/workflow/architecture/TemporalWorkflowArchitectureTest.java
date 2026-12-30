@@ -27,6 +27,7 @@ class TemporalWorkflowArchitectureTest {
     private static final Path APP = ROOT.resolve("platform-app/src/main/java/com/example/platform/runtime");
     private static final Path ADAPTER = APP.resolve("mediatask");
     private static final Path RENDER = source("render", "render");
+    private static final Path CAPABILITIES = ROOT.resolve("media-capability-contracts/src/main/java");
     private static final Path EXTENSION = source("extension", "extension");
     private static final List<Path> WORKFLOWS = List.of(
             TEMPORAL.resolve("PlanWalkWorkflowImpl.java"),
@@ -151,7 +152,7 @@ class TemporalWorkflowArchitectureTest {
 
     @Test
     void arT6_temporalSdk_doesNotLeakIntoUnrelatedDomains() throws IOException {
-        for (Path dir : List.of(RENDER, EXTENSION, WF.resolve("definition/domain"))) {
+        for (Path dir : List.of(RENDER, EXTENSION, CAPABILITIES, WF.resolve("definition/domain"))) {
             for (Path file : sources(dir)) assertFalse(read(file).contains("io.temporal"), "AR-T6 " + file);
         }
     }
@@ -169,6 +170,8 @@ class TemporalWorkflowArchitectureTest {
 
     @Test
     void arT8_extensionModule_hasNoTemporalDependency() throws IOException {
+        for (Path file : sources(CAPABILITIES)) assertFalse(read(file).contains("io.temporal"), "AR-T8 " + file);
+        assertFalse(read(ROOT.resolve("media-capability-contracts/build.gradle.kts")).contains("io.temporal"), "AR-T8 build");
         for (Path file : sources(EXTENSION)) assertFalse(read(file).contains("io.temporal"), "AR-T8 " + file);
         assertFalse(read(ROOT.resolve("extension-module/build.gradle.kts")).contains("io.temporal"), "AR-T8 build");
     }

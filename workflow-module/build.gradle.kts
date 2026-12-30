@@ -10,8 +10,8 @@ dependencies {
     api(project(":shared-kernel"))
     api(project(":policy-governance-module"))
     api(project(":render-module")) // published Render lifecycle ports only
-    // UWEV1-FV1: effect execution boundary via extension::runtime (UWE-ADR-025)
-    implementation(project(":extension-module"))
+    // Plan requirements and registry reads use capability contracts only.
+    implementation(project(":media-capability-contracts"))
     // Neutral runtime identity/operation references live in shared-kernel.
     implementation(project(":observability-module")) // TraceKeys rehomed to observability (K2)
     implementation(project(":outbox-event-module"))
@@ -47,7 +47,9 @@ tasks.named<Test>("test") {
     }
     inputs.files(sources, rootProject.file("artifact-module/src/main/java"),
         rootProject.file("shared-kernel/src/main/java"), rootProject.file("platform-app/src/main/java/com/example/platform/runtime"),
-        rootProject.file("extension-module/build.gradle.kts"), rootProject.file("settings.gradle.kts"))
+        rootProject.file("extension-module/build.gradle.kts"),
+        rootProject.file("media-capability-contracts/src/main/java"),
+        rootProject.file("media-capability-contracts/build.gradle.kts"), rootProject.file("settings.gradle.kts"))
         .withPropertyName("temporalArchitectureSources")
         .withPathSensitivity(PathSensitivity.RELATIVE)
 }

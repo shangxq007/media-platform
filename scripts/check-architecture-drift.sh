@@ -664,7 +664,7 @@ else
 fi
 
 # T16 Gate 3b (C16-CORR-3): CapabilityRegistryPort exists as capability-facing authority
-if grep -q 'interface CapabilityRegistryPort' extension-module/src/main/java/com/example/platform/extension/api/port/CapabilityRegistryPort.java && grep -q 'implements PluginRegistryPort, CapabilityRegistryPort' extension-module/src/main/java/com/example/platform/extension/app/PluginRegistryImpl.java; then
+if grep -q 'interface CapabilityRegistryPort' media-capability-contracts/src/main/java/com/example/platform/extension/api/port/CapabilityRegistryPort.java && grep -q 'implements PluginRegistryPort, CapabilityRegistryPort' extension-module/src/main/java/com/example/platform/extension/app/PluginRegistryImpl.java; then
     pass "capability-facing registry contract authority (CapabilityRegistryPort)"
 else
     fail "CapabilityRegistryPort authority missing"
@@ -678,7 +678,7 @@ else
 fi
 
 # T16 Gate 2 (R2/C5): independent CapabilityImplementationId (not the (plugin, capability) tuple)
-if grep -q 'record CapabilityImplementationId' extension-module/src/main/java/com/example/platform/extension/domain/CapabilityImplementationId.java && grep -q 'findCapabilityImplementations' extension-module/src/main/java/com/example/platform/extension/api/port/CapabilityRegistryPort.java; then
+if grep -q 'record CapabilityImplementationId' media-capability-contracts/src/main/java/com/example/platform/extension/domain/CapabilityImplementationId.java && grep -q 'findCapabilityImplementations' media-capability-contracts/src/main/java/com/example/platform/extension/api/port/CapabilityRegistryPort.java; then
     pass "independent implementation identity + registry queries"
 else
     fail "capability implementation identity missing"
@@ -692,14 +692,14 @@ else
 fi
 
 # T16 Gate 4 (C17): no entitlement/commercial fields in capability canonical contract types
-if grep -rq 'proOnly\|enterpriseOnly\|remainingQuota\|subscriptionSku' shared-kernel/src/main/java/com/example/platform/shared/identity/*.java media-capability-contracts/src/main/java/com/example/platform/contract/media/*.java extension-module/src/main/java/com/example/platform/extension/domain/Capability*.java 2>/dev/null; then
+if grep -rq 'proOnly\|enterpriseOnly\|remainingQuota\|subscriptionSku' shared-kernel/src/main/java/com/example/platform/shared/identity/*.java media-capability-contracts/src/main/java/com/example/platform/contract/media/*.java extension-module/src/main/java/com/example/platform/extension/domain/Capability*.java media-capability-contracts/src/main/java/com/example/platform/extension/domain/Capability*.java 2>/dev/null; then
     fail "entitlement leakage into capability contract"
 else
     pass "no entitlement leakage in capability contract"
 fi
 
 # T16 Gate 5 (R4/C13): multi-axis lifecycle — contract lifecycle and registration availability are DISTINCT types
-if grep -q 'enum CapabilityContractLifecycle' extension-module/src/main/java/com/example/platform/extension/domain/CapabilityContractLifecycle.java && grep -q 'enum RegistrationAvailability' extension-module/src/main/java/com/example/platform/extension/domain/RegistrationAvailability.java; then
+if grep -q 'enum CapabilityContractLifecycle' media-capability-contracts/src/main/java/com/example/platform/extension/domain/CapabilityContractLifecycle.java && grep -q 'enum RegistrationAvailability' media-capability-contracts/src/main/java/com/example/platform/extension/domain/RegistrationAvailability.java; then
     pass "multi-axis lifecycle separated (contract vs registration availability)"
 else
     fail "multi-axis lifecycle separation missing"
