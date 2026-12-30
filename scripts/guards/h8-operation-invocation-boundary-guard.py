@@ -47,7 +47,7 @@ H8_AUTHORIZED_CHANGED_PATHS = frozenset({
 })
 
 REQUIRED_LAW_COUNT = 54
-REQUIRED_GOVERNED_RUNTIME_SOURCE_COUNT = 135
+REQUIRED_GOVERNED_RUNTIME_SOURCE_COUNT = 137
 
 # Exact SHA-256 attestation of the committed e570cf93 H8/H7 runtime authority
 # universe. These repository-relative paths cover the exposed Operation intent
@@ -192,20 +192,23 @@ GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowPlan.java": "bbc2531082760243e67577bd52ab79198192c26e46ff01758d2a4835510f3117",
     "workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowPlanCodec.java": "ab11eb5123d7a167f318bce523caac4b6a8e1e51dc752b345cd67bd2c61a001a",
     "workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowPlanCompiler.java": "e9917a1481aa5ba75e74ce7f74d9d330de7172af0f15c10117bf9fa1663c89be",
-    "workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowPlanValidator.java": "c9a5532df62a3dc259e4d2e9e5ccb6fc2ea5ee16ccfbf590e7c7492c24d0aa56",
-    "workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowStepIdentity.java": "a55ac157b0e5f2d56cc25d969eef648ce93e3c23f6e2c2884d5d787111f46538",
+    "workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowPlanValidator.java": "f361fefa67e94718ba2fc3282bb62d1b8d18353eb4481c4806177cc3c913f32c",
+    "workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowStepIdentity.java": "0bb658bbd6d7ac78ce3efbcc20244f4068d13d8da93dd71d5c8e1293391f0f49",
     "workflow-module/src/main/java/com/example/platform/workflow/run/RunEvents.java": "907674397958f4b38fcbe83cf75a840818d058b815f8d03d92dd254107bd1f30",
     "workflow-module/src/main/java/com/example/platform/workflow/run/RunJson.java": "66c0b6c51e2c653a58065c0b57a7c4a213d8087322fd65948ab4ed13cda87a06",
-    "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowActivities.java": "126ba7c0ebd6df25aa2b7478dc76c790ae6a9dcec195b02da205c0c970fe515b",
+    # The shared wait projection and its process-only registration carry no Operation writer.
+    "workflow-module/src/main/java/com/example/platform/workflow/run/ShotActivities.java": "7b531eeeca2f7321a59be4ade2a7525173647e8429ec9ee5e3ef53d106d21f99",
+    "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunProjections.java": "41ad685c7244f82c328fa14b762ecbb9cbe1f6314dd31e71afbfb7dc13f3abd9",
+    "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowActivities.java": "98352458de6206006eea6c68ae2a001aa14d42e9298f34e5f1df658395535389",
     "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowAdmission.java": "275b7a072c16a532d0d15c603b36bfc518f18ee01b636b2cd55397938b1bbc15",
-    "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowDispatch.java": "b306575da064e790af178186393cac294b8d3f1f2fe452a154aa095b534e7a30",
+    "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowDispatch.java": "2f2e022058fc0fef353179556b8eab76bc5295da2172b330f265ba56e1328cc7",
     "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunController.java": "ed992218f3fedcf8465b690df136dc1dd0b31991e13e0d3b0c82af043d0bb031",
     "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunService.java": "bc2575abe18637cf4f7f052d7e0596d1eba8d01879dbe92c6d5ce782c26bfafc",
     "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunStore.java": "10ed5caa6e7b548dd159ba037efd7b813ec4b6697e36fa7026bf4b060aaef5d3",
     "workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkActivities.java": "db8b80337946f6be8a34c8acc8cc2d28c13e820ba14ffbb1b22f151047903025",
     "workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkWorkflow.java": "b13e5687442edfe779607b0c9546214da8632b351d14c6647d9c1f25132e2f96",
     # N93 adds a grant-checked local queue and one attempt for generated pictures.
-    "workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkWorkflowImpl.java": "a6958a58d349f99a06af34c9e4eb82b9774fc86802bdd820ce1c7a9011db7e51",
+    "workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkWorkflowImpl.java": "d47f7a47d1c1d520c8974152fbcef9463c16c50ebbdd84faf627c022bfbfad7c",
 }
 
 LAW_ORDER = (
