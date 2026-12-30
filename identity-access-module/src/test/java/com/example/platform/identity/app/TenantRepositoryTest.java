@@ -1,52 +1,20 @@
 package com.example.platform.identity.app;
 
-import com.example.platform.shared.test.PostgresTestContainerSupport;
-
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.example.platform.identity.domain.Tenant;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import javax.sql.DataSource;
-import org.jooq.DSLContext;
-import org.jooq.SQLDialect;
-import org.jooq.impl.DSL;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
 
-class TenantRepositoryTest extends PostgresTestContainerSupport {
+class TenantRepositoryTest extends IdentityPostgresFixture {
 
-    private static DataSource dataSource;
-    private static DSLContext dsl;
     private TenantRepository repository;
-
-    @BeforeAll
-    static void setUpDatabase() {
-        dataSource = createDataSource();
-        var jdbc = new JdbcTemplate(dataSource);
-
-        jdbc.execute("CREATE TABLE IF NOT EXISTS identity.tenant ("
-                + "id varchar(64) primary key,"
-                + "name varchar(255) not null,"
-                + "status varchar(32) not null,"
-                + "created_at timestamp not null"
-                + ")");
-
-        dsl = DSL.using(dataSource, SQLDialect.POSTGRES);
-    }
-
-    @AfterAll
-    static void tearDownDatabase() {
-        closeDataSource(dataSource);
-    }
 
     @BeforeEach
     void setUp() {
-        dsl.execute("TRUNCATE TABLE identity.tenant CASCADE");
         repository = new TenantRepository(dsl);
     }
 

@@ -1,6 +1,6 @@
 package com.example.platform.identity.infrastructure;
 
-import com.example.platform.shared.test.PostgresTestContainerSupport;
+import com.example.platform.identity.app.IdentityPostgresFixture;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -8,48 +8,15 @@ import com.example.platform.identity.domain.WorkspaceMember;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import javax.sql.DataSource;
-import org.jooq.DSLContext;
-import org.jooq.SQLDialect;
-import org.jooq.impl.DSL;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
 
-class WorkspaceMemberRepositoryTest extends PostgresTestContainerSupport {
+class WorkspaceMemberRepositoryTest extends IdentityPostgresFixture {
 
-    private static DataSource dataSource;
-    private static DSLContext dsl;
     private WorkspaceMemberRepository repository;
-
-    @BeforeAll
-    static void setUpDatabase() {
-        dataSource = createDataSource();
-        var jdbc = new JdbcTemplate(dataSource);
-
-        jdbc.execute("CREATE TABLE IF NOT EXISTS identity.workspace_member ("
-                + "id varchar(64) primary key,"
-                + "workspace_id varchar(64) not null,"
-                + "user_id varchar(64) not null,"
-                + "role varchar(64) not null,"
-                + "status varchar(32) not null default 'ACTIVE',"
-                + "joined_at timestamp not null,"
-                + "updated_at timestamp not null"
-                + ")");
-
-        dsl = DSL.using(dataSource, SQLDialect.POSTGRES);
-    }
-
-    @AfterAll
-    static void tearDownDatabase() {
-        closeDataSource(dataSource);
-    }
 
     @BeforeEach
     void setUp() {
-        dsl.execute("TRUNCATE TABLE identity.workspace_member CASCADE");
         repository = new WorkspaceMemberRepository(dsl);
     }
 

@@ -10,19 +10,19 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 
 /** Exercise the migrated identity schema without replacing tables or clearing other rows. */
-abstract class IdentityPostgresFixture extends PostgresTestContainerSupport {
+public abstract class IdentityPostgresFixture extends PostgresTestContainerSupport {
     private Connection connection;
-    DSLContext dsl;
+    protected DSLContext dsl;
 
     @BeforeEach
-    void beginFixture() throws SQLException {
+    protected final void beginFixture() throws SQLException {
         connection = openConnection();
         connection.setAutoCommit(false);
         dsl = DSL.using(connection, SQLDialect.POSTGRES);
     }
 
     @AfterEach
-    void rollbackFixture() throws SQLException {
+    protected final void rollbackFixture() throws SQLException {
         if (connection == null) return;
         try (var owned = connection) {
             owned.rollback();

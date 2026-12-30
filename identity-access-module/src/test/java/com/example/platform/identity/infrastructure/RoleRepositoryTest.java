@@ -1,6 +1,6 @@
 package com.example.platform.identity.infrastructure;
 
-import com.example.platform.shared.test.PostgresTestContainerSupport;
+import com.example.platform.identity.app.IdentityPostgresFixture;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -8,81 +8,15 @@ import com.example.platform.identity.domain.*;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import javax.sql.DataSource;
-import org.jooq.DSLContext;
-import org.jooq.SQLDialect;
-import org.jooq.impl.DSL;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
 
-class RoleRepositoryTest extends PostgresTestContainerSupport {
+class RoleRepositoryTest extends IdentityPostgresFixture {
 
-    private static DataSource dataSource;
-    private static DSLContext dsl;
     private RoleRepository repository;
-
-    @BeforeAll
-    static void setUpDatabase() {
-        dataSource = createDataSource();
-        var jdbc = new JdbcTemplate(dataSource);
-
-        jdbc.execute("CREATE TABLE IF NOT EXISTS identity.role ("
-                + "id varchar(64) primary key,"
-                + "role_key varchar(128) not null unique,"
-                + "name varchar(255) not null,"
-                + "description text,"
-                + "scope varchar(32) not null,"
-                + "created_at timestamp not null"
-                + ")");
-        jdbc.execute("CREATE TABLE IF NOT EXISTS identity.permission ("
-                + "id varchar(64) primary key,"
-                + "permission_key varchar(128) not null unique,"
-                + "name varchar(255) not null,"
-                + "description text,"
-                + "resource_type varchar(128),"
-                + "created_at timestamp not null"
-                + ")");
-        jdbc.execute("CREATE TABLE IF NOT EXISTS identity.role_permission ("
-                + "id varchar(64) primary key,"
-                + "role_id varchar(64) not null,"
-                + "permission_id varchar(64) not null,"
-                + "created_at timestamp not null"
-                + ")");
-        jdbc.execute("CREATE TABLE IF NOT EXISTS identity.user_role_assignment ("
-                + "id varchar(64) primary key,"
-                + "tenant_id varchar(64),"
-                + "workspace_id varchar(64),"
-                + "user_id varchar(64) not null,"
-                + "role_id varchar(64) not null,"
-                + "assigned_by varchar(64),"
-                + "created_at timestamp not null"
-                + ")");
-        jdbc.execute("CREATE TABLE IF NOT EXISTS identity.group_role_assignment ("
-                + "id varchar(64) primary key,"
-                + "workspace_id varchar(64) not null,"
-                + "group_id varchar(64) not null,"
-                + "role_id varchar(64) not null,"
-                + "assigned_at timestamp not null"
-                + ")");
-
-        dsl = DSL.using(dataSource, SQLDialect.POSTGRES);
-    }
-
-    @AfterAll
-    static void tearDownDatabase() {
-        closeDataSource(dataSource);
-    }
 
     @BeforeEach
     void setUp() {
-        dsl.execute("TRUNCATE TABLE identity.group_role_assignment CASCADE");
-        dsl.execute("TRUNCATE TABLE identity.user_role_assignment CASCADE");
-        dsl.execute("TRUNCATE TABLE identity.role_permission CASCADE");
-        dsl.execute("TRUNCATE TABLE identity.permission CASCADE");
-        dsl.execute("TRUNCATE TABLE identity.role CASCADE");
         repository = new RoleRepository(dsl);
     }
 

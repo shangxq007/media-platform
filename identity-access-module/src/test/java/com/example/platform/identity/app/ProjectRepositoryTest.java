@@ -1,55 +1,33 @@
 package com.example.platform.identity.app;
 
-import com.example.platform.shared.test.PostgresTestContainerSupport;
-
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.example.platform.identity.domain.Project;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import javax.sql.DataSource;
-import org.jooq.DSLContext;
-import org.jooq.SQLDialect;
-import org.jooq.impl.DSL;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
 
-class ProjectRepositoryTest extends PostgresTestContainerSupport {
+class ProjectRepositoryTest extends IdentityPostgresFixture {
 
-    private static DataSource dataSource;
-    private static DSLContext dsl;
     private ProjectRepository repository;
-
-    @BeforeAll
-    static void setUpDatabase() {
-        dataSource = createDataSource();
-        var jdbc = new JdbcTemplate(dataSource);
-
-        jdbc.execute("CREATE TABLE IF NOT EXISTS identity.project ("
-                + "id varchar(64) primary key,"
-                + "tenant_id varchar(64) not null,"
-                + "name varchar(255) not null,"
-                + "description text,"
-                + "status varchar(32) not null,"
-                + "created_at timestamp not null"
-                + ")");
-
-        dsl = DSL.using(dataSource, SQLDialect.POSTGRES);
-    }
-
-    @AfterAll
-    static void tearDownDatabase() {
-        closeDataSource(dataSource);
-    }
 
     @BeforeEach
     void setUp() {
-        dsl.execute("TRUNCATE TABLE identity.project CASCADE");
+        dsl.execute("""
+                insert into identity.tenant (id, name, created_at)
+                values ('ten_1', 'Tenant A', now()), ('ten_2', 'Tenant B', now())
+                """);
         repository = new ProjectRepository(dsl);
+    }
+
+    @Test
+    void projectRequiresAnExistingTenant() {
+        var project = new Project("orphan", "missing", "Orphan", "", Project.ProjectStatus.ACTIVE, Instant.now());
+        var error = assertThrows(org.jooq.exception.IntegrityConstraintViolationException.class,
+                () -> repository.save(project));
+        assertEquals("23503", error.sqlState());
     }
 
     @Test
