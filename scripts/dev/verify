@@ -79,6 +79,42 @@ def ffmpeg_features(binary: Path) -> dict:
     }
 
 
+def close_probe_pause(runtime: Path) -> None:
+    """Reap only the pause child of this fresh, otherwise empty namespace probe."""
+    import select
+    import signal
+
+    children = Path('/proc/thread-self/children')
+    marker = runtime / 'libpod/tmp/pause.pid'
+    if not children.read_text().split() and not marker.exists():
+        return
+    if (marker.resolve(strict=True) != marker or not marker.is_file()
+            or marker.stat().st_uid != os.getuid() or marker.stat().st_nlink != 1):
+        raise RuntimeError('unexpected Podman pause marker')
+    pid = int(marker.read_text())
+    if children.read_text().split() != [str(pid)]:
+        raise RuntimeError('unexpected namespace probe children')
+    proc = Path('/proc') / str(pid)
+    handle = os.pidfd_open(pid)
+    try:
+        if (os.waitid(os.P_PIDFD, handle, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+                or proc.stat().st_uid != os.getuid()
+                or (proc / 'exe').resolve(strict=True) != Path('/usr/bin/catatonit')
+                or (proc / 'cmdline').read_bytes() != b'catatonit\0-P\0'
+                or os.readlink(proc / 'ns/user') == os.readlink('/proc/self/ns/user')
+                or (proc / 'task' / str(pid) / 'children').read_text().strip()):
+            raise RuntimeError('namespace probe child identity uncertain')
+        exited = select.poll()
+        exited.register(handle, select.POLLIN)
+        signal.pidfd_send_signal(handle, signal.SIGTERM)
+        if not exited.poll(5000) or os.waitid(os.P_PIDFD, handle, os.WEXITED).si_pid != pid:
+            raise RuntimeError('namespace probe closure uncertain')
+    finally:
+        os.close(handle)
+    if children.read_text().split():
+        raise RuntimeError('namespace probe still has children')
+
+
 def userns(probe: bool) -> dict:
     if not probe:
         return {'available': False, 'reason': 'not probed outside supervised L3'}
@@ -86,15 +122,27 @@ def userns(probe: bool) -> dict:
     if not podman:
         return {'available': False, 'reason': 'podman missing'}
     try:
-        # Podman may initialize its local store. Do not touch a default store.
-        base = Path(os.environ['VERIFY_PODMAN_ROOT']).resolve(strict=True)
+        import tempfile
         storage = runpy.run_path(str(ROOT / 'scripts/dev/storage_guard.py'))
-        storage['check']([base, base / 'store', base / 'runroot'])
-        storage['private_state'](base)
-        result = subprocess.run([podman, '--remote=false', '--root', str(base / 'store'),
-                                 '--runroot', str(base / 'runroot'), '--storage-driver', 'vfs',
-                                 'unshare', 'true'], capture_output=True,
-                                text=True, timeout=20)
+        base = storage['private_state'](Path(os.environ['VERIFY_PODMAN_ROOT']))
+        storage['check']([base])
+        if Path('/proc/thread-self/children').read_text().split():
+            raise RuntimeError('namespace probe needs an idle process')
+        runpy.run_path(str(ROOT / 'scripts/dev/_local_validation/subreaper.py'))['require_subreaper']()
+        # A fresh XDG directory keeps the rootless pause separate from the caller's Podman.
+        owned = Path(tempfile.mkdtemp(prefix='probe-', dir=base))
+        runtime = owned / 'runtime'
+        runtime.mkdir(mode=0o700)
+        storage['check']([owned, owned / 'store', owned / 'runroot', runtime])
+        try:
+            result = subprocess.run(
+                [podman, '--remote=false', '--root', str(owned / 'store'),
+                 '--runroot', str(owned / 'runroot'), '--storage-driver', 'vfs', 'unshare', 'true'],
+                env={'PATH': '/usr/bin:/bin', 'HOME': str(owned), 'XDG_RUNTIME_DIR': str(runtime),
+                     'TMPDIR': str(owned), 'LANG': 'C.UTF-8'},
+                capture_output=True, text=True, timeout=20)
+        finally:
+            close_probe_pause(runtime)
     except Exception as failure:  # noqa: BLE001
         return {'available': False, 'reason': type(failure).__name__}
     return {'available': result.returncode == 0,

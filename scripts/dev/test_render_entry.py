@@ -21,6 +21,34 @@ class OfflineStorageTest(unittest.TestCase):
             self.assertEqual([], list(root.iterdir()))
 
 
+class ProbeClosureTest(unittest.TestCase):
+    def test_probe_rejects_an_unrecognized_child_without_signalling_it(self):
+        import runpy
+        import signal
+        from unittest.mock import patch
+
+        close = runpy.run_path(str(ENTRY))['close_probe_pause']
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = Path(tmp)
+            close(runtime)
+            marker = runtime / 'libpod/tmp/pause.pid'
+            marker.parent.mkdir(parents=True)
+            with subprocess.Popen([sys.executable, '-IB', '-c', 'input()'], stdin=subprocess.PIPE) as child:
+                try:
+                    with patch.object(signal, 'pidfd_send_signal') as send:
+                        marker.write_text(str(os.getpid()))
+                        with self.assertRaisesRegex(RuntimeError, 'unexpected namespace probe children'):
+                            close(runtime)
+                        marker.write_text(str(child.pid))
+                        with self.assertRaisesRegex(RuntimeError, 'child identity uncertain'):
+                            close(runtime)
+                        send.assert_not_called()
+                        self.assertIsNone(child.poll())
+                finally:
+                    child.communicate(b'continue\\n', timeout=10)
+                self.assertEqual(0, child.returncode)
+
+
 class OutputGuardTest(unittest.TestCase):
     def reject(self,path):
         result=subprocess.run([sys.executable,'-I','-B',str(ENTRY),'e2e','--output',str(path)],env={'PATH':'/usr/bin:/bin'},capture_output=True,text=True,timeout=10)
@@ -63,7 +91,9 @@ class BmfProviderGuardTest(unittest.TestCase):
     def test_bmf_runtime_root_without_the_provider_is_rejected(self):
         self.reject(['--provider','ffmpeg','--bmf-runtime-root','/tmp'])
     def test_bmf_rejects_the_operation_editing_flow(self):
-        self.reject(['--provider','bmf','--timeline-operation-editing'])
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self.reject(['--provider', 'bmf', '--bmf-runtime-root', tmp, '--timeline-operation-editing'])
+            self.assertIn('the bmf scenario does not exercise the operation-editing', result.stderr)
 
     def test_preflight_and_launch_reject_the_same_invalid_distribution(self):
         import json
