@@ -884,7 +884,6 @@ CURRENT_OPERATIONAL	docs/entitlement-policy.md	docs/documentation/documentation-
 CURRENT_OPERATIONAL	docs/environments.md	docs/documentation/documentation-index.md	CURRENT	supporting current documentation
 CURRENT_OPERATIONAL	docs/error-handling-design.md	docs/documentation/documentation-index.md	CURRENT	supporting current documentation
 CURRENT_OPERATIONAL	docs/event-flow-monetization.md	docs/documentation/documentation-index.md	CURRENT	supporting current documentation
-CURRENT_OPERATIONAL	docs/examples/frontend-analytics-guide.md	docs/documentation/documentation-index.md	CURRENT	supporting current documentation
 CURRENT_OPERATIONAL	docs/examples/opencue/local-docker-p2o0a/README.md	docs/documentation/documentation-index.md	CURRENT	supporting current documentation
 CURRENT_OPERATIONAL	docs/examples/opencue/local-docker-p2o0a/docker-compose.opencue-smoke.yml	docs/documentation/documentation-index.md	CURRENT	supporting current documentation
 CURRENT_OPERATIONAL	docs/examples/opencue/local-docker-p2o0a/shared-path-layout.txt	docs/documentation/documentation-index.md	CURRENT	supporting current documentation

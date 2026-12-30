@@ -181,7 +181,6 @@
 ├── docs/technical-roadmap-video-platform.md (2小时)
 ├── docs/render-provider-extension-roadmap.md (2小时)
 ├── docs/skeleton-gap-priorities.md (2小时)
-└── docs/user-profile-and-habits.md (1小时)
 
 分析相关:
 ├── docs/user-analytics-api.md (1小时)

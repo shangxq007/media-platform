@@ -17,6 +17,7 @@
 
 - 使用私有输入填写[环境模板](.env.example)中的相应项。不要提交本地环境文件、打印展开后的 Compose 配置或分享未经脱敏的日志。示例和默认值不能用作实际凭据。
 - 前两个组合分别提供 POSTGRES_PASSWORD、SPRING_FLYWAY_PASSWORD、SPRING_DATASOURCE_PASSWORD、WORKER_DATASOURCE_PASSWORD 和 APP_JWT_SECRET。[初始化脚本](scripts/database/compose-roles.sql)仅在新库运行。mp_migrator 负责迁移，mp_api 只在启动时验证版本，mp_worker 供媒体进程使用。保持 COMBINED_DATASOURCE_PASSWORD 为空，使 mp_combined 保持禁止登录。现有库需核对实际角色与授权。
+- 默认组合必须提供 SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI。使用获准的 OIDC 发行者，核实 API 容器可达其发现端点且令牌发行者完全一致。缺少时配置检查会拒绝启动。保留生产认证和权限校验。
 - 开发组合另需 APP_REMOTE_WORKER_API_KEY 和每次启动都不同的 APP_REMOTE_WORKER_INCARNATION_ID。SPRING_PROFILES_ACTIVE 缺省为 dev。渲染和沙箱进程不会替代工作流进程，API 不启动 Worker。启用 s3 前核对 RUSTFS_ACCESS_KEY 和 RUSTFS_SECRET_KEY，新建服务不会自动切换已有对象的位置。
 - Authentik 需独立的 AUTHENTIK_SECRET_KEY 和受保护的身份数据。请单独核对发行者、回调地址及客户端，启动服务本身不会配置平台登录。
 

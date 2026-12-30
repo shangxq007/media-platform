@@ -48,6 +48,7 @@ services:
       SPRING_DATASOURCE_USERNAME: mp_api
       SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:?SPRING_DATASOURCE_PASSWORD must be supplied by the local bootstrap}
       APP_JWT_SECRET: ${APP_JWT_SECRET:?APP_JWT_SECRET must be supplied by the local bootstrap}
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: ${SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI:?Supply the approved OIDC issuer reachable from the API container}
       APP_STORAGE_LOCAL_ROOT: /data/storage
     volumes:
       - app-storage:/data/storage
