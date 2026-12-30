@@ -145,14 +145,7 @@ public record SubscriptionContract(
 
 ## Credit Wallet
 
-| Feature | Status | Notes |
-|---------|--------|-------|
-| Wallet creation | ✅ | Per tenant |
-| Credit (top-up) | ✅ | In-memory only (no real payment) |
-| Debit | ✅ | Balance check before debit |
-| Reservation | ✅ | Reserve → Finalize/Release pattern |
-| Transaction history | ✅ | All transactions recorded chronologically |
-| Admin management | ✅ | Admin can adjust balances |
+[Member balances and transactions](../credit-wallet.md#overview) are read from durable storage. The user-facing top-up action has been retired. [Command receipts](../credit-wallet.md#wallet-lifecycle) preserve earlier fulfillment and protect retries. A wallet may carry a workspace qualifier, and each wallet has one currency.
 
 ## Reconciliation
 

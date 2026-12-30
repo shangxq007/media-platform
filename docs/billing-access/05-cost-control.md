@@ -112,28 +112,11 @@ Budget states:
 
 ## Cost Reservation
 
-The `CreditWalletService` supports a reservation pattern:
-1. `reserve(walletId, amount, ...)` → creates a reservation, returns `reservationId`
-2. `finalize(walletId, reservationId, actualAmount, ...)` → debits actual amount, releases reservation
-3. `release(walletId, reservationId, ...)` → releases reservation without debiting
+A wallet hold is a durable `RESERVE` command. A matching `FINALIZE` deducts no more than the reserved amount. A matching `RELEASE` closes the hold without charging. The available amount excludes active holds.
 
 ## Credit Wallet
 
-```java
-public record CreditWallet(
-    String walletId,
-    String tenantId,
-    String workspaceId,
-    String userId,
-    long balanceMinor,      // Balance in minor currency units (cents)
-    String currencyCode,
-    String status,          // ACTIVE | SUSPENDED | CLOSED
-    Instant createdAt,
-    Instant updatedAt
-) {}
-```
-
-Transaction types: `CREDIT`, `DEBIT`, `RESERVE`, `FINALIZE`, `RELEASE`
+See [wallet commands, ownership and replay](../credit-wallet.md#wallet-lifecycle) for the current command and transaction owners. Inspect the [member endpoints](../credit-wallet.md#overview) using the authenticated tenant and user. Check [quota separately](../credit-wallet.md#distinguishing-quota-from-wallet-charges) before attributing a debit to a render.
 
 ## Usage Metering
 
