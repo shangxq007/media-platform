@@ -12,5 +12,12 @@ public class BillingReadProjection implements BillingReadQuery {
   if(actor==null || actor.tenantId()==null || actor.actorId().isBlank() || !actor.tenantId().equals(tenant) || !tenant.equals(TenantContext.get()))
    throw new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION,"Billing read scope mismatch");
  }
- public List<Usage> usage(CanonicalActor actor,String tenant){scope(actor,tenant);return metering.getUsageByTenant(tenant).stream().map(r->new Usage(r.recordId(),r.dimension(),r.quantity(),r.recordedAt())).toList();}
+ @Override
+ public List<Usage> usage(CanonicalActor actor, String tenant) {
+  scope(actor, tenant);
+  return metering.getBillableUsage(tenant, null).stream()
+          .map(row -> new Usage(row.billableUsageId(), row.billableDimension(),
+                  row.billableQuantity(), row.meteredAt()))
+          .toList();
+ }
 }

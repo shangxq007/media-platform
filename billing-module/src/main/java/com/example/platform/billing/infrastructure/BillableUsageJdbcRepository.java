@@ -95,11 +95,12 @@ public class BillableUsageJdbcRepository {
         return rows.stream().findFirst();
     }
 
-    public List<BillableUsage> findByTenant(String tenantId) {
-        return jdbc.query("""
+    public List<BillableUsage> findByTenant(String tenantId, String meterKey) {
+        return List.copyOf(jdbc.query("""
                 SELECT * FROM billing.billable_usage
-                WHERE tenant_id = ? ORDER BY metered_at, billable_usage_id
-                """, this::mapRow, tenantId);
+                WHERE tenant_id = ? AND billable_meter = COALESCE(?, billable_meter)
+                ORDER BY metered_at, billable_usage_id
+                """, this::mapRow, tenantId, meterKey));
     }
 
     private BillableUsage mapRow(ResultSet rs, int rowNumber) throws SQLException {

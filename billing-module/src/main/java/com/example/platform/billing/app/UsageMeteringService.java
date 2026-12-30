@@ -7,7 +7,6 @@ import com.example.platform.billing.usage.BillableUsageAuditPort;
 import com.example.platform.billing.usage.MeterUsageCommand;
 import com.example.platform.billing.usage.MeteringRule;
 import com.example.platform.billing.usage.MeteringRuleRegistry;
-import com.example.platform.billing.usage.UsageRecord;
 import com.example.platform.usage.api.ObservedRuntimeUsage;
 import com.example.platform.usage.api.UsageQuantity;
 import com.example.platform.usage.infrastructure.ObservedRuntimeUsageJdbcRepository;
@@ -78,24 +77,10 @@ public class UsageMeteringService {
     }
 
     public List<BillableUsage> getBillableUsage(String tenantId, String meterKey) {
-        return billableUsage.findByTenant(tenantId).stream()
-                .filter(usage -> meterKey == null || meterKey.equals(usage.billableMeter()))
-                .toList();
-    }
-
-    /** Read-only compatibility projection; it never accepts or creates legacy records. */
-    public List<UsageRecord> getUsage(String tenantId, String meterKey) {
         if (tenantId == null || tenantId.isBlank()) {
             throw new IllegalArgumentException("tenantId is required for usage reads");
         }
-        return getBillableUsage(tenantId, meterKey).stream()
-                .map(UsageRecord.class::cast)
-                .toList();
-    }
-
-    /** Tenant-scoped read-only compatibility projection. */
-    public List<UsageRecord> getUsageByTenant(String tenantId) {
-        return getUsage(tenantId, null);
+        return billableUsage.findByTenant(tenantId, meterKey);
     }
 
     public UsageMeter registerMeter(
@@ -108,9 +93,5 @@ public class UsageMeteringService {
 
     public UsageMeter getMeter(String meterKey) {
         return meters.get(meterKey);
-    }
-
-    public List<UsageMeter> getMeters() {
-        return List.copyOf(meters.values());
     }
 }

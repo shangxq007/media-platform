@@ -76,13 +76,13 @@ class UsageBillingControllerTenantTest {
     @Test
     void listUsageUsesTenantContext() {
         TenantContext.set("tenant-a");
-        when(usageMeteringService.getUsage("tenant-a", null))
+        when(usageMeteringService.getBillableUsage("tenant-a", null))
                 .thenReturn(List.of());
 
         controller.listUsage(null, null);
 
-        verify(usageMeteringService).getUsage("tenant-a", null);
-        verify(usageMeteringService, never()).getUsage("tenant-b", null);
+        verify(usageMeteringService).getBillableUsage("tenant-a", null);
+        verify(usageMeteringService, never()).getBillableUsage("tenant-b", null);
     }
 
     @Test

@@ -6,7 +6,13 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.example.platform.billing.api.UsageBillingController;
 import com.example.platform.billing.infrastructure.BillableUsageJdbcRepository;
+import com.example.platform.shared.web.TenantContext;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import com.example.platform.billing.usage.BillableUsage;
 import com.example.platform.billing.usage.BillableUsageAuditPort;
 import com.example.platform.billing.usage.MeterUsageCommand;
@@ -83,6 +89,39 @@ class UsageMeteringAuthorityPostgresTest extends PostgresTestContainerSupport {
         rules.clear();
         rules.register(millisecondsToSeconds("runtime-duration", "v1"));
         audit.reset();
+    }
+
+    @Test
+    void usageReadFiltersByMeterAndPreservesTheBilledUnitInsteadOfTheDimension() throws Exception {
+        rules.register(new MeteringRule("preview-duration", "v1", UsageDimension.DURATION,
+                UsageUnit.MILLISECONDS, "preview_seconds", UsageDimension.DURATION, UsageUnit.SECONDS,
+                1, 1_000, 1, MeteringTransformationKind.ROUND_UP_INCREMENT, "preview seconds"));
+        var render = observations.append(observation("meter-render", 1_501));
+        var preview = observations.append(observation("meter-preview", 500));
+        var billed = service.meter(command(render, "runtime-duration", "v1"));
+        service.meter(command(preview, "preview-duration", "v1"));
+        assertThrows(IllegalArgumentException.class, () -> service.getBillableUsage(" ", null));
+        var mvc = MockMvcBuilders.standaloneSetup(new UsageBillingController(service,
+                org.mockito.Mockito.mock(BillingLedgerService.class),
+                org.mockito.Mockito.mock(PricingRuleService.class))).build();
+        TenantContext.set("tenant-a");
+        try {
+            mvc.perform(get("/api/billing/usage")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(2));
+            mvc.perform(get("/api/billing/usage").param("meterKey", "render_seconds"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(1))
+                    .andExpect(jsonPath("$[0].recordId").value(billed.billableUsageId()))
+                    .andExpect(jsonPath("$[0].meterKey").value("render_seconds"))
+                    .andExpect(jsonPath("$[0].quantity").value(2))
+                    .andExpect(jsonPath("$[0].unit").value("SECONDS"));
+            mvc.perform(get("/api/billing/usage").param("meterKey", "DURATION"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        } finally {
+            TenantContext.clear();
+        }
+        assertEquals(2L, billableCount());
+        assertEquals(2L, audit.successfulCalls);
     }
 
     @Test
@@ -209,7 +248,7 @@ class UsageMeteringAuthorityPostgresTest extends PostgresTestContainerSupport {
                 METERED, "trace-cross-tenant")));
 
         assertEquals(0L, billableCount());
-        assertTrue(billable.findByTenant("tenant-b").isEmpty());
+        assertTrue(billable.findByTenant("tenant-b", null).isEmpty());
     }
 
     @Test

@@ -41,11 +41,11 @@ public class UsageBillingController {
             @RequestParam(required = false) String tenantId,
             @RequestParam(required = false) String meterKey) {
         String effectiveTenant = resolveTenantId(tenantId);
-        return usageMeteringService.getUsage(effectiveTenant, meterKey).stream()
+        return usageMeteringService.getBillableUsage(effectiveTenant, meterKey).stream()
                 .map(r -> new UsageRecordResponse(
-                        r.recordId(), r.tenantId(), r.dimension().name(),
-                        r.quantity().baseUnits(), r.quantity().unit().name(),
-                        r.recordedAt()))
+                        r.billableUsageId(), r.tenantId(), r.billableMeter(),
+                        r.billableQuantity().baseUnits(), r.billableQuantity().unit().name(),
+                        r.meteredAt()))
                 .toList();
     }
 
