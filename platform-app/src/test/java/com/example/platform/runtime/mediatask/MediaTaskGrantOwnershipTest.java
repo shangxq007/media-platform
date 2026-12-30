@@ -67,8 +67,9 @@ class MediaTaskGrantOwnershipTest {
 
     @Test void rejectionOrMissingEvidenceCannotFallThroughToAnotherWorkersGrant() {
         var work = MediaTaskGrantMinter.requestWorkId("job",task,1);
+        var other = grant("other", 1);
         when(boundary.findCurrentGrant(task)).thenReturn(Optional.empty(), Optional.empty(),
-                Optional.empty(), Optional.of(grant("other",1)));
+                Optional.empty(), Optional.of(other));
         doReturn(new MediaTaskGrantMinter.Result.Rejected(work,"ADMISSION_REJECTED: RESERVATION_CONFLICT"),
                 new MediaTaskGrantMinter.Result.Rejected(work,"REGISTRATION_STALE"),
                 new MediaTaskGrantMinter.Result.Unavailable(work,java.util.List.of("host")))
