@@ -2,7 +2,6 @@ package com.example.platform.component;
 
 import com.example.platform.PlatformApplication;
 import com.example.platform.BuiltinDataBootstrapRunner;
-import com.example.platform.analytics.AnalyticsBatch;
 import com.example.platform.billing.BillingCatalogBootstrap;
 import com.example.platform.lifecycle.PlatformGracefulShutdownCoordinator;
 import com.example.platform.observability.PlatformTraceCorrelationFilterAssembly;
@@ -40,7 +39,6 @@ class ComponentBatchAssemblyTest extends PostgresTestContainerSupport {
         PlatformAdapterAssembly.assertSingle(context);
         assertThat(context.getBeansOfType(PostSchedulerService.class)).hasSize(1);
         assertThat(context.getBeansOfType(SocialPostReadService.class)).hasSize(1);
-        AnalyticsBatch.assertPersistence(context);
         assertThat(context.getBeansOfType(PlatformGracefulShutdownCoordinator.class)).hasSize(1);
         PlatformTraceCorrelationFilterAssembly.assertSingle(context);
         assertThat(context.getBeansOfType(BuiltinDataBootstrapRunner.class)).isEmpty();
@@ -53,6 +51,10 @@ class ComponentBatchAssemblyTest extends PostgresTestContainerSupport {
         assertThat(mappings).isNotEmpty();
         var urls = mappings.values().stream().flatMap(m -> m.getHandlerMethods().keySet().stream())
                 .flatMap(m -> m.getPatternValues().stream()).toList();
+        assertThat(urls).contains("/api/analytics/nlq/datasets", "/api/analytics/reports");
+        assertThat(urls).filteredOn(path -> path.startsWith("/api/analytics/"))
+                .allMatch(path -> path.startsWith("/api/analytics/nlq/") || path.equals("/api/analytics/reports")
+                        || path.startsWith("/api/analytics/reports/"));
         assertThat(urls).noneMatch(path -> path.startsWith("/api/cloud-resources")
                 || path.startsWith("/api/internal/scheduler/") || path.equals("/api/scheduler/overview"));
         var client = HttpClient.newHttpClient();
@@ -64,16 +66,14 @@ class ComponentBatchAssemblyTest extends PostgresTestContainerSupport {
             assertThat(response.statusCode()).isIn(401, 403, 404, 405);
             assertThat(response.body()).doesNotContain("TRIGGERED");
         }
-        var profiles = AnalyticsBatch.seed(context);
         var tasks = context.getBean(ScheduledAnnotationBeanPostProcessor.class).getScheduledTasks();
         // Spring 7 exposes an outcome-tracking runnable around the method task.
-        var selected = tasks.stream().filter(task -> Set.of(
-                AnalyticsBatch.scheduler() + ".profiles", AnalyticsBatch.scheduler() + ".segments",
-                PostSchedulerService.class.getName() + ".processScheduledPosts").contains(task.toString())).toList();
-        assertThat(selected).as("Registered tasks: %s", tasks).hasSize(3);
+        assertThat(tasks).noneMatch(task -> task.toString().contains("analytics."));
+        var selected = tasks.stream().filter(task -> task.toString().equals(
+                PostSchedulerService.class.getName() + ".processScheduledPosts")).toList();
+        assertThat(selected).as("Registered tasks: %s", tasks).hasSize(1);
         selected.forEach(task -> task.getTask().getRunnable().run());
-        assertThat(profiles.getAsLong()).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM analytics.user_segment WHERE tenant_id='batch-tenant'", Integer.class)).isEqualTo(6);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM analytics.user_segment WHERE tenant_id='batch-tenant'", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM publication.social_post", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM billing.usage_meter", Long.class)).isZero();
     }

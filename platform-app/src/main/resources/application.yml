@@ -150,10 +150,6 @@ app:
     flagd:
       enabled: false
       endpoint: ""
-  analytics:
-    scheduler:
-      profiles-cron: "0 0 2 * * ?"
-      segments-cron: "0 0 3 * * ?"
   # Audit security alerts
   audit:
     alerts:

@@ -1,5 +1,5 @@
 @ApplicationModule(
-        displayName = "User Analytics",
+        displayName = "Reports and natural language queries",
         allowedDependencies = {
             "shared :: postgres",
                 "shared",

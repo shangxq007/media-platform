@@ -589,60 +589,30 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
     }
 
     @Test
-    void manualAnalyticsUsesMembershipAndIgnoresSchedulerTargets(
+    void profilingReadsAndRebuildsStayRetiredWithoutCrossTenantWrites(
             @Autowired org.springframework.jdbc.core.JdbcTemplate db) throws Exception {
-        String root = "/api/analytics";
-        String member = jwtHelper.nonAdminToken();
-        String local = jwtHelper.createToken("tenant-admin", "tenant-1", java.util.List.of("ADMIN"));
-        String admin = jwtHelper.adminToken();
-        String events = root + "/events";
-        String profile = root + "/internal/rebuild-profiles";
-        String segments = root + "/internal/rebuild-segments";
-        String status = root + "/internal/scheduler-status";
-        var members = java.util.List.of(member, local);
+        var root = "/api/analytics";
         db.update("""
                 insert into analytics.user_profile(profile_id,tenant_id,user_id,total_actions)
-                values ('own-profile','tenant-1',?,0),('foreign-profile','other-tenant',?,23)
-                """, ordinaryMemberId, ordinaryMemberId);
+                values ('foreign-profile','other-tenant','foreign-user',17)
+                """);
         var foreign = db.queryForMap("select * from analytics.user_profile where profile_id='foreign-profile'");
-        Assertions.assertEquals(401, httpPost(profile, null, null).statusCode());
-        for (String token : members) {
-            Assertions.assertEquals(403, httpPost(profile, token, null).statusCode());
-            Assertions.assertEquals(403, httpPost(segments, token, null).statusCode());
-            Assertions.assertEquals(403, httpGet(status, token).statusCode());
-            Assertions.assertEquals(403, httpGet(events, token).statusCode());
-            Assertions.assertEquals(403, httpGet(root + "/profiles/" + adminMemberId, token).statusCode());
+        for (String token : java.util.List.of(jwtHelper.nonAdminToken(), jwtHelper.adminToken(),
+                jwtHelper.createToken("tenant-admin", "tenant-1", java.util.List.of("ADMIN")))) {
+            for (String path : java.util.List.of("/events", "/profiles", "/profiles/foreign-user",
+                    "/habits/foreign-user", "/segments", "/segments/one", "/internal/scheduler-status")) {
+                Assertions.assertEquals(404, httpGet(root + path, token).statusCode(), path);
+            }
+            for (String path : java.util.List.of("/events", "/segments/active", "/segments/power-users",
+                    "/internal/rebuild-profiles", "/internal/rebuild-segments")) {
+                int code = httpPost(root + path, token, "{}").statusCode();
+                Assertions.assertTrue(code == 404 || code == 405, path + " returned " + code);
+            }
         }
-        Assertions.assertEquals(403, httpPost(segments + "?tenantId=other-tenant", admin, null).statusCode());
-        Assertions.assertEquals(403, httpPost(profile + "?tenantId=other-tenant", admin, null).statusCode());
-        String body = "{\"eventType\":\"use\",\"action\":\"edit\",\"userId\":\"%s\"}";
-        Assertions.assertEquals(403, httpPost(events, member, body.formatted(adminMemberId)).statusCode());
-        Assertions.assertEquals(0, db.queryForObject("select count(*) from analytics.user_behavior_event", Integer.class));
-        Assertions.assertEquals(0, db.queryForObject("select count(*) from analytics.user_segment", Integer.class));
-        Assertions.assertEquals(200, httpPost(events, member, body.formatted(ordinaryMemberId)).statusCode());
-        Assertions.assertEquals(200, httpGet(status, admin).statusCode());
-        Assertions.assertEquals(200, httpPost(profile, admin, null).statusCode());
-        Assertions.assertEquals(1, db.queryForObject(
-                "select total_actions from analytics.user_profile where profile_id='own-profile'", Integer.class));
-        Assertions.assertEquals(200, httpGet(root + "/profiles/" + ordinaryMemberId, member).statusCode());
-        Assertions.assertEquals(200, httpPost(segments, admin, null).statusCode());
-        Assertions.assertEquals(6, db.queryForObject(
-                "select count(*) from analytics.user_segment where tenant_id='tenant-1'", Integer.class));
-        Assertions.assertEquals(0, db.queryForObject(
-                "select count(*) from analytics.user_segment where tenant_id='other-tenant'", Integer.class));
-        db.update("""
-                insert into analytics.user_profile(profile_id,tenant_id,user_id)
-                values ('parse-failure','tenant-1',?)
-                """, adminMemberId);
-        db.update("""
-                insert into analytics.user_behavior_event(event_id,tenant_id,user_id,event_type,metadata_json)
-                values ('unreadable','tenant-1',?,'use','{')
-                """, adminMemberId);
-        var partial = httpPost(profile, admin, null);
-        Assertions.assertEquals(500, partial.statusCode());
-        Assertions.assertFalse(partial.body().contains("completed"));
-        Assertions.assertEquals(0, db.queryForObject(
-                "select total_actions from analytics.user_profile where profile_id='parse-failure'", Integer.class));
+        for (String table : java.util.List.of("user_segment", "user_behavior_event", "user_habits", "user_profile")) {
+            Assertions.assertEquals(table.equals("user_profile") ? 1 : 0,
+                    db.queryForObject("select count(*) from analytics." + table, Integer.class), table);
+        }
         Assertions.assertEquals(foreign, db.queryForMap(
                 "select * from analytics.user_profile where profile_id='foreign-profile'"));
     }

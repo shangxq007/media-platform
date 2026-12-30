@@ -201,7 +201,7 @@ owner: platform
 | sandbox-runtime-module | `sandbox-runtime-module` | CLOSED | — | ⚠️ Disabled (preview) | Isolated (no shared-kernel) |
 | sandbox-worker | `sandbox-worker` | — | 14% | ⚠️ Disabled (preview) | Separate deployable |
 | federation-query-module | `federation-query-module` | CLOSED | 40% | ⚠️ Disabled (preview) | GraphQL gateway, highest fan-in (12 deps) |
-| user-analytics-module | `user-analytics-module` | CLOSED | — | ✅ Stable | User analytics |
+| user-analytics-module | `user-analytics-module` | CLOSED | — | ✅ Stable | 授权报表与自然语言查询 |
 | remote-render-worker | `remote-render-worker` | — | 13% | ✅ Stable | Separate deployable |
 | social-publish-module | `social-publish-module` | CLOSED | 3% | ⚠️ Missing package-info | No `@ApplicationModule` declaration |
 | product-layer-module | `product-layer-module` | CLOSED | — | ✅ Stable | Product layer |
