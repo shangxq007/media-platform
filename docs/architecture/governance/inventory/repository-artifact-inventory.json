@@ -5,7 +5,7 @@
   {"id": "DOC-003", "path_or_identifier": "./AGENTS.md", "title": "P2O.0g — RenderExecutionPlan-to-CJSL Mapping Design", "artifact_type": "ARCHITECTURE_DOCUMENT", "domain": "render", "notes": "Agent instructions referencing RenderExecutionPlan-to-CJSL mapping design with storage strategy boundary"},
   {"id": "DOC-004", "path_or_identifier": "./.hermes.md", "title": "Media Platform — Project Rules", "artifact_type": "ARCHITECTURE_DOCUMENT", "domain": "platform", "notes": "Hermes agent project rules (build & test conventions)"},
   {"id": "DOC-005", "path_or_identifier": "./DEPLOY.md", "title": "Docker 部署指南", "artifact_type": "DEPLOYMENT_DOCUMENT", "domain": "infrastructure", "notes": "Docker deployment guide in Chinese"},
-  {"id": "DOC-006", "path_or_identifier": "./ARCHITECTURE_MAP_LINKS.md", "title": "Architecture Map Links", "artifact_type": "ARCHITECTURE_DOCUMENT", "domain": "platform", "notes": "Links to LikeC4 architecture maps (R2-hosted)"},
+  {"id": "DOC-006", "path_or_identifier": "./ARCHITECTURE_AND_CAPABILITIES.md", "title": "架构与能力检索", "artifact_type": "ARCHITECTURE_DOCUMENT", "domain": "platform", "notes": "Links to LikeC4 architecture maps (R2-hosted)"},
 
   {"id": "DOC-007", "path_or_identifier": "./docs/README.md", "title": "Platform Documentation", "artifact_type": "ARCHITECTURE_DOCUMENT", "domain": "platform", "notes": "Main documentation hub, last updated 2026-06-24"},
   {"id": "DOC-008", "path_or_identifier": "./docs/index.md", "title": "Media Platform — Full Document Index", "artifact_type": "GENERATED_DOCUMENT", "domain": "platform", "notes": "Auto-generated index of all documentation files"},

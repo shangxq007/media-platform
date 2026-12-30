@@ -16,7 +16,7 @@ Reduce accidental unsafe commits during autonomous development by adding lightwe
 |-------|------|-------------|
 | AGENT_TASK.md not committed | pre-commit hook | BLOCK |
 | ARCHITECTURE_MAP_LINKS.md not committed | pre-commit hook | BLOCK |
-| .env / .env.* not committed | pre-commit hook | BLOCK |
+| Block .env and .env.* except the tracked templates .env.example, frontend/.env.oidc.example and infra/lab/rustfs/.env.example. Check templates for private keys and AWS key patterns. | pre-commit hook | BLOCK |
 | Flyway V1 baseline not modified | pre-commit hook | BLOCK |
 | Private keys not committed | pre-commit hook | BLOCK |
 | Trailing whitespace | pre-commit hook | AUTO-FIX |

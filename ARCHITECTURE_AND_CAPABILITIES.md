@@ -4,6 +4,8 @@
 
 ## 从哪里恢复工作
 
+查看 [LikeC4 架构图](https://r2.scribe.cc.cd/architecture/maps/latest/index.html)、[模型源文件](https://r2.scribe.cc.cd/architecture/maps/likec4/media-platform.likec4) 和 [JSON 导出](https://r2.scribe.cc.cd/architecture/maps/latest/exports.json) 时，请核对生成版本。图表仅供导航，当前行为以源码和可执行契约为准。
+
 核对产品提交、树和集成回执。当前任务和候选另查外部委托与封存证据。外部任务或候选须按实际记录核定。
 
 [AGENTS.md](AGENTS.md) · [OWNER_DECISIONS.md](docs/governance/OWNER_DECISIONS.md) · [current-state.yaml](docs/architecture/governance/project-state/current-state.yaml) · [creation-capabilities.md](docs/architecture/governance/project-state/creation-capabilities.md) · [creation-roadmap.md](docs/architecture/governance/project-state/creation-roadmap.md)

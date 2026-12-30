@@ -1,9 +1,9 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # check-local-guardrails.sh — Lightweight local guardrails
-# POSIX shell, no dependencies, safe for agents
+# Requires Bash and GNU xargs for NUL-delimited staged paths.
 # Usage: scripts/guards/check-local-guardrails.sh [files...]
 
-set -e
+set -eo pipefail
 
 FAIL=0
 WARN=0
@@ -11,14 +11,10 @@ WARN=0
 log_fail() { echo "FAIL: $1"; FAIL=$((FAIL + 1)); }
 log_warn() { echo "WARN: $1"; WARN=$((WARN + 1)); }
 
-# Check staged files if none provided
-if [ $# -eq 0 ]; then
-  set -- $(git diff --cached --name-only --diff-filter=ACMR 2>/dev/null)
-fi
-
-if [ $# -eq 0 ]; then
-  echo "No files to check."
-  exit 0
+# Keep staged paths intact even when names contain spaces.
+if [ "$#" -eq 0 ]; then
+  git diff --cached --name-only --diff-filter=ACMR -z | xargs -0 -r bash "$0"
+  exit $?
 fi
 
 for f in "$@"; do
@@ -36,6 +32,12 @@ for f in "$@"; do
       log_fail ".env must not be committed: $f"
       continue
       ;;
+    .env.example|frontend/.env.oidc.example|infra/lab/rustfs/.env.example)
+      if [ ! -f "$f" ] || [ -L "$f" ] || ! grep -Iq '^' -- "$f"; then
+        log_fail "Expected a plain text example: $f"
+        continue
+      fi
+      ;;
     */.env.*|.env.*)
       log_fail ".env.* must not be committed: $f"
       continue
@@ -51,7 +53,7 @@ for f in "$@"; do
   esac
 
   # Skip binary files
-  if [ -f "$f" ] && ! file "$f" 2>/dev/null | grep -q "text"; then
+  if [ -f "$f" ] && ! file -- "$f" 2>/dev/null | grep -q "text"; then
     continue
   fi
 
@@ -60,10 +62,10 @@ for f in "$@"; do
     case "$f" in
       *Test*|*test*|*.md) ;;
       *)
-        if grep -l "AKIA[0-9A-Z]\{16\}" "$f" 2>/dev/null; then
+        if grep -q -e "AKIA[0-9A-Z]\{16\}" -- "$f" 2>/dev/null; then
           log_fail "AWS access key pattern in: $f"
         fi
-        if grep -l "-----BEGIN.*PRIVATE KEY-----" "$f" 2>/dev/null; then
+        if grep -q -e "-----BEGIN.*PRIVATE KEY-----" -- "$f" 2>/dev/null; then
           log_fail "Private key in: $f"
         fi
         ;;
@@ -75,7 +77,7 @@ for f in "$@"; do
     case "$f" in
       *.md|*.txt|*semgrep*|*Semgrep*) ;;
       *)
-        if grep -l "OpenCue Provider\|Remotion production\|Spring AI active\|Artifact DAG runtime" "$f" 2>/dev/null; then
+        if grep -q -e "OpenCue Provider\|Remotion production\|Spring AI active\|Artifact DAG runtime" -- "$f" 2>/dev/null; then
           log_warn "Forbidden wording pattern in: $f (review context)"
         fi
         ;;
