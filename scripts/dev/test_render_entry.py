@@ -211,6 +211,71 @@ class PgDecisionTest(unittest.TestCase):
             self.assertEqual('PASS', json.loads((root/'cleanup.json').read_text())['result'])
             self.assertFalse(json.loads(result.read_text())['passed'])
 
+    @staticmethod
+    def local_owner():
+        cid = 'a' * 64
+        binding = {'launch': 'local-validation', 'container_id': cid}
+        admin = ['podman', 'exec', '-i', '--user', 'postgres', cid, 'psql', '-X', '-v',
+                 'ON_ERROR_STOP=1', '-U', 'mp_owner', '-d', 'mp_f8']
+        return binding, admin
+
+    def test_scratch_scope_rejects_other_runtime_admin_or_attempt(self):
+        binding, admin = self.local_owner()
+        for data, args, slot in (({}, admin, 0), (dict(binding, launch='foreign'), admin, 0),
+                                 (dict(binding, container_id='b'*64), admin, 0),
+                                 (binding, admin[:-1]+['application'], 0),
+                                 (binding, admin, False), (binding, admin, -1),
+                                 (binding, admin, '0-other')):
+            with self.assertRaisesRegex(RuntimeError, 'unbound'):
+                self.suite['attempt_scope'](data, args, slot)
+
+    def test_scratch_release_needs_success_zero_sessions_and_exact_catalog_identity(self):
+        import json
+        from unittest.mock import patch
+        execute = self.suite['run_postgres_suite']
+        binding, admin = self.local_owner()
+        for fault in ('initial', 'changed', 'failed', 'ambiguous', 'none'):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root/'04-tests').mkdir()
+                (root/'07-runtime/private-correction').mkdir(parents=True)
+                calls = []
+                def command(name, args, input=None, **kwargs):
+                    calls.append(name)
+                    if name == 'suite-create-s7':
+                        return '' if fault == 'initial' else '123:456:789:101'
+                    if name == 'suite-fence-s7':
+                        self.assertIn('123:456:789:101', input)
+                        self.assertLess(input.index('\\gset'), input.index('ALTER ROLE'))
+                        if fault == 'changed':
+                            raise RuntimeError('identity changed')
+                    if name == 'suite-zero-s7':
+                        return '0'
+                    if name == 'suite-release-s7':
+                        self.assertEqual('suite-zero-s7', calls[-2])
+                        self.assertEqual(admin + ['-qAt'], args)
+                        for term in ("'123:456:789:101'", "d.datname='mp_f8_pgsuite_s7'",
+                                     "r.rolname='mp_test_pgsuite_s7'", 'NOT d.datallowconn',
+                                     'NOT r.rolcanlogin', 'datid=d.oid OR usesysid=r.oid'):
+                            self.assertIn(term, input.split('\\gset')[0])
+                        self.assertIn('\\gset\nDROP DATABASE mp_f8_pgsuite_s7;', input)
+                        self.assertNotIn('FORCE', input)
+                        return '1\n2' if fault == 'ambiguous' else '8192'
+                cases = [] if fault == 'failed' else ['ok']
+                with patch.dict(execute.__globals__, plan=lambda *_: ('targeted', [(7, 'sample')]),
+                                verified_cases=lambda *_: cases):
+                    if fault in ('initial', 'changed', 'ambiguous'):
+                        with self.assertRaisesRegex(RuntimeError, 'creation identity|identity changed|unconfirmed'):
+                            execute(root, ROOT, binding, admin, {}, command)
+                        self.assertFalse((root/'04-tests/pg18/result.json').exists())
+                    else:
+                        self.assertEqual(bool(cases), execute(root, ROOT, binding, admin, {}, command))
+                        receipt = json.loads((root/'04-tests/pg18/result.json').read_text())
+                        row, = receipt['targets']
+                        self.assertEqual(bool(cases), row['passed'])
+                        self.assertEqual(8192 if cases else None, row.get('released_database_bytes'))
+                self.assertEqual(int(fault in ('none', 'ambiguous')), calls.count('suite-release-s7'))
+
     def test_unsettled_session_prevents_suite_receipt(self):
         from unittest.mock import patch
         execute = self.suite['run_postgres_suite']
@@ -221,7 +286,11 @@ class PgDecisionTest(unittest.TestCase):
             with patch.dict(execute.__globals__, plan=lambda *_: ('targeted', [(0, 'sample')]),
                             verified_cases=lambda *_: ['ok']), patch('time.sleep'):
                 with self.assertRaisesRegex(RuntimeError, 'still in use'):
-                    execute(root, ROOT, {}, [], {}, lambda *args, **kwargs: '1')
+                    binding, admin = self.local_owner()
+                    def occupied(name, *args, **kwargs):
+                        self.assertNotIn('release', name)
+                        return '123:456:789:101' if name.startswith('suite-create-') else '1'
+                    execute(root, ROOT, binding, admin, {}, occupied)
             with self.assertRaisesRegex(RuntimeError, 'completion unknown'):
                 self.suite['require_suite_closed'](root)
             self.assertTrue((root/'07-runtime/private-correction/mp_test_pgsuite_s0-password').exists())

@@ -20,6 +20,14 @@ exercise may record `--services-only --pg18-mode not_applicable --pg18-impact se
 Use `ui-rehearsal` only for a browser rehearsal with that impact decision. Neither decision
 counts as database regression. Application migration, real health and cleanup remain required.
 
+Reserve space for all reports, cluster logs and WAL, the active database, teardown and
+failed attempts. A successful shard releases only its newly created test database after
+the protected executor has exited, the database and role are fenced, and sessions reach
+zero. The launcher rechecks the cluster, server start and both catalog identities before
+release. The size in the shard receipt measures the database before removal. Measure
+actual space returned separately. Failed shards retain their database until ordinary
+stack teardown. On uncertain identity or cleanup, preserve the run for reconciliation.
+
 ## Storage admission
 
 Run diagnostics before allocation. An estimate does not reserve space. Ask the existing supervisor
@@ -115,7 +123,7 @@ python3 scripts/dev/verify l2 \
 python3 scripts/dev/verify e2e --output /external/new-first-render
 ```
 
-`l2` reuses the existing controlled launcher (`scripts/test-infra pg18-local`) and fails closed with`L2 BLOCKED` when the binding/credential/classpath inputs are absent. It does not invent a second
+`l2` reuses the existing controlled launcher (`scripts/test-infra pg18-local`) and fails closed with `L2 BLOCKED` when the binding/credential/classpath inputs are absent. It does not invent a second
 PostgreSQL runtime, publish ports or accept ad-hoc JDBC URLs. The launcher contract is in
 [scripts/testinfra/README.md](../../scripts/testinfra/README.md).
 

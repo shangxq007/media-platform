@@ -144,6 +144,33 @@ def require_suite_closed(root):
         raise RuntimeError('PG18 suite executor not closed, retain resources')
 
 
+def attempt_scope(binding, admin, slot):
+    """Only the isolated suite creator may address one of its new scratch databases."""
+    cid = binding.get('container_id')
+    if (type(slot) is not int or slot < 0 or binding.get('launch') != 'local-validation'
+            or not isinstance(cid, str) or not re.fullmatch('[0-9a-f]{64}', cid)
+            or admin[-13:] != ['exec', '-i', '--user', 'postgres', cid, 'psql', '-X', '-v',
+                               'ON_ERROR_STOP=1', '-U', 'mp_owner', '-d', 'mp_f8']):
+        raise RuntimeError('unbound PG18 suite owner')
+    attempt = f's{slot}'
+    database = 'mp_f8_pgsuite_' + attempt
+    role = 'mp_test_pgsuite_' + attempt
+    # Keep the cluster and postmaster in the identity as well as both catalog OIDs.
+    scope = f"""FROM pg_catalog.pg_database d, pg_catalog.pg_roles r
+WHERE current_database()='mp_f8' AND current_user='mp_owner'
+AND current_setting('server_version_num')::int / 10000 = 18
+AND d.datname='{database}' AND NOT d.datistemplate AND d.datdba=current_user::regrole
+AND r.rolname='{role}' AND NOT (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole
+OR r.rolreplication OR r.rolbypassrls)"""
+    return attempt, database, role, scope
+
+
+# In psql, \gset requires exactly one row. ON_ERROR_STOP prevents the following
+# statement if a name is missing or an identity or fence no longer matches.
+IDENTITY = """concat_ws(':', (pg_control_system()).system_identifier,
+    extract(epoch FROM pg_postmaster_start_time())::bigint, d.oid, r.oid)"""
+
+
 def run_postgres_suite(root, source, binding, admin, podenv, command, selection=None, mode=None, impact=None):
     scope, selected = plan(source, selection, mode, impact)
     result_dir = root / '04-tests/pg18'
@@ -155,18 +182,21 @@ def run_postgres_suite(root, source, binding, admin, podenv, command, selection=
         return None
     outcomes = []
     for slot, target in selected:
-        attempt = 's' + str(slot)
-        database = 'mp_f8_pgsuite_' + attempt
-        role = 'mp_test_pgsuite_' + attempt
+        attempt, database, role, scope_sql = attempt_scope(binding, admin, slot)
+        query = admin + ['-qAt']
         password = secrets.token_urlsafe(32)
         password_file = root / '07-runtime/private-correction' / (role + '-password')
         password_file.touch(mode=0o600)
         password_file.write_text(password)
-        command('suite-create-' + attempt, admin, environment=podenv, input=
+        identity = command('suite-create-' + attempt, query, environment=podenv, input=
                 "CREATE ROLE " + role + " LOGIN NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS PASSWORD '" + password + "';\n"
                 "CREATE DATABASE " + database + " TEMPLATE template0;\n"
                 "REVOKE ALL ON DATABASE " + database + " FROM PUBLIC;\n"
-                "GRANT CONNECT, CREATE, TEMP ON DATABASE " + database + " TO " + role + ";")
+                "GRANT CONNECT, CREATE, TEMP ON DATABASE " + database + " TO " + role + ";\n"
+                f"SELECT {IDENTITY} {scope_sql} AND d.datallowconn AND r.rolcanlogin;")
+        if not re.fullmatch(r'[1-9][0-9]*(:[1-9][0-9]*){3}', identity):
+            raise RuntimeError('missing PG18 creation identity')
+        owned = f"{scope_sql} AND {IDENTITY}='{identity}'"
         command('suite-public-' + attempt, admin[:-1] + [database], environment=podenv,
                 input="GRANT CREATE, USAGE ON SCHEMA public TO " + role + ";")
         receipt = result_dir / (attempt + '-binding.json')
@@ -183,10 +213,26 @@ def run_postgres_suite(root, source, binding, admin, podenv, command, selection=
             # Retain the failed result and complete independent classes only after proving job exit.
             command_ok = False
         cases = verified_cases(out, slot, target)
-        outcomes.append(dict(target=target, passed=command_ok and bool(cases), cases=cases))
-        command('suite-fence-' + attempt, admin, environment=podenv, input=
-                "ALTER ROLE " + role + " NOLOGIN; ALTER DATABASE " + database + " ALLOW_CONNECTIONS false;")
+        passed = command_ok and bool(cases)
+        outcome = dict(target=target, passed=passed, cases=cases, scratch_identity=identity)
+        command('suite-fence-' + attempt, query, environment=podenv, input=
+                f"SELECT 1 AS owned {owned} AND d.datallowconn AND r.rolcanlogin \\gset\n"
+                f"ALTER ROLE {role} NOLOGIN;\nALTER DATABASE {database} ALLOW_CONNECTIONS false;")
         confirm_closed(command, admin, podenv, attempt, database, role)
+        if passed:
+            # Keep failed attempts for normal stack teardown. Release only the
+            # verified successful database, never another session or application data.
+            size = command('suite-release-' + attempt, query, environment=podenv, input=
+                    f"SELECT pg_database_size(d.oid) AS db_bytes {owned} "
+                    f"AND NOT d.datallowconn AND NOT r.rolcanlogin AND NOT EXISTS "
+                    f"(SELECT FROM pg_stat_activity WHERE datid=d.oid OR usesysid=r.oid) \\gset\n"
+                    f"DROP DATABASE {database};\n"
+                    f"SELECT :db_bytes WHERE NOT EXISTS "
+                    f"(SELECT FROM pg_database WHERE datname='{database}');")
+            if not re.fullmatch('[1-9][0-9]*', size):
+                raise RuntimeError('unconfirmed PG18 scratch release')
+            outcome['released_database_bytes'] = int(size)
+        outcomes.append(outcome)
         password_file.unlink()
     result = dict(executor_closed=True, scope=scope, targets=outcomes, passed=len(outcomes) == len(selected) > 0 and all(o['passed'] for o in outcomes))
     (result_dir / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
