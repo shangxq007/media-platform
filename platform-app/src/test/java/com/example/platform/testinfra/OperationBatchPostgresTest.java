@@ -60,6 +60,10 @@ import com.example.platform.timeline.canonical.TrackType;
 import com.example.platform.timeline.semantics.clip.MediaStreamSourceBinding;
 import com.example.platform.timeline.semantics.clip.MediaClip;
 import com.example.platform.timeline.semantics.effect.ClipEffectTarget;
+import com.example.platform.timeline.semantics.effect.PictureAnimation;
+import com.example.platform.timeline.semantics.effect.PictureChannel;
+import com.example.platform.timeline.semantics.effect.PositionKeys;
+import com.example.platform.timeline.semantics.effect.IntervalEasing;
 import com.example.platform.timeline.semantics.effect.EffectInstance;
 import com.example.platform.timeline.semantics.effect.EffectSemanticSnapshotCanonicalSemantics;
 import com.example.platform.timeline.semantics.relationship.GroupId;
@@ -2487,6 +2491,38 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
                 base.revisionId(), hash(base), null);
         return new OperationBatchRequest(batchId, new VersionedAggregateRef("TIMELINE", TENANT, PROJECT, PROJECT, "main"),
                 base.revisionId(), List.of(op), null);
+    }
+
+    @Test
+    void movingEarlierOnTheSameAndAnotherTrackKeepsTheMixedPictureClocksAfterReopen() {
+        var picture = clip("clip-a", 5, 8);
+        var position = PositionKeys.parseSamples("6/1;100000;-80000|7/1;250000;50000");
+        var rotation = new PictureChannel(PictureChannel.Property.ROTATION, List.of(
+                new PictureChannel.Key(time("7/90"), 12000000, IntervalEasing.LINEAR)))
+                .bind("clip-a", null, picture.getStartTime());
+        var curves = List.of(position.curve("clip-a", true, null), position.curve("clip-a", false, null), rotation);
+        var expected = PictureAnimation.forClip(curves, picture).orElseThrow();
+        var initial = saveRevision(new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION, List.of(
+                new TimelineTrack("video-main", "Video", TrackType.VIDEO, List.of(picture)),
+                new TimelineTrack("video-b", "Other", TrackType.VIDEO, List.of())),
+                TimelineMetadata.empty(), AudioMix.EMPTY, List.of(), List.of(), List.of(), curves));
+        var move = commit("move-back", initial, moveAbsolute(initial, "clip-a", 3), null);
+        var first = saveService.findById(TENANT, move.newRevisionId());
+        var relocate = clipRequest(OperationDefinition.V3.RELOCATE_CLIP, first, "clip-a",
+                new OperationParameters.RelocateClipParameters(time("1/2"), true, "video-b"));
+        var second = commit("relocate-back", first, relocate, null);
+        assertTrue(commit("relocate-back", first, relocate, null).replayed());
+        for (var result : List.of(move, second)) {
+            boolean relocated = result == second;
+            var saved = saveService.findPayloadDocument(TENANT, result.newRevisionId()).orElseThrow();
+            var owner = saved.getTracks().stream().filter(track -> !track.clips().isEmpty()).findFirst().orElseThrow();
+            assertEquals(relocated ? "video-b" : "video-main", owner.trackId());
+            var moved = owner.clips().getFirst();
+            assertEquals(time(relocated ? "1/2" : "3/1"), moved.getStartTime());
+            assertEquals(expected, PictureAnimation.forClip(saved.getAutomations(), moved).orElseThrow());
+            assertTrue(saved.getAutomations().contains(rotation));
+            assertEquals(2, saved.getAutomations().stream().filter(PositionKeys::isPosition).count());
+        }
     }
 
     @Test

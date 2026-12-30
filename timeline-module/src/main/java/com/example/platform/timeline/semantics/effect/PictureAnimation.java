@@ -51,16 +51,23 @@ public record PictureAnimation(List<PictureChannel> channels) {
             TimelineClip before, TimelineClip after, boolean trim) {
         String id = before.getClipId().value();
         String opacity = opacityTarget(before);
-        MediaTime delta = after.getStartTime().subtract(before.getStartTime());
         return curves.stream().map(curve -> {
             if (!belongs(curve, id, opacity)) return curve;
             boolean local = curve.valueType().equals(PictureChannel.VALUE_TYPE);
             var shifted = curve.keyframes().stream().map(key -> {
-                var absolute = local ? before.getStartTime().add(key.time()) : key.time();
-                if (!trim) absolute = absolute.add(delta);
+                // Moves preserve the offset within the clip, even when the destination is earlier.
+                // Trims preserve absolute time and still reject any key outside the surviving interval.
+                MediaTime absolute;
+                if (trim) {
+                    absolute = local ? before.getStartTime().add(key.time()) : key.time();
+                } else {
+                    var offset = local ? key.time() : key.time().subtract(before.getStartTime());
+                    absolute = after.getStartTime().add(offset);
+                }
                 if (absolute.compareTo(after.getStartTime()) < 0 || absolute.compareTo(after.getEndTime()) >= 0) {
                     throw new IllegalArgumentException(curve.parameterPath() + " key would fall outside the trimmed placement");
                 }
+                if (local && !trim) return key;
                 var time = local ? absolute.subtract(after.getStartTime()) : absolute;
                 return time.equals(key.time()) ? key : new CanonicalAutomationKeyframe(
                         key.keyframeId(), time, key.value(), key.interpolation());

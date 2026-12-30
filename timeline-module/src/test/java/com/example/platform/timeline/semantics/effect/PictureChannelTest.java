@@ -27,6 +27,31 @@ class PictureChannelTest {
         assertEquals("position-y-picture/26/45", y.keyframes().getFirst().keyframeId());
     }
 
+    private static com.example.platform.timeline.canonical.TimelineClip clip(String start, String end, String trimEnd) {
+        return new com.example.platform.timeline.canonical.TimelineClip("picture", "stream", "source", "a".repeat(64),
+                MediaTime.parse(start), MediaTime.parse(end), MediaTime.ZERO, MediaTime.parse(trimEnd), "MEDIA_STREAM",
+                com.example.platform.timeline.semantics.temporal.ConstantRateTemporalMapping.identity());
+    }
+
+    @Test void moveEarlierPreservesLocalAndHistoricalKeysAndTrimStillChecksTheExclusiveEnd() {
+        var before = clip("5/1", "8/1", "3/1");
+        var after = clip("1/2", "7/2", "3/1");
+        var legacy = new PositionKeys(List.of(new PositionKeys.Key(MediaTime.parse("6/1"), 1, 2),
+                new PositionKeys.Key(MediaTime.parse("7/1"), 3, 4))).curve("picture", false, null);
+        var local = new PictureChannel(PictureChannel.Property.ROTATION, List.of(
+                new PictureChannel.Key(MediaTime.parse("7/90"), 5, IntervalEasing.LINEAR)))
+                .bind("picture", null, before.getStartTime());
+        var original = List.of(legacy, local);
+        var moved = PictureAnimation.retime(original, before, after, false);
+        assertEquals(local, moved.getLast());
+        assertEquals(MediaTime.parse("3/2"), moved.getFirst().keyframes().getFirst().time());
+        assertEquals(MediaTime.parse("5/2"), moved.getFirst().keyframes().getLast().time());
+        assertEquals(PictureAnimation.forClip(original, before), PictureAnimation.forClip(moved, after));
+        assertEquals(original, PictureAnimation.retime(moved, after, before, false));
+        assertThrows(IllegalArgumentException.class,
+                () -> PictureAnimation.retime(original, before, clip("5/1", "7/1", "2/1"), true));
+    }
+
     @Test
     void solvesSharedCurveVectors() throws Exception {
         var vectors = new ObjectMapper().readTree(Path.of("../contracts/media/picture-channel-vectors.json").toFile());
