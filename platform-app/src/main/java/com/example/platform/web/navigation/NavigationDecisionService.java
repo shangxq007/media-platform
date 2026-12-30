@@ -1,11 +1,8 @@
 package com.example.platform.web.navigation;
 
-import com.example.platform.identity.app.PermissionService;
-import com.example.platform.identity.app.RoleService;
 import com.example.platform.policy.api.FeatureFlagEvaluator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
@@ -17,25 +14,12 @@ public class NavigationDecisionService {
     private static final Logger log = LoggerFactory.getLogger(NavigationDecisionService.class);
 
     private final NavigationRegistryService registryService;
-    private final PermissionService permissionService;
-    private final RoleService roleService;
     private final FeatureFlagEvaluator featureFlagEvaluator;
 
     public NavigationDecisionService(NavigationRegistryService registryService,
-                                      PermissionService permissionService,
-                                      RoleService roleService) {
-        this(registryService, permissionService, roleService, null);
-    }
-
-    @Autowired
-    public NavigationDecisionService(NavigationRegistryService registryService,
-                                      PermissionService permissionService,
-                                      RoleService roleService,
-                                      FeatureFlagEvaluator featureFlagEvaluator) {
+                                     FeatureFlagEvaluator featureFlagEvaluator) {
         this.registryService = registryService;
-        this.permissionService = permissionService;
-        this.roleService = roleService;
-        this.featureFlagEvaluator = featureFlagEvaluator;
+        this.featureFlagEvaluator = Objects.requireNonNull(featureFlagEvaluator);
     }
 
     public List<RouteVisibilityDecision> evaluateRoutes(String userId, String tenantId,
@@ -44,12 +28,11 @@ public class NavigationDecisionService {
                                                          Set<String> userPermissions,
                                                          Set<String> userFeatures) {
         List<FrontendRouteDefinition> definitions = registryService.loadAllRouteDefinitions();
-        Map<String, NavigationPolicy> policies = registryService.loadAllPolicies();
+        List<NavigationPolicy> policies = registryService.loadAllPolicies();
 
         return definitions.stream()
                 .map(def -> evaluateRoute(def, userId, tenantId, source, userTier,
                         userRoles, userPermissions, userFeatures, policies))
-                .filter(Objects::nonNull)
                 .sorted(Comparator.comparingInt(RouteVisibilityDecision::order))
                 .collect(Collectors.toList());
     }
@@ -79,7 +62,7 @@ public class NavigationDecisionService {
                                                    Set<String> userRoles,
                                                    Set<String> userPermissions,
                                                    Set<String> userFeatures,
-                                                   Map<String, NavigationPolicy> policies) {
+                                                   List<NavigationPolicy> policies) {
         List<String> reasons = new ArrayList<>();
         boolean visible = def.visible() != null ? def.visible() : true;
         boolean enabled = def.enabled() != null ? def.enabled() : true;
@@ -134,7 +117,7 @@ public class NavigationDecisionService {
 
         if (def.requiredEntitlements() != null && !def.requiredEntitlements().isEmpty()) {
             for (String entitlement : def.requiredEntitlements()) {
-                if (userPermissions != null && !userPermissions.contains(entitlement)) {
+                if (userPermissions == null || !userPermissions.contains(entitlement)) {
                     enabled = false;
                     reasons.add("NAV-403-ENT: Route '" + def.routeKey() + "' requires entitlement " + entitlement);
                     break;
@@ -142,7 +125,7 @@ public class NavigationDecisionService {
             }
         }
 
-        if (featureFlagEvaluator != null && def.requiredFeatureFlags() != null && !def.requiredFeatureFlags().isEmpty()) {
+        if (def.requiredFeatureFlags() != null && !def.requiredFeatureFlags().isEmpty()) {
             for (String flagKey : def.requiredFeatureFlags()) {
                 boolean flagEnabled = featureFlagEvaluator.isEnabled(
                         flagKey, userId, Map.of("tenantId", tenantId != null ? tenantId : ""), false);
@@ -155,7 +138,7 @@ public class NavigationDecisionService {
             }
         }
 
-        if (featureFlagEvaluator != null && def.betaFlagKey() != null && !def.betaFlagKey().isBlank()) {
+        if (def.betaFlagKey() != null && !def.betaFlagKey().isBlank()) {
             boolean betaEnabled = featureFlagEvaluator.isEnabled(
                     def.betaFlagKey(), userId, Map.of("tenantId", tenantId != null ? tenantId : ""), false);
             matchedFeatureFlags.put(def.betaFlagKey(), betaEnabled);
@@ -166,7 +149,7 @@ public class NavigationDecisionService {
             }
         }
 
-        if (featureFlagEvaluator != null && def.rolloutFlagKey() != null && !def.rolloutFlagKey().isBlank()) {
+        if (def.rolloutFlagKey() != null && !def.rolloutFlagKey().isBlank()) {
             boolean rolloutEnabled = featureFlagEvaluator.isEnabled(
                     def.rolloutFlagKey(), userId, Map.of("tenantId", tenantId != null ? tenantId : ""), false);
             matchedFeatureFlags.put(def.rolloutFlagKey(), rolloutEnabled);
@@ -178,15 +161,16 @@ public class NavigationDecisionService {
             }
         }
 
-        List<NavigationPolicy> routePolicies = policies.values().stream()
+        List<NavigationPolicy> routePolicies = policies.stream()
                 .filter(p -> p.routeKey().equals(def.routeKey()))
                 .sorted(Comparator.comparingInt(NavigationPolicy::priority).reversed())
                 .collect(Collectors.toList());
 
+        List<String> policyOptions = new ArrayList<>();
         for (NavigationPolicy policy : routePolicies) {
             if (!policy.enabled()) continue;
-            boolean conditionMatches = evaluatePolicyCondition(policy, userId, tenantId,
-                    source, userTier, userRoles, userPermissions, userFeatures);
+            boolean conditionMatches = evaluatePolicyCondition(policy, source, userTier,
+                    userRoles, userPermissions, userFeatures);
             if (conditionMatches) {
                 switch (policy.effect()) {
                     case "HIDE" -> {
@@ -195,6 +179,7 @@ public class NavigationDecisionService {
                     }
                     case "DISABLE" -> {
                         enabled = false;
+                        if (policy.upgradeOptions() != null) policyOptions.addAll(policy.upgradeOptions());
                         reasons.add(policy.reasonCode() + ": " + policy.reasonMessage());
                     }
                 }
@@ -217,11 +202,7 @@ public class NavigationDecisionService {
         if (!enabled && def.upgradeOptions() != null) {
             upgradeOpts.addAll(def.upgradeOptions());
         }
-        for (NavigationPolicy policy : routePolicies) {
-            if (policy.upgradeOptions() != null) {
-                upgradeOpts.addAll(policy.upgradeOptions());
-            }
-        }
+        upgradeOpts.addAll(policyOptions);
 
         return new RouteVisibilityDecision(
                 def.routeKey(),
@@ -247,8 +228,7 @@ public class NavigationDecisionService {
         );
     }
 
-    private boolean evaluatePolicyCondition(NavigationPolicy policy, String userId,
-                                             String tenantId, String source,
+    private boolean evaluatePolicyCondition(NavigationPolicy policy, String source,
                                              String userTier, Set<String> userRoles,
                                              Set<String> userPermissions,
                                              Set<String> userFeatures) {
@@ -281,8 +261,8 @@ public class NavigationDecisionService {
 
     private boolean meetsTierRequirement(String userTier, String requiredTier) {
         List<String> tierOrder = List.of("FREE", "BASIC", "STANDARD", "PROFESSIONAL", "ENTERPRISE");
-        int userIdx = tierOrder.indexOf(userTier.toUpperCase());
-        int requiredIdx = tierOrder.indexOf(requiredTier.toUpperCase());
+        int userIdx = tierOrder.indexOf(userTier.toUpperCase(Locale.ROOT));
+        int requiredIdx = tierOrder.indexOf(requiredTier.toUpperCase(Locale.ROOT));
         if (userIdx < 0 || requiredIdx < 0) return false;
         return userIdx >= requiredIdx;
     }

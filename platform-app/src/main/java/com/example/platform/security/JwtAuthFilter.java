@@ -72,6 +72,8 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             "/dev/tenants/",
             "/api/admin/delivery",
             "/api/admin/feature-flags",
+            "/api/admin/navigation/",
+            "/api/navigation/preview",
             "/api/composition",
             "/api/feature-flags",
             "/api/artifacts",

@@ -176,7 +176,7 @@ The frontend can display these as upgrade prompts:
 
 ```typescript
 // Fetch navigation profile for current user
-const response = await fetch('/api/v1/me/navigation', {
+const response = await fetch('/api/me/navigation', {
   headers: { 'Authorization': `Bearer ${token}` },
 });
 const profile: NavigationProfile = await response.json();
@@ -211,10 +211,10 @@ router.beforeEach((to, _from, next) => {
 
 ### Preview Navigation (Admin)
 
-Admins can preview how navigation appears for different user contexts:
+Both preview paths require the current tenant administrator. The tenant must match the verified membership. The simulation changes the displayed menu only. The web path defaults to the caller's roles and permissions. The admin path defaults to empty sets.
 
 ```
-POST /api/v1/navigation/preview
+POST /api/navigation/preview
 {
   "userId": "user-123",
   "tenantId": "tenant-1",
@@ -228,7 +228,7 @@ POST /api/v1/navigation/preview
 
 ## Route Management for Platform Admins
 
-Admins manage routes via the `RouteManagementController` at `/api/v1/admin/navigation`.
+Platform administrators manage the process-wide route catalog via the `RouteManagementController` at `/api/admin/navigation`.
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -240,10 +240,12 @@ Admins manage routes via the `RouteManagementController` at `/api/v1/admin/navig
 | GET | `/policies` | List all navigation policies |
 | POST | `/preview` | Preview navigation for a context |
 
+Changes apply only to this running instance. Creating a duplicate key returns 409. Updates and status toggles preserve feature flag requirements. The canonical starting definitions are in [NavigationCanonicalRoutes](../platform-app/src/main/java/com/example/platform/web/navigation/NavigationCanonicalRoutes.java). Menu visibility does not grant API access.
+
 ### Creating a Route
 
 ```
-POST /api/v1/admin/navigation/routes
+POST /api/admin/navigation/routes
 {
   "routeKey": "custom-feature",
   "path": "/feature",

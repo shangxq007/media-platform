@@ -267,6 +267,44 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void navigationPreviewIsTenantBoundAndGlobalControlsRequireThePlatformAccount() throws Exception {
+        var member = jwtHelper.createToken("test-user", "tenant-1", java.util.List.of("ADMIN"));
+        var local = jwtHelper.createToken("tenant-admin", "tenant-1", java.util.List.of("MEMBER"));
+        var operator = jwtHelper.createToken("test-admin", "tenant-1", java.util.List.of("MEMBER"));
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var profile = httpGet("/api/me/navigation", member);
+        Assertions.assertEquals(200, profile.statusCode());
+        var groups = json.readTree(profile.body()).required("menuGroups");
+        Assertions.assertTrue(groups.has("main"));
+        Assertions.assertFalse(groups.has("admin"));
+        Assertions.assertEquals(200, httpGet("/api/me/routes", member).statusCode());
+        for (var path : java.util.List.of("/api/navigation/preview", "/api/admin/navigation/preview")) {
+            Assertions.assertEquals(403, httpPost(path, member, "{\"roles\":[\"ADMIN\"]}").statusCode(), path);
+            Assertions.assertEquals(403, httpPost(path, local, "{\"tenantId\":\"other-tenant\"}").statusCode(), path);
+            var allowed = httpPost(path, local, "{\"tenantId\":\"tenant-1\"}");
+            Assertions.assertEquals(200, allowed.statusCode(), path);
+            Assertions.assertEquals(path.equals("/api/navigation/preview"),
+                    json.readTree(allowed.body()).required("menuGroups").has("admin"));
+        }
+        String path = "/api/admin/navigation/routes";
+        String route = """
+                {"routeKey":"new-for-test","path":"/example","title":"Example","componentKey":"Example"}
+                """;
+        Assertions.assertEquals(403, httpPost(path, local, route).statusCode());
+        Assertions.assertEquals(403, httpGet(path, local).statusCode());
+        Assertions.assertEquals(201, httpPost(path, operator, route).statusCode());
+        Assertions.assertEquals(409, httpPost(path, operator, route).statusCode());
+        String item = path + "/new-for-test";
+        Assertions.assertEquals(403, httpPut(item, local, "{}").statusCode());
+        Assertions.assertEquals(403, httpPost(item + "/disable", local, "{}").statusCode());
+        Assertions.assertEquals(200, httpPost(item + "/disable", operator, "{}").statusCode());
+        var edited = httpPut(item, operator, "{\"title\":\"Changed\"}");
+        Assertions.assertEquals(200, edited.statusCode());
+        Assertions.assertFalse(json.readTree(edited.body()).required("enabled").booleanValue());
+        Assertions.assertEquals(200, httpPost(item + "/enable", operator, "{}").statusCode());
+    }
+
+    @Test
     void signedRoleCannotReplaceAccountOrMembership() throws Exception {
         String tenantAdmin = jwtHelper.createToken("tenant-admin", "tenant-1", java.util.List.of("ADMIN"));
         Assertions.assertEquals(403, httpGet("/api/identity/admin/tenants", tenantAdmin).statusCode());

@@ -1,22 +1,16 @@
 package com.example.platform.web.navigation;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
-import java.util.Map;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * Canonical frontend routes aligned with {@code frontend/src/router/index.ts} and fallback navigation.
  */
 final class NavigationCanonicalRoutes {
 
-    private static final Logger log = LoggerFactory.getLogger(NavigationCanonicalRoutes.class);
-
     private NavigationCanonicalRoutes() {}
 
-    static void registerAll(NavigationRegistryService registry, ObjectMapper objectMapper) {
-        List<Map<String, Object>> routes = List.of(
+    static List<FrontendRouteDefinition> definitions() {
+        return List.of(
                 // User / me portal
                 route("me-dashboard", "/me", "UserDashboardPage", "Dashboard", "main", "📊", 10),
                 route("me-projects", "/me/projects", "MyProjectsPage", "Projects", "main", "📁", 20),
@@ -42,7 +36,7 @@ final class NavigationCanonicalRoutes {
                 route("prompt-editor", "/prompts/:templateId", "PromptManagementPage", "Prompt Editor", "main", null, 39, "prompts"),
                 route("effect-packs", "/effect-packs", "EffectPackEditor", "Effect Packs", "main", "✨", 40),
                 // Admin layout + children
-                route("admin", "/admin", "AdminLayout", "Admin", "admin", "🛡️", 100, null, List.of("ADMIN", "TENANT_ADMIN"), null, List.of("WEB", "ADMIN")),
+                route("admin", "/admin", "AdminLayout", "Admin", "admin", "🛡️", 100),
                 route("admin-dashboard", "/admin", "AdminDashboard", "Dashboard", "admin", "📊", 10, "admin"),
                 route("admin-tenants", "/admin/tenants", "TenantManagement", "Tenants", "admin", "🏢", 20, "admin"),
                 route("admin-render-jobs", "/admin/render-jobs", "RenderJobManagement", "Render Jobs", "admin", "🎬", 30, "admin"),
@@ -68,78 +62,27 @@ final class NavigationCanonicalRoutes {
                 route("admin-entitlement-bundles", "/admin/entitlements/bundles", "EntitlementBundleList", "Entitlement Bundles", "admin", "🎁", 120, "admin"),
                 route("admin-billing-plans", "/admin/billing/plans", "BillingPlanManagementPage", "Billing Plans", "admin", "💳", 130, "admin")
         );
-
-        for (Map<String, Object> routeMap : routes) {
-            try {
-                FrontendRouteDefinition def = objectMapper.convertValue(routeMap, FrontendRouteDefinition.class);
-                registry.saveRoute(def);
-            } catch (Exception e) {
-                log.warn("Failed to register canonical route {}: {}", routeMap.get("routeKey"), e.getMessage());
-            }
-        }
     }
 
-    private static Map<String, Object> route(
-            String routeKey,
-            String path,
-            String componentKey,
-            String title,
-            String menuGroup,
-            String icon,
-            Integer order) {
-        return route(routeKey, path, componentKey, title, menuGroup, icon, order, null, null, null, null);
+    private static FrontendRouteDefinition route(String key, String path, String component, String title,
+                                                 String group, String icon, int order) {
+        return route(key, path, component, title, group, icon, order, null);
     }
 
-    private static Map<String, Object> route(
-            String routeKey,
-            String path,
-            String componentKey,
-            String title,
-            String menuGroup,
-            String icon,
-            Integer order,
-            String parentRouteKey) {
-        return route(routeKey, path, componentKey, title, menuGroup, icon, order, parentRouteKey, null, null, null);
-    }
-
-    private static Map<String, Object> route(
-            String routeKey,
-            String path,
-            String componentKey,
-            String title,
-            String menuGroup,
-            String icon,
-            Integer order,
-            String parentRouteKey,
-            List<String> requiredRoles,
-            List<String> requiredPermissions,
-            List<String> supportedSources) {
-        Map<String, Object> map = new java.util.LinkedHashMap<>();
-        map.put("routeKey", routeKey);
-        map.put("path", path);
-        map.put("componentKey", componentKey);
-        map.put("title", title);
-        map.put("menuGroup", menuGroup);
-        map.put("visible", true);
-        map.put("enabled", true);
-        if (icon != null) {
-            map.put("icon", icon);
-        }
-        if (order != null) {
-            map.put("order", order);
-        }
-        if (parentRouteKey != null) {
-            map.put("parentRouteKey", parentRouteKey);
-        }
-        if (requiredRoles != null) {
-            map.put("requiredRoles", requiredRoles);
-        }
-        if (requiredPermissions != null) {
-            map.put("requiredPermissions", requiredPermissions);
-        }
-        if (supportedSources != null) {
-            map.put("supportedSources", supportedSources);
-        }
-        return map;
+    private static FrontendRouteDefinition route(String key, String path, String component, String title,
+                                                 String group, String icon, int order, String parent) {
+        boolean admin = "admin".equals(group);
+        var permissions = switch (key) {
+            case "admin-tenants" -> List.of("tenant:read");
+            case "admin-quota-billing" -> List.of("billing:read");
+            case "admin-audit" -> List.of("audit:read");
+            case "admin-config", "admin-feature-flags" -> List.of("config:read");
+            case "admin-routes" -> List.of("config:read", "config:write");
+            default -> List.<String>of();
+        };
+        return new FrontendRouteDefinition(key, path, component, title, null, group, icon, order, parent,
+                permissions, admin ? List.of("ADMIN", "TENANT_ADMIN") : List.of(),
+                List.of(), null, List.of(), admin ? List.of("WEB", "ADMIN") : List.of(),
+                true, true, null, null, List.of());
     }
 }

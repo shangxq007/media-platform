@@ -1,12 +1,8 @@
 package com.example.platform.web.navigation;
 
-import com.example.platform.web.CallerContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -18,15 +14,19 @@ import java.util.*;
 @Tag(name = "Route Management API", description = "Admin API for managing frontend route definitions and navigation policies")
 public class RouteManagementController {
 
-    private static final Logger log = LoggerFactory.getLogger(RouteManagementController.class);
-
     private final NavigationRegistryService registryService;
-    private final NavigationDecisionService decisionService;
 
-    public RouteManagementController(NavigationRegistryService registryService,
-                                      NavigationDecisionService decisionService) {
+    public RouteManagementController(NavigationRegistryService registryService) {
         this.registryService = registryService;
-        this.decisionService = decisionService;
+    }
+
+    // Every management action targets the same process-wide catalog. The
+    // tenant-scoped preview is served by NavigationController.
+    @ModelAttribute
+    void requirePlatformAdministrator(HttpServletRequest request) {
+        if (!Boolean.TRUE.equals(request.getAttribute("identity.platformAdministrator"))) {
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
     }
 
     @GetMapping("/routes")
@@ -58,10 +58,7 @@ public class RouteManagementController {
     public ResponseEntity<FrontendRouteDefinition> updateRoute(
             @PathVariable String routeKey,
             @RequestBody RouteDefinitionRequest request) {
-        FrontendRouteDefinition existing = registryService.getRouteByKey(routeKey)
-                .orElseThrow(() -> new IllegalArgumentException("Route not found: " + routeKey));
-
-        FrontendRouteDefinition updated = new FrontendRouteDefinition(
+        return ResponseEntity.ok(registryService.updateRoute(routeKey, existing -> new FrontendRouteDefinition(
                 routeKey,
                 request.path() != null ? request.path() : existing.path(),
                 request.componentKey() != null ? request.componentKey() : existing.componentKey(),
@@ -81,96 +78,40 @@ public class RouteManagementController {
                 request.enabled() != null ? request.enabled() : existing.enabled(),
                 existing.hiddenReason(),
                 existing.disabledReason(),
-                existing.upgradeOptions()
-        );
-        registryService.saveRoute(updated);
-        return ResponseEntity.ok(updated);
+                existing.upgradeOptions(), existing.requiredFeatureFlags(),
+                existing.betaFlagKey(), existing.rolloutFlagKey())));
     }
 
     @PostMapping("/routes/{routeKey}/disable")
     @Operation(summary = "Disable a route")
     public ResponseEntity<Map<String, Object>> disableRoute(@PathVariable String routeKey) {
-        FrontendRouteDefinition existing = registryService.getRouteByKey(routeKey)
-                .orElseThrow(() -> new IllegalArgumentException("Route not found: " + routeKey));
-
-        FrontendRouteDefinition updated = new FrontendRouteDefinition(
-                existing.routeKey(), existing.path(), existing.componentKey(),
-                existing.title(), existing.description(), existing.menuGroup(),
-                existing.icon(), existing.order(), existing.parentRouteKey(),
-                existing.requiredPermissions(), existing.requiredRoles(),
-                existing.requiredEntitlements(), existing.requiredTier(),
-                existing.requiredFeatures(), existing.supportedSources(),
-                existing.visible(), false, existing.hiddenReason(),
-                "Disabled by administrator", existing.upgradeOptions()
-        );
-        registryService.saveRoute(updated);
-        return ResponseEntity.ok(Map.of("routeKey", routeKey, "enabled", false));
+        return setEnabled(routeKey, false);
     }
 
     @PostMapping("/routes/{routeKey}/enable")
     @Operation(summary = "Enable a route")
     public ResponseEntity<Map<String, Object>> enableRoute(@PathVariable String routeKey) {
-        FrontendRouteDefinition existing = registryService.getRouteByKey(routeKey)
-                .orElseThrow(() -> new IllegalArgumentException("Route not found: " + routeKey));
+        return setEnabled(routeKey, true);
+    }
 
-        FrontendRouteDefinition updated = new FrontendRouteDefinition(
+    private ResponseEntity<Map<String, Object>> setEnabled(String routeKey, boolean enabled) {
+        registryService.updateRoute(routeKey, existing -> new FrontendRouteDefinition(
                 existing.routeKey(), existing.path(), existing.componentKey(),
                 existing.title(), existing.description(), existing.menuGroup(),
                 existing.icon(), existing.order(), existing.parentRouteKey(),
                 existing.requiredPermissions(), existing.requiredRoles(),
                 existing.requiredEntitlements(), existing.requiredTier(),
                 existing.requiredFeatures(), existing.supportedSources(),
-                existing.visible(), true, existing.hiddenReason(),
-                null, existing.upgradeOptions()
-        );
-        registryService.saveRoute(updated);
-        return ResponseEntity.ok(Map.of("routeKey", routeKey, "enabled", true));
-    }
-
-    @PostMapping("/preview")
-    @Operation(summary = "Preview navigation for a given context",
-               description = "Admin-only: see how navigation would appear for a specific user context")
-    public ResponseEntity<NavigationDecisionService.NavigationProfile> previewNavigation(
-            @RequestBody NavigationController.PreviewRequest request,
-            HttpServletRequest req) {
-        CallerContext ctx = buildCallerContext(req);
-
-        Set<String> roles = request.roles() != null ? new HashSet<>(request.roles()) : Set.of();
-        Set<String> permissions = request.permissions() != null ? new HashSet<>(request.permissions()) : Set.of();
-        Set<String> features = request.features() != null ? new HashSet<>(request.features()) : Set.of();
-
-        NavigationDecisionService.NavigationProfile profile = decisionService.buildProfile(
-                request.userId() != null ? request.userId() : ctx.userId(),
-                request.tenantId() != null ? request.tenantId() : ctx.tenantId(),
-                request.source() != null ? request.source() : ctx.source(),
-                request.tier(), roles, permissions, features);
-
-        return ResponseEntity.ok(profile);
+                existing.visible(), enabled, existing.hiddenReason(),
+                enabled ? null : "Disabled by administrator", existing.upgradeOptions(),
+                existing.requiredFeatureFlags(), existing.betaFlagKey(), existing.rolloutFlagKey()));
+        return ResponseEntity.ok(Map.of("routeKey", routeKey, "enabled", enabled));
     }
 
     @GetMapping("/policies")
     @Operation(summary = "List all navigation policies")
     public ResponseEntity<List<NavigationPolicy>> listPolicies() {
-        return ResponseEntity.ok(new ArrayList<>(registryService.loadAllPolicies().values()));
-    }
-
-    private CallerContext buildCallerContext(HttpServletRequest req) {
-        String source = "ADMIN";
-        String authType = CallerContext.AUTH_JWT;
-        String userId = getUserId(req);
-        String tenantId = getTenantId(req);
-        String traceId = MDC.get("traceId");
-        return new CallerContext(source, userId, tenantId, authType, traceId);
-    }
-
-    private String getUserId(HttpServletRequest req) {
-        Object subject = req.getAttribute("jwt.subject");
-        return subject != null ? subject.toString() : "anonymous";
-    }
-
-    private String getTenantId(HttpServletRequest req) {
-        Object tenantId = req.getAttribute("jwt.tenantId");
-        return tenantId != null ? tenantId.toString() : null;
+        return ResponseEntity.ok(registryService.loadAllPolicies());
     }
 
     public record RouteDefinitionRequest(

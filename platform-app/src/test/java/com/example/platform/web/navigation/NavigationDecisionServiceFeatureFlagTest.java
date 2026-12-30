@@ -3,10 +3,7 @@ package com.example.platform.web.navigation;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-import com.example.platform.identity.app.PermissionService;
-import com.example.platform.identity.app.RoleService;
 import com.example.platform.policy.api.FeatureFlagEvaluator;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -18,21 +15,19 @@ class NavigationDecisionServiceFeatureFlagTest {
 
     private NavigationDecisionService service;
     private NavigationRegistryService registryService;
-    private PermissionService permissionService;
-    private RoleService roleService;
     private FeatureFlagEvaluator featureFlagEvaluator;
-    private ObjectMapper objectMapper;
 
     @BeforeEach
     void setUp() {
-        objectMapper = new ObjectMapper();
-        registryService = new NavigationRegistryService(objectMapper);
-        permissionService = mock(PermissionService.class);
-        roleService = mock(RoleService.class);
+        registryService = new NavigationRegistryService();
         featureFlagEvaluator = mock(FeatureFlagEvaluator.class);
-        service = new NavigationDecisionService(
-                registryService, permissionService, roleService,
-                featureFlagEvaluator);
+        service = new NavigationDecisionService(registryService, featureFlagEvaluator);
+    }
+
+    private NavigationDecisionService.RouteVisibilityDecision evaluate(String route, Set<String> permissions) {
+        return service.evaluateRoutes("user-1", "tenant-1", "WEB", "ENTERPRISE",
+                Set.of("ADMIN"), permissions, Set.of()).stream()
+                .filter(d -> route.equals(d.routeKey())).findFirst().orElseThrow();
     }
 
     @Test
@@ -50,13 +45,7 @@ class NavigationDecisionServiceFeatureFlagTest {
         when(featureFlagEvaluator.isEnabled("export.gpu.v2.enabled", "user-1",
                 Map.of("tenantId", "tenant-1"), false)).thenReturn(true);
 
-        List<NavigationDecisionService.RouteVisibilityDecision> decisions = service.evaluateRoutes(
-                "user-1", "tenant-1", "WEB", "ENTERPRISE",
-                Set.of("ADMIN"), Set.of("config:read"), Set.of());
-
-        NavigationDecisionService.RouteVisibilityDecision decision = decisions.stream()
-                .filter(d -> "test-route".equals(d.routeKey()))
-                .findFirst().orElse(null);
+        var decision = evaluate("test-route", Set.of("config:read"));
 
         assertNotNull(decision);
         assertTrue(decision.visible());
@@ -81,13 +70,7 @@ class NavigationDecisionServiceFeatureFlagTest {
         when(featureFlagEvaluator.isEnabled("export.gpu.v2.enabled", "user-1",
                 Map.of("tenantId", "tenant-1"), false)).thenReturn(false);
 
-        List<NavigationDecisionService.RouteVisibilityDecision> decisions = service.evaluateRoutes(
-                "user-1", "tenant-1", "WEB", "ENTERPRISE",
-                Set.of("ADMIN"), Set.of("config:read"), Set.of());
-
-        NavigationDecisionService.RouteVisibilityDecision decision = decisions.stream()
-                .filter(d -> "test-route-ff".equals(d.routeKey()))
-                .findFirst().orElse(null);
+        var decision = evaluate("test-route-ff", Set.of("config:read"));
 
         assertNotNull(decision);
         assertTrue(decision.visible());
@@ -112,13 +95,7 @@ class NavigationDecisionServiceFeatureFlagTest {
         when(featureFlagEvaluator.isEnabled("beta.flag.key", "user-1",
                 Map.of("tenantId", "tenant-1"), false)).thenReturn(true);
 
-        List<NavigationDecisionService.RouteVisibilityDecision> decisions = service.evaluateRoutes(
-                "user-1", "tenant-1", "WEB", "ENTERPRISE",
-                Set.of("ADMIN"), Set.of(), Set.of());
-
-        NavigationDecisionService.RouteVisibilityDecision decision = decisions.stream()
-                .filter(d -> "beta-route".equals(d.routeKey()))
-                .findFirst().orElse(null);
+        var decision = evaluate("beta-route", Set.of());
 
         assertNotNull(decision);
         assertTrue(decision.visible());
@@ -141,13 +118,7 @@ class NavigationDecisionServiceFeatureFlagTest {
         when(featureFlagEvaluator.isEnabled("beta.flag.key", "user-1",
                 Map.of("tenantId", "tenant-1"), false)).thenReturn(false);
 
-        List<NavigationDecisionService.RouteVisibilityDecision> decisions = service.evaluateRoutes(
-                "user-1", "tenant-1", "WEB", "ENTERPRISE",
-                Set.of("ADMIN"), Set.of(), Set.of());
-
-        NavigationDecisionService.RouteVisibilityDecision decision = decisions.stream()
-                .filter(d -> "beta-route-hidden".equals(d.routeKey()))
-                .findFirst().orElse(null);
+        var decision = evaluate("beta-route-hidden", Set.of());
 
         assertNotNull(decision);
         assertFalse(decision.visible());
@@ -170,13 +141,7 @@ class NavigationDecisionServiceFeatureFlagTest {
         when(featureFlagEvaluator.isEnabled("rollout.flag.key", "user-1",
                 Map.of("tenantId", "tenant-1"), false)).thenReturn(true);
 
-        List<NavigationDecisionService.RouteVisibilityDecision> decisions = service.evaluateRoutes(
-                "user-1", "tenant-1", "WEB", "ENTERPRISE",
-                Set.of("ADMIN"), Set.of(), Set.of());
-
-        NavigationDecisionService.RouteVisibilityDecision decision = decisions.stream()
-                .filter(d -> "rollout-route".equals(d.routeKey()))
-                .findFirst().orElse(null);
+        var decision = evaluate("rollout-route", Set.of());
 
         assertNotNull(decision);
         assertTrue(decision.visible());
@@ -199,13 +164,7 @@ class NavigationDecisionServiceFeatureFlagTest {
         when(featureFlagEvaluator.isEnabled("rollout.flag.key", "user-1",
                 Map.of("tenantId", "tenant-1"), false)).thenReturn(false);
 
-        List<NavigationDecisionService.RouteVisibilityDecision> decisions = service.evaluateRoutes(
-                "user-1", "tenant-1", "WEB", "ENTERPRISE",
-                Set.of("ADMIN"), Set.of(), Set.of());
-
-        NavigationDecisionService.RouteVisibilityDecision decision = decisions.stream()
-                .filter(d -> "rollout-route-disabled".equals(d.routeKey()))
-                .findFirst().orElse(null);
+        var decision = evaluate("rollout-route-disabled", Set.of());
 
         assertNotNull(decision);
         assertTrue(decision.visible());
@@ -216,13 +175,7 @@ class NavigationDecisionServiceFeatureFlagTest {
 
     @Test
     void evaluateRouteWithNoFeatureFlagsUnaffected() {
-        List<NavigationDecisionService.RouteVisibilityDecision> decisions = service.evaluateRoutes(
-                "user-1", "tenant-1", "WEB", "ENTERPRISE",
-                Set.of("ADMIN"), Set.of("config:read"), Set.of());
-
-        NavigationDecisionService.RouteVisibilityDecision decision = decisions.stream()
-                .filter(d -> "editor".equals(d.routeKey()))
-                .findFirst().orElse(null);
+        var decision = evaluate("editor", Set.of("config:read"));
 
         assertNotNull(decision);
         assertTrue(decision.visible());
@@ -249,13 +202,7 @@ class NavigationDecisionServiceFeatureFlagTest {
         when(featureFlagEvaluator.isEnabled("flag2", "user-1",
                 Map.of("tenantId", "tenant-1"), false)).thenReturn(false);
 
-        List<NavigationDecisionService.RouteVisibilityDecision> decisions = service.evaluateRoutes(
-                "user-1", "tenant-1", "WEB", "ENTERPRISE",
-                Set.of("ADMIN"), Set.of(), Set.of());
-
-        NavigationDecisionService.RouteVisibilityDecision decision = decisions.stream()
-                .filter(d -> "multi-ff-route".equals(d.routeKey()))
-                .findFirst().orElse(null);
+        var decision = evaluate("multi-ff-route", Set.of());
 
         assertNotNull(decision);
         assertFalse(decision.enabled());

@@ -46,7 +46,7 @@ public final class SecurityHttpRules {
         }
 
         auth.requestMatchers("/api/admin/**").hasAuthority("ROLE_ADMIN")
-                .requestMatchers("/api/billing/ledger", "/api/billing/usage").hasAuthority("ROLE_ADMIN")
+                .requestMatchers("/api/billing/ledger", "/api/billing/usage", "/api/navigation/preview").hasAuthority("ROLE_ADMIN")
                 .requestMatchers("/dev/tenants/*/projects/*/ingest/preflight/safe-reports/**").authenticated()
                 .requestMatchers("/api/**").authenticated()
                 .anyRequest().permitAll();
