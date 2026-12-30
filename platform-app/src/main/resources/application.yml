@@ -186,28 +186,6 @@ app:
       base-url: ${SANDBOX_WORKER_BASE_URL:}
       connect-timeout-ms: ${SANDBOX_WORKER_CONNECT_TIMEOUT_MS:1000}
       read-timeout-ms: ${SANDBOX_WORKER_READ_TIMEOUT_MS:5000}
-  ai:
-    default-provider: stubChatProvider
-    providers:
-      openai:
-        enabled: false
-    routing:
-      script-generation:
-        primary:
-          provider: stubChatProvider
-      nlq-sql-generation:
-        primary:
-          provider: stubChatProvider
-      nlq-result-summary:
-        primary:
-          provider: stubChatProvider
-      timeline-edit:
-        primary:
-          provider: stubChatProvider
-  ai.stub.enable-failures: false
-  ai.stub.failure-rate: 0.0
-  ai.stub.max-retries: 3
-  ai.stub.retry-delay-ms: 1000
 
 render:
   stale-compensator:

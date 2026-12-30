@@ -50,17 +50,4 @@ include(
     "composition-module",
 )
 
-// ── HOLD modules ────────────────────────────────────────────────────────────
-// Excluded from default active mainline build.
-// Source retained for future architecture review.
-// Opt-in: ./gradlew -PincludeHoldModules=true <task>
-// Known compile status: FAILED (cross-module reference design debt)
-val includeHoldModules = providers.gradleProperty("includeHoldModules")
-    .map(String::toBoolean)
-    .getOrElse(false)
-
 include(":platform-algorithms:graph")
-
-if (includeHoldModules) {
-    include("spring-ai-adapter")
-}

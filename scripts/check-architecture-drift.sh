@@ -469,59 +469,28 @@ fi
 
 echo ""
 
-# --- HOLD Module Governance ---
-
-if python3 -IB - <<'HOLD_SETTINGS'
+# Retired SDKs stay out of source, dependency management and subprojects.
+if python3 -IB - <<'RETIRED_BUILD'
 from pathlib import Path
 import re
+import subprocess
 
-source = Path("settings.gradle.kts").read_text(encoding="utf-8")
-code = re.sub(r'//[^\n]*|/\*.*?\*/', '', source, flags=re.S)
-prop = r'val\s+includeHoldModules\s*=\s*providers\s*\.\s*gradleProperty\s*\(\s*"includeHoldModules"\s*\)'
-boolean = r'\s*\.\s*map\s*\(\s*String::toBoolean\s*\)\s*\.\s*getOrElse\s*\(\s*false\s*\)'
-opt_in = r'if\s*\(\s*includeHoldModules\s*\)\s*\{\s*include\s*\(\s*"spring-ai-adapter"\s*\)\s*}'
-declared = re.search(prop + boolean, code)
-guarded = re.search(opt_in, code)
-raise SystemExit(0 if declared and guarded and code.count("spring-ai-adapter") == 1 else 1)
-HOLD_SETTINGS
+files = subprocess.check_output(['git', 'ls-files', '-z']).decode().split('\0')
+for path in filter(None, files):
+    if path.startswith(('spring-ai-adapter/', 'storage-provider-opendal/')):
+        raise SystemExit(1)
+    if path.endswith(('.gradle', '.gradle.kts', 'libs.versions.toml', '.lockfile')):
+        text = Path(path).read_text()
+        if re.search(r'includeHoldModules|spring-ai-adapter|storage-provider-opendal|org\.springframework\.ai|org\.apache\.opendal', text):
+            raise SystemExit(1)
+for path in ('settings.gradle.kts', 'platform-app/build.gradle.kts', 'build.gradle.kts'):
+    if not Path(path).is_file():
+        raise SystemExit(1)
+RETIRED_BUILD
 then
-    pass "spring-ai-adapter is HOLD (excluded from default graph, opt-in via includeHoldModules)"
+    pass "Retired storage and chat adapters absent from the build"
 else
-    fail "spring-ai-adapter HOLD mechanism missing or active by default"
-fi
-
-# Distinguish a clean search from a missing or unreadable build file.
-if grep -F "spring-ai-adapter" platform-app/build.gradle.kts >/dev/null; then
-    fail "platform-app has spring-ai-adapter dependency"
-elif [[ $? -eq 1 ]]; then
-    pass "platform-app does not depend on spring-ai-adapter"
-else
-    fail "Cannot inspect platform-app dependencies"
-fi
-
-if python3 -IB - <<'HOLD_METADATA'
-import json
-from pathlib import Path
-
-def unique_fields(pairs):
-    result = dict(pairs)
-    if len(result) != len(pairs):
-        raise ValueError("Duplicate Spring AI status field")
-    return result
-
-status = json.loads(Path("docs/backend/backend-integrity-spring-ai-adapter-triage.json").read_text(
-    encoding="utf-8"), object_pairs_hook=unique_fields)
-disabled = ("mainlineApproved", "includedByDefault", "platformAppDependency",
-            "runtimeClasspath", "bootJar", "container", "repairAuthorized")
-held = (isinstance(status, dict) and status.get("module") == "spring-ai-adapter"
-        and status.get("lifecycle") == "HOLD" and status.get("explicitOptInProperty") == "includeHoldModules"
-        and all(status.get(field) is False for field in disabled))
-raise SystemExit(0 if held else 1)
-HOLD_METADATA
-then
-    pass "Spring AI mainline approval remains NOT_FOUND"
-else
-    fail "Spring AI HOLD metadata is invalid or inconsistent"
+    fail "Retired provider source or dependencies reintroduced, or incomplete build inventory"
 fi
 
 # Verify admin routes require ROLE_ADMIN authority

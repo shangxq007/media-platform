@@ -9,8 +9,6 @@ app:
     api-key-auth-enabled: false
   temporal:
     enabled: false
-  ai:
-    default-provider: stubChatProvider
 
 render:
   execution:

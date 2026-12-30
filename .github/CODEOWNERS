@@ -32,4 +32,3 @@
 /workflow-module/ @soul142857
 
 # Spring AI adapter (inactive — protect from accidental activation)
-/spring-ai-adapter/ @soul142857

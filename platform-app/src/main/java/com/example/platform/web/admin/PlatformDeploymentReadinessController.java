@@ -78,7 +78,7 @@ public class PlatformDeploymentReadinessController {
         // W1-GAP-002: when Temporal is enabled, temporalConfigured requires a
         // healthy started worker; when disabled, it is trivially satisfied.
         boolean temporalReady = !temporal.enabled() || temporal.workerHealthy();
-        boolean aiReady = !openAiProviderEnabled || litellmKeyService.isTenantVirtualKeysEnabled();
+        boolean aiReady = !openAiProviderEnabled;
 
         return new ReadinessReport(
                 platformEnvironment,

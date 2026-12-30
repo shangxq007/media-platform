@@ -53,8 +53,7 @@ class ProductionSafetyValidatorTest {
                 .withProperty("app.security.enabled", "true")
                 .withProperty("app.security.oauth2.enabled", "true")
                 .withProperty("spring.flyway.enabled", "true")
-                .withProperty("spring.datasource.url", "jdbc:postgresql://localhost:5432/mp")
-                .withProperty("app.ai.default-provider", "openAiChatProvider");
+                .withProperty("spring.datasource.url", "jdbc:postgresql://localhost:5432/mp");
         PlatformRuntimeProperties props = new PlatformRuntimeProperties();
         props.setProductionChecksEnabled(true);
 
@@ -65,6 +64,13 @@ class ProductionSafetyValidatorTest {
         var validator = new ProductionSafetyValidator(
                 env, props, jwtProps(), corsProps(), flags);
         assertDoesNotThrow(() -> validator.validateProductionReadiness());
+        for (String unavailable : java.util.List.of("stubChatProvider", "openAiChatProvider")) {
+            env.setProperty("app.ai.default-provider", unavailable);
+            assertThrows(IllegalStateException.class, validator::validateProductionReadiness);
+        }
+        env.setProperty("app.ai.default-provider", "fixture");
+        env.setProperty("app.ai.providers.openai.enabled", "true");
+        assertThrows(IllegalStateException.class, validator::validateProductionReadiness);
     }
 
     @Test
@@ -74,8 +80,7 @@ class ProductionSafetyValidatorTest {
                 .withProperty("app.security.enabled", "true")
                 .withProperty("app.security.oauth2.enabled", "true")
                 .withProperty("spring.flyway.enabled", "true")
-                .withProperty("spring.datasource.url", "jdbc:postgresql://localhost:5432/mp")
-                .withProperty("app.ai.default-provider", "openAiChatProvider");
+                .withProperty("spring.datasource.url", "jdbc:postgresql://localhost:5432/mp");
         PlatformRuntimeProperties props = new PlatformRuntimeProperties();
         props.setProductionChecksEnabled(true);
         JwtProperties insecure = new JwtProperties("", 3600000);
@@ -97,8 +102,7 @@ class ProductionSafetyValidatorTest {
                 .withProperty("app.security.enabled", "true")
                 .withProperty("app.security.oauth2.enabled", "false")
                 .withProperty("spring.flyway.enabled", "true")
-                .withProperty("spring.datasource.url", "jdbc:postgresql://localhost:5432/mp")
-                .withProperty("app.ai.default-provider", "openAiChatProvider");
+                .withProperty("spring.datasource.url", "jdbc:postgresql://localhost:5432/mp");
         PlatformRuntimeProperties props = new PlatformRuntimeProperties();
         props.setProductionChecksEnabled(true);
         // dev-default placeholder — usesInsecureDefault() returns true

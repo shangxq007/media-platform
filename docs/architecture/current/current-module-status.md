@@ -19,7 +19,7 @@ owner: platform
 
 十二组是阅读顺序，每个源工程只列一次主归属。原有十九项职责继续由原组件决定。跨组排查顺着方法调用查下一位责任方。工程边界见[模块依赖图](../03-module-architecture.md)，变更依据见[有效决定](../../governance/OWNER_DECISIONS.md)。
 
-按 [Gradle 设置](../../../settings.gradle.kts)统计，默认构建包含 **45 个源工程**，连同保留的可选源码共 **46 个**。根工程与隐式父工程 `platform-algorithms` 只参与组织，默认项目模型共 47 项。没有复合构建引入的额外源工程。生成的 jOOQ 类型随 `typed-schema-module` 计一次。OpenDAL 仍在默认构建中。角色包、部署容器、测试夹具不另算工程。
+按 [Gradle 设置](../../../settings.gradle.kts)统计，默认构建包含 **44 个源工程**，没有额外可选或保留工程。根工程与隐式父工程 `platform-algorithms` 只参与组织，默认项目模型共 46 项。没有复合构建引入的额外源工程。生成的 jOOQ 类型随 `typed-schema-module` 计一次。存储提供方契约由 storage-module 维护。角色包、部署容器、测试夹具不另算工程。
 
 **TARGET**　中长期希望将默认源工程控制在 30 个以内。每次合并需核对职责、传递依赖、角色包和回滚。远端渲染 Worker 不应因合并获得计费或用量依赖。数量不参与产品验收。
 
@@ -43,7 +43,7 @@ owner: platform
 
 [`SourceMediaUploadControllerTest.retryAfterStorageInterruptionDoesNotProbeOrChargeFirstAttempt`](../../../platform-app/src/test/java/com/example/platform/web/artifact/SourceMediaUploadControllerTest.java) 覆盖写入中断。恢复时从原键查明已有事实，避免重传或重复扣量。若物理副本失效，进一步核对 [`JdbcStorageObjectAuthorityRepository.findPlacement`](../../../storage-module/src/main/java/com/example/platform/storage/infrastructure/identity/JdbcStorageObjectAuthorityRepository.java)。
 
-主归属工程　[`artifact-module`](../../../artifact-module/build.gradle.kts)、[`media-module`](../../../media-module/build.gradle.kts)、[`storage-module`](../../../storage-module/build.gradle.kts)、[`storage-provider-opendal`](../../../storage-provider-opendal/build.gradle.kts)
+主归属工程　[`artifact-module`](../../../artifact-module/build.gradle.kts)、[`media-module`](../../../media-module/build.gradle.kts)、[`storage-module`](../../../storage-module/build.gradle.kts)
 
 ## 03 编辑、时间线与修订
 
@@ -73,7 +73,6 @@ owner: platform
 
 计划变化时应重新预览。[`CreativeProposalDraftTest.missingPlacementTimeOrDuplicatedFieldFailsWithoutChangingAnySourceStep`](../../../platform-app/src/test/java/com/example/platform/creative/CreativeProposalDraftTest.java) 检查缺失时间与重复字段都不会改写原步骤。人工编辑仍从第 03 组进入。
 
-**DEFERRED**　[`spring-ai-adapter`](../../../spring-ai-adapter/build.gradle.kts) 保持 HOLD，只有显式选择才进入构建，历史编译问题仍待处理。
 
 主归属工程　[`ai-module`](../../../ai-module/build.gradle.kts)、[`prompt-module`](../../../prompt-module/build.gradle.kts)
 
@@ -166,7 +165,7 @@ owner: platform
 | 能力查询与插件注册 | 渲染计划、工作流和组合读取 media-capability-contracts。provider-plugin-runtime-module 负责注册、验证兼容性、加载和失败清理。API 与独立 Worker 使用各自的宿主实例 |
 | StubChatProvider | 限测试源集。未配置时拒绝，无许可时不派发。历史字符串仍可读取 |
 | AiTimelineProposalService 与 TimelinePatchApplicationService | 前者执行内存变换，后者仍有持久化方法及集成测试。两个包均为公开 NamedInterface。保留接口待 Owner 逐项决定。新写入只允许共享提案和 Operation，检查所有新增调用点 |
-| FFmpeg、OpenDAL、复合资源、远端及沙箱 Worker | 打包、服务加载、独立进程与外部模板不能由主应用依赖图排除。逐一验证消费者和历史引用后再裁定。Spring AI 仍为 HOLD |
+| FFmpeg、复合资源、远端及沙箱 Worker | 打包、服务加载、独立进程与外部模板不能由主应用依赖图排除。逐一验证消费者和历史引用后再裁定。缺少模型实现时拒绝生成请求 |
 
 ## Module Status Overview (historical)
 
@@ -204,7 +203,6 @@ owner: platform
 | remote-render-worker | `remote-render-worker` | — | 13% | ✅ Stable | Separate deployable |
 | social-publish-module | `social-publish-module` | CLOSED | 3% | ⚠️ Missing package-info | No `@ApplicationModule` declaration |
 | product-layer-module | `product-layer-module` | CLOSED | — | ✅ Stable | Product layer |
-| spring-ai-adapter | `spring-ai-adapter` | — | — | ⚠️ Isolated | Not in platform-app |
 
 ---
 
@@ -216,7 +214,6 @@ owner: platform
 |--------|-------|---------|
 | ✅ Stable | 15 | shared-kernel, platform-app, render-module, notification-module, storage-module, prompt-module, datasource-module, observability-module, audit-compliance-module, identity-access-module, billing-module, entitlement-module, policy-governance-module, artifact-catalog-module, user-analytics-module, remote-render-worker, product-layer-module |
 | ⚠️ Disabled (preview) | 9 | workflow-module, delivery-module, outbox-event-module, scheduler-module, commerce-module, payment-module, sandbox-runtime-module, sandbox-worker, federation-query-module |
-| ⚠️ Isolated | 2 | ai-module, spring-ai-adapter |
 | ⚠️ Low Coverage | 3 | quota-billing-module, config-module, cloud-resource-module |
 | ⚠️ Structural Issue | 1 | social-publish-module (missing `@ApplicationModule`) |
 

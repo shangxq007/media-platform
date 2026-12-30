@@ -53,12 +53,6 @@ subprojects {
     extensions.configure<DependencyManagementExtension>("dependencyManagement") {
         imports {
             mavenBom("org.springframework.boot:spring-boot-dependencies:4.2.0")
-
-            // Only the optional, disabled adapter consumes Spring AI. Never import
-            // its dependency management into active runtime or tooling graphs.
-            if (project.name == "spring-ai-adapter") {
-                mavenBom("org.springframework.ai:spring-ai-bom:2.1.0")
-            }
         }
     }
 

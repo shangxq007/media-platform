@@ -19,12 +19,11 @@ def kotlin(path):
 
 
 settings = kotlin("settings.gradle.kts")
-held = "spring-ai-adapter"
-settings, exclusions = re.subn(
-    r'if\s*\(\s*includeHoldModules\s*\)\s*\{\s*include\s*\(\s*"spring-ai-adapter"\s*\)\s*}',
-    "", settings)
-if exclusions != 1 or held in settings:
-    failures.append("Spring AI must appear once inside the opt-in block")
+for retired in ("spring-ai-adapter", "storage-provider-opendal"):
+    if retired in settings or (REPO / retired / "build.gradle.kts").exists():
+        failures.append(f"retired provider present: {retired}")
+if "includeHoldModules" in settings:
+    failures.append("obsolete opt-in block")
 
 # Only literal, unconditional includes are supported by this mechanical comparison.
 active = []
@@ -54,9 +53,7 @@ for number, section in zip(sections[1::2], sections[2::2]):
     homes.extend(path for _, path in links)
 if Counter(homes) != Counter(active):
     failures.append(f"project homes missing {Counter(active) - Counter(homes)}, extra {Counter(homes) - Counter(active)}")
-if not re.search(r"^\*\*DEFERRED\*\*.*spring-ai-adapter/build\.gradle\.kts\).*HOLD", navigation, re.M):
-    failures.append("missing HOLD navigation")
-for project in [*active, held]:
+for project in active:
     if not (REPO / project / "build.gradle.kts").is_file():
         failures.append(f"missing build for {project}")
 

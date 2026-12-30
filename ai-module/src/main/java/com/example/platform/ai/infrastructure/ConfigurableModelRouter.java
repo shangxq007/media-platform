@@ -29,7 +29,11 @@ public class ConfigurableModelRouter implements ModelRouter {
             }
             return new RoutePlan(targets);
         }
-        return new RoutePlan(List.of(new RouteTarget(properties.getDefaultProvider())));
+        String configured = properties.getDefaultProvider();
+        if (configured == null || configured.isBlank()) {
+            throw new com.example.platform.ai.api.AiCapabilityUnavailable();
+        }
+        return new RoutePlan(List.of(new RouteTarget(configured)));
     }
 
     private static RouteTarget toTarget(AiRoutingProperties.RouteEndpoint endpoint) {

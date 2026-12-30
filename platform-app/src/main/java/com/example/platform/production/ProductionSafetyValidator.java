@@ -71,9 +71,13 @@ public class ProductionSafetyValidator {
             errors.add("spring.datasource.url must be PostgreSQL (H2 is dev-only)");
         }
 
-        String aiProvider = environment.getProperty("app.ai.default-provider", "stubChatProvider");
-        if (aiProvider == null || aiProvider.isBlank() || aiProvider.contains("stub")) {
-            errors.add("app.ai.default-provider must not be a stub provider in production");
+        String aiProvider = environment.getProperty("app.ai.default-provider");
+        if (aiProvider != null && (aiProvider.isBlank() || aiProvider.toLowerCase(java.util.Locale.ROOT).contains("stub")
+                || "openAiChatProvider".equalsIgnoreCase(aiProvider.trim()))) {
+            errors.add("app.ai.default-provider must reference a supported provider");
+        }
+        if (environment.getProperty("app.ai.providers.openai.enabled", Boolean.class, false)) {
+            errors.add("The retired chat adapter cannot be enabled");
         }
 
         if (featureFlagStore.getIfAvailable() == null) {
