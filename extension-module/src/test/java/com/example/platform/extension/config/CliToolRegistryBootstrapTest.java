@@ -40,6 +40,22 @@ class CliToolRegistryBootstrapTest {
     }
 
     @Test
+    void missingRecipeTargetCannotActivateTheSameNamedExecutable() {
+        runner.withPropertyValues(
+                "app.cli-tools.executables.ffmpeg=/bin/media",
+                "app.cli-tools.executables.ffprobe=/bin/probe",
+                "app.cli-tools.tools.ffmpeg.executable-key=unavailable")
+                .run(context -> {
+                    var registry = context.getBean(ToolRegistry.class);
+                    context.getBean(CommandLineRunner.class).run();
+                    assertTrue(registry.isAllowedExecutable("/bin/media"));
+                    assertTrue(registry.findTool("ffmpeg").isEmpty());
+                    assertThrows(IllegalArgumentException.class, () -> registry.resolveExecutable("ffmpeg"));
+                    assertEquals("/bin/probe", registry.resolveExecutable("ffprobe"));
+                });
+    }
+
+    @Test
     void invalidConfiguredPathCannotRegisterARenderTool() {
         runner.withPropertyValues("app.cli-tools.executables.ffmpeg=relative").run(context -> {
             var registration = context.getBean(CommandLineRunner.class);

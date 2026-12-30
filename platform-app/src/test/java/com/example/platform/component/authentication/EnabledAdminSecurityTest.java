@@ -25,6 +25,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 @TestPropertySource(properties = {
     "app.security.enabled=true",
     "app.analytics.enabled=true",
+    "app.cli-tools.executables.binary-true=/usr/bin/true",
+    "app.cli-tools.tools.noop.executable-key=binary-true",
+    "app.cli-tools.tools.noop.timeout-millis=5000",
     "app.analytics.scheduler.enabled=false",
     "app.analytics.scheduler.tenants=other-tenant",
     "app.security.oauth2.enabled=true",

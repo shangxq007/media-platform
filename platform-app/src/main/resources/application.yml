@@ -153,15 +153,10 @@ app:
       endpoint: ""
   cli-tools:
     executables:
-      binary-true: /usr/bin/true
       melt: ${MEDIA_MELT_PATH:/usr/bin/melt}
       gst-launch-1.0: ${MEDIA_GSTREAMER_PATH:/usr/bin/gst-launch-1.0}
       MP4Box: ${MEDIA_MP4BOX_PATH:/usr/bin/MP4Box}
     tools:
-      noop:
-        executable-key: binary-true
-        args: []
-        timeout-millis: 5000
       melt:
         executable-key: melt
         args: []

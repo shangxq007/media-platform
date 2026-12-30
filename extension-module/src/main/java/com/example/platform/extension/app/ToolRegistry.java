@@ -1,8 +1,7 @@
 package com.example.platform.extension.app;
 
-import com.example.platform.extension.api.port.*;
+import com.example.platform.extension.api.port.ToolCatalog;
 
-import com.example.platform.extension.domain.ToolCapability;
 import com.example.platform.extension.domain.ToolDefinition;
 import com.example.platform.extension.domain.ToolEnvironmentReport;
 import com.example.platform.extension.domain.ToolEnvironmentReport.ToolAvailability;
@@ -44,12 +43,14 @@ public class ToolRegistry implements ToolCatalog {
      *
      * @param key  logical key (e.g., "ffmpeg")
      * @param path absolute path to the executable (e.g., "/usr/bin/ffmpeg")
-     * @throws IllegalArgumentException if the path is not absolute or contains traversal
+     * @throws IllegalArgumentException for unsafe paths or a conflicting binding for this key
      */
     public void registerExecutable(String key, String path) {
         validateAbsolutePath(path);
-        allowedExecutables.put(key, path);
-        log.info("Registered executable: {} -> {}", key, path);
+        String prior = allowedExecutables.putIfAbsent(key, path);
+        if (prior != null && !prior.equals(path)) {
+            throw new IllegalArgumentException("Executable key already registered");
+        }
     }
 
     /**
@@ -59,10 +60,8 @@ public class ToolRegistry implements ToolCatalog {
      * @throws IllegalArgumentException if the executable is not in the allowlist
      */
     public void registerTool(ToolDefinition definition) {
-        if (!allowedExecutables.containsValue(definition.executable())) {
-            throw new IllegalArgumentException(
-                    "Executable not in allowlist: " + definition.executable()
-                            + " for tool: " + definition.key());
+        if (!isAllowedExecutable(definition.executable())) {
+            throw new IllegalArgumentException("Executable not in allowlist");
         }
         tools.put(definition.key(), definition);
         log.info("Registered tool: {} ({})", definition.key(), definition.label());
@@ -93,11 +92,8 @@ public class ToolRegistry implements ToolCatalog {
      * @throws IllegalArgumentException if the tool is not registered
      */
     public String resolveExecutable(String toolKey) {
-        ToolDefinition definition = tools.get(toolKey);
-        if (definition == null) {
-            throw new IllegalArgumentException("Unknown tool: " + toolKey);
-        }
-        return definition.executable();
+        return findTool(toolKey).orElseThrow(() -> new IllegalArgumentException("Unknown tool: " + toolKey))
+                .executable();
     }
 
     /**
@@ -124,8 +120,8 @@ public class ToolRegistry implements ToolCatalog {
         for (ToolDefinition tool : tools.values()) {
             String path = tool.executable();
             File file = new File(path);
-            boolean available = file.exists() && file.canExecute();
-            String message = available ? "Available" : "Not found or not executable: " + path;
+            boolean available = file.isFile() && file.canExecute();
+            String message = available ? "Available" : "Not found or not executable";
             availabilities.add(new ToolAvailability(
                     tool.key(), available, path, null, message));
         }
@@ -138,7 +134,7 @@ public class ToolRegistry implements ToolCatalog {
         }
         if (!path.startsWith("/")) {
             throw new IllegalArgumentException(
-                    "Executable path must be absolute (got: " + path + ")");
+                    "Executable path must be absolute");
         }
         // Reject null bytes
         if (path.contains("\0")) {
@@ -149,18 +145,18 @@ public class ToolRegistry implements ToolCatalog {
             throw new IllegalArgumentException("Executable path contains backslash");
         }
         // Reject percent-encoded traversal
-        String lower = path.toLowerCase();
+        String lower = path.toLowerCase(java.util.Locale.ROOT);
         if (lower.contains("%2e%2e") || lower.contains("%2f") || lower.contains("%5c")
                 || lower.contains("%252e") || lower.contains("%252f") || lower.contains("%255c")) {
             throw new IllegalArgumentException(
-                    "Path traversal detected in executable path: " + path);
+                    "Path traversal detected in executable path");
         }
         // Segment-level validation
         String[] segments = path.split("/", -1);
         for (String segment : segments) {
             if (segment.equals("..")) {
                 throw new IllegalArgumentException(
-                        "Path traversal detected in executable path: " + path);
+                        "Path traversal detected in executable path");
             }
         }
     }

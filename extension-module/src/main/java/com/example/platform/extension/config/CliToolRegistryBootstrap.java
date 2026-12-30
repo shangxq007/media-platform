@@ -15,8 +15,8 @@ import org.springframework.context.annotation.Configuration;
 /**
  * Loads {@link CliToolsProperties} into {@link ToolRegistry} at startup.
  *
- * <p>Also registers pass-through tools for each configured executable key so render
- * providers can invoke {@code ffmpeg}, {@code melt}, {@code gst-launch-1.0}, and
+ * <p>Registers supported pass-through defaults only for names without a configured recipe. Render
+ * providers can invoke {@code ffmpeg}, {@code ffprobe}, {@code melt}, {@code gst-launch-1.0}, and
  * {@code MP4Box} directly.</p>
  */
 @Configuration(proxyBeanMethods = false)
@@ -48,7 +48,8 @@ public class CliToolRegistryBootstrap {
             }
 
             for (String toolKey : RENDER_TOOL_KEYS) {
-                if (registry.findTool(toolKey).isPresent()) {
+                // An explicit recipe owns its name even if its executable is unavailable.
+                if (properties.getTools().containsKey(toolKey) || registry.findTool(toolKey).isPresent()) {
                     continue;
                 }
                 String executablePath = properties.getExecutables().get(toolKey);

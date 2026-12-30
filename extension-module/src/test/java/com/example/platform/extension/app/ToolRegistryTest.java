@@ -28,6 +28,18 @@ class ToolRegistryTest {
     }
 
     @Test
+    void retryAndAliasesKeepTheOriginalExecutableAndRejectRebinding() {
+        registry.registerExecutable("media", "/opt/tools/media");
+        registry.registerExecutable("media", "/opt/tools/media");
+        registry.registerExecutable("inspect", "/opt/tools/media");
+        var error = assertThrows(IllegalArgumentException.class,
+                () -> registry.registerExecutable("media", "/opt/tools/replaced"));
+        assertFalse(error.getMessage().contains("/opt/"));
+        assertTrue(registry.isAllowedExecutable("/opt/tools/media"));
+        assertFalse(registry.isAllowedExecutable("/opt/tools/replaced"));
+    }
+
+    @Test
     void shouldRejectNonAbsoluteExecutablePath() {
         assertThrows(IllegalArgumentException.class,
                 () -> registry.registerExecutable("ffmpeg", "ffmpeg"));
@@ -35,8 +47,10 @@ class ToolRegistryTest {
 
     @Test
     void shouldRejectPathTraversal() {
-        assertThrows(IllegalArgumentException.class,
-                () -> registry.registerExecutable("evil", "/usr/bin/../../../bin/sh"));
+        // Registration of the same path is covered by the parameterized cases below.
+        var rejected = assertThrows(IllegalArgumentException.class,
+                () -> registry.isAllowedExecutable("/usr/bin/../../../bin/sh"));
+        assertFalse(rejected.getMessage().contains("/usr/bin"));
     }
 
     @ParameterizedTest
@@ -116,6 +130,18 @@ class ToolRegistryTest {
         assertEquals(1, report.tools().size());
         ToolEnvironmentReport.ToolAvailability availability = report.tools().get(0);
         assertEquals("ffmpeg", availability.toolKey());
+    }
+
+    @Test
+    void searchableDirectoryIsNotAnExecutableTool(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) {
+        var path = dir.toAbsolutePath().toString();
+        registry.registerExecutable("directory", path);
+        registry.registerTool(new ToolDefinition("directory", "Directory", "test", path, List.of(),
+                ToolExecutionSafetyPolicy.defaults()));
+        var report = registry.validateEnvironment();
+        assertFalse(report.allAvailable());
+        assertFalse(report.tools().getFirst().available());
+        assertFalse(report.tools().getFirst().message().contains(path));
     }
 
     @Test

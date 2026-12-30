@@ -16,6 +16,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class RegistryExecutionAuthorityTest {
 
+    @Test
+    void packagedCliConfigurationDoesNotPublishTestExecutables() throws IOException {
+        var yaml = new org.springframework.boot.env.YamlPropertySourceLoader();
+        var sources = yaml.load("defaults", new org.springframework.core.io.ClassPathResource("application.yml"));
+        assertTrue(sources.stream().anyMatch(source -> source.containsProperty("app.cli-tools.tools.melt.executable-key")));
+        for (var source : sources) {
+            assertFalse(source.containsProperty("app.cli-tools.tools.noop.executable-key"));
+            assertFalse(source.containsProperty("app.cli-tools.executables.binary-true"));
+        }
+    }
+
     private Path repoRoot() {
         Path p = Path.of("").toAbsolutePath();
         while (p != null && !Files.exists(p.resolve("settings.gradle.kts"))) {
