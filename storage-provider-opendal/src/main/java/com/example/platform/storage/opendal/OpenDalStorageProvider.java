@@ -31,10 +31,10 @@ public final class OpenDalStorageProvider implements StorageProvider, AutoClosea
     private final Map<StorageWriteSession, ByteArrayOutputStream> staging = new HashMap<>();
     private final Set<StorageObjectId> deleted = new HashSet<>();
 
-    private OpenDalStorageProvider(OpenDalProviderConfiguration configuration) {
+    OpenDalStorageProvider(OpenDalProviderConfiguration configuration, Operator operator) {
         providerId = configuration.providerId();
         serviceType = configuration.serviceType();
-        operator = OpenDalServiceFactory.createOperator(configuration);
+        this.operator = operator;
         try {
             capabilities = new StorageProviderCapabilities(providerId,
                     OpenDalCapabilityMapper.mapCapability(operator.info.getNativeCapability()));
@@ -53,7 +53,21 @@ public final class OpenDalStorageProvider implements StorageProvider, AutoClosea
      * @throws OpenDalStorageException if the OpenDAL operator cannot be created
      */
     public static StorageProvider create(OpenDalProviderConfiguration configuration) {
-        return new OpenDalStorageProvider(configuration);
+        if (!configuration.isFilesystem()) {
+            // There is no production S3 credential resolver. Never fall back to SDK discovery.
+            throw new OpenDalStorageException(StorageError.ErrorCode.STORAGE_PROVIDER_UNAVAILABLE,
+                    "S3 credential binding unavailable");
+        }
+        String timeout = Long.toString(configuration.operationTimeoutMs());
+        Operator operator;
+        try {
+            operator = Operator.of("fs", Map.of("root", configuration.root(),
+                    "timeout", timeout, "connect_timeout", timeout));
+        } catch (RuntimeException | LinkageError failure) {
+            throw new OpenDalStorageException(StorageError.ErrorCode.STORAGE_PROVIDER_UNAVAILABLE,
+                    "Filesystem operator unavailable");
+        }
+        return new OpenDalStorageProvider(configuration, operator);
     }
 
     /**
@@ -62,21 +76,6 @@ public final class OpenDalStorageProvider implements StorageProvider, AutoClosea
     public static StorageProvider createFilesystem(StorageProviderId providerId, String root) {
         OpenDalProviderConfiguration config = new OpenDalProviderConfiguration(
                 providerId, "fs", root, null, null, null, null, null
-        );
-        return create(config);
-    }
-
-    /**
-     * Creates an S3-compatible storage provider with explicit parameters.
-     */
-    public static StorageProvider createS3Compatible(
-            StorageProviderId providerId,
-            String region,
-            String bucket,
-            String endpoint
-    ) {
-        OpenDalProviderConfiguration config = new OpenDalProviderConfiguration(
-                providerId, "s3", null, region, endpoint, bucket, null, null
         );
         return create(config);
     }

@@ -13,8 +13,7 @@ import com.example.platform.storage.contract.read.*;
 import com.example.platform.storage.contract.write.*;
 import com.example.platform.storage.opendal.OpenDalStorageException;
 import com.example.platform.storage.opendal.OpenDalProviderConfiguration;
-import com.example.platform.storage.opendal.OpenDalStorageProvider;
-import com.example.platform.storage.opendal.testutil.EmbeddedS3Server;
+import com.example.platform.storage.opendal.EmbeddedS3Server;
 import org.junit.jupiter.api.*;
 
 import java.io.InputStream;
@@ -42,8 +41,6 @@ class OpenDalS3MandatoryLiveTest {
 
     @BeforeAll
     static void setup() {
-        // Disable AWS EC2 metadata service (prevent OpenDAL from trying IMDS)
-        System.setProperty("aws.ec2.metadata.disabled", "true");
         s3Server = new EmbeddedS3Server(0);
         try {
             s3Server.start();
@@ -62,7 +59,7 @@ class OpenDalS3MandatoryLiveTest {
                     30000L,
                     0
             );
-            provider = OpenDalStorageProvider.create(config);
+            provider = s3Server.connect(config);
 
             testNamespace = new StorageNamespace(
                     "test-tenant", "test-project", NamespaceClass.SOURCE,

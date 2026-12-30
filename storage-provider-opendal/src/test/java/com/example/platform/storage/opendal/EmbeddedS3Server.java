@@ -1,4 +1,7 @@
-package com.example.platform.storage.opendal.testutil;
+package com.example.platform.storage.opendal;
+
+import com.example.platform.storage.contract.provider.StorageProvider;
+import org.apache.opendal.Operator;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -12,7 +15,19 @@ import java.security.MessageDigest;
  * Minimal in-process S3-compatible HTTP server for integration testing.
  * Handles HTTP/1.1 with proper connection management.
  */
-public class EmbeddedS3Server {
+public final class EmbeddedS3Server {
+
+    public StorageProvider connect(OpenDalProviderConfiguration config) {
+        if (!running || !config.isS3Compatible() || !getEndpoint().equals(config.endpoint())
+                || config.credentialReference() != null) {
+            throw new IllegalArgumentException("Expected this running loopback fixture");
+        }
+        String timeout = Long.toString(config.operationTimeoutMs());
+        return new OpenDalStorageProvider(config, Operator.of("s3", Map.of(
+                "bucket", config.bucket(), "region", config.region(), "endpoint", getEndpoint(),
+                "enable_virtual_host_style", "false", "timeout", timeout, "connect_timeout", timeout,
+                "access_key_id", "test-access-key", "secret_access_key", "test-secret-key")));
+    }
 
     private final int requestedPort;
     private HttpServer server;

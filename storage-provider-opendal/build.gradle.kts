@@ -23,7 +23,6 @@ tasks.withType<JavaCompile>().configureEach {
 }
 
 dependencies {
-    // Platform storage provider API — uses render-module which contains StorageProvider SPI
     implementation(project(":storage-module"))
     // GCR-2: ContentDigest moved to shared-kernel (shared.digest) — direct dependency required
     // (storage-module exposes shared-kernel as implementation, not api).
@@ -48,15 +47,12 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
     jvmArgs("-Xmx2g", "-XX:+HeapDumpOnOutOfMemoryError", "--enable-native-access=ALL-UNNAMED")
-    // Disable AWS EC2 metadata service and provide test credentials via environment
+    // Disable metadata discovery. Only the loopback fixture supplies test credentials.
     systemProperty("aws.ec2.metadata.disabled", "true")
     systemProperty("http.nonProxyHosts", "localhost|127.0.0.1")
     systemProperty("http.proxyHost", "")
     systemProperty("https.proxyHost", "")
-    environment("AWS_ACCESS_KEY_ID", "test-access-key")
-    environment("AWS_SECRET_ACCESS_KEY", "test-secret-key")
     environment("AWS_EC2_METADATA_DISABLED", "true")
-    environment("AWS_REGION", "us-east-1")
     environment("NO_PROXY", "localhost,127.0.0.1")
 }
 

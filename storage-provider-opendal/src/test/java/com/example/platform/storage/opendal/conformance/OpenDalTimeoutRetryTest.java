@@ -3,8 +3,7 @@ package com.example.platform.storage.opendal.conformance;
 import com.example.platform.storage.contract.StorageProviderId;
 import com.example.platform.storage.contract.provider.StorageProvider;
 import com.example.platform.storage.opendal.OpenDalProviderConfiguration;
-import com.example.platform.storage.opendal.OpenDalStorageProvider;
-import com.example.platform.storage.opendal.testutil.EmbeddedS3Server;
+import com.example.platform.storage.opendal.EmbeddedS3Server;
 import org.junit.jupiter.api.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -23,8 +22,6 @@ class OpenDalTimeoutRetryTest {
 
     @BeforeAll
     static void setup() {
-        // Disable AWS EC2 metadata service (prevent OpenDAL from trying IMDS)
-        System.setProperty("aws.ec2.metadata.disabled", "true");
         s3Server = new EmbeddedS3Server(0);
         try {
             s3Server.start();
@@ -43,7 +40,7 @@ class OpenDalTimeoutRetryTest {
                     5000L,  // 5 second timeout
                     0       // single attempt (no retry)
             );
-            provider = OpenDalStorageProvider.create(config);
+            provider = s3Server.connect(config);
             provider.health();
         } catch (Exception e) {
             if (s3Server != null) try { s3Server.stop(); } catch (Exception ignored) {}

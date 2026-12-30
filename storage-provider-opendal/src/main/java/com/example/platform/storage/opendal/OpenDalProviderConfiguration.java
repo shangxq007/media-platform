@@ -8,12 +8,8 @@ import java.util.Objects;
  * Configuration for an OpenDAL-backed storage provider.
  *
  * <p>This configuration is intentionally separate from runtime construction.
- * It captures only declarative parameters; {@link OpenDalServiceFactory} is responsible
- * for binding configuration to an initialized OpenDAL {@code Operator}.
- *
- * <p>{@code credentialReference} is a platform secrets-reference identifier.
- * It is NEVER plaintext credentials. Resolution is the responsibility of the
- * secrets-config module and is intentionally out of scope for this adapter.
+ * Only filesystem configurations have a production binding. S3 credential references
+ * are opaque and cannot be used as credentials or resolved by ambient SDK defaults.
  */
 public record OpenDalProviderConfiguration(
         StorageProviderId providerId,
@@ -35,7 +31,7 @@ public record OpenDalProviderConfiguration(
             throw new IllegalArgumentException("serviceType must not be blank");
         }
         if (!serviceType.equals("fs") && !serviceType.equals("s3")) {
-            throw new IllegalArgumentException("Unsupported serviceType: " + serviceType + " (supported: fs, s3)");
+            throw new IllegalArgumentException("Unsupported serviceType (supported: fs, s3)");
         }
         if (serviceType.equals("fs")) {
             if (root == null || root.isBlank()) {
@@ -73,14 +69,9 @@ public record OpenDalProviderConfiguration(
         return "s3".equals(serviceType);
     }
 
-    public String toSafeString() {
-        return "OpenDalProviderConfiguration[provider=" + providerId.value()
-                + ", service=" + serviceType
-                + ", bucket=" + bucket
-                + ", root=" + root
-                + ", credentialRef=" + (credentialReference != null ? "[REDACTED]" : "none")
-                + ", timeout=" + operationTimeoutMs + "ms"
-                + ", retries=" + maxRetryAttempts
-                + "]";
+    @Override
+    public String toString() {
+        return "OpenDalProviderConfiguration[service=" + serviceType
+                + ", timeout=" + operationTimeoutMs + "ms, retries=" + maxRetryAttempts + "]";
     }
 }
