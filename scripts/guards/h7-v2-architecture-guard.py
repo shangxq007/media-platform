@@ -136,6 +136,14 @@ def critical_laws(sources: dict[str, str], exact_pg_matrix: str) -> dict[str, in
     review_controller = ending("TimelineReviewController.java")
     review_repository = ending("TimelineReviewRepository.java")
     thread_update_bodies = method_bodies(review_repository, "updateThreadStatus")
+    review_service = ending("TimelineReviewService.java")
+    detail = method_bodies(review_service, "getReview")
+    summary = method_bodies(review_service, "summarizeProject")
+    summary_sql = method_bodies(review_repository, "summarizeProject")
+    owner_filter = method_bodies(review_repository, "ownedReview")
+    scoped_summary = "reviewService.summarizeProject(projectId, tenantId)"
+    summary_callers = [body for method in ("workbench", "reviewWorkspace")
+                       for body in method_bodies(workbench, method)]
     return {
         "CANONICAL_MUTATION_AUTHORIZATION_OWNERSHIP_MISSING":
             mutation_authorization_missing + (0 if (
@@ -161,8 +169,21 @@ def critical_laws(sources: dict[str, str], exact_pg_matrix: str) -> dict[str, in
             + (0 if ("TimelineRevisionDiffQuery" in git_controller
                      and "diffQuery.compareRevisions" in git_controller) else 1)),
         "REVIEW_OWNERSHIP_SCOPE_MISSING": 0 if (
-            "findOwnedById(reviewId, projectId, tenantId)" in workbench
-            and "listOwnedByProject(projectId, tenantId, 20)" in workbench
+            "reviewService.getReview(projectId, tenantId, reviewId)" in workbench
+            and len(detail) == len(summary) == len(summary_sql) == len(owner_filter) == 1
+            and "reviewRepository.findOwnedById(reviewId, projectId, tenantId)" in detail[0]
+            and len(summary_callers) == 2
+            and all(scoped_summary in body and 0 <= body.find("projectAuthorization.requireRead(tenantId, projectId)")
+                    < body.index(scoped_summary) for body in summary_callers)
+            and all(0 <= body.find("TenantGuard.assertSameTenant(tenantId)")
+                    < body.find("auth.require(projectId,") < body.find("return reviewRepository.")
+                    for body in (detail[0], summary[0]))
+            and "reviewRepository.summarizeProject(projectId, tenantId)" in summary[0]
+            and ".where(ownedReview(projectId, tenantId))" in summary_sql[0]
+            and ".limit(" not in summary_sql[0]
+            and all(marker in owner_filter[0] for marker in (
+                "TIMELINE_REVIEW.PROJECT_ID.eq(projectId)", "TIMELINE_REVIEW.TENANT_ID.eq(tenantId)",
+                'TIMELINE_REVIEW.TARGET_TYPE.eq("TIMELINE")'))
             and len(thread_update_bodies) == 1
             and "REVIEW_THREAD.ID.eq(threadId)" in thread_update_bodies[0]
             and "REVIEW_THREAD.REVIEW_ID.eq(reviewId)" in thread_update_bodies[0]
@@ -228,8 +249,24 @@ def run_self_test(sources: dict[str, str], exact_pg_matrix: str) -> bool:
     cases.append(("workbench_unscoped_review",
                   "REVIEW_OWNERSHIP_SCOPE_MISSING",
                   mutate("TimelineWorkbenchController.java",
-                         "findOwnedById(reviewId, projectId, tenantId)", "findById(reviewId)"),
+                         "reviewService.getReview(projectId, tenantId, reviewId)", "findById(reviewId)"),
                   exact_pg_matrix))
+    for name, suffix, before, after in [
+            ("review_detail_without_owner", "TimelineReviewService.java",
+             "reviewRepository.findOwnedById(reviewId, projectId, tenantId)", "reviewRepository.findById(reviewId)"),
+            ("review_unscoped_summary", "TimelineWorkbenchController.java",
+             "reviewService.summarizeProject(projectId, tenantId)", "reviewService.summarizeProject(projectId, other)"),
+            ("review_unauthorized_summary", "TimelineReviewService.java",
+             "auth.require(projectId, false);", ""),
+            ("review_summary_unscoped_sql", "TimelineReviewRepository.java",
+             ".where(ownedReview(projectId, tenantId))\n                .fetchSingle", ".fetchSingle"),
+            ("review_summary_foreign_tenant", "TimelineReviewRepository.java",
+             ".and(TIMELINE_REVIEW.TENANT_ID.eq(tenantId))\n                .and(TIMELINE_REVIEW.TARGET_TYPE", "\n                .and(TIMELINE_REVIEW.TARGET_TYPE"),
+            ("review_summary_limited", "TimelineReviewRepository.java",
+             ".fetchSingle(org.jooq.Records.mapping(ProjectReviewSummary::new))",
+             ".limit(20).fetchSingle(org.jooq.Records.mapping(ProjectReviewSummary::new))")]:
+        cases.append((name, "REVIEW_OWNERSHIP_SCOPE_MISSING",
+                      mutate(suffix, before, after), exact_pg_matrix))
     cases.append(("latest_snapshot_fallback",
                   "LATEST_SNAPSHOT_CURRENT_FALLBACK",
                   mutate("TimelineRevisionController.java",
@@ -273,10 +310,6 @@ def main() -> int:
     args = parser.parse_args()
     sources = java_sources()
     production = "\n".join(sources.values())
-    tests = "\n".join(
-        without_comments(path.read_text(encoding="utf-8"))
-        for path in ROOT.rglob("src/test/**/*.java") if "/build/" not in path.as_posix()
-    )
     schema = without_comments((ROOT / "platform-app/src/main/resources/db/migration/V1__baseline.sql")
                               .read_text(encoding="utf-8"))
 
@@ -336,22 +369,8 @@ def main() -> int:
         for path in (ROOT / "typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated").rglob("*.java")
     )
 
-    save_source = next((s for p, s in sources.items()
-                        if p.endswith("TimelineRevisionSaveService.java")), "")
     merge_source = next((s for p, s in sources.items()
                          if p.endswith("TimelineMergeEngine.java")), "")
-    persistence_source = next((s for p, s in sources.items()
-                               if p.endswith("DefaultTimelineRevisionPersistence.java")), "")
-    git_controller_source = next((s for p, s in sources.items()
-                                  if p.endswith("TimelineGitV1Controller.java")), "")
-    global_handler_source = next((s for p, s in sources.items()
-                                  if p.endswith("GlobalExceptionHandler.java")), "")
-    workbench_source = next((s for p, s in sources.items()
-                             if p.endswith("TimelineWorkbenchController.java")), "")
-    review_controller_source = next((s for p, s in sources.items()
-                                     if p.endswith("TimelineReviewController.java")), "")
-    review_repository_source = next((s for p, s in sources.items()
-                                     if p.endswith("TimelineReviewRepository.java")), "")
     exact_pg_matrix = next((without_comments(path.read_text(encoding="utf-8"))
                             for path in ROOT.rglob("H7V2CanonicalOwnershipInvariantTest.java")), "")
     exact_pg_matrix += "\n" + next((path.read_text(encoding="utf-8")

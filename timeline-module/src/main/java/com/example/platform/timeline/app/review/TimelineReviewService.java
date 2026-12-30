@@ -61,6 +61,13 @@ public class TimelineReviewService implements TimelineReviews {
         return reviewRepository.findOwnedById(reviewId, projectId, tenantId);
     }
 
+    @Override
+    public ProjectReviewSummary summarizeProject(String projectId, String tenantId) {
+        com.example.platform.shared.web.TenantGuard.assertSameTenant(tenantId);
+        auth.require(projectId, false);
+        return reviewRepository.summarizeProject(projectId, tenantId);
+    }
+
     public List<ReviewRow> listReviews(
             String projectId, String tenantId, int limit) {
         com.example.platform.shared.web.TenantGuard.assertSameTenant(tenantId);auth.require(projectId,false);
@@ -114,11 +121,7 @@ public class TimelineReviewService implements TimelineReviews {
      * Merge is blocked if: review is not APPROVED, or has pending REQUEST_CHANGES.
      */
     public MergeGuardResult checkMergeGuard(String reviewId) {
-        var review = java.util.Optional.of(requireReview(reviewId,false));
-        if (review.isEmpty()) {
-            return MergeGuardResult.blocked("Review not found");
-        }
-        String status = review.get().status();
+        String status = requireReview(reviewId, false).status();
         if ("APPROVED".equals(status) || "MERGED".equals(status)) {
             return MergeGuardResult.allowed();
         }

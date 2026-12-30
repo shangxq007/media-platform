@@ -12,8 +12,6 @@ import com.example.platform.timeline.api.revision.TimelineRevisionQueries.Revisi
 import com.example.platform.timeline.api.revision.TimelineRevisionQueries.RevisionSnapshotPayload;
 import com.example.platform.timeline.api.revision.TimelineMergeOperations;
 import com.example.platform.timeline.diff.merge.TimelineMergeRequest;
-import com.example.platform.timeline.diff.merge.TimelineMergeResult;
-import com.example.platform.timeline.diff.merge.TimelineMergeSummary;
 import com.example.platform.timeline.diff.merge.TimelineConflict;
 import com.example.platform.timeline.diff.merge.TimelineResolutionIntent;
 import com.example.platform.timeline.api.revision.TimelineMutationContext;
@@ -366,33 +364,4 @@ public class TimelineRevisionController {
             int targetChangesApplied,
             List<String> mergedEntityIds,
             List<String> conflictedEntityIds) {}
-
-    private static MergeApiResponse toMergeResponse(TimelineMergeResult r) {
-        List<MergeConflictDto> conflictDtos = r.conflicts() != null
-                ? r.conflicts().stream()
-                    .map(c -> new MergeConflictDto(
-                            c.conflictId(),
-                            c.entityRef().key(),
-                            c.conflictType().name(),
-                            c.sourceChange() != null ? c.sourceChange().summary() : "",
-                            c.targetChange() != null ? c.targetChange().summary() : "",
-                            c.message()))
-                    .toList()
-                : List.of();
-
-        TimelineMergeSummary s = r.mergeSummary();
-        MergeSummaryDto summary = s != null
-                ? new MergeSummaryDto(
-                    s.autoMergedCount(), s.conflictCount(),
-                    s.sourceChangesApplied(), s.targetChangesApplied(),
-                    s.mergedEntityIds(), s.conflictedEntityIds())
-                : new MergeSummaryDto(0, 0, 0, 0, List.of(), List.of());
-
-        return new MergeApiResponse(
-                r.status().name(),
-                r.baseRevisionId(), r.sourceRevisionId(), r.targetRevisionId(),
-                r.mergedRevisionId(),
-                conflictDtos, summary, r.summary());
-    }
-
 }

@@ -468,10 +468,54 @@ class TimelineReviewOwnerIntegrationTest extends PostgresTestContainerSupport {
    assertEquals(same?1:2,decisionCount(id));
   }
  }
+ @Test void summaryCountsAllOwnedReviewsAndOnlyUnresolvedComments() {
+  String project = "summary", revision = "summary-revision";
+  jdbc.update("insert into identity.project(id,tenant_id,name,created_at) values (?,'tenant','test',now())",project);
+  seedRevision(project,project,1,"frame-clip",8);
+  var reviews = context.getBean(TimelineReviews.class);
+  var comments = context.getBean(TimelineComments.class);
+  assertEquals(new ReviewRecords.ProjectReviewSummary(0,0,0,0,0,0),reviews.summarizeProject(project,"tenant"));
+  var controller = context.getBean(TimelineReviewController.class);
+  var ids = new ArrayList<String>();
+  for (int i=0; i<24; i++) {
+   ids.add(controller.createReview(project, new TimelineReviewController.CreateReviewRequest(
+           revision,"summary "+i,"text")).getBody().reviewId());
+  }
+  reviews.approve(ids.get(1),"server-actor");
+  reviews.requestChanges(ids.get(2),"server-actor");
+  reviews.reject(ids.get(3));
+  jdbc.update("update timeline.timeline_review set status='MERGED' where id=?",ids.get(4));
+  jdbc.update("insert into timeline.timeline_review(id,project_id,tenant_id,revision_id,target_type,author_user_id,title,status,created_at,updated_at) "
+      +"values ('summary-asset',?,'tenant','media-id','ASSET','server-actor','legacy','OPEN',now(),now())",project);
+  create(); // a different project
+  var anchor = new com.example.platform.timeline.diff.merge.EntityRef(com.example.platform.timeline.diff.merge.EntityKind.CLIP,"clip");
+  String review = ids.getFirst();
+  var first = comments.addComment(review,revision,null,anchor,"server-actor","thread");
+  comments.addComment(review,revision,first.threadId(),null,"server-actor","reply");
+  comments.addComment(review,revision,null,null,"server-actor","standalone");
+  var frame = comments.addFrameComment(project,review,revision,"server-actor","frame",
+      new ReviewFrameAnchor(ReviewFrameAnchor.Side.A,"main","1/1"), UUID.randomUUID());
+  assertEquals(new ReviewRecords.ProjectReviewSummary(20,1,1,1,24,4),reviews.summarizeProject(project,"tenant"));
+  assertTrue(comments.resolveThread(review,first.threadId()));
+  assertEquals(2,reviews.summarizeProject(project,"tenant").openComments());
+  assertFalse(comments.transitionFrameComment(project,frame.id(),RESOLVED,"0").orElseThrow().stale());
+  assertEquals(1,reviews.summarizeProject(project,"tenant").openComments());
+  assertTrue(comments.reopenThread(review,first.threadId()));
+  assertEquals(3,reviews.summarizeProject(project,"tenant").openComments());
+  assertFalse(comments.transitionFrameComment(project,frame.id(),OPEN,"1").orElseThrow().stale());
+  assertEquals(4,reviews.summarizeProject(project,"tenant").openComments());
+  var threads = context.getBean(ReviewWorkspaceController.class).threads(project,review);
+  assertEquals(2,threads.size());
+  assertEquals(3,threads.stream().mapToInt(ReviewWorkspaceController.ReviewThreadDto::commentCount).sum());
+  assertThrows(IllegalArgumentException.class,()->reviews.checkMergeGuard("absent-review"));
+  assertThrows(com.example.platform.shared.web.PlatformException.class,()->reviews.summarizeProject(project,"other"));
+  denied = true;
+  assertThrows(org.springframework.web.server.ResponseStatusException.class,()->reviews.summarizeProject(project,"tenant"));
+ }
  @Test void historicalAssetReviewsRemainEvidenceButAreNotTimelineAuthority() {
   String id="legacy-asset-review";
   jdbc.update("insert into timeline.timeline_review(id,project_id,tenant_id,revision_id,target_type,author_user_id,title,status,created_at,updated_at) values (?,'project','tenant','media-id','ASSET','server-actor','legacy','OPEN',now(),now())",id);
-  assertTrue(context.getBean(com.example.platform.timeline.api.review.ReviewQueries.class).findOwnedById(id,"project","tenant").isEmpty());
+  assertTrue(context.getBean(TimelineReviews.class).getReview("project","tenant",id).isEmpty());
   assertThrows(RuntimeException.class,()->context.getBean(TimelineReviews.class).approve(id,"server-actor"));
   assertEquals(0,decisionCount(id));
   assertEquals(0,jdbc.queryForObject("select count(*) from infrastructure.outbox_events where aggregate_id=?",Integer.class,id));

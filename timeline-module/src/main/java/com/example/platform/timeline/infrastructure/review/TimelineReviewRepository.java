@@ -62,15 +62,6 @@ public class TimelineReviewRepository {
         dsl.select(TIMELINE_REVIEW.ID).from(TIMELINE_REVIEW).where(TIMELINE_REVIEW.ID.eq(reviewId))
             .and(TIMELINE_REVIEW.TENANT_ID.eq(com.example.platform.shared.web.TenantGuard.requireTenantId())).and(TIMELINE_REVIEW.TARGET_TYPE.eq("TIMELINE")).forUpdate().fetchOne();
     }
-    public Optional<ReviewRow> findByTargetId(String targetId) {
-        Record row = dsl.select().from(TIMELINE_REVIEW)
-                .where(TIMELINE_REVIEW.REVISION_ID.eq(targetId)).and(TIMELINE_REVIEW.TENANT_ID.eq(com.example.platform.shared.web.TenantGuard.requireTenantId())).and(TIMELINE_REVIEW.TARGET_TYPE.eq("TIMELINE"))
-                .orderBy(TIMELINE_REVIEW.CREATED_AT.desc())
-                .limit(1)
-                .fetchOne();
-        return row == null ? Optional.empty() : Optional.of(mapReview(row));
-    }
-
     public void updateReviewStatus(String reviewId, String status) {
         dsl.update(TIMELINE_REVIEW)
                 .set(TIMELINE_REVIEW.STATUS, status)
@@ -225,15 +216,36 @@ public class TimelineReviewRepository {
                 .fetch().map(TimelineReviewRepository::mapComment);
     }
 
-    private SelectOnConditionStep<Record> commentsWithThread() {
-        // Frame comments are append-only. Their dedicated thread uses the comment's
-        // identity in the thread table. Legacy comments still use their explicit link.
+    private static Condition commentThread() {
+        // A frame comment owns its thread by comment ID. Legacy comments use their explicit link.
         var threadKey = DSL.when(TIMELINE_COMMENT.ENTITY_REF.startsWith(FRAME_PREFIX), TIMELINE_COMMENT.ID)
                 .otherwise(TIMELINE_COMMENT.THREAD_ID);
+        return REVIEW_THREAD.ID.eq(threadKey).and(REVIEW_THREAD.REVIEW_ID.eq(TIMELINE_COMMENT.REVIEW_ID));
+    }
+
+    private SelectOnConditionStep<Record> commentsWithThread() {
         return dsl.select(TIMELINE_COMMENT.fields()).select(REVIEW_THREAD.ID, REVIEW_THREAD.STATUS)
-                .from(TIMELINE_COMMENT).leftJoin(REVIEW_THREAD)
-                .on(REVIEW_THREAD.ID.eq(threadKey)
-                        .and(REVIEW_THREAD.REVIEW_ID.eq(TIMELINE_COMMENT.REVIEW_ID)));
+                .from(TIMELINE_COMMENT).leftJoin(REVIEW_THREAD).on(commentThread());
+    }
+
+    public ProjectReviewSummary summarizeProject(String projectId, String tenantId) {
+        // A new frame comment has no thread row until its first transition. Unthreaded
+        // comments also have no resolution. Count comments, not the joined review rows.
+        var open = REVIEW_THREAD.STATUS.isNull().or(REVIEW_THREAD.STATUS.eq("OPEN"))
+                .or(REVIEW_THREAD.STATUS.startsWith(VERSIONED_FRAME_STATUS + "OPEN|"));
+        var status = TIMELINE_REVIEW.STATUS;
+        return dsl.select(
+                        DSL.countDistinct(TIMELINE_REVIEW.ID).filterWhere(status.eq("OPEN")),
+                        DSL.countDistinct(TIMELINE_REVIEW.ID).filterWhere(status.eq("APPROVED")),
+                        DSL.countDistinct(TIMELINE_REVIEW.ID).filterWhere(status.eq("CHANGES_REQUESTED")),
+                        DSL.countDistinct(TIMELINE_REVIEW.ID).filterWhere(status.eq("MERGED")),
+                        DSL.countDistinct(TIMELINE_REVIEW.ID),
+                        DSL.count(TIMELINE_COMMENT.ID).filterWhere(open))
+                .from(TIMELINE_REVIEW)
+                .leftJoin(TIMELINE_COMMENT).on(TIMELINE_COMMENT.REVIEW_ID.eq(TIMELINE_REVIEW.ID))
+                .leftJoin(REVIEW_THREAD).on(commentThread())
+                .where(ownedReview(projectId, tenantId))
+                .fetchSingle(org.jooq.Records.mapping(ProjectReviewSummary::new));
     }
 
     public List<ThreadRow> listThreadsByReview(String reviewId) {

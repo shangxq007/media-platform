@@ -1,6 +1,9 @@
 package com.example.platform.timeline.api.review;
 import java.time.OffsetDateTime;
 public final class ReviewRecords { private ReviewRecords() {}
+    public record ProjectReviewSummary(int open, int approved, int changesRequested,
+                                       int merged, int total, int openComments) {}
+
     public record ReviewRow(String id, String projectId, String tenantId, String revisionId,
                              String authorUserId, String title, String description,
                              String status, OffsetDateTime createdAt, OffsetDateTime updatedAt) {}

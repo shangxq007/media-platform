@@ -10,6 +10,7 @@ import java.util.*;
 public interface TimelineReviews {
  TimelineReview createReview(String project,String revision,String author,String title,String description);
  Optional<ReviewRow> getReview(String project,String tenant,String id);
+ ProjectReviewSummary summarizeProject(String project, String tenant);
  List<ReviewRow> listReviews(String project,String tenant,int limit);
  void approve(String id,String actor);
  void requestChanges(String id,String actor);

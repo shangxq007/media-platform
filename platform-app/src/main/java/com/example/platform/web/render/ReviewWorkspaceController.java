@@ -21,18 +21,15 @@ public class ReviewWorkspaceController {
 
     private static final Logger log = LoggerFactory.getLogger(ReviewWorkspaceController.class);
     private final TimelineReviews reviewService;
-    private final ReviewQueries reviewRepo;
     private final TimelineComments commentService;
     private final ReviewDecisions decisionService;
     private final TimelineProjectAuthorizationService projectAuthorization;
 
     public ReviewWorkspaceController(TimelineReviews reviewService,
-                                       ReviewQueries reviewRepo,
                                        TimelineComments commentService,
                                        ReviewDecisions decisionService,
                                        TimelineProjectAuthorizationService projectAuthorization) {
         this.reviewService = reviewService;
-        this.reviewRepo = reviewRepo;
         this.commentService = commentService;
         this.decisionService = decisionService;
         this.projectAuthorization = projectAuthorization;
@@ -70,15 +67,17 @@ public class ReviewWorkspaceController {
     public List<ReviewThreadDto> threads(
             @PathVariable String projectId, @PathVariable String reviewId) {
         requireOwnedReview(projectId, reviewId);
-        return commentService.listThreads(reviewId).stream()
-                .map(t -> {
-                    var threadComments = commentService.listComments(reviewId).stream()
-                            .filter(c -> t.id().equals(c.threadId())).toList();
-                    return new ReviewThreadDto(t.id(), t.entityRef(), t.status(),
-                            threadComments.size(), threadComments.isEmpty() ? null :
-                                    threadComments.get(threadComments.size() - 1).createdAt() != null ?
-                                            threadComments.get(threadComments.size() - 1).createdAt().toString() : null);
-                }).toList();
+        var threads = commentService.listThreads(reviewId);
+        if (threads.isEmpty()) return List.of();
+        var grouped = commentService.listComments(reviewId).stream()
+                .filter(comment -> comment.threadId() != null)
+                .collect(Collectors.groupingBy(ReviewRecords.CommentRow::threadId));
+        return threads.stream().map(thread -> {
+            var comments = grouped.getOrDefault(thread.id(), List.of());
+            var last = comments.isEmpty() ? null : comments.getLast().createdAt();
+            return new ReviewThreadDto(thread.id(), thread.entityRef(), thread.status(),
+                    comments.size(), last == null ? null : last.toString());
+        }).toList();
     }
 
     @GetMapping("/{reviewId}/comments")
@@ -161,7 +160,7 @@ public class ReviewWorkspaceController {
             String projectId, String reviewId) {
         String tenantId = TenantContext.get();
         projectAuthorization.requireRead(tenantId, projectId);
-        return reviewRepo.findOwnedById(reviewId, projectId, tenantId);
+        return reviewService.getReview(projectId, tenantId, reviewId);
     }
 
     private ReviewRecords.ReviewRow requireOwnedReview(

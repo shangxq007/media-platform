@@ -25,7 +25,6 @@ public final class ReviewTimelineFixture {
         context.registerBean(TimelineRevisionQueryService.class);
         context.registerBean(TimelineReviewRepository.class);
         context.registerBean(ReviewAuthorization.class);
-        context.registerBean(TimelineReviewQueries.class);
         context.registerBean(TimelineReviewService.class);
         context.registerBean(TimelineCommentService.class);
         context.registerBean(ReviewDecisionService.class);

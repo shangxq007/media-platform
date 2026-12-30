@@ -4,11 +4,9 @@ import com.example.platform.security.TimelineProjectAuthorizationService;
 import com.example.platform.timeline.api.revision.TimelineRevisionQueries;
 import com.example.platform.timeline.app.TimelineRevisionDiffQuery;
 import com.example.platform.shared.web.TenantContext;
-import com.example.platform.render.app.timeline.*;
 import com.example.platform.timeline.api.review.*;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import java.util.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
@@ -20,24 +18,21 @@ import org.springframework.web.bind.annotation.*;
 public class TimelineWorkbenchController {
 
     private static final Logger log = LoggerFactory.getLogger(TimelineWorkbenchController.class);
-    private final com.example.platform.timeline.api.revision.TimelineRevisionQueries revisionQueryService;
-    private final com.example.platform.timeline.app.TimelineRevisionDiffQuery revisionDiffQuery;
+    private final TimelineRevisionQueries revisionQueryService;
+    private final TimelineRevisionDiffQuery revisionDiffQuery;
     private final TimelineReviews reviewService;
-    private final ReviewQueries reviewRepo;
     private final TimelineComments commentService;
     private final TimelineProjectAuthorizationService projectAuthorization;
 
     public TimelineWorkbenchController(
-            com.example.platform.timeline.api.revision.TimelineRevisionQueries revisionQueryService,
-            com.example.platform.timeline.app.TimelineRevisionDiffQuery revisionDiffQuery,
-                                        TimelineReviews reviewService,
-                                        ReviewQueries reviewRepo,
-                                        TimelineComments commentService,
-                                        TimelineProjectAuthorizationService projectAuthorization) {
+            TimelineRevisionQueries revisionQueryService,
+            TimelineRevisionDiffQuery revisionDiffQuery,
+            TimelineReviews reviewService,
+            TimelineComments commentService,
+            TimelineProjectAuthorizationService projectAuthorization) {
         this.revisionQueryService = revisionQueryService;
         this.revisionDiffQuery = revisionDiffQuery;
         this.reviewService = reviewService;
-        this.reviewRepo = reviewRepo;
         this.commentService = commentService;
         this.projectAuthorization = projectAuthorization;
     }
@@ -50,12 +45,9 @@ public class TimelineWorkbenchController {
         String tenantId = TenantContext.get();
         projectAuthorization.requireRead(tenantId, projectId);
         TimelineRevisionQueries.RevisionFacets facets = revisionQueryService.listFacets(projectId, tenantId);
-        var reviews = reviewRepo.listOwnedByProject(projectId, tenantId, 20);
-        int openComments = reviews.stream()
-                .mapToInt(r -> commentService.listComments(r.id()).size()).sum();
-
+        var summary = reviewService.summarizeProject(projectId, tenantId);
         var dto = new WorkbenchDto(timelineId, facets.sources().size(),
-                reviews.size(), openComments);
+                summary.total(), summary.openComments());
         log.info("Timeline workbench loaded: timeline={} latency={}ms",
                 timelineId, System.currentTimeMillis() - start);
         return ResponseEntity.ok(dto);
@@ -67,17 +59,9 @@ public class TimelineWorkbenchController {
             @PathVariable String projectId, @PathVariable String timelineId) {
         String tenantId = TenantContext.get();
         projectAuthorization.requireRead(tenantId, projectId);
-        var reviews = reviewRepo.listOwnedByProject(projectId, tenantId, 20);
-        int open = 0, approved = 0, changes = 0, merged = 0;
-        for (var r : reviews) {
-            switch (r.status()) {
-                case "OPEN" -> open++;
-                case "APPROVED" -> approved++;
-                case "CHANGES_REQUESTED" -> changes++;
-                case "MERGED" -> merged++;
-            }
-        }
-        return new ReviewWsDto(open, approved, changes, merged, reviews.size());
+        var summary = reviewService.summarizeProject(projectId, tenantId);
+        return new ReviewWsDto(summary.open(), summary.approved(), summary.changesRequested(),
+                summary.merged(), summary.total());
     }
 
     @GetMapping("/{timelineId}/reviews/{reviewId}/workspace")
@@ -87,7 +71,7 @@ public class TimelineWorkbenchController {
             @PathVariable String reviewId) {
         String tenantId = TenantContext.get();
         projectAuthorization.requireRead(tenantId, projectId);
-        return reviewRepo.findOwnedById(reviewId, projectId, tenantId).map(r -> {
+        return reviewService.getReview(projectId, tenantId, reviewId).map(r -> {
             var cmts = commentService.listComments(reviewId);
             var threads = commentService.listThreads(reviewId);
             long openT = threads.stream().filter(t -> "OPEN".equals(t.status())).count();

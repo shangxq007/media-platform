@@ -6,7 +6,6 @@ import com.example.platform.timeline.api.review.ReviewRecords;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.UUID;
 import com.example.platform.timeline.api.review.TimelineComments;
-import com.example.platform.timeline.api.review.ReviewQueries;
 import com.example.platform.timeline.api.review.TimelineReviews;
 import com.example.platform.timeline.api.review.ReviewDecisions;
 import com.example.platform.timeline.api.review.TimelineReviews.MergeGuardResult;

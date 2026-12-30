@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import com.example.platform.timeline.api.review.TimelineComments;
-import com.example.platform.timeline.api.review.ReviewQueries;
 import com.example.platform.timeline.api.review.TimelineReviews;
 import com.example.platform.timeline.api.review.ReviewDecisions;
 import com.example.platform.timeline.diff.merge.EntityKind;
