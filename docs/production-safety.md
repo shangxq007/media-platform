@@ -9,15 +9,11 @@
 |------|------|
 | Profile | 不得激活 `dev` |
 | 安全 | `app.security.enabled=true` |
-| 认证 | OIDC 或已批准的 legacy JWT 路径 |
+| 认证 | 启用 OAuth2，禁用旧 HMAC JWT，拒绝不安全默认值 |
 | 数据库 | `spring.datasource.url` 为 PostgreSQL（禁止 H2） |
 | 迁移 | `spring.flyway.enabled=true` |
-| 支付 | Stripe 或 Hyperswitch 至少一项 `enabled=true` |
-| AI | `app.ai.default-provider` 不得为 stub |
+| AI | 拒绝空白或存根默认值及已退役的模型配置。未配置路由时能力不可用 |
 | Feature Flag | 存在 `FeatureFlagJdbcStore` Bean（启动时从 DB 加载） |
-| 商务结账 | 存在 `CheckoutSessionRepository` Bean（JDBC 权威） |
-| 购物车 | 存在 `CommerceCartRepository` Bean |
-| 订阅计费 | 存在 `SubscriptionJdbcRepository` Bean |
 
 ## 推荐环境变量
 
@@ -28,8 +24,6 @@ export SPRING_DATASOURCE_USERNAME=...
 export SPRING_DATASOURCE_PASSWORD=...
 export APP_SECURITY_OAUTH2_ENABLED=true
 export APP_SECURITY_OAUTH2_ISSUER_URI=https://...
-export PLATFORM_PAYMENT_STRIPE_ENABLED=true
-export APP_AI_DEFAULT_PROVIDER=openAiChatProvider
 ```
 
 ## Readiness

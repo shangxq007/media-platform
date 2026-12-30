@@ -31,7 +31,6 @@ The following are NOT supported in the active runtime path:
 - H2 database (deprecated)
 - H2 console (deprecated)
 - `jdbc:h2` connection strings (deprecated)
-- Spring AI in platform-app (moved to optional `spring-ai-adapter` module)
 - OpenAI API keys in preview/staging-safe-mode
 
 ## Prerequisites
@@ -311,13 +310,9 @@ Expected: 30+ tables including `outbox_events`, `artifact`, `render_job`, etc.
 
 ## Architecture Notes
 
-### Spring AI Isolation
+### Model routing
 
-Spring AI has been isolated from the main platform-app runtime:
-
-- `spring-ai-adapter` module contains Spring AI provider classes
-- `platform-app` does NOT depend on `spring-ai-adapter`
-- To enable AI features, explicitly add dependency and configure
+The preview has no default chat implementation. Tenant key settings do not install a model or enable remote calls.
 
 ### Outbox Dispatcher
 

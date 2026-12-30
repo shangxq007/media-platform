@@ -52,8 +52,7 @@
 Vue 导出面板
     → render-module (AiTimelineEditService, AiTimelineProposalService)
     → ai-module (ConfigurableModelRouter, ChatProvider SPI)
-    → platform-app (SpringAiOpenAiChatProvider)
-    → LiteLLM / StubChatProvider
+    → 未配置可用目标时拒绝调用
 ```
 
 | 能力 | 说明 |

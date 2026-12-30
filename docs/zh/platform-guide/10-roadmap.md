@@ -22,7 +22,7 @@
 
 ## 近期（与代码库对齐）
 
-- [x] **LiteLLM** 租户级 virtual key（DB + Admin API + `TenantAwareLitellmChatProvider`）
+- [x] 租户级密钥引用、管理及 Vault 迁移
 - [x] **LiteLLM** 租户密钥 Vault 模式（`tenant-keys-vault-backed` + `vault_ref` 列）
 - [ ] 生产 **LiteLLM** 集群部署与 `LITELLM_TENANT_KEYS_VAULT=true` 验收
 - [x] **Temporal** namespace `media-platform-{env}` 自动解析 + Worker 启动校验 + Actuator health

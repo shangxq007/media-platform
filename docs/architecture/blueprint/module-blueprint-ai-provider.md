@@ -141,7 +141,7 @@ The AI Provider Ecosystem enables integration with various AI/LLM providers for 
 
 | Blueprint Feature | Current Status | Gap |
 |-------------------|----------------|-----|
-| Active AI providers | StubChatProvider active; gateway + routing implemented | Medium |
+| Active AI providers | Gateway and routing available, no default chat implementation | Medium |
 | Multi-provider routing | ConfigurableModelRouter with RoutePlan/RouteTarget | Low |
 | Cost tracking | Not implemented | High |
 | Prompt marketplace | Not implemented | High |
@@ -168,7 +168,7 @@ AI providers are a class of ExtensionProvider in the capability opening model:
 
 1. **AI providers are ExtensionProviders** - They implement ExtensionPoints like `ai.transcribe`, `ai.translate`, etc.
 2. **BYOK/custom HTTP provider belongs to Level 2/3** - Built-in providers at Level 2, custom HTTP connectors at Level 3
-3. **Spring AI remains isolated optional adapter** - Not active in platform-app runtime, remains in `spring-ai-adapter` module
+3. Tenant key management remains separate from model execution.
 4. **AI provider ecosystem must not require Spring AI in platform-app** - Platform can use AI providers via ExtensionPoint SPI without Spring AI dependency
 
 ### BYOK Support Path

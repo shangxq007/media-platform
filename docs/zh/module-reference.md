@@ -240,12 +240,7 @@
 
 **功能:**
 - ChatProvider SPI - AI 聊天提供者接口
-- OpenAiChatProvider - OpenAI 集成（⚠️ 需要真实 API 密钥）
-- StubChatProvider - 存根提供者（默认）
-- SimpleModelRouter - 模型路由
-- AiGatewayService - AI 网关服务
-
-**🔴 阻塞项:** 使用 StubChatProvider，无真实 AI 模型集成
+- ConfigurableModelRouter 和 AiGatewayService 负责路由和调用。默认没有可用聊天实现。
 
 **接口:**
 - `POST /api/v1/ai/chat` - AI 聊天

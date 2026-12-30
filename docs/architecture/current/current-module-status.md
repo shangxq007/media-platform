@@ -163,7 +163,7 @@ owner: platform
 | 候选处理 | 依据与保留条件 |
 |---|---|
 | 能力查询与插件注册 | 渲染计划、工作流和组合读取 media-capability-contracts。provider-plugin-runtime-module 负责注册、验证兼容性、加载和失败清理。API 与独立 Worker 使用各自的宿主实例 |
-| StubChatProvider | 限测试源集。未配置时拒绝，无许可时不派发。历史字符串仍可读取 |
+| 聊天能力 | 保留路由和租户密钥管理。无可用模型时明确拒绝。测试替身不参与生产装配 |
 | AiTimelineProposalService 与 TimelinePatchApplicationService | 前者执行内存变换，后者仍有持久化方法及集成测试。两个包均为公开 NamedInterface。保留接口待 Owner 逐项决定。新写入只允许共享提案和 Operation，检查所有新增调用点 |
 | FFmpeg、复合资源、远端及沙箱 Worker | 打包、服务加载、独立进程与外部模板不能由主应用依赖图排除。逐一验证消费者和历史引用后再裁定。缺少模型实现时拒绝生成请求 |
 

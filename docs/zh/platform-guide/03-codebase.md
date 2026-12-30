@@ -24,7 +24,7 @@ media-platform-workspace/
 
 ```
 platform/
-├── platform-app/          # 组合根：REST、Security、Flyway、静态前端、Spring AI Bean
+├── platform-app/          # 组合根：REST、Security、Flyway、静态前端
 ├── shared-kernel/         # 错误码、租户上下文、共享事件
 ├── render-module/         # 渲染编排、Internal Timeline、增量、AI 时间线编辑
 ├── workflow-module/       # Temporal 适配、LiteFlow

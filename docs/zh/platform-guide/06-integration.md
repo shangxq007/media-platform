@@ -1,6 +1,6 @@
 # 06 · 集成矩阵
 
-> **当前做法**　清单含历史选项。Spring AI 适配工程已暂缓，集成状态须与实际装配核对。 [开发导航](../../architecture/current/current-module-status.md#05-智能辅助与模板)
+> **当前做法**　清单含历史选项。聊天适配工程已退役，集成状态须与实际装配核对。 [开发导航](../../architecture/current/current-module-status.md#05-智能辅助与模板)
 
 > [← 分卷索引](README.md) | 上一卷：[05-前端实现](05-frontend.md) | 下一卷：[07-配置与 Profiles](07-configuration.md)
 
@@ -10,9 +10,7 @@
 
 | 集成对象 | 集成方式 | Profile / 开关 | 专题文档 |
 |----------|----------|----------------|----------|
-| LiteLLM | Spring AI `base-url` | `litellm` | [ai-gateway-architecture.md](../ai-gateway-architecture.md) |
-| OpenAI 兼容 | 同上或直连 | `ai` | ai-gateway-architecture |
-| Stub AI | `StubChatProvider` | 默认 stub routing | [faq.md](../faq.md) |
+| 租户密钥 | 管理与迁移 | litellm | [网关与密钥](../ai-gateway-architecture.md) |
 | Cloudflare R2 | S3 + `compatibility=r2` | `r2` | [vault-and-rustfs-setup.md](../vault-and-rustfs-setup.md) §3.7 |
 | RustFS / MinIO | S3 端点 | `STORAGE_S3_*` | vault-and-rustfs-setup |
 | HashiCorp Vault | HTTP / AppRole | `vault` | [secrets-management.md](../secrets-management.md) |

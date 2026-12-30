@@ -39,7 +39,7 @@
 |------|------|
 | Internal Timeline 1.0 为渲染真源 | 语义 Diff、段级缓存、AI Patch、增量计划 |
 | 编辑器 schema 2.0 为前端真源 | Pinia 时间线；提交时服务端规范化为 1.0 |
-| `ai-module` 仅 SPI；Spring AI 在 `platform-app` | 避免 AI 实现污染领域模块 |
+| ai-module 维护接口与路由 | platform-app 管理租户密钥 |
 | LiteLLM 作推荐 AI 网关 | 单 OpenAI 兼容端点 + 多厂商 model 名 |
 | Vault 存交付/云凭证引用 | 库内不存明文密钥（生产目标） |
 

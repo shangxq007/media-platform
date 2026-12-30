@@ -187,7 +187,7 @@ curl http://localhost:8080/actuator/health
 1. **无身份认证** - 无用户认证层。仅支持服务间 API 密钥认证。
 2. **无租户隔离** - TenantContext 存在但未在数据层强制执行。
 3. **支付存根** - 支付提供者为 Noop。需要真实的 Stripe/Hyperswitch 集成。
-4. **AI 默认存根** - 未启用 `litellm` profile 时为 StubChatProvider；生产请部署 LiteLLM 并配置 `app.ai.routing`（见 [ai-gateway-architecture.md](ai-gateway-architecture.md)）。
+4. **AI 聊天**  默认没有可用模型，详见[网关与租户密钥](ai-gateway-architecture.md)。
 
 ---
 
@@ -225,7 +225,7 @@ curl http://localhost:8080/actuator/health
 | [./incremental-rendering.md](./incremental-rendering.md) | Internal Timeline 1.0 与增量/段级/S3 缓存 |
 | [./ai-timeline-editing.md](./ai-timeline-editing.md) | AI 时间线编辑 API、多轮改稿与 metadata |
 | [./timeline-version-control.md](./timeline-version-control.md) | 时间线领域版控（修订链、冲突、History、patch 预览） |
-| [./ai-gateway-architecture.md](./ai-gateway-architecture.md) | LiteLLM / Spring AI 路由与多厂商配置 |
+| [./ai-gateway-architecture.md](./ai-gateway-architecture.md) | 模型路由与租户密钥管理 |
 | [./vault-and-rustfs-setup.md](./vault-and-rustfs-setup.md) | Vault、RustFS、Temporal、Cloudflare R2 |
 | [./authentik-oidc-resource-server.md](./authentik-oidc-resource-server.md) | Authentik 自托管、OIDC Resource Server 选型与部署 |
 | [./authentik-property-mapping-and-migration.md](./authentik-property-mapping-and-migration.md) | Authentik Property Mapping 与 user-1 迁移 |

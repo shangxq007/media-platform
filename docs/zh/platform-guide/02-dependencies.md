@@ -13,7 +13,6 @@
 | Java | **25**（Gradle toolchain） |
 | Spring Boot | **4.0.4** |
 | Spring Modulith API | **2.0.4**（元数据 / 模块标注） |
-| Spring AI BOM | **2.0.0-M3**（与 Boot 4 对齐，Milestone） |
 | 持久化 | jOOQ + JDBC；**Flyway**（`platform-app/.../db/migration/`） |
 | 本地默认库 | **H2** in-memory（`MODE=PostgreSQL`）；生产 **PostgreSQL 16+** |
 | API 文档 | springdoc OpenAPI 3 → `/swagger-ui.html` |
@@ -60,4 +59,4 @@
 - 前端：`platform/frontend/package.json`
 - Docker 镜像：`platform/docker-compose.yml`（Postgres 16）
 
-升级 Spring AI / Boot 前请跑全量 `./gradlew test` 与 `npm run build`。
+升级 Boot 前请跑全量 `./gradlew test` 与 `npm run build`。

@@ -192,7 +192,7 @@ registry.rollbackExtension("my-provider", "1.0.0", "admin");
 | 限制 | 说明 | 计划 |
 |------|------|------|
 | 无用户认证 | 仅支持 API 密钥认证 | 🔴 阻塞 |
-| AI 默认存根 | 未启用 `litellm` profile 时使用 StubChatProvider；生产推荐 LiteLLM | ⚠️ 可配置 |
+| AI 聊天 | 默认没有聊天实现，租户密钥配置不会激活模型 | 不可用 |
 | 支付存根 | 支付提供者为 Noop | 🔴 阻塞 |
 | 内存存储 | 提示词模块使用内存存储 | ⚠️ 部分 |
 | 沙箱占位符 | Wasm 运行时未实现 | 📋 未来 |

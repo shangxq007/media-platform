@@ -31,13 +31,7 @@ This runs all module tests including:
 - `ModularityTest` — module boundary verification
 - `ProductionSafetyValidatorTest` — production safety checks
 - `FlywaySchemaIntegrationTest` — Flyway schema validation (requires Docker)
-- All unit and integration tests across 35 modules
-
-**Known issue:** `spring-ai-adapter` has a compilation error (`TenantLitellmKeyService` not found). This may cause `./gradlew test` to fail on the `spring-ai-adapter` module. Run targeted tests if this occurs:
-
-```bash
-./gradlew test -x :spring-ai-adapter:test
-```
+- Unit and integration tests in the active Gradle projects
 
 ### 2. BootJar Smoke Check
 
@@ -125,7 +119,6 @@ Requires manual `workflow_dispatch`:
 
 | Failure | Cause | Fix |
 |---------|-------|-----|
-| `spring-ai-adapter:compileJava` | `TenantLitellmKeyService` not found | Known issue; exclude from test run |
 | `ModularityTest` failure | Module boundary violation | Check `docs/modulith-debt-register.md` |
 | `FlywaySchemaIntegrationTest` | Docker not available | Requires Docker for Testcontainers |
 | Frontend lint failure | ESLint errors | Run `npm run lint:fix` |

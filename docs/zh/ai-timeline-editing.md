@@ -111,7 +111,7 @@ Save 调用 `POST /render/timeline-sync/sync`，更新 baseline 与 `headRevisio
 
 ## 5. 配置
 
-`app.ai.routing.timeline-edit` 默认 `stubChatProvider`；生产使用 `litellm` profile 时指向 `openAiChatProvider`（见 `application-litellm.yml`）。
+默认未提供聊天实现。缺少可用路由时须明确提示不可用。详见[网关与租户密钥](ai-gateway-architecture.md)。
 
 ---
 
