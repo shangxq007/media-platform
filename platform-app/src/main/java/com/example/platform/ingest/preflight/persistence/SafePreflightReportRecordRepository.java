@@ -20,8 +20,6 @@ public class SafePreflightReportRecordRepository {
         this.dsl = dsl;
     }
 
-    private static final String TABLE = "ingest_preflight_safe_report_records";
-
     public SafePreflightReportRecord save(SafePreflightReportRecord record) {
         var result = dsl.insertInto(INGEST_PREFLIGHT_SAFE_REPORT_RECORDS)
             .columns(
@@ -79,34 +77,46 @@ public class SafePreflightReportRecordRepository {
         );
     }
 
-    public List<SafePreflightReportRecord> findByTenantAndProject(String tenantId, String projectId) {
-        return dsl.selectFrom(INGEST_PREFLIGHT_SAFE_REPORT_RECORDS)
-            .where(INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.TENANT_ID.eq(tenantId))
-            .and(INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.PROJECT_ID.eq(projectId))
-            .orderBy(INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.CREATED_AT.desc())
-            .fetch(this::mapRecord);
+    private static org.jooq.Condition scope(String tenantId, String projectId) {
+        var t = INGEST_PREFLIGHT_SAFE_REPORT_RECORDS;
+        return t.TENANT_ID.eq(tenantId).and(t.PROJECT_ID.eq(projectId))
+                .and(t.ACCESS_SCOPE.eq("DEV_ONLY")).and(t.PERSISTENCE_MODE.eq("DEV_PREVIEW_EPHEMERAL_ONLY"))
+                .and(t.DELETED_AT.isNull());
     }
 
-    public List<SafePreflightReportRecord> findByTenantProjectAndProduct(String tenantId, String projectId, String rawMediaProductId) {
-        return dsl.selectFrom(INGEST_PREFLIGHT_SAFE_REPORT_RECORDS)
-            .where(INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.TENANT_ID.eq(tenantId))
-            .and(INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.PROJECT_ID.eq(projectId))
-            .and(INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.RAW_MEDIA_PRODUCT_ID.eq(rawMediaProductId))
-            .fetch(this::mapRecord);
+    private static org.jooq.Condition visible(String tenantId, String projectId) {
+        var t = INGEST_PREFLIGHT_SAFE_REPORT_RECORDS;
+        return scope(tenantId, projectId).and(t.LIFECYCLE_STATE.in("RECORDED", "REDACTED"))
+                .and(t.EXPIRED_AT.isNull()).and(t.EXPIRES_AT.gt(LocalDateTime.now(ZoneOffset.UTC)));
     }
 
-    public List<SafePreflightReportRecord> findExpired(Instant expiresAt) {
-        return dsl.selectFrom(INGEST_PREFLIGHT_SAFE_REPORT_RECORDS)
-            .where(INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.EXPIRES_AT.lt(LocalDateTime.ofInstant(expiresAt, ZoneOffset.UTC)))
-            .fetch(this::mapRecord);
+    public List<SafePreflightReportRecord> findVisible(String tenantId, String projectId, String productId) {
+        var t = INGEST_PREFLIGHT_SAFE_REPORT_RECORDS;
+        var condition = visible(tenantId, projectId);
+        if (productId != null) condition = condition.and(t.RAW_MEDIA_PRODUCT_ID.eq(productId));
+        return dsl.selectFrom(t).where(condition).orderBy(t.CREATED_AT.desc(), t.ID.desc()).fetch(this::mapRecord);
     }
 
     public Optional<SafePreflightReportRecord> findByIdAndTenantProject(Long id, String tenantId, String projectId) {
-        return dsl.selectFrom(INGEST_PREFLIGHT_SAFE_REPORT_RECORDS)
-            .where(INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.ID.eq(id))
-            .and(INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.TENANT_ID.eq(tenantId))
-            .and(INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.PROJECT_ID.eq(projectId))
-            .fetchOptional(this::mapRecord);
+        var t = INGEST_PREFLIGHT_SAFE_REPORT_RECORDS;
+        return dsl.selectFrom(t).where(visible(tenantId, projectId)).and(t.ID.eq(id)).fetchOptional(this::mapRecord);
+    }
+
+    public record ExpiredReports(long count, Instant oldest, Instant newest) {}
+
+    public ExpiredReports expiredReports(String tenantId, String projectId, Instant now) {
+        var t = INGEST_PREFLIGHT_SAFE_REPORT_RECORDS;
+        var row = dsl.select(org.jooq.impl.DSL.count(), org.jooq.impl.DSL.min(t.EXPIRES_AT),
+                        org.jooq.impl.DSL.max(t.EXPIRES_AT))
+                .from(t).where(scope(tenantId, projectId))
+                .and(t.EXPIRES_AT.le(LocalDateTime.ofInstant(now, ZoneOffset.UTC)))
+                .and(t.RETENTION_DAYS.between(1, 7))
+                .and(t.LIFECYCLE_STATE.in("RECORDED", "EXPIRED")).fetchSingle();
+        return new ExpiredReports(row.value1(), utc(row.value2()), utc(row.value3()));
+    }
+
+    private static Instant utc(LocalDateTime time) {
+        return time == null ? null : time.toInstant(ZoneOffset.UTC);
     }
 
     private SafePreflightReportRecord mapRecord(Record r) {
@@ -116,8 +126,8 @@ public class SafePreflightReportRecordRepository {
             r.get("project_id", String.class),
             r.get("raw_media_product_id", String.class),
             r.get("upload_attempt_id", String.class),
-            r.get("created_at", Instant.class),
-            r.get("expires_at", Instant.class),
+            utc(r.get("created_at", LocalDateTime.class)),
+            utc(r.get("expires_at", LocalDateTime.class)),
             r.get("lifecycle_state", String.class),
             r.get("persistence_mode", String.class),
             r.get("access_scope", String.class),
@@ -152,9 +162,9 @@ public class SafePreflightReportRecordRepository {
             r.get("policy_finding_codes", String.class),
             r.get("upload_continues", Boolean.class),
             r.get("blocking", Boolean.class),
-            r.get("redacted_at", Instant.class),
-            r.get("expired_at", Instant.class),
-            r.get("deleted_at", Instant.class),
+            utc(r.get("redacted_at", LocalDateTime.class)),
+            utc(r.get("expired_at", LocalDateTime.class)),
+            utc(r.get("deleted_at", LocalDateTime.class)),
             r.get("schema_version", Integer.class)
         );
     }

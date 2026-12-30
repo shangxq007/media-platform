@@ -3,7 +3,7 @@
         allowedDependencies = {
             "testsupport",
             // Translate scope denial without provider detail.
-            "identity :: authorization", "shared :: web",
+            "identity :: authorization", "identity :: projects", "shared :: web",
             "typedschema :: records"
         ,
             "media :: assets",

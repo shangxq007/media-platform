@@ -3,8 +3,9 @@ package com.example.platform.ingest.preflight.persistence.read;
 import java.time.Instant;
 
 public record SafePreflightReportRecordListItem(
-    Long recordId,
+    String recordId,
     String rawMediaProductId,
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     String uploadAttemptId,
     Instant createdAt,
     Instant expiresAt,

@@ -8,7 +8,7 @@ public class SafePreflightReportReadMapper {
 
     public SafePreflightReportRecordListItem toListItem(SafePreflightReportRecord record) {
         return new SafePreflightReportRecordListItem(
-            record.id(),
+            record.id().toString(),
             record.rawMediaProductId(),
             record.uploadAttemptId(),
             record.createdAt(),
@@ -32,7 +32,7 @@ public class SafePreflightReportReadMapper {
 
     public SafePreflightReportRecordDetailResponse toDetailResponse(SafePreflightReportRecord record) {
         return new SafePreflightReportRecordDetailResponse(
-            record.id(),
+            record.id().toString(),
             record.tenantId(),
             record.projectId(),
             record.rawMediaProductId(),
