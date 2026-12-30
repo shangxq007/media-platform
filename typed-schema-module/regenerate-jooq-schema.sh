@@ -13,13 +13,13 @@
 #
 # Required environment:
 #   JOOQ_FLYWAY_LIB_DIR       Flyway 12.11.0 dependency directory
+#   JOOQ_PG_IMAGE             approved PostgreSQL 18 image (no default)
 #   JOOQ_ALLOW_TRUST=1        explicit isolated trust opt-in
 # Optional environment:
 #   JOOQ_GENERATOR_LIB_DIR    directory with the 10 jOOQ generator jars
 #   JOOQ_STAGING_DIR          external staging directory (must not be in repo)
 #   JOOQ_EXPECTED_MANIFEST    expected C manifest for byte comparison
 #   JOOQ_VERIFY_REPRODUCIBILITY=0 to skip the second generation
-#   JOOQ_PG_IMAGE             PostgreSQL image ID (PG18 image required; no default)
 #   JOOQ_JAVA_IMAGE           Java execution image
 #
 # Usage:
@@ -413,8 +413,9 @@ podman rm -f "$FLYWAY_RUN_CONTAINER" >/dev/null 2>&1 || true
 
 HISTORY_COUNT="$(podman exec "$PG_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -At -c "select count(*) from flyway_schema_history")"
 HISTORY_SUCCESS="$(podman exec "$PG_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -At -c "select count(*) from flyway_schema_history where success")"
-if [[ "$HISTORY_COUNT" != "14" || "$HISTORY_SUCCESS" != "14" ]]; then
-    echo "FAIL: Flyway history must contain the thirteen successful versioned migrations" >&2
+expected_count="${#migrations[@]}"
+if [[ "$HISTORY_COUNT" != "$expected_count" || "$HISTORY_SUCCESS" != "$expected_count" ]]; then
+    echo "FAIL: Flyway history must contain $expected_count successful versioned migrations" >&2
     exit 1
 fi
 

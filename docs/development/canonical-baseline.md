@@ -1,7 +1,7 @@
 # Canonical development baseline
 
 Open this repository root in VS Code. Select a JDK25 installation through Java: Configure Java
-Runtime. The Gradle wrapper pins 9.1.0. Spring Boot 4.2.0, JDBC42.7.14, Flyway11.20.3 and jOOQ3.21.9
+Runtime. The Gradle wrapper pins 9.1.0. Spring Boot 4.2.0, JDBC42.7.14, Flyway 12.11.0 and jOOQ3.21.9
 are declared by the build. No machine-specific SDK path or credential belongs in VS Code settings.
 
 ## Build
@@ -33,7 +33,7 @@ python3 -I -B scripts/dev/verify e2e --output /tmp/media-platform-first-render-n
 The output path must not exist and must be outside the repository. The entry builds API/Worker,
 pulls official PostgreSQL18/Temporal images into its own container store, creates a network-isolated
 new PG18 database/role/volume and a dedicated Temporal namespace, migrates the empty database,
-executes91 PG scenarios, starts separate API and WORKER through the existing Bootstrap profiles,
+runs the PG scenarios selected by the [validation entry](../../scripts/dev/_local_validation/postgres_suite.py), starts separate API and WORKER through the existing Bootstrap profiles,
 submits authenticated formal HTTP requests, verifies terminal state/final output/download/hash/media,
 and tests authorization and cancellation. Synthetic OIDC/accounts/media/credentials are fixtures,
 never cloud credentials. It does not publish a host database port or inspect other container stores.
@@ -73,15 +73,14 @@ The exact contract and packaging/licensing notes are in
 
 ## Schema and generated code
 
-The single application Flyway chain consists of the immutable V1 baseline and the V2 domain
-relocation. Fresh installation and canonical V1 upgrade use the same migration entry point.
-The known historical V1 requires an isolated data transfer. See the [migration lifecycle](../database/flyway-migration-baseline.md)
+The canonical V1 baseline is immutable. V2 moves application objects into domain schemas.
+Fresh installation and canonical V1 upgrade continue through V14 in order. The known historical
+V1 requires an isolated data transfer. See the [migration lifecycle](../database/flyway-migration-baseline.md)
 for supported lineages, role provisioning and recovery.
 
-The typed-schema module runs jOOQ against the fully migrated PostgreSQL 18 catalog. Regenerate
-in external staging with `typed-schema-module/regenerate-jooq-schema.sh`. Review the two passes
-and compare the committed generation tree. The current output exposes 214 schema-qualified tables
-and their records. The earlier greenfield consolidation produced 447 files at that historical revision.
+Follow the [jOOQ workflow](../jooq-workflow.md) for the PostgreSQL 18 generator, isolated
+staging and two-pass comparison against the committed snapshot. The current snapshot contains
+235 schema-qualified tables and their corresponding records.
 
 ## Architecture and adoption
 
@@ -106,7 +105,7 @@ Formal product ingress and legacy retirement: [Unified execution](../testing/uni
 
 ## Packaging and scope
 
-Default settings declare 56 direct names and the graph subproject. Gradle adds the implicit platform-algorithms parent. The optional spring-ai-adapter remains on hold. These are build paths, not runtime modules. PostgreSQL 18 runs the reviewed Flyway baseline and forward migrations through V14. Authentik has its own PostgreSQL lifecycle. Keep old local PostgreSQL 16 volumes separate.
+The [business group map](../architecture/current/current-module-status.md) covers the 48 default source projects, including the graph subproject. Gradle adds the implicit platform-algorithms parent. With the optional spring-ai-adapter on hold, the maintained source total is 49. PostgreSQL 18 runs the reviewed Flyway baseline and forward migrations through V14. Authentik has its own PostgreSQL lifecycle. Keep old local PostgreSQL 16 volumes separate.
 
 Use repository-root contexts for the API, remote render and sandbox images. Each stages its own bootJar via stageContainerJar. The API also supports the Compose migration entry. The obsolete once-mode runner was removed by the clean-forward guard. Do not use the API JAR as a one-shot worker. The isolated thumbnail runtime uses infra/docker/Dockerfile.ffmpeg-worker with platform-ffmpeg-worker.jar and the pinned [runtime contract](../dev/ffmpeg-worker-runtime-contract.md). The former Natron example required a missing renderer and passed an unsupported fallback flag. Natron, JavaCV and OFX are retired under [ADR 007](../render/adr/ADR-007-deprecate-ofx-javacv-natron.md).
 

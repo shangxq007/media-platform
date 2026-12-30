@@ -1,185 +1,21 @@
-> Current database-test entry: [PostgreSQL 18 test infrastructure](../scripts/testinfra/README.md). Older container/H2 test instructions below are superseded for database tests and do not authorize them. Application startup remains a separate contract.
+# jOOQ 生成与查询排查
 
-# jOOQ Code Generation Workflow
+要核实表或字段从哪里来，先看[数据库迁移基线](database/flyway-migration-baseline.md)，再从[生成配置](../typed-schema-module/jooq-codegen.xml)定位对应的域。开发、测试和生成使用同一条已批准的 PostgreSQL 18 迁移链。应用启动、数据库测试与代码生成各有独立入口。
 
-## Purpose
+## 从业务查询追到表
 
-This document describes the jOOQ code generation skeleton established in Phase T6.
-The goal is to enable type-safe database queries using generated jOOQ classes,
-replacing the current raw DSL style (`field("column_name")` strings).
+以发件箱积压数为例。[OutboxController.overview](../outbox-event-module/src/main/java/com/example/platform/outbox/api/OutboxController.java) 先核实平台管理权限。[OutboxEventService.overview](../outbox-event-module/src/main/java/com/example/platform/outbox/app/OutboxEventService.java) 通过 [OutboxEvents](../typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated/infrastructure/tables/OutboxEvents.java) 的状态字段一次分组计数，缺失状态返回零。要验证处理中或死信数量，读 [OutboxEventServiceTest](../outbox-event-module/src/test/java/com/example/platform/outbox/app/OutboxEventServiceTest.java) 的 `overviewIncludesProcessingCount` 和 `overviewReturnsDeadLetterCount`。
 
-## Architecture
+## 生成物与手写代码
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│  Flyway Migrations (V1__initial_schema.sql ... V9__*.sql)   │
-│  ↓                                                          │
-│  File-based H2 (MODE=PostgreSQL)                            │
-│  ↓                                                          │
-│  jOOQ Code Generation (jOOQ CLI / script)                   │
-│  ↓                                                          │
-│  platform-app/build/generated-sources/jooq/                 │
-│    ├── tables/                                              │
-│    │   ├── OutboxEvents.java      (table reference)         │
-│    │   ├── AuditRecords.java                                │
-│    │   └── ...                                               │
-│    ├── records/                                             │
-│    │   ├── OutboxEventsRecord.java (type-safe record)       │
-│    │   └── ...                                               │
-│    └── pojos/                                               │
-│        ├── OutboxEventsPojo.java  (plain data class)        │
-│        └── ...                                               │
-└─────────────────────────────────────────────────────────────┘
-```
+- [gradle.properties](../gradle.properties) 固定 jOOQ 版本。当前生成器与运行依赖为 3.21.9。核对编译和运行依赖时保留独立版本断言。
+- [生成目录](../typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated/) 随源码提交。核对域、表、记录和有序唯一键，保留表与记录的一一对应。禁止直接修改生成文件。
+- [时间转换与向量绑定](../typed-schema-module/src/main/java/com/example/platform/typedschema/contract/) 由手写代码维护。[模块接口标记](../typed-schema-module/src/main/modulith/java/com/example/platform/typedschema/jooq/generated/) 放在生成目录之外，避免重新生成时丢失。
+- [源码检查的测试与夹具](../typed-schema-module/src/test/java/com/example/platform/typedschema/guard/) 用 JavaParser 识别方法调用与引用。根构建的 `verifyJooqNoNewUntypedIdentifiers` 仍按匹配行统计，这两个结果不能直接互换。
 
-## Generated Code Location
+## 核对变更
 
-- **Output directory**: `platform-app/build/generated-sources/jooq`
-- **Package**: `com.example.platform.jooq.generated`
-- **Git**: Excluded via `.gitignore` (do not commit generated code)
-
-## Development Commands
-
-### 1. Generate jOOQ Code
-
-```bash
-# Run the jOOQ codegen script (downloads dependencies automatically)
-./scripts/generate-jooq.sh
-
-# Prerequisites: Java 25+, curl, network access to Maven Central
-```
-
-### 2. Run Tests
-
-```bash
-# Run all tests
-./gradlew test
-
-# Run specific module tests
-./gradlew :outbox-event-module:test
-```
-
-### 3. Full Development Cycle
-
-```bash
-# After modifying migration scripts:
-./scripts/generate-jooq.sh    # regenerate jOOQ classes
-./gradlew test                # verify everything still passes
-```
-
-## jOOQ Plugin Configuration
-
-The jOOQ codegen plugin is declared in the root `build.gradle.kts`:
-
-```kotlin
-plugins {
-    id("org.jooq.jooq-codegen-gradle") version "3.19.18" apply false
-}
-```
-
-The plugin is applied `false` (not applied to root project) — it's available for
-subprojects or standalone scripts to use.
-
-## Migration Strategy
-
-### Current State (Phase T6)
-
-- All repositories use raw jOOQ DSL: `field("column_name")`, `table("table_name")`
-- No type-safe generated classes in use
-- Tests pass with H2 in PostgreSQL compatibility mode
-- jOOQ codegen script exists at `scripts/generate-jooq.sh`
-
-### Target State (Future Phases)
-
-- New queries use generated jOOQ classes: `OUTBOX_EVENTS.STATUS`, `OUTBOX_EVENTS.ID`
-- Existing queries migrate incrementally (no big-bang rewrite)
-- Production uses PostgreSQL; tests use H2 with PostgreSQL mode
-
-### Incremental Migration Approach
-
-1. **Phase T6 (current)**: Establish codegen skeleton, script, documentation
-2. **Phase T7+**: Run codegen script, add generated sources to classpath, migrate one repository at a time
-3. **Final**: All repositories use generated classes; raw DSL only for dynamic queries
-
-## Example: Migrating OutboxEventService.overview()
-
-### Before (raw DSL)
-```java
-import static org.jooq.impl.DSL.field;
-import static org.jooq.impl.DSL.table;
-
-public Map<String, Object> overview() {
-    Integer pending = dsl.fetchCount(
-        dsl.selectOne()
-            .from(table("outbox_events"))
-            .where(field("status").eq(STATUS_PENDING))
-    );
-    // ...
-}
-```
-
-### After (generated classes)
-```java
-import static com.example.platform.jooq.generated.tables.OutboxEvents.OUTBOX_EVENTS;
-
-public Map<String, Object> overview() {
-    Integer pending = dsl.fetchCount(
-        dsl.selectOne()
-            .from(OUTBOX_EVENTS)
-            .where(OUTBOX_EVENTS.STATUS.eq(STATUS_PENDING))
-    );
-    // ...
-}
-```
-
-### Benefits of Generated Classes
-- **Type safety**: Column references are compile-time checked
-- **Refactoring**: Rename a column → all queries update automatically
-- **IDE support**: Autocomplete for table/column names
-- **Documentation**: Generated Javadoc from column comments
-
-## Database test execution
-
-Use scripts/test-infra unit or fake with an external new output directory. Fixtures
-accept only controlled run Spec/Secret channels, with no H2/container/URL environment
-fallback. Live PG18 and target JDBC/Flyway/jOOQ remain separately authorized gates.
-See the current infrastructure guide above.
-
-## Module-Specific Notes
-
-### outbox-event-module
-
-- Table: `outbox_events` (14 columns)
-- Current queries: CRUD + status transitions + dispatch queries
-- Migration priority: Low (stable module, good candidate for first migration)
-
-### audit-compliance-module
-
-- Table: `audit_records` (8 columns)
-- Migration candidate after outbox-event-module
-
-### Other Modules
-
-- All modules with database tables are candidates for incremental migration
-- Priority: read-heavy repositories first, then write-heve
-
-## Troubleshooting
-
-### jOOQ Codegen Script Fails
-
-If `./scripts/generate-jooq.sh` fails:
-1. Check network access to Maven Central
-2. Verify Java 25+ is installed: `java -version`
-3. Check curl is available: `which curl`
-4. Manually download jars to `platform-app/build/libs/`:
-   - h2-2.3.232.jar
-   - jooq-3.19.18.jar
-   - jooq-meta-3.19.18.jar
-   - jooq-codegen-3.19.18.jar
-
-### Generated Sources Not Found
-
-After running the codegen script:
-1. Verify output exists: `ls platform-app/build/generated-sources/jooq/`
-2. Add the generated sources to your IDE's classpath
-3. In IntelliJ: Mark directory as "Generated Sources Root"
+1. 按[本地验证入口](../scripts/dev/verify)完成资源预检。使用 [PostgreSQL 18 测试基础设施](../scripts/testinfra/README.md) 运行相关数据库验证，检查失败、回滚、会话关闭和清理。
+2. 用已有 Gradle 任务 `verifyJooqVersionAlignment`、`verifyJooqGeneratedSources`、`verifyJooqNamedInterfacePreservation` 分别核对版本、提交内容与迁移定义、模块接口。`verifyJooqRegenerationFailClosed` 在临时夹具里模拟缺依赖、隔离失败、非法目录、迁移失败和无生成物等情况。
+3. 需要实际再生时，在获准的隔离环境中使用[正式生成器](../typed-schema-module/regenerate-jooq-schema.sh)。使用本地固定镜像、Flyway 12.11.0 和生成器依赖，保持无根 Pod 的网络隔离与回环访问。两个输出目录均须在仓库外且为空。不得指向现有数据库或共享工作目录。
+4. 先核对完整迁移历史和实际目录，再比较两次生成的相对路径与文件摘要。用已提交的生成目录计算对照清单，按生成器的 `manifest_stage` 格式比较。区分两次生成一致与匹配已提交版本。遇到差异时检查迁移、配置、依赖和手写绑定，保留差异及退出记录。生成脚本不将输出自动安装到仓库。

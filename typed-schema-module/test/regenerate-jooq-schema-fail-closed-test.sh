@@ -455,12 +455,23 @@ grep -Fq "active migration inventory must match" "$STDERR_FILE" || fail "$CASE_I
 [[ ! -s "$PODMAN_LOG" ]] || fail "$CASE_ID reached podman"
 print_result
 
-# Thirteen history entries with only twelve successes cannot authorize code generation.
+# One failed migration in the approved V1-V14 history must prevent generation.
 prepare_case "failed-migration"
 run_script "1" "$CASE_ROOT/flyway" "failed-migration" "$TEST_ROOT/stage-$CASE_ID"
 assert_case_common "$RUN_EXIT"
-grep -Fq "Flyway history must contain the thirteen successful" "$STDERR_FILE" || fail "$CASE_ID history check missing"
+grep -Fq "Flyway history must contain 14 successful versioned migrations" "$STDERR_FILE" || fail "$CASE_ID history check missing"
 ! grep -q "GenerationTool" "$PODMAN_LOG" || fail "$CASE_ID reached generation"
+grep -q "pod rm" "$PODMAN_LOG" || fail "$CASE_ID failed cleanup"
+print_result
+
+# A zero exit from the generator alone is insufficient.
+prepare_case "no-generated-tree"
+stage="$TEST_ROOT/stage-$CASE_ID"
+run_script "1" "$CASE_ROOT/flyway" "" "$stage"
+assert_case_common "$RUN_EXIT"
+grep -Fq "GenerationTool produced no generated source tree" "$STDERR_FILE" || fail "$CASE_ID output check missing"
+grep -q "GenerationTool" "$PODMAN_LOG" || fail "$CASE_ID never invoked generation"
+[[ ! -e "$stage/manifest.sha256" && ! -e "$stage/summary.txt" ]] || fail "$CASE_ID published empty results"
 grep -q "pod rm" "$PODMAN_LOG" || fail "$CASE_ID failed cleanup"
 print_result
 
