@@ -16,13 +16,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** Pre-consolidation examples only. The archived SQL has no access to live tables via search_path. */
 abstract class MarketplaceHistory extends PostgresTestContainerSupport {
     private Connection connection;
+    private String schema;
     JdbcTemplate jdbc;
 
     @BeforeEach
     final void startHistory() throws Exception {
         assertThat(PROVIDER.isIsolatedLocalResource()).isTrue();
         assertThat(PROVIDER.runId()).isEqualTo("pgsuite");
-        String schema = isolatedSchemaName();
+        schema = isolatedSchemaName();
         connection = openConnection();
         connection.setAutoCommit(false);
         jdbc = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
@@ -37,6 +38,10 @@ abstract class MarketplaceHistory extends PostgresTestContainerSupport {
         if (connection != null) {
             try (var owned = connection) {
                 owned.rollback();
+            }
+            try (var check = openConnection()) {
+                var db = new JdbcTemplate(new SingleConnectionDataSource(check, true));
+                assertThat(db.queryForObject("select to_regnamespace(?) is null", Boolean.class, schema)).isTrue();
             }
         }
     }

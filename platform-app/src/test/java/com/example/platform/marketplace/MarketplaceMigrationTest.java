@@ -1,5 +1,7 @@
 package com.example.platform.marketplace;
 
+import java.util.List;
+import java.util.Map;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -43,28 +45,77 @@ public class MarketplaceMigrationTest extends MarketplaceHistory {
                 values ('old-event','ASSET','old-asset','asset.published',1,'{"assetId":"old-asset"}',
                         'DEAD_LETTER','old-key','RETIRED_MARKETPLACE_EVENT_SCHEMA',now())
                 """);
-        var before = history(db, "public.", "public.", "public.");
+        // These are already valid V1 facts. Relocation must not re-admit, dispatch or retire them.
+        db.update("insert into public.tenant(id,name,created_at) values ('tenant','History',now())");
+        db.update("insert into public.workspace(id,tenant_id,name,created_at,updated_at) "
+                + "values ('ws','tenant','History',now(),now())");
+        db.update("insert into public.project(id,tenant_id,workspace_id,name,created_at) "
+                + "values ('proj','tenant','ws','History',now())");
+        db.update("""
+                insert into public.artifact(id,tenant_id,workspace_id,project_id,content_digest,byte_length,
+                                            media_type,artifact_kind,state,created_at)
+                values ('second','tenant','ws','proj',repeat('b',64),32,'video/mp4','VIDEO','AVAILABLE',now())
+                """);
+        db.update("""
+                insert into public.marketplace_listing(id,artifact_id,tenant_id,workspace_id,project_id,listing_type,
+                    title,status,subject_version,aggregate_version,created_by,admitted_at,created_at,updated_at)
+                values ('admitted','second','tenant','ws','proj','MEDIA','Existing','READY','v3',3,'creator',now(),now(),now())
+                """);
+        db.update("""
+                insert into public.marketplace_review(id,listing_id,tenant_id,workspace_id,project_id,subject_version,
+                                                       author_id,title,status,aggregate_version)
+                values ('decision','admitted','tenant','ws','proj','v3','reviewer','Historical','APPROVED',3)
+                """);
+        db.update("""
+                insert into public.platform_job(id,job_type,aggregate_type,aggregate_id,tenant_id,project_id,status,
+                                                payload_json,metadata_json,created_at)
+                values ('pending','MARKETPLACE_PREPARE','ASSET','old-asset','tenant','proj','PENDING',
+                        '{"assetId":"old-asset"}','{"attempt":2}',now())
+                """);
+        db.update("""
+                insert into public.platform_task(id,job_id,task_type,capability,status,attempt_count,error_message,created_at)
+                values ('retry','pending','PACKAGE','PACKAGE','RETRY',2,'retained',now())
+                """);
+        db.update("""
+                insert into public.outbox_events(id,aggregate_type,aggregate_id,event_type,event_version,payload,status,
+                    idempotency_key,retry_count,locked_by,locked_at,created_at,next_attempt_at,last_error_code,last_error_message)
+                values ('held','ASSET','old-asset','asset.published',1,'{"assetId":"old-asset"}','PROCESSING',
+                        'pending-key',2,'existing',now(),now(),now(),'UNCERTAIN','retained')
+                """);
+        var before = history(db, false);
+        assertThat(before).extracting(List::size).containsExactly(2, 1, 2, 2, 2);
         assertThat(config.target("2").load().migrate().migrationsExecuted).isOne();
         assertThat(db.queryForObject("select to_regclass('public.marketplace_listing') is null", Boolean.class)).isTrue();
-        assertThat(history(db, "marketplace.", "execution.", "infrastructure.")).isEqualTo(before);
+        assertThat(history(db, true)).isEqualTo(before);
         var current = config.target(org.flywaydb.core.api.MigrationVersion.LATEST).load();
         assertThat(current.migrate().success).isTrue();
         current.validate();
-        assertThat(history(db, "marketplace.", "execution.", "infrastructure.")).isEqualTo(before);
+        assertThat(history(db, true)).isEqualTo(before);
         assertThat(current.migrate().migrationsExecuted).isZero();
-        assertThat(history(db, "marketplace.", "execution.", "infrastructure.")).isEqualTo(before);
-        System.out.println("MARKETPLACE_HISTORY checksum=-1975529748 V2=1 archivedRows=4 replay=0");
+        assertThat(history(db, true)).isEqualTo(before);
+        System.out.println("MARKETPLACE_HISTORY checksum=-1975529748 V2=1 preservedRows=9 roleGrants=0 replay=0");
     }
 
-    private static java.util.List<java.util.Map<String, Object>> history(
-            JdbcTemplate db, String listings, String execution, String events) {
-        return java.util.List.of(
-                db.queryForMap("select id,artifact_id,tenant_id,project_id,workspace_id,admitted_at,legacy_snapshot::text,"
-                        + "title,status,aggregate_version,updated_at from " + listings + "marketplace_listing where id='history'"),
-                db.queryForMap("select id,job_type,status,payload_json,updated_at from " + execution + "platform_job where id='old-job'"),
-                db.queryForMap("select id,job_id,status,error_message,updated_at from " + execution + "platform_task where id='old-task'"),
-                db.queryForMap("select id,event_version,payload,status,idempotency_key,last_error_code,locked_at,locked_by from "
-                        + events + "outbox_events where id='old-event'"));
+    private static List<List<Map<String, Object>>> history(JdbcTemplate db, boolean relocated) {
+        String listings = relocated ? "marketplace." : "public.";
+        String execution = relocated ? "execution." : "public.";
+        String events = relocated ? "infrastructure." : "public.";
+        String identity = relocated ? "identity." : "public.";
+        assertThat(db.queryForObject("select count(*) from " + identity + "role_permission rp join " + identity
+                + "permission p on p.id=rp.permission_id where p.permission_key like 'marketplace.%'", Integer.class)).isZero();
+        return List.of(
+                db.queryForList("select id,artifact_id,tenant_id,project_id,workspace_id,admitted_at,legacy_snapshot::text,"
+                        + "subject_version,created_by,title,status,aggregate_version,updated_at from "
+                        + listings + "marketplace_listing order by id"),
+                db.queryForList("select id,listing_id,tenant_id,workspace_id,project_id,subject_version,author_id,"
+                        + "title,description,status,aggregate_version,created_at from " + listings + "marketplace_review order by id"),
+                db.queryForList("select id,job_type,status,payload_json,metadata_json,tenant_id,project_id,updated_at from "
+                        + execution + "platform_job order by id"),
+                db.queryForList("select id,job_id,status,error_message,attempt_count,updated_at from "
+                        + execution + "platform_task order by id"),
+                db.queryForList("select id,aggregate_type,aggregate_id,event_type,event_version,payload,status,created_at,"
+                        + "published_at,retry_count,next_attempt_at,idempotency_key,locked_at,locked_by,max_retries,"
+                        + "last_error_code,last_error_message from " + events + "outbox_events order by id"));
     }
 
     @Test void historicalListingAndReviewEvidenceSurviveWhileInvalidPendingPreparationStops() throws Exception {
