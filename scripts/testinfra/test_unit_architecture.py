@@ -1,25 +1,14 @@
 """Keep infrastructure boundaries and migrated business test bodies executable."""
-import hashlib
-import json
 from pathlib import Path
 import re
 import socket
 import errno
 import unittest
 
+from assertion_protection import reviewed_tests
+
 WORK=Path(__file__).resolve().parents[2]
 
-def test_bodies(text):
-    mask=re.sub(r'"""[\s\S]*?"""|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|//[^\n]*|/\*[\s\S]*?\*/',lambda m:' '*(m.end()-m.start()),text)
-    result={}
-    for match in re.finditer(r'@Test\b[\s\S]*?\bvoid\s+(\w+)\s*\([^)]*\)[^{]*\{',mask):
-        start=match.end()-1;depth=1;i=start+1
-        while depth:
-            if mask[i]=='{':depth+=1
-            elif mask[i]=='}':depth-=1
-            i+=1
-        result[match[1]]=hashlib.sha256(text[start:i].encode()).hexdigest()
-    return result
 
 class Boundaries(unittest.TestCase):
     def test_network_denial_is_actually_inherited(self):
@@ -36,10 +25,33 @@ class Boundaries(unittest.TestCase):
         for name in ('scripts/local-test.sh','infra/scripts/local-test.sh','scripts/test/observe-connections.sh','scripts/test/observe-connections-state.sh','scripts/neon'):
             self.assertFalse((WORK/name).exists(),name)
     def test_migrated_business_bodies_match_reviewed_equivalence(self):
-        data=json.loads((Path(__file__).parent/'contracts/migrated-test-bodies.json').read_text())
-        self.assertEqual(6,len(data))
-        self.assertEqual(30,sum(len(row['methods']) for row in data))
-        self.assertEqual(93,sum(row['assertions'] for row in data))
-        for row in data:self.assertEqual(row['methods'],test_bodies((WORK/row['path']).read_text()),row['path'])
+        inventory = reviewed_tests(WORK)
+        self.assertEqual(30, len(inventory[28:]))
+        self.assertTrue(all(not row['runtime_executed'] for row in inventory))
+
+    def test_changed_delegate_or_test_is_rejected(self):
+        from unittest.mock import patch
+        original = Path.read_bytes
+        for name, text in (
+            ('CanonicalMigrationInventory', 'V14__event_scope.sql'),
+            ('CanonicalMigrationInventory', 'MigrationState.SUCCESS'),
+            ('CanonicalMigrationInventory', '-1975529748'),
+            ('SchemaEquivalenceVerificationTest', 'CanonicalMigrationInventory.assertApplied'),
+            ('CanonicalRevisionTransactions', 'forgedActorCannotSelectCanonicalRevisionAuthor'),
+            ('GenerationLeaseAssertions', 'void verify'),
+            ('SourceVisualOwnershipIntegrityIT', 'fk_svd_stream_artifact'),
+            ('SourceVisualSnapshotFixture', 'TestDatabaseSchema.migrateApplication()'),
+            ('SourceVisualDescriptionSnapshotIT', 'SOURCE_VISUAL_SNAPSHOT_CONFLICT'),
+            ('SourceVisualDescriptionSnapshotIT', '@Test'),
+        ):
+            def changed(path):
+                data = original(path)
+                if path.name == name + '.java':
+                    self.assertIn(text.encode(), data)
+                    return data.replace(text.encode(), b'', 1)
+                return data
+            with self.subTest(target=name, change=text), patch.object(Path, 'read_bytes', changed):
+                with self.assertRaisesRegex(AssertionError, name + r'\.java'):
+                    reviewed_tests(WORK)
 
 if __name__=='__main__':unittest.main(verbosity=2)

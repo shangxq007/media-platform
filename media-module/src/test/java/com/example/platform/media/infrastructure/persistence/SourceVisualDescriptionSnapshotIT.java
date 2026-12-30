@@ -116,6 +116,9 @@ class SourceVisualDescriptionSnapshotIT {
                         TransferCharacteristic.BT709, MatrixCoefficients.BT709, SignalRange.LIMITED),
                 AlphaDescription.NO_ALPHA, SourceOrientation.NORMAL,
                 new ScanDescription.Progressive(), Optional.empty());
+        var conflict = assertThrows(IllegalStateException.class, () -> repo.save(STREAM, ARTIFACT_V1, s2));
+        assertTrue(conflict.getMessage().startsWith("SOURCE_VISUAL_SNAPSHOT_CONFLICT"));
+        assertEquals(sample(), repo.findByStreamAndArtifact(STREAM, ARTIFACT_V1).orElseThrow());
         var mismatch = assertThrows(org.jooq.exception.DataAccessException.class,
                 () -> repo.save(STREAM, ARTIFACT_V2, s2));
         assertEquals("23503", mismatch.sqlState());
@@ -219,6 +222,9 @@ class SourceVisualDescriptionSnapshotIT {
     void transactionRollbackLeavesNoOrphan() {
         MediaStreamId ghost = new MediaStreamId("stream-ghost");
         var failure=assertThrows(org.jooq.exception.DataAccessException.class, () -> dsl.transaction(tx -> {
+            var transactional = new JooqSourceVisualDescriptionSnapshotRepository(tx.dsl());
+            transactional.save(STREAM, ARTIFACT_V1, sample());
+            assertEquals(sample(), transactional.findByStreamAndArtifact(STREAM, ARTIFACT_V1).orElseThrow());
             tx.dsl().execute("insert into media.source_visual_description_snapshot "
                     + "(media_stream_id, artifact_id, canonical_payload) "
                     + "values (?, ?, ?)", ghost.value(), ARTIFACT_V1.value(), "x");
@@ -227,6 +233,7 @@ class SourceVisualDescriptionSnapshotIT {
         Long count = dsl.fetchOne("select count(*) from media.source_visual_description_snapshot "
                 + "where media_stream_id = ?", ghost.value()).get(0, Long.class);
         assertEquals(0, count, "no orphan snapshot row after failed transaction");
+        assertTrue(repo.findByStreamAndArtifact(STREAM, ARTIFACT_V1).isEmpty(), "preceding insert rolled back");
     }
 
     @Test

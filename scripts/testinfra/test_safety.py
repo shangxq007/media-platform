@@ -450,39 +450,14 @@ def A27(c):
 
 
 def A28(c):
-    review=CONTRACT_DATA
-    classes=json.loads((review/'target-classes.json').read_text());targets=json.loads((review/'target-28.json').read_text())
-    inventory=[]
-    c.check(len(classes)==len({x['path'] for x in classes})==6,'six distinct protected target classes')
-    c.check(len(targets)==len({(x['class'],x['method']) for x in targets})==28,'28 distinct protected selectors')
-    support=[entry['assertion_source'] for entry in classes if 'assertion_source' in entry]
-    c.check(len(support)==2 and {Path(x['path']).stem for x in support}=={
-        'CanonicalRevisionTransactions','GenerationLeaseAssertions'},'moved assertions remain protected')
-    for source in support:
-        c.check(hashlib.sha256((WORK/source['path']).read_bytes()).hexdigest()==source['sha256'],
-                'reviewed assertion source retained: '+source['path'])
-    for entry in classes:
-        path=entry['path'];candidate=(WORK/path).read_bytes()
-        c.check(hashlib.sha256(candidate).hexdigest()==entry['sha256'],'reviewed business target class bytes match documented PG18 equivalence: '+path)
-        text=candidate.decode()
-        for target in [t for t in targets if t['class']==Path(path).stem]:
-            match=re.search(r'\bvoid\s+'+re.escape(target['method'])+r'\s*\(',text);c.check(bool(match),'original method identity present '+target['method'])
-            start=text.index('{',match.end());depth=1;i=start+1;quote=None;escape=False
-            # Braces in strings/comments are skipped by a lexical mask before counting.
-            mask=re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|//[^\n]*|/\*[\s\S]*?\*/',lambda m:' '*(m.end()-m.start()),text)
-            while depth:
-                if mask[i]=='{':depth+=1
-                elif mask[i]=='}':depth-=1
-                i+=1
-            body=text[start:i];assertions=re.findall(r'\bassert\w*\s*\(',body)
-            c.check(len(assertions)==target['assertions'] and len(assertions)>0,'effective assertion calls retained '+target['method'])
-            c.check(hashlib.sha256(body.encode()).hexdigest()==target['body_sha256'],
-                    'reviewed method body retained '+target['method'])
-            prefix=text[max(0,match.start()-600):match.start()]
-            c.check('@Test' in prefix and '@Disabled' not in prefix.split('@Test')[-1],'test annotation retained and no disabling')
-            inventory.append(dict(path=path,method=target['method'],assertions=len(assertions),body_sha256=hashlib.sha256(body.encode()).hexdigest(),current_class_digest_verified=True,runtime_executed=False))
-    c.check(len(inventory)==28 and sum(x['assertions'] for x in inventory)==322,'actual extracted 28 method / 322 assertion inventory, no DB execution claim')
-    (c.directory/'target-28-protection.json').write_text(json.dumps(inventory,indent=2)+'\n')
+    from assertion_protection import reviewed_tests
+    inventory = reviewed_tests(WORK)
+    targets = inventory[:28]
+    c.check(len(targets) == len({(row['path'], row['method']) for row in targets}) == 28,
+            '28 distinct protected selectors, class bytes and assertion sources verified')
+    c.check(all(row['assertions'] > 0 and not row['runtime_executed'] for row in targets),
+            'positive assertion counts for all original targets, static scope only')
+    (c.directory/'target-28-protection.json').write_text(json.dumps(targets, indent=2) + '\n')
 
 
 def A29(c):

@@ -44,10 +44,13 @@ network and mounts readonly code, jars and CA plus its writable scratch root. It
 join an existing database or historical container. Resource creation and exact cleanup remain
 controller operations; the CLI neither discovers nor deletes arbitrary containers.
 
-The fixed real selection runs 91 methods: the 28 business targets, 30 migrated test methods, 6 graph lifecycle cases, 8 grant-validity cases and 13
-connection-capacity checks, plus six Artifact commit recovery scenarios. Before tests it validates PG18/DB/role/TLS, runs canonical classpath
-Flyway migrations, executes jOOQ GenerationTool against the real schema, and compiles every
-generated Java source in scratch. `CONTROLLED_TEST` records each actual JUnit outcome.
+The [controlled inventory](../../shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt)
+selects classes and method shards. Each isolated attempt uses one selector. Keep
+inherited contexts and parameter rows separate. The launcher checks the database
+identity and grants. Bootstrap depends on the selected test. Fresh migration tests
+own their initial state. The full bootstrap also runs jOOQ generation and compiles
+the generated Java in scratch. Compare each `CONTROLLED_TEST` event and the summary
+with the expected invocations. Report database results separately from offline checks.
 Source files, migration files and committed generated code are never overwritten by this step.
 
 `compatibility` is only a cached-coordinate/static audit. `runner-plan` prepares deployment
@@ -114,13 +117,15 @@ namespaces and synthetic permission models do not certify D01–D05, Neon/BWS or
 ## Regression and maintenance
 
 `contracts/safety.tsv` retains the original 32 requirements. Independent fixtures record actual
-calls and forbidden side effects. `test-equivalence.json` records PG18 corrections to obsolete
-business assumptions; the 28 method identities remain, with 238 assertions after Owner-authorized single-V1 consolidation (accepted V1+V2 input245; only seven V2 bookkeeping assertions retired).
-The six migrated classes retain 30 methods and now 91 assertions (previously 90): rollback now
-requires genuine FK SQLSTATE 23503 rather than accepting an obsolete-column error. Artifact ownership
-uses the canonical Artifact model; RESTRICT deletion requires PostgreSQL SQLSTATE 23001.
-Flyway history distinguishes schema creation from the exact V1 baseline plus approved V2 graph execution migration. V1 bytes remain unchanged; no a1 history is rewritten to accept a changed V2.
-No effective test was disabled or removed to pass compilation or execution.
+calls and forbidden side effects. [Test equivalence](contracts/test-equivalence.json)
+preserves the historical counts and the nine reviewed method changes. Unit checks
+and A28 validate the same 28 core and 30 migrated methods against the original
+manifests, complete sources, inherited tests and helpers. The original 322 and 93
+direct assertion calls became 282 and 104. The first count includes three calls to
+the same inventory checker. Each validates the exact ordered scripts, versions and
+success states through V14 and the V1 checksum. The migrated tests also check
+composite ownership, conflicting payloads, replay and rollback of a prior write.
+These are static call counts. Establish execution from fresh PG18 receipts.
 
 Historical review packets remain audit records. Current real build/database/runtime evidence is
 run-specific and must include commands, cwd, versions, exit codes, exact Candidate identity,

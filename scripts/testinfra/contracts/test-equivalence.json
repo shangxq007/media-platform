@@ -152,5 +152,82 @@
     "recorded_provider": "Supply the recorded worker catalog to reach missing projectId validation without calling the orchestrator.",
     "count_correction": "JooqBoundGraphInputStoreIT already had 18 calls with exact replay and conflicting rebind coverage. The previous inventory recorded 16.",
     "scope": "Counts refer to assertion calls. Execution flags and evidence paths in historical records describe those runs only. Record current runtime results separately."
+  },
+  "canonical_inventory": {
+    "inputs": {
+      "target-classes.json": "e64ca6245b93647a98391caf9cdcce4107b29574d2661597922546f13ce92a3f",
+      "target-28.json": "717c7cff1d0b5eb6e2e3dc62d979a2c13ce9427acc37239c68631e514edcf1e1",
+      "migrated-test-bodies.json": "40d369e9197cc1957cf5d7caf0912056e5d601070032667df7669b08fd41c94e"
+    },
+    "files": {
+      "media-module/src/test/java/com/example/platform/media/infrastructure/persistence/SourceVisualDescriptionSnapshotIT.java": "b7346b15cae81dd8cc3771b4d6106c77a382b524e993737d33b23182be2f384f",
+      "media-module/src/test/java/com/example/platform/media/infrastructure/persistence/SourceVisualOwnershipIntegrityIT.java": "46e79cd1b60bde0df4b8781c7890f2425c2d8447c8c0a09074c9f38e27aa3d90",
+      "media-module/src/test/java/com/example/platform/media/infrastructure/persistence/SourceVisualSnapshotFixture.java": "296726ccf7533865958392f578c16b8d61b1f10e2b5af9bbe9410781d8943466",
+      "platform-app/src/test/java/com/example/platform/CanonicalMigrationInventory.java": "bf1a30a99626135d893781cba7405ac00c680de3b9d3664459255b4db1d08772",
+      "platform-app/src/test/java/com/example/platform/H7V2CanonicalOwnershipInvariantTest.java": "760ef678e08a47b32be3193db0a5b3b8e70ad60398360aa0a562a84626af3c1a",
+      "platform-app/src/test/java/com/example/platform/SchemaEquivalenceVerificationTest.java": "3f7994058bcc3e546f3753bf5bc9dc135eca2d238a9104e1c3d351453c65eee9",
+      "platform-app/src/test/java/com/example/platform/migration/CanonicalRevisionTransactions.java": "e3b2a085ec0f8ef1f5ad33a377cecbe3b052671fbb009566c7797f5d0eeaaef3",
+      "platform-app/src/test/java/com/example/platform/persistence/binding/JooqBoundGraphInputStoreIT.java": "0081fcae473166a058c8c36583240b2872789d85b1e891e3935b5bd81ad8e171",
+      "platform-app/src/test/java/com/example/platform/runtime/LocalHostRegistrationRoundTripIT.java": "1191b1299d1fb6f16dd7b43990a3d8677065098f1053a11aa1072c5c188b0d7d",
+      "platform-app/src/test/java/com/example/platform/runtime/mediatask/MediaTaskActivityIntegrationTest.java": "7949cfda65b0b800503f9fa8e23b7e8c30c854c42e62d9a79a61fa9daf96aec9",
+      "platform-app/src/test/java/com/example/platform/runtime/mediatask/MediaTaskExecuteTaskIntegrationTest.java": "f8515cc69bb8696efb1b3c16ae4194bae45e76af3d9a8635db242cfe2677e1ad",
+      "shared-kernel/src/testFixtures/java/com/example/platform/shared/test/TestDatabaseSchema.java": "104ee5b9057f9b3fb805e936e17890ff304a14eac81531dfe6193f640a525a4f"
+    },
+    "methods": {
+      "H7V2CanonicalOwnershipInvariantTest.postgresqlServerMajorIs18AndOnlyExactClasspathFlywayV1IsApplied": {
+        "previous": "11aa248d5dac167266512d18be914365cca3989f29482c566057e52175c5a9d7",
+        "current": "6e5f52d8b878bcfcc59fa93652e0e098c7d578cc65ecdfc4d72942fdfd013388",
+        "calls": 2,
+        "reason": "Check server 18 and all migration versions, scripts and states in the shared inventory, including the frozen V1 checksum."
+      },
+      "SchemaEquivalenceVerificationTest.v1_deploys": {
+        "previous": "67cea0c4a81e66d5a2f51a128d64288e7f1995fbf78fc3b0cdb6e462fe9de8e3",
+        "current": "eface6dc3cf47a0388591370a7576a9681849226f750a6f8356f9b22ad8337ea",
+        "calls": 3,
+        "reason": "Require an empty controlled database, exactly 14 executed migrations, validation and the applied inventory. The unused schema never received the migrations."
+      },
+      "SchemaEquivalenceVerificationTest.referentialIntegrity": {
+        "previous": "132d1a9a5f503e9425def5dec8e1edcf523c9371c016d017956c6ef643491ac6",
+        "current": "35e68cea2dc02f310a39739a2495bb2b9c5daae43359459685b1c38858109729",
+        "calls": 7,
+        "reason": "Check actual FK validation, trigger state, ordered columns and RESTRICT on the four ownership edges."
+      },
+      "SchemaEquivalenceVerificationTest.durableCatalogSeedsAndSnapshots": {
+        "previous": "5325f5cdebd8c10f35c3bb2d905e2186a0bde93b3c79c24337e6ed17dcdfb2e3",
+        "current": "0416eea22e18419601ccc6a45226cc0e4f44e03d0a8a969f0c1ca4255eb8e773",
+        "calls": 6,
+        "reason": "Use the controlled connection for the same three table snapshots and four seed counts."
+      },
+      "SchemaEquivalenceVerificationTest.exactMigrationInventory": {
+        "previous": "54ed0b0e23bbdbfdc1be2ca0dd0165367efe888a9c4e90548b3cdaac24704dc5",
+        "current": "748c2c7bbcb5b5c84ae194e3ab415f7eff68bda0f96ab11305580003fe00b6a9",
+        "calls": 1,
+        "reason": "Check the entire classpath inventory independently of the applied list through the same pinned helper."
+      },
+      "SourceVisualDescriptionSnapshotIT.immutableContentBinding": {
+        "previous": "2ac042396f9e3956ffd6a4ac94236fa6f4581877bd23420e5a24cec05cb2dc8d",
+        "current": "257f0d56f5f88c0e4f00eb11e330a03647012a92314167338b8a95d47d6c6b40",
+        "calls": 11,
+        "reason": "The canonical composite FK rejects cross-artifact bindings. Two distinct valid pairs coexist. Reject payload replacement, preserve the first value and prove idempotent replay."
+      },
+      "SourceVisualDescriptionSnapshotIT.staticHdrOptionalityPreserved": {
+        "previous": "99b08c9c23d82851cb27205239522c9f4495230ef452146a15d4b552a490ee77",
+        "current": "3703f2102ddec8044fb03803337c4e91dd8318b53b6439776e334d50171e5726",
+        "calls": 4,
+        "reason": "Use the second valid pair for the optional HDR sample. Keep all four metadata checks."
+      },
+      "SourceVisualDescriptionSnapshotIT.transactionRollbackLeavesNoOrphan": {
+        "previous": "fb3b53eaf59b84ad0da9e968ade3ea3b2db1cc5bdb520a9963d00cb9c8917b88",
+        "current": "138e90908beee45ef63e04e027bf10907d4ebefefb1d36d8f01fd6cb3dfaa549",
+        "calls": 5,
+        "reason": "Write a valid snapshot before the actual stream FK failure and verify rollback of both the preceding write and the missing stream."
+      },
+      "SourceVisualDescriptionSnapshotIT.nonVisualStreamNoFakeDescription": {
+        "previous": "3bc02ce42057975981fbb7addf3b2fe9d41f03fc2e1bfdc7d05550899d63d3de",
+        "current": "847de098b143de1cc67e186aeb4fde733cdb6f52c4be970dc7b52641d0ffdee7",
+        "calls": 1,
+        "reason": "Query the seeded audio stream with its real artifact, preserving the absent-description check."
+      }
+    }
   }
 }
