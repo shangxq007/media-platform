@@ -1,5 +1,8 @@
 package com.example.platform.commerce.app;
 
+import com.example.platform.shared.commercial.Money;
+import com.example.platform.shared.commercial.PrincipalRef;
+import com.example.platform.shared.commercial.PrincipalType;
 import com.example.platform.commerce.api.checkout.CheckoutOrderPort;
 import com.example.platform.commerce.domain.*;
 import com.example.platform.commerce.infrastructure.CheckoutSessionRepository;
@@ -50,20 +53,25 @@ public class CheckoutOrchestrator implements CheckoutOrderPort {
 
     @Override
     @Transactional
-    public PurchaseOrderCreatedEvent confirmCheckout(String sessionId) {
+    public PurchaseOrderCreatedEvent confirmCheckout(String sessionId, PrincipalRef payer,
+                                                       String cartId, Money captured) {
         Timer.Sample sample = Timer.start();
         try {
             var session = lockSession(sessionId);
+            if (session.userId() == null || session.userId().isBlank()
+                    || !PrincipalRef.tenantScoped(session.tenantId(), PrincipalType.USER, session.userId()).equals(payer)
+                    || !java.util.Objects.equals(session.cartId(), cartId)
+                    || captured == null || captured.amountMinor() <= 0
+                    || !session.amountSnapshot().currency().equals(captured.currency())) {
+                throw new IllegalStateException("Payment does not match checkout scope");
+            }
             var existing = orders.findByCheckoutSessionId(sessionId);
             if (existing.isPresent()) {
                 var prior = event(session.tenantId(), existing.get());
-                if (!"COMPLETED".equals(session.status()) || !prior.equals(receipt(session, prior.orderId(), "CONFIRMED"))) {
+                if (!"COMPLETED".equals(session.status()) || !prior.equals(receipt(session, prior.orderId(), "CONFIRMED", captured.amountMinor()))) {
                     throw new IllegalStateException("Conflicting settlement history");
                 }
                 return prior;
-            }
-            if (session.userId() == null || session.userId().isBlank()) {
-                throw new IllegalStateException("Checkout principal unresolved");
             }
             var offering = catalog.requireHistorical(CatalogReadScope.tenant(session.tenantId()),
                     session.offeringId(), session.offeringVersion());
@@ -75,7 +83,14 @@ public class CheckoutOrchestrator implements CheckoutOrderPort {
             }
             var products = session.cartId() == null ? List.of(CommerceCatalogService.project(offering))
                     : carts.resolveLines(session.cartId(), session.userId());
-            var order = recordOrder(session, "CONFIRMED");
+            Money total = new Money(0, captured.currency());
+            for (var product : products) {
+                total = total.add(new Money(product.priceMinor(), product.currencyCode()));
+            }
+            if (!total.equals(captured)) {
+                throw new IllegalStateException("Captured amount differs from pinned terms");
+            }
+            var order = recordOrder(session, "CONFIRMED", total.amountMinor());
             for (var product : products) {
                 fulfillment.fulfill(toFulfillmentCommand(order.orderId(), session.tenantId(), session.userId(), product));
             }
@@ -92,10 +107,10 @@ public class CheckoutOrchestrator implements CheckoutOrderPort {
         var existing = orders.findByCheckoutSessionId(sessionId);
         if (existing.isPresent()) {
             var prior = event(session.tenantId(), existing.get());
-            if (prior.equals(receipt(session, prior.orderId(), "CANCELLED"))) return prior;
+            if (prior.equals(receipt(session, prior.orderId(), "CANCELLED", 0))) return prior;
             throw new IllegalStateException("Conflicting checkout history");
         }
-        var order = recordOrder(session, "CANCELLED");
+        var order = recordOrder(session, "CANCELLED", 0);
         orderCancelledCounter.increment();
         return order;
     }
@@ -107,8 +122,8 @@ public class CheckoutOrchestrator implements CheckoutOrderPort {
         return session;
     }
 
-    private PurchaseOrderCreatedEvent recordOrder(CheckoutSession session, String status) {
-        var result = receipt(session, "ord_" + java.util.UUID.randomUUID().toString().replace("-", ""), status);
+    private PurchaseOrderCreatedEvent recordOrder(CheckoutSession session, String status, long amountMinor) {
+        var result = receipt(session, "ord_" + java.util.UUID.randomUUID().toString().replace("-", ""), status, amountMinor);
         sessions.closePending(session.checkoutSessionId(), status.equals("CONFIRMED") ? "COMPLETED" : "CANCELLED");
         orders.save(result.orderId(), session.tenantId(), session.checkoutSessionId(), session.canonicalProductCode(),
                 status, result.amountMinorSnapshot(), result.currencyCodeSnapshot(), session.productId(),
@@ -117,10 +132,10 @@ public class CheckoutOrchestrator implements CheckoutOrderPort {
         return result;
     }
 
-    private static PurchaseOrderCreatedEvent receipt(CheckoutSession session, String orderId, String status) {
+    private static PurchaseOrderCreatedEvent receipt(CheckoutSession session, String orderId, String status, long amountMinor) {
         return new PurchaseOrderCreatedEvent(orderId, session.tenantId(), session.canonicalProductCode(), status,
                 session.offeringId(), session.offeringVersion(), session.commercialPriceReference(),
-                status.equals("CANCELLED") ? 0 : session.amountSnapshot().amountMinor(), session.amountSnapshot().currency());
+                amountMinor, session.amountSnapshot().currency());
     }
 
     private static PurchaseOrderCreatedEvent event(String tenant, PurchaseOrderRecord record) {

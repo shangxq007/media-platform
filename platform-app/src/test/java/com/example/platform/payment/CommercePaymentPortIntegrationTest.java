@@ -136,7 +136,9 @@ class CommercePaymentPortIntegrationTest extends PostgresTestContainerSupport {
         var sessionId = pending(tenant, "owner");
         assertEquals(1, checkout.getActiveSessionsCount(tenant));
         var consumer=context.getBean(PaymentSettlementProjectionPort.class);
-        var wrong=new PaymentSettlementProjectionPort.PaymentSettledEvent("event","transaction","foreign","ep11-test","ref",sessionId,"trace");
+        var wrong=new PaymentSettledEvent("event","transaction",
+                PrincipalRef.tenantScoped("foreign",PrincipalType.USER,"owner"),
+                "ep11-test","ref",sessionId,"trace",null,new Money(9999,"USD"));
         assertThrows(RuntimeException.class,()->consumer.onPaymentSettled(wrong));
         assertEquals(tenant,TenantContext.get());
         TenantContext.clear();
@@ -145,6 +147,38 @@ class CommercePaymentPortIntegrationTest extends PostgresTestContainerSupport {
         assertEquals(0,jdbc.queryForObject("select count(*) from commerce.purchase_order where checkout_session_id=?",Integer.class,sessionId));
         assertEquals("owner",jdbc.queryForObject("select user_id from commerce.checkout_session where id=?",String.class,sessionId));
         verifyNoInteractions(fulfillment);
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void uncertainRefundAndChangedReferencesKeepTheOutboxPending() {
+        String tenant = "ep11-" + UUID.randomUUID();
+        var session = pending(tenant, "actor");
+        var payment = historicalPayment(session, tenant, "actor", 9999, Instant.now());
+        seedBoundPayment(payment);
+        String tx = payment.transactionId();
+        var now = Instant.now();
+        authority.applyWebhook(new ApplyWebhookCommand(payment.principal(), tx, "ep11-test",
+                "evt-" + UUID.randomUUID(), "ref-" + session, "settled", 1, PaymentState.SETTLED, "digest",
+                2, "test", "test", "test", now, now, true));
+        jdbc.update("UPDATE payment.payment_outbox SET provider_reference='other' WHERE aggregate_id=?", tx);
+        assertFalse(dispatcher.dispatchNext());
+        jdbc.update("UPDATE payment.payment_outbox SET provider_reference=? WHERE aggregate_id=?", "ref-" + session, tx);
+        jdbc.update("UPDATE payment.payment_transaction SET captured_amount_minor=9998 WHERE id=?", tx);
+        assertFalse(dispatcher.dispatchNext());
+        jdbc.update("UPDATE payment.payment_transaction SET captured_amount_minor=9999 WHERE id=?", tx);
+        jdbc.update("""
+                INSERT INTO payment.payment_refund
+                (id,tenant_id,transaction_id,original_capture_reference,amount_minor,currency_code,
+                 refund_state,idempotency_key,payload_fingerprint,source,reason,trace_id,created_at,updated_at)
+                VALUES (?,?,?, ?,1,'USD','PROVIDER_CALLING','refund','fingerprint','test','test','test',now(),now())
+                """, "prf-" + UUID.randomUUID(), tenant, tx, "ref-" + session);
+        assertFalse(dispatcher.dispatchNext());
+        verifyNoInteractions(fulfillment);
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM payment.payment_outbox WHERE aggregate_id=? AND dispatched_at IS NULL", Integer.class, tx));
+        jdbc.update("UPDATE payment.payment_refund SET refund_state='FAILED' WHERE transaction_id=?", tx);
+        assertTrue(dispatcher.dispatchNext());
+        verify(fulfillment).fulfill(argThat(command -> command.userId().equals("actor")));
     }
 
     @Test void durableSettlementRetriesThroughTheCommercePublicOrderPortWithoutPartialOrder() {
@@ -174,35 +208,41 @@ class CommercePaymentPortIntegrationTest extends PostgresTestContainerSupport {
         clearInvocations(fulfillment);
         TenantContext.set(tenant);
         assertEquals(0, checkout.getActiveSessionsCount(tenant));
-        var prior = orders.confirmCheckout(sessionId);
+        var payer = PrincipalRef.tenantScoped(tenant, PrincipalType.USER, "persisted-actor");
+        var captured = new Money(9999, "USD");
+        var prior = orders.confirmCheckout(sessionId, payer, null, captured);
+        assertThrows(IllegalStateException.class, () -> orders.confirmCheckout(
+                sessionId, payer, null, new Money(9998, "USD")));
         assertEquals("CONFIRMED", prior.orderStatus());
         assertEquals(9999, prior.orderValueMinor());
         assertEquals("USD", prior.currencyCodeSnapshot());
         assertEquals("seed-offer-pro", prior.offeringId());
         assertEquals(1, prior.offeringVersion());
         assertEquals("price-pro", prior.commercialPriceReference().key());
-        assertEquals(prior, orders.confirmCheckout(sessionId));
+        assertEquals(prior, orders.confirmCheckout(sessionId, payer, null, captured));
         assertEquals(java.util.List.of(prior), checkout.getRecentEvents(tenant, 10));
         assertEquals(9999, checkout.getTotalRevenueForTenant(tenant));
         assertThrows(IllegalStateException.class, () -> checkout.cancelCheckout(sessionId));
         verifyNoInteractions(fulfillment);
         TenantContext.set("foreign");
-        assertThrows(IllegalArgumentException.class, () -> orders.confirmCheckout(sessionId));
+        assertThrows(IllegalArgumentException.class, () -> orders.confirmCheckout(sessionId, payer, null, captured));
         verifyNoInteractions(fulfillment);
     }
 
     @Test void outstandingSessionsRejectUnattributedSettlementAndPreserveCancellation() {
         String tenant="ep11-"+UUID.randomUUID();
         TenantContext.set(tenant);
+        var payer = PrincipalRef.tenantScoped(tenant, PrincipalType.USER, "owner");
+        var captured = new Money(9999, "USD");
         String missing=pending(tenant, null);
-        assertThrows(IllegalStateException.class, () -> orders.confirmCheckout(missing));
+        assertThrows(IllegalStateException.class, () -> orders.confirmCheckout(missing, payer, null, captured));
         assertEquals(0,jdbc.queryForObject("select count(*) from commerce.purchase_order where checkout_session_id=?",Integer.class,missing));
         String cancelled=pending(tenant,"owner");
         var receipt=checkout.cancelCheckout(cancelled);
         assertEquals(receipt, checkout.cancelCheckout(cancelled));
         assertEquals(0,receipt.orderValueMinor());
         assertEquals(0,checkout.getTotalRevenueForTenant(tenant));
-        assertThrows(IllegalStateException.class, () -> orders.confirmCheckout(cancelled));
+        assertThrows(IllegalStateException.class, () -> orders.confirmCheckout(cancelled, payer, null, captured));
         assertEquals(1,checkout.getActiveSessionsCount(tenant));
         assertEquals(1,checkout.getRecentEvents(tenant,10).size());
         verifyNoInteractions(fulfillment);

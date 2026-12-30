@@ -13,8 +13,8 @@
 按原交易沿以下顺序查找最后一条已提交的事实。保留未决结果和原幂等键，避免重复扣款、重复发放或跳过待投递事件。
 
 1. 在 [PaymentWebhookAdapter.handle](../../payment-module/src/main/java/com/example/platform/payment/infrastructure/PaymentWebhookAdapter.java) 核对原支付渠道、签名校验及解析结果，再看 [PaymentTransactionAuthority.applyWebhook](../../payment-module/src/main/java/com/example/platform/payment/app/PaymentTransactionAuthority.java) 的交易状态、版本及事件身份。退款、争议和不确定的结果需要保留原始审计依据。
-2. 在 [PaymentOutboxDispatcher.dispatchNext](../../payment-module/src/main/java/com/example/platform/payment/app/PaymentOutboxDispatcher.java) 核对结算事件是否已投递。[PaymentSettledCheckoutProjectionHandler.onPaymentSettled](../../platform-app/src/main/java/com/example/platform/payment/PaymentSettledCheckoutProjectionHandler.java) 使用事件的租户范围进入订单处理，退出时恢复之前的上下文。
-3. [CheckoutOrchestrator.confirmCheckout](../../commerce-module/src/main/java/com/example/platform/commerce/app/CheckoutOrchestrator.java) 从已保存的结账会话取得主体。主体缺失或范围不符时应拒绝。逐一核对订单、价格版本、币种及最小货币单位金额。
+2. 在 [PaymentOutboxDispatcher.dispatchNext](../../payment-module/src/main/java/com/example/platform/payment/app/PaymentOutboxDispatcher.java) 核对支付和发件箱是否指向同一租户、交易、渠道、渠道引用及结账会话。实收金额与原交易不符、已退款或退款结果未明时保留待投递事件。没有可投递项时仍应核对待处理记录。[PaymentSettledCheckoutProjectionHandler.onPaymentSettled](../../platform-app/src/main/java/com/example/platform/payment/PaymentSettledCheckoutProjectionHandler.java) 使用事件的租户范围进入订单处理，退出时恢复之前的上下文。
+3. [CheckoutOrchestrator.confirmCheckout](../../commerce-module/src/main/java/com/example/platform/commerce/app/CheckoutOrchestrator.java) 从已保存的结账会话取得主体。付款主体只用于比对。核对租户、原用户、购物车、价格版本和币种。购物车按所有行项目的原价和数量核算实收总额，单项按原报价核算。已提交订单仅可返回匹配的原收据，冲突留待核实。
 4. [PurchaseFulfillmentService.fulfill](../../platform-app/src/main/java/com/example/platform/commerce/PurchaseFulfillmentService.java) 按原订单处理基础合同、附加合同或钱包入账。套餐权益还要核对有效期和发放命令。席位包缺少明确的工作区分配合同时会拒绝。该服务写入的零金额 `PURCHASE` 账目只标记履约，实付金额应查原交易与订单快照。
 
 [CommercePaymentPortIntegrationTest](../../platform-app/src/test/java/com/example/platform/payment/CommercePaymentPortIntegrationTest.java) 覆盖下游失败后保留事件、重试只生成一张订单、拒绝匿名归属以及已退出的写入口未挂载。这里的下游履约使用测试替身，实际合同变更须另查合同记录。

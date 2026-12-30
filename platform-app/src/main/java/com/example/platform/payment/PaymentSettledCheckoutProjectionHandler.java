@@ -1,5 +1,6 @@
 package com.example.platform.payment;
 
+import com.example.platform.payment.domain.PaymentSettledEvent;
 import com.example.platform.commerce.api.checkout.CheckoutOrderPort;
 import com.example.platform.payment.app.PaymentSettlementProjectionPort;
 import org.slf4j.Logger;
@@ -27,16 +28,14 @@ public class PaymentSettledCheckoutProjectionHandler implements PaymentSettlemen
         }
         log.info("Payment settled for checkout session {} provider={}",
                 event.checkoutSessionId(), event.providerCode());
-        if (event.tenantId() == null || event.tenantId().isBlank()) {
-            throw new IllegalArgumentException("tenantId required for payment fulfillment");
-        }
-        TenantGuard.assertSameTenantIfContextPresent(event.tenantId());
+        TenantGuard.assertSameTenantIfContextPresent(event.payer().tenantId());
         String previousTenant = TenantContext.get();
         try {
             // This scope comes from the claimed Payment outbox row, not HTTP actor/scope hints.
             // Commerce resolves the principal from its persisted checkout, never from the event.
-            TenantContext.set(event.tenantId());
-            checkoutOrchestrator.confirmCheckout(event.checkoutSessionId());
+            TenantContext.set(event.payer().tenantId());
+            checkoutOrchestrator.confirmCheckout(event.checkoutSessionId(), event.payer(),
+                    event.cartId(), event.captured());
         } finally {
             if (previousTenant == null) TenantContext.clear();
             else TenantContext.set(previousTenant);

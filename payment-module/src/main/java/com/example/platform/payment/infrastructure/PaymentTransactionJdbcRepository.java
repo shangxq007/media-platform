@@ -1,5 +1,6 @@
 package com.example.platform.payment.infrastructure;
 
+import com.example.platform.payment.domain.PaymentSettledEvent;
 import com.example.platform.payment.domain.ApplyWebhookCommand;
 import com.example.platform.payment.domain.BindProviderResultCommand;
 import com.example.platform.payment.domain.PaymentState;
@@ -410,17 +411,32 @@ public class PaymentTransactionJdbcRepository {
                 this::mapTransaction, providerCode, providerReference).stream().findFirst();
     }
 
-    public Optional<PaymentOutboxEvent> claimNextOutbox() {
-        return jdbc.query("""
-                SELECT id, aggregate_id, tenant_id, provider_code, provider_reference,
-                       checkout_session_id, trace_id, created_at
-                FROM payment.payment_outbox WHERE dispatched_at IS NULL
-                ORDER BY created_at, id FOR UPDATE SKIP LOCKED LIMIT 1
-                """, (rs, row) -> new PaymentOutboxEvent(rs.getString("id"),
-                rs.getString("aggregate_id"), rs.getString("tenant_id"),
-                rs.getString("provider_code"), rs.getString("provider_reference"),
-                rs.getString("checkout_session_id"), rs.getString("trace_id"),
-                rs.getTimestamp("created_at").toInstant())).stream().findFirst();
+    public Optional<PaymentSettledEvent> claimNextOutbox() {
+        // Do not consume unresolved refunds or orphaned references. Lock the payment
+        // with the outbox and then recheck refund intent under a fresh statement snapshot.
+        var next = jdbc.query("""
+                SELECT o.id as event_id, o.trace_id as event_trace, t.*
+                FROM payment.payment_outbox o
+                JOIN payment.payment_transaction t ON t.tenant_id=o.tenant_id AND t.id=o.aggregate_id
+                    AND t.provider_code=o.provider_code AND t.provider_reference=o.provider_reference
+                    AND t.checkout_session_id=o.checkout_session_id
+                WHERE o.dispatched_at IS NULL AND o.event_type='PAYMENT_SETTLED'
+                    AND t.transaction_state='SETTLED' AND t.refunded_amount_minor=0
+                    AND t.captured_amount_minor=t.amount_minor AND t.amount_minor>0
+                    AND NOT EXISTS (SELECT 1 FROM payment.payment_refund r
+                        WHERE r.tenant_id=t.tenant_id AND r.transaction_id=t.id AND r.refund_state<>'FAILED')
+                ORDER BY o.created_at, o.id LIMIT 1 FOR UPDATE OF o,t SKIP LOCKED
+                """, (rs, row) -> {
+            var payment = mapTransaction(rs, row);
+            return new PaymentSettledEvent(rs.getString("event_id"), payment.transactionId(),
+                    payment.principal(), payment.providerCode(), payment.providerReference(),
+                    payment.checkoutSessionId(), rs.getString("event_trace"),
+                    payment.orderId(), payment.capturedAmount());
+        }).stream().findFirst();
+        return next.filter(event -> Boolean.FALSE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM payment.payment_refund
+                    WHERE tenant_id=? AND transaction_id=? AND refund_state<>'FAILED')
+                """, Boolean.class, event.payer().tenantId(), event.transactionId())));
     }
 
     public void markOutboxDispatched(String eventId) {
@@ -488,7 +504,4 @@ public class PaymentTransactionJdbcRepository {
                                  String eventType, long eventCursor, String providerReference,
                                  PaymentState state, String outcome, String transactionId) {}
     public record RefundIntent(String refundId, PaymentTransaction transaction) {}
-    public record PaymentOutboxEvent(String eventId, String transactionId, String tenantId,
-                                     String providerCode, String providerReference,
-                                     String checkoutSessionId, String traceId, Instant createdAt) {}
 }

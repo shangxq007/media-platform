@@ -1,5 +1,8 @@
 package com.example.platform.commerce.app;
 
+import com.example.platform.shared.commercial.Money;
+import com.example.platform.shared.commercial.PrincipalRef;
+import com.example.platform.shared.commercial.PrincipalType;
 import com.example.platform.commerce.domain.*;
 import com.example.platform.commerce.infrastructure.CheckoutSessionRepository;
 import com.example.platform.commerce.infrastructure.PurchaseOrderRepository;
@@ -12,38 +15,76 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class CheckoutOrchestratorTest {
+    private static final PrincipalRef PAYER = PrincipalRef.tenantScoped("tenant-1", PrincipalType.USER, "owner");
+    private static final Money PRICE = new Money(9999, "USD");
+    private final CommerceCartService carts = mock(CommerceCartService.class);
     private final CommerceCatalogService catalog = CatalogTestFixtures.catalog();
     private final CheckoutSessionRepository sessions = mock(CheckoutSessionRepository.class);
     private final PurchaseOrderRepository orders = mock(PurchaseOrderRepository.class);
     private final PurchaseFulfillmentPort fulfillment = mock(PurchaseFulfillmentPort.class);
-    private final CheckoutOrchestrator service = new CheckoutOrchestrator(catalog, mock(CommerceCartService.class),
+    private final CheckoutOrchestrator service = new CheckoutOrchestrator(catalog, carts,
             sessions, orders, fulfillment, new SimpleMeterRegistry());
 
     @AfterEach void clear() { TenantContext.clear(); }
 
     private void pending(String user) {
+        pending(user, null);
+    }
+
+    private void pending(String user, String cartId) {
         TenantContext.set("tenant-1");
         var item = CatalogTestFixtures.offering("pro_monthly");
         var session = new CheckoutSession("session", "tenant-1", item.productCode(), item.productId(),
                 item.offeringId(), item.offeringVersion(), item.commercialPriceReference(), item.priceSnapshot(),
-                user, null, "PENDING");
+                user, cartId, "PENDING");
         when(sessions.lockForSettlement("session")).thenReturn(Optional.of(session));
     }
 
     @Test void cannotSubstituteTheActorOrRepriceAnOutstandingObligation() {
         pending(null);
-        assertThrows(IllegalStateException.class, () -> service.confirmCheckout("session"));
+        assertThrows(IllegalStateException.class, () -> service.confirmCheckout("session", PAYER, null, PRICE));
         pending("owner");
         doReturn(CatalogTestFixtures.offering("basic_monthly")).when(catalog).requireHistorical(any(), anyString(), anyLong());
-        assertThrows(IllegalStateException.class, () -> service.confirmCheckout("session"));
+        assertThrows(IllegalStateException.class, () -> service.confirmCheckout("session", PAYER, null, PRICE));
         verifyNoInteractions(fulfillment);
         verify(sessions, never()).closePending(anyString(), anyString());
         verify(orders, never()).save(any(), any(), any(), any(), any(), anyLong(), any(), any(), any(), anyLong(), any(), anyLong());
     }
 
+    @Test void mismatchedPayerCartOrCaptureHasNoEffect() {
+        pending("owner");
+        for (var wrong : java.util.List.of(
+                PrincipalRef.tenantScoped("tenant-1", PrincipalType.USER, "other"),
+                PrincipalRef.tenantScoped("tenant-1", PrincipalType.ORGANIZATION, "owner"),
+                PrincipalRef.tenantScoped("tenant-2", PrincipalType.USER, "owner"),
+                new PrincipalRef("tenant-1", PrincipalType.USER, "owner", "workspace", null))) {
+            assertThrows(IllegalStateException.class, () -> service.confirmCheckout("session", wrong, null, PRICE));
+        }
+        assertThrows(IllegalStateException.class, () -> service.confirmCheckout("session", PAYER, "other", PRICE));
+        for (var amount : java.util.List.of(new Money(9999, "EUR"), new Money(9998, "USD"), new Money(0, "USD"))) {
+            assertThrows(IllegalStateException.class, () -> service.confirmCheckout("session", PAYER, null, amount));
+        }
+        verifyNoInteractions(fulfillment, carts);
+        verify(sessions, never()).closePending(anyString(), anyString());
+        verify(orders, never()).save(any(), any(), any(), any(), any(), anyLong(), any(), any(), any(), anyLong(), any(), anyLong());
+    }
+
+    @Test void cartUsesAllPinnedLinesAndRejectsTheSingleOfferAmount() {
+        pending("owner", "cart");
+        when(carts.resolveLines("cart", "owner")).thenReturn(java.util.List.of(
+                CommerceCatalogService.project(CatalogTestFixtures.offering("pro_monthly")),
+                CommerceCatalogService.project(CatalogTestFixtures.offering("credit_pack_50"))));
+        assertThrows(IllegalStateException.class, () -> service.confirmCheckout("session", PAYER, "cart", PRICE));
+        verifyNoInteractions(fulfillment);
+        verify(sessions, never()).closePending(anyString(), anyString());
+        var order = service.confirmCheckout("session", PAYER, "cart", new Money(14999, "USD"));
+        assertEquals(14999, order.amountMinorSnapshot());
+        verify(fulfillment, times(2)).fulfill(argThat(c -> order.orderId().equals(c.orderId())));
+    }
+
     @Test void confirmCheckoutCreatesOrderWithCorrectValue() {
         pending("owner");
-        var event = service.confirmCheckout("session");
+        var event = service.confirmCheckout("session", PAYER, null, PRICE);
         assertNotNull(event.orderId());
         assertEquals("CONFIRMED", event.orderStatus());
         assertEquals("tenant-1", event.tenantId());

@@ -29,12 +29,9 @@ public class PaymentOutboxDispatcher {
     }
 
     private boolean dispatchOne() {
-        PaymentTransactionJdbcRepository.PaymentOutboxEvent event =
-                repository.claimNextOutbox().orElse(null);
+        var event = repository.claimNextOutbox().orElse(null);
         if (event == null) return false;
-        projection.onPaymentSettled(new PaymentSettlementProjectionPort.PaymentSettledEvent(
-                event.eventId(), event.transactionId(), event.tenantId(), event.providerCode(),
-                event.providerReference(), event.checkoutSessionId(), event.traceId()));
+        projection.onPaymentSettled(event);
         repository.markOutboxDispatched(event.eventId());
         return true;
     }
