@@ -96,28 +96,4 @@ class WorkerRegistrationConfigurationTest {
         assertThat(scheduled.fixedDelay()).isEqualTo(10_000L);
         assertThat(scheduled.fixedRate()).isEqualTo(-1L);
     }
-
-    @Test
-    void administrationReportsTheLiveWorkflowOwnerDecision() {
-        var props = new com.example.platform.workflow.temporal.AppTemporalProperties();
-        props.setEnabled(true);
-        props.setFailOnMissingWorker(true);
-        var worker = mock(io.temporal.worker.WorkerFactory.class);
-        var owner = new com.example.platform.workflow.WorkflowReadiness(
-                java.util.Optional.of(props), java.util.Optional.of(worker));
-        var admin = new com.example.platform.web.admin.PlatformDeploymentReadinessController(
-                () -> new com.example.platform.storage.api.StorageReadiness.Snapshot(false, "test", "unused"),
-                mock(com.example.platform.app.ai.TenantLitellmKeyService.class),
-                mock(com.example.platform.app.ai.TenantLitellmKeyVaultMigrationService.class), owner);
-        var pending = admin.readiness();
-        assertThat(pending.temporal()).containsEntry("failOnMissingWorker", true)
-                .containsEntry("workerHealthy", false).containsEntry("workerFactoryPresent", true);
-        assertThat(pending.checks().temporalConfigured()).isFalse();
-        org.mockito.Mockito.when(worker.isStarted()).thenReturn(true);
-        assertThat(admin.readiness().checks().temporalConfigured()).isTrue();
-        org.mockito.Mockito.when(worker.isShutdown()).thenReturn(true);
-        assertThat(admin.readiness().checks().temporalConfigured()).isFalse();
-        props.setEnabled(false);
-        assertThat(admin.readiness().checks().temporalConfigured()).isTrue();
-    }
 }

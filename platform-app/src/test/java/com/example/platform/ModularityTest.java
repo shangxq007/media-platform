@@ -58,6 +58,17 @@ class ModularityTest {
     );
 
     @Test
+    void productionWebCannotReadOrDispatchGlobalEvents() {
+        var web = new com.tngtech.archunit.core.importer.ClassFileImporter()
+                .withImportOption(com.tngtech.archunit.core.importer.ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+                .importPackages("com.example.platform.web");
+        assertTrue(web.contain("com.example.platform.web.render.TimelineWorkbenchController"));
+        com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses()
+                .should().dependOnClassesThat().resideInAPackage("com.example.platform.outbox..")
+                .check(web);
+    }
+
+    @Test
     void modularityViolationsWithinBudget() {
         ApplicationModules modules = ApplicationModules.of(PlatformApplication.class);
         Violations violations = modules.detectViolations();
