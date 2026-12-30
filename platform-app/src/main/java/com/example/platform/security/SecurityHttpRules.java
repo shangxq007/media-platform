@@ -11,6 +11,12 @@ public final class SecurityHttpRules {
 
     private SecurityHttpRules() {}
 
+    public static void requirePlatformAdministrator(jakarta.servlet.http.HttpServletRequest caller) {
+        if (!Boolean.TRUE.equals(caller.getAttribute("identity.platformAdministrator"))) {
+            throw new org.springframework.security.access.AccessDeniedException("Platform administration required");
+        }
+    }
+
     /**
      * Fail-closed default used where no dev-auth guard is wired (e.g. minimal test chains): the dev
      * surface is denied outright.

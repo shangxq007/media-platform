@@ -22,6 +22,11 @@ public class DevIngestPreflightPolicyDiagnosticsController {
         this.service = service;
     }
 
+    @ModelAttribute
+    void requireAdministrator(jakarta.servlet.http.HttpServletRequest request) {
+        com.example.platform.security.SecurityHttpRules.requirePlatformAdministrator(request);
+    }
+
     @GetMapping
     public ResponseEntity<IngestPreflightPolicyDiagnosticsResponse> getDiagnostics() {
         return ResponseEntity.ok(service.getDiagnostics());

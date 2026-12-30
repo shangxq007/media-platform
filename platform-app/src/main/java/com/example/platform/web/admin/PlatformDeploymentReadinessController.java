@@ -1,5 +1,7 @@
 package com.example.platform.web.admin;
 
+import static com.example.platform.security.SecurityHttpRules.requirePlatformAdministrator;
+
 import com.example.platform.app.ai.TenantLitellmKeyService;
 import com.example.platform.app.ai.TenantLitellmKeyVaultMigrationService;
 import com.example.platform.storage.api.StorageReadiness;
@@ -87,12 +89,6 @@ public class PlatformDeploymentReadinessController {
                 storage,
                 ai,
                 new Checks(storageReady, temporalReady, aiReady));
-    }
-
-    private static void requirePlatformAdministrator(HttpServletRequest caller) {
-        if (!Boolean.TRUE.equals(caller.getAttribute("identity.platformAdministrator"))) {
-            throw new org.springframework.security.access.AccessDeniedException("Platform administration required");
-        }
     }
 
     public record Checks(boolean storageS3, boolean temporalConfigured, boolean aiLitellm) {}

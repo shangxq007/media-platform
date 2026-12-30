@@ -341,10 +341,29 @@ class JwtAuthFilterTest {
     }
 
     @Test
+    void devDiagnosticsResolvePersistedMembershipWithoutTrustingClaimedAdministrator() throws Exception {
+        for (String path : List.of("/dev/storage-delivery-profiles", "/dev/storage-delivery-profiles/validation",
+                "/dev/ingest/preflight-policy", "/dev/ingest/preflight-policy/decision-semantics")) {
+            var request = new org.springframework.mock.web.MockHttpServletRequest("GET", path);
+            assertTrue(filter.shouldNotFilter(request));
+            request.addHeader("Authorization", "Bearer " + createToken("member", "t", List.of("ADMIN")));
+            var response = new org.springframework.mock.web.MockHttpServletResponse();
+            var chain = new org.springframework.mock.web.MockFilterChain();
+            filter.doFilter(request, response, chain);
+            assertSame(request, chain.getRequest());
+            assertEquals(Boolean.FALSE, request.getAttribute("identity.platformAdministrator"));
+            assertEquals(List.of("MEMBER"), request.getAttribute("jwt.roles"));
+            assertNull(TenantContext.get());
+        }
+    }
+
+    @Test
     void authenticatedEntryPointsResolveMembershipBeforeDispatch() {
         for (String path : List.of("/api/entitlements/subjects/member", "/api/admin/entitlements/grants",
                 "/api/admin/entitlements/grants/grant/revoke", "/api/entitlements/access-check", "/api/render-jobs", "/api/incremental-render/plans",
                 "/api/audit/admin/records", "/api/audit/compliance/records",
+                "/api/admin/tenants/t/ai/litellm-key", "/api/admin/platform/readiness",
+                "/api/admin/platform/migrate/litellm-keys-to-vault",
                 "/api/outbox/overview", "/api/internal/outbox/events",
                 "/api/render/export/validate", "/api/entitlements/me/capabilities")) {
             var request = mock(HttpServletRequest.class);

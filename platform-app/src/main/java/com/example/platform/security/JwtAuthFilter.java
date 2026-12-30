@@ -100,7 +100,15 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 || path.equals("/api/entitlements/me/capabilities")) return false;
         if (path.equals("/metrics/summary") || path.equals("/api/configs")
                 || path.equals("/api/datasources")) return false;
-        if (path.matches("/api/assets/[^/]+/workspace")) return false;
+        if (path.matches("/api/assets/[^/]+/workspace")
+                || path.matches("/api/admin/tenants/[^/]+/ai/litellm-key")
+                || path.equals("/api/admin/platform/readiness")
+                || path.equals("/api/admin/platform/migrate/litellm-keys-to-vault")) return false;
+        // Keep absent dev controllers absent in other profiles. The controllers also
+        // require a persisted platform grant if the request reaches them without a token.
+        if (path.matches("/dev/(storage-delivery-profiles|ingest/preflight-policy)(/.*)?")) {
+            return request.getHeader(AUTHORIZATION_HEADER) == null;
+        }
         // Existing Media HTTP contracts use owner authorization after authentication.
         if (path.matches("/api/projects/[^/]+/assets(?:/.*)?")
                 || path.equals("/api/render/media-probe")
@@ -140,13 +148,9 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
             String subject = claims.getSubject();
             String tenantId = claims.get("tenantId", String.class);
-            List<String> roles = claims.get("roles", List.class);
 
             if (subject == null || subject.isBlank() || tenantId == null || tenantId.isBlank()) {
                 throw new JwtException("JWT subject and tenantId are required");
-            }
-            if (roles == null) {
-                roles = List.of();
             }
 
             String tenantHint=request.getHeader("X-Tenant-ID");
@@ -157,7 +161,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             request.setAttribute("identity.accountId", membership.accountId());
             request.setAttribute("identity.platformAdministrator", membership.platformAdministrator());
             subject = membership.membershipId();
-            roles = List.of(membership.role());
+            var roles = List.of(membership.role());
             // This filter verifies the platform HMAC identity namespace, not an arbitrary external issuer.
             request.setAttribute("jwt.issuer", "urn:media-platform:local-hmac");
             request.setAttribute("jwt.subject", subject);

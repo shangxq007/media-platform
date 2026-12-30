@@ -24,6 +24,11 @@ public class DevStorageDeliveryProfileDiagnosticsController {
         this.service = service;
     }
 
+    @ModelAttribute
+    void requireAdministrator(jakarta.servlet.http.HttpServletRequest request) {
+        com.example.platform.security.SecurityHttpRules.requirePlatformAdministrator(request);
+    }
+
     @GetMapping
     public ResponseEntity<StorageDeliveryProfileDiagnosticsResponse> getDiagnostics() {
         return ResponseEntity.ok(service.getDiagnostics());

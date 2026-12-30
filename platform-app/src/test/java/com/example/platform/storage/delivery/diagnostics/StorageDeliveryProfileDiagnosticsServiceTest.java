@@ -38,6 +38,17 @@ class StorageDeliveryProfileDiagnosticsServiceTest {
     }
 
     @Test
+    void onDemandSigningDescribesTheAccessPolicyEvenForInactiveCatalogEntries() {
+        for (var profile : service.getDiagnostics().profiles()) {
+            boolean signed = !profile.profileId().equals(StorageDeliveryProfileId.LAB_OPENDAL_FS_INTERNAL);
+            assertEquals(signed, profile.securityPolicy().signedUrlGeneratedOnDemand(), profile.profileId().value());
+            assertFalse(profile.securityPolicy().signedUrlPersisted());
+            assertEquals(profile.securityPolicy(),
+                    service.getProfileDiagnostics(profile.profileId()).orElseThrow().securityPolicy());
+        }
+    }
+
+    @Test
     void testUnknownProfileReturnsEmpty() {
         var item = service.getProfileDiagnostics(new StorageDeliveryProfileId("nonexistent"));
         assertTrue(item.isEmpty());

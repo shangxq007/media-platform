@@ -66,7 +66,9 @@ public class StorageDeliveryProfileDiagnosticsService {
                 caps.exportBundle(), caps.readArtifact(), caps.writeArtifact(), caps.deleteArtifact()
             ),
             new StorageDeliveryProfileSecurityDiagnostics(
-                !sec.persistSignedUrl(), sec.persistSignedUrl(),
+                profile.accessMode() == StorageAccessMode.SIGNED_URL && profile.supportsSignedUrl()
+                        && !sec.persistSignedUrl(),
+                sec.persistSignedUrl(),
                 sec.exposeBucket(), sec.exposeObjectKey(), sec.exposeStorageReference(),
                 sec.exposeLocalPath(), sec.requireTenantProjectScope(), sec.userFacing()
             ),
