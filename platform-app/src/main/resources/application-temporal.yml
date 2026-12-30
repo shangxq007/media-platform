@@ -1,5 +1,4 @@
-# Profile: enable Temporal worker + durable render execution
-# Usage: --spring.profiles.active=dev,temporal  and  TEMPORAL_ENABLED=true
+# Temporal client. Only the dedicated role profiles enable workers.
 
 spring:
   autoconfigure:

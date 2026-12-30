@@ -168,6 +168,50 @@ class PlatformRuntimeRoleGuardTest {
     }
 
     @Test
+    void workflowProfileBindsOnlyExplicitProcessQueues() {
+        new org.springframework.boot.test.context.runner.ApplicationContextRunner()
+                .withInitializer(new org.springframework.boot.test.context.ConfigDataApplicationContextInitializer())
+                .withUserConfiguration(PlatformRuntimeRoleGuard.class)
+                .withPropertyValues("spring.profiles.active=temporal,workflow-worker", "TEMPORAL_NAMESPACE=default")
+                .run(context -> {
+                    assertThat(context).hasNotFailed().hasSingleBean(PlatformRuntimeRoleGuard.class);
+                    assertThat(context.getEnvironment().getProperty("platform.runtime.role")).isEqualTo("WORKFLOW_WORKER");
+                    assertThat(context.getEnvironment().getProperty("spring.temporal.workers[2].task-queue"))
+                            .isEqualTo("workflow-process");
+                });
+    }
+
+    @Test
+    void processQueueCannotBroadenAnotherRoleOrActivitySet() {
+        var env = base("WORKFLOW_WORKER")
+                .withProperty("spring.main.web-application-type", "none")
+                .withProperty("spring.temporal.start-workers", "true");
+        String[] queues = {"shot-delivery-v1", "creative-process-v1", "workflow-process"};
+        String[] results = {"shotResults", "creativeResults", "processResults"};
+        for (int i = 0; i < queues.length; i++) {
+            String prefix = "spring.temporal.workers[" + i + "].";
+            env.setProperty(prefix + "task-queue", queues[i]);
+            env.setProperty(prefix + "workflow-classes[0]", "com.example.platform.workflow.temporal.PlanWalkWorkflowImpl");
+            env.setProperty(prefix + "activity-beans[0]", results[i]);
+        }
+        assertThatCode(() -> new PlatformRuntimeRoleGuard(env)).doesNotThrowAnyException();
+        for (String role : java.util.List.of("API", "WORKER", "COMBINED")) {
+            env.setProperty("platform.runtime.role", role);
+            assertThatThrownBy(() -> new PlatformRuntimeRoleGuard(env)).isInstanceOf(IllegalStateException.class);
+        }
+        env.setProperty("platform.runtime.role", "WORKFLOW_WORKER");
+        String last = "spring.temporal.workers[2].";
+        env.setProperty(last + "task-queue", "media-platform-tasks");
+        assertThatThrownBy(() -> new PlatformRuntimeRoleGuard(env)).hasMessageContaining("workflow-process");
+        env.setProperty(last + "task-queue", "workflow-process");
+        env.setProperty(last + "activity-beans[0]", "workflowActivities");
+        assertThatThrownBy(() -> new PlatformRuntimeRoleGuard(env)).hasMessageContaining("workflow-process");
+        env.setProperty(last + "activity-beans[0]", "processResults");
+        env.setProperty(last + "nexus-service-beans[0]", "foreign");
+        assertThatThrownBy(() -> new PlatformRuntimeRoleGuard(env)).hasMessageContaining("workflow-process");
+    }
+
+    @Test
     void missingRoleFailsClosed() {
         MockEnvironment env = base("")
                 .withProperty("spring.temporal.start-workers", "false");

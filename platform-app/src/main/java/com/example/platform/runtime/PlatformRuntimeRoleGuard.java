@@ -1,5 +1,6 @@
 package com.example.platform.runtime;
 
+import com.example.platform.workflow.temporal.PlanWalkWorkflowImpl;
 import io.temporal.spring.boot.autoconfigure.properties.WorkerProperties;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -84,22 +85,16 @@ public final class PlatformRuntimeRoleGuard {
         }
 
         if (role == PlatformRuntimeRole.WORKFLOW_WORKER) {
-            if (web || !startWorkers || !packages.isEmpty() || workers.isEmpty() || workers.size() > 2)
+            if (web || !startWorkers || !packages.isEmpty() || workers.isEmpty() || workers.size() > 3) {
                 throw new IllegalStateException("Workflow worker requires explicit non-web workers");
-            if (workers.size() == 2) {
-                var creative = workers.get(1);
-                if (!"creative-process-v1".equals(creative.getTaskQueue())
-                        || !List.of(com.example.platform.workflow.temporal.PlanWalkWorkflowImpl.class).equals(creative.getWorkflowClasses())
-                        || !List.of("creativeResults").equals(creative.getActivityBeans())
-                        || creative.getNexusServiceBeans() != null && !creative.getNexusServiceBeans().isEmpty())
-                    throw new IllegalStateException("Only closed creative activities may use this queue");
             }
-            var worker = workers.getFirst();
-            if (!"shot-delivery-v1".equals(worker.getTaskQueue())
-                    || !List.of(com.example.platform.workflow.temporal.PlanWalkWorkflowImpl.class).equals(worker.getWorkflowClasses())
-                    || !List.of("shotResults").equals(worker.getActivityBeans())
-                    || worker.getNexusServiceBeans() != null && !worker.getNexusServiceBeans().isEmpty())
-                throw new IllegalStateException("Workflow worker must own the process workflow and its activities");
+            requireProcessWorker(workers.getFirst(), "shot-delivery-v1", "shotResults");
+            if (workers.size() >= 2) {
+                requireProcessWorker(workers.get(1), "creative-process-v1", "creativeResults");
+            }
+            if (workers.size() == 3) {
+                requireProcessWorker(workers.get(2), "workflow-process", "processResults");
+            }
             return;
         }
 
@@ -140,6 +135,15 @@ public final class PlatformRuntimeRoleGuard {
         requireExecutable(environment.getProperty(SANDBOX_BWRAP_KEY, "/usr/bin/bwrap"));
         requireExecutable(environment.getProperty(SANDBOX_FFMPEG_KEY, "/usr/bin/ffmpeg"));
         requireExecutable(environment.getProperty(SANDBOX_FFPROBE_KEY, "/usr/bin/ffprobe"));
+    }
+
+    private static void requireProcessWorker(WorkerProperties worker, String queue, String activity) {
+        if (!queue.equals(worker.getTaskQueue())
+                || !List.of(PlanWalkWorkflowImpl.class).equals(worker.getWorkflowClasses())
+                || !List.of(activity).equals(worker.getActivityBeans())
+                || (worker.getNexusServiceBeans() != null && !worker.getNexusServiceBeans().isEmpty())) {
+            throw new IllegalStateException("Invalid workflow registration for " + queue);
+        }
     }
 
     private static void requireExecutable(String configured) {

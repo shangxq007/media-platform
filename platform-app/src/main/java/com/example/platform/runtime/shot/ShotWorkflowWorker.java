@@ -14,7 +14,11 @@ import org.springframework.context.annotation.*;
 @Import({ShotWorkerConfiguration.class, PlatformRuntimeRoleGuard.class, PlatformReadinessHealthIndicator.class})
 public class ShotWorkflowWorker {
     public static void main(String[] args) {
-        new SpringApplicationBuilder(ShotWorkflowWorker.class).profiles("temporal", "workflow-worker")
-                .web(WebApplicationType.NONE).run(args);
+        application().run(args);
+    }
+
+    public static SpringApplicationBuilder application() {
+        return new SpringApplicationBuilder(ShotWorkflowWorker.class)
+                .profiles("temporal", "workflow-worker").web(WebApplicationType.NONE);
     }
 }

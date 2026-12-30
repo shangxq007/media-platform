@@ -9,12 +9,25 @@ import java.util.Set;
 /** Persist accepted activity results and terminal outcomes under the run lock. */
 public class WorkflowRunProjections {
     protected final WorkflowRunStore store;
-    private final WorkflowPlanCodec codec = new WorkflowPlanCodec();
+    protected final WorkflowPlanCodec codec = new WorkflowPlanCodec();
     public WorkflowRunProjections(WorkflowRunStore store) { this.store = store; }
+
+    protected WorkflowRunStore.Run lockedRun(String runId) {
+        return store.lock(runId);
+    }
+
+    @Transactional
+    public void waiting(String runId, String stepId, String kind, long deadline) {
+        var run = lockedRun(runId);
+        if (WorkflowRunStore.terminal(run) || run.cancelRequested())
+            throw ApplicationFailure.newNonRetryableFailure("Run not active", "WORKFLOW_INVALID_STATE");
+        store.waiting(runId, stepId, kind, deadline);
+        store.running(runId);
+    }
 
     @Transactional
     public void stepCompleted(String runId, String stepId, String result) {
-        var run = store.lock(runId);
+        var run = lockedRun(runId);
         if (WorkflowRunStore.terminal(run)) return;
         store.completed(runId, stepId, result);
     }
@@ -23,7 +36,7 @@ public class WorkflowRunProjections {
     public String terminal(String runId, String status, String failureCode, String failedStep) {
         if (!Set.of("SUCCEEDED", "FAILED", "CANCELLED", "TIMED_OUT").contains(status))
             throw ApplicationFailure.newNonRetryableFailure("Invalid terminal state", "WORKFLOW_INVALID_STATE");
-        var run = store.lock(runId);
+        var run = lockedRun(runId);
         if (WorkflowRunStore.terminal(run)) return run.status();
         String effective = run.cancelRequested() ? "CANCELLED" : status;
         if (run.cancelRequested()) failureCode = "CANCELLED";

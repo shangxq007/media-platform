@@ -136,16 +136,6 @@ public class WorkflowActivities extends WorkflowRunProjections implements PlanWa
         return value.asText();
     }
 
-    @Override
-    @Transactional
-    public void waiting(String runId, String stepId, String kind, long deadline) {
-        var run = store.lock(runId);
-        if (WorkflowRunStore.terminal(run) || run.cancelRequested())
-            throw invalid("Run not active");
-        store.waiting(runId, stepId, kind, deadline);
-        store.running(runId);
-    }
-
     private static ApplicationFailure invalid(String message) {
         return ApplicationFailure.newNonRetryableFailure(message, "WORKFLOW_INVALID_STATE");
     }
