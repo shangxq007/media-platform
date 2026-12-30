@@ -1,8 +1,6 @@
 package com.example.platform.timeline.adapter;
 
 import com.example.platform.timeline.semantics.effect.EffectSemanticSnapshot;
-import com.example.platform.timeline.semantics.effect.EffectSemanticSnapshotCanonicalSemantics;
-import com.example.platform.timeline.semantics.effect.EffectDefinitionCanonicalSemantics;
 import com.example.platform.timeline.semantics.effect.EffectSemanticSnapshotId;
 import com.example.platform.timeline.semantics.effect.EffectSemanticSnapshotJsonCodec;
 import com.example.platform.timeline.semantics.effect.EffectSemanticSnapshotStore;
@@ -62,13 +60,12 @@ public final class JdbcEffectSemanticSnapshotStore implements EffectSemanticSnap
         Objects.requireNonNull(projectId, "projectId");
         Objects.requireNonNull(tenantId, "tenantId");
         Objects.requireNonNull(snapshot, "snapshot");
-        String payload = EffectSemanticSnapshotJsonCodec.serialize(snapshot);
         String id = snapshot.id().value();
         // B4/SC1-SC5 + §34: existing row is validated by FULL deserialization
         // AND ownership — never partial field extraction, never null-digest
         // idempotent success, never cross-project/tenant id reuse.
         org.jooq.Record existingRec = tx.fetchOne(
-                "select project_id, tenant_id, payload_json from timeline.timeline_snapshot where id = ?", id);
+                "select project_id, tenant_id, id, schema_version, payload_json from timeline.timeline_snapshot where id = ?", id);
         if (existingRec != null) {
             String storedProject = existingRec.get(0, String.class);
             String storedTenant = existingRec.get(1, String.class);
@@ -80,70 +77,38 @@ public final class JdbcEffectSemanticSnapshotStore implements EffectSemanticSnap
                                 + ") — requested (" + projectId + ", " + tenantId
                                 + ") FAILS CLOSED");
             }
-            validateExistingRow(id, snapshot, existingRec.get(2, String.class));
+            EffectSemanticSnapshot existing = verifiedRow(existingRec);
+            if (!existing.contentDigest().equals(snapshot.contentDigest())) {
+                throw new IllegalArgumentException(
+                        "EFFECT_SEMANTIC_SNAPSHOT_IMMUTABLE (BI4/SC7): snapshot id '" + id
+                                + "' already stored with different semantic content");
+            }
             return; // idempotent for EXACT identical content (SC6)
         }
         tx.execute(
                 "insert into timeline.timeline_snapshot "
                         + "(id, project_id, tenant_id, payload_json, schema_version, created_at) "
                         + "values (?, ?, ?, ?, ?, now())",
-                id, projectId, tenantId, payload,
+                id, projectId, tenantId, EffectSemanticSnapshotJsonCodec.serialize(snapshot),
                 snapshot.semanticContractVersion().value());
     }
 
-    /**
-     * B4/SC1-SC7: full validation of an existing authoritative row.
-     * CORRUPT_AUTHORITATIVE_EFFECT_SNAPSHOT_FAILS_CLOSED_V1.
-     */
-    private void validateExistingRow(String id, EffectSemanticSnapshot incoming,
-                                     String existingPayload) {
-        EffectSemanticSnapshot existing;
+    /** SC1-SC5. Read, replay and definition registration share one row check.
+     * The codec verifies both the snapshot and every embedded definition digest. */
+    static EffectSemanticSnapshot verifiedRow(org.jooq.Record row) {
+        EffectSemanticSnapshot snapshot;
         try {
-            existing = EffectSemanticSnapshotJsonCodec.deserialize(existingPayload);
-        } catch (Exception e) {
+            snapshot = EffectSemanticSnapshotJsonCodec.deserialize(row.get("payload_json", String.class));
+        } catch (IllegalArgumentException e) {
             throw new IllegalStateException(
-                    "CORRUPT_AUTHORITATIVE_EFFECT_SNAPSHOT_FAILS_CLOSED_V1: existing esnap_ row '"
-                            + id + "' cannot be decoded — refusing idempotent success: "
-                            + e.getMessage(), e);
+                    "CORRUPT_AUTHORITATIVE_EFFECT_SNAPSHOT_FAILS_CLOSED_V1: invalid stored snapshot", e);
         }
-        // SC4: payload snapshot id must equal the DB row id
-        if (!existing.id().value().equals(id)) {
+        if (!snapshot.id().value().equals(row.get("id", String.class))
+                || !snapshot.semanticContractVersion().value().equals(row.get("schema_version", String.class))) {
             throw new IllegalStateException(
-                    "CORRUPT_AUTHORITATIVE_EFFECT_SNAPSHOT_FAILS_CLOSED_V1 (SC4): payload "
-                            + "snapshot id '" + existing.id().value() + "' differs from DB row id '"
-                            + id + "'");
+                    "CORRUPT_AUTHORITATIVE_EFFECT_SNAPSHOT_FAILS_CLOSED_V1: row id or version mismatch (SC4/SC5)");
         }
-        // SC2/SC3: recomputed digest must equal the stored digest
-        String recomputed = com.example.platform.timeline.semantics.effect
-                .EffectSemanticSnapshotCanonicalSemantics.snapshotContentDigest(existing);
-        if (!recomputed.equals(existing.contentDigest())) {
-            throw new IllegalStateException(
-                    "CORRUPT_AUTHORITATIVE_EFFECT_SNAPSHOT_FAILS_CLOSED_V1 (SC2/SC3): existing "
-                            + "esnap_ row '" + id + "' content digest '" + existing.contentDigest()
-                            + "' does not match recomputed '" + recomputed + "'");
-        }
-        // SC5: supported semantic contract version
-        if (existing.semanticContractVersion() == null
-                || !com.example.platform.timeline.semantics.effect.EffectSemanticContractVersion
-                        .isSupported(existing.semanticContractVersion().value())) {
-            throw new IllegalStateException(
-                    "CORRUPT_AUTHORITATIVE_EFFECT_SNAPSHOT_FAILS_CLOSED_V1 (SC5): existing "
-                            + "esnap_ row '" + id + "' carries unsupported semantic contract "
-                            + existing.semanticContractVersion());
-        }
-        // embedded definition digests must verify (CR3)
-        for (var entry : existing.entries()) {
-            com.example.platform.timeline.semantics.effect.EffectDefinitionCanonicalSemantics
-                    .verifyDefinitionDigest(entry.definitionSnapshot());
-        }
-        // SC7: same id, different content -> IMMUTABILITY FAIL CLOSED
-        if (!existing.contentDigest().equals(incoming.contentDigest())) {
-            throw new IllegalArgumentException(
-                    "EFFECT_SEMANTIC_SNAPSHOT_IMMUTABLE (BI4/SC7): snapshot id '" + id
-                            + "' already stored with content digest '" + existing.contentDigest()
-                            + "' — reusing an id with different semantic content FAILS CLOSED");
-        }
-        // SC6: exact identical content -> idempotent PASS
+        return snapshot;
     }
 
     @Override
@@ -152,19 +117,9 @@ public final class JdbcEffectSemanticSnapshotStore implements EffectSemanticSnap
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(projectId, "projectId");
         Objects.requireNonNull(tenantId, "tenantId");
-        String payload = dsl.fetch(
-                        "select payload_json from timeline.timeline_snapshot where id = ? and project_id = ? and tenant_id = ?",
-                        id.value(), projectId, tenantId)
-                .getValues(0, String.class)
-                .stream().findFirst().orElse(null);
-        if (payload == null) {
-            return Optional.empty();
-        }
-        EffectSemanticSnapshot snapshot = EffectSemanticSnapshotJsonCodec.deserialize(payload);
-        if (!snapshot.id().equals(id)) {
-            throw new IllegalStateException(
-                    "CORRUPT_AUTHORITATIVE_EFFECT_SNAPSHOT_FAILS_CLOSED_V1: stored snapshot id mismatch (CR5)");
-        }
-        return Optional.of(snapshot);
+        return dsl.fetchOptional(
+                "select id, schema_version, payload_json from timeline.timeline_snapshot "
+                        + "where id = ? and project_id = ? and tenant_id = ?",
+                id.value(), projectId, tenantId).map(JdbcEffectSemanticSnapshotStore::verifiedRow);
     }
 }

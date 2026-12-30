@@ -1,6 +1,7 @@
 package com.example.platform.timeline.semantics.effect;
 
 import com.example.platform.timeline.api.serialization.InternalTimelineJson;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -21,6 +22,14 @@ public final class EffectSemanticSnapshotJsonCodec {
     }
 
     public static String serialize(EffectSemanticSnapshot snapshot) {
+        try {
+            return InternalTimelineJson.mapper().writeValueAsString(document(snapshot));
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Failed to serialize EffectSemanticSnapshot", e);
+        }
+    }
+
+    private static ObjectNode document(EffectSemanticSnapshot snapshot) {
         ObjectNode root = InternalTimelineJson.mapper().createObjectNode();
         root.put("snapshotId", snapshot.id().value());
         root.put("semanticContractVersion", snapshot.semanticContractVersion().value());
@@ -66,11 +75,7 @@ public final class EffectSemanticSnapshotJsonCodec {
             }
             en.putArray("automationBindings"); // V1: always empty
         }
-        try {
-            return InternalTimelineJson.mapper().writeValueAsString(root);
-        } catch (Exception e) {
-            throw new IllegalArgumentException("Failed to serialize EffectSemanticSnapshot", e);
-        }
+        return root;
     }
 
     /**
@@ -79,10 +84,16 @@ public final class EffectSemanticSnapshotJsonCodec {
      */
     public static EffectSemanticSnapshot deserialize(String payload) {
         try {
-            JsonNode root = InternalTimelineJson.mapper().readTree(payload);
+            JsonNode root = InternalTimelineJson.mapper().reader()
+                    .with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY,
+                            DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .readTree(payload);
             EffectSemanticSnapshotId id = EffectSemanticSnapshotId.of(root.get("snapshotId").asText());
             EffectSemanticContractVersion version =
                     EffectSemanticContractVersion.of(root.get("semanticContractVersion").asText());
+            if (!EffectSemanticContractVersion.isSupported(version.value())) {
+                throw new IllegalArgumentException("Unsupported effect semantic contract (SC5)");
+            }
             String storedDigest = root.get("contentDigest").asText();
             List<EffectSemanticEntry> entries = new ArrayList<>();
             for (JsonNode en : root.get("entries")) {
@@ -113,6 +124,11 @@ public final class EffectSemanticSnapshotJsonCodec {
                 entries.add(new EffectSemanticEntry(instanceId, target, defSnapshot, enabled, params, List.of()));
             }
             EffectSemanticSnapshot reconstructed = new EffectSemanticSnapshot(id, version, entries, storedDigest);
+            // V1 has one target kind and no automation bindings. Reject any loss during
+            // conversion (including scalar coercion), independent of object key order.
+            if (!document(reconstructed).equals(root)) {
+                throw new IllegalArgumentException("Invalid effect-semantics-v1 snapshot structure");
+            }
             EffectSemanticSnapshotCanonicalSemantics.verifySnapshotDigest(reconstructed);
             for (EffectSemanticEntry entry : entries) {
                 EffectDefinitionCanonicalSemantics.verifyDefinitionDigest(entry.definitionSnapshot());

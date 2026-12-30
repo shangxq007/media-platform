@@ -226,6 +226,70 @@ class EffectSnapshotPersistenceIntegrationTest extends PostgresTestContainerSupp
     }
 
     @Test
+    void everyDurableReaderRejectsLossySnapshotsWithoutReplacingTheRow() {
+        var snapshot = mint();
+        String id = snapshot.id().value();
+        String version = snapshot.semanticContractVersion().value();
+        String valid = EffectSemanticSnapshotJsonCodec.serialize(snapshot);
+        var definition = snapshot.entries().getFirst().definitionSnapshot();
+        dsl.transaction(config -> {
+            var tx = config.dsl();
+            var registry = new JdbcEffectDefinitionVersionRegistry(tx);
+            var store = new JdbcEffectSemanticSnapshotStore(tx);
+            store.storeTx(tx, PROJECT_ID, TENANT_ID, snapshot);
+            tx.execute("insert into timeline.timeline_snapshot (id, project_id, tenant_id, payload_json) "
+                    + "values (?, ?, ?, '{}')", id.replace("esnap_", "esnapX"), PROJECT_ID, TENANT_ID);
+            registry.registerTx(tx, definition);
+            String update = "update timeline.timeline_snapshot set payload_json = ?, schema_version = ? where id = ?";
+            for (String changed : List.of(
+                    valid.replace("\"type\":\"clip\"", "\"type\":\"track\""),
+                    valid.replace("\"automationBindings\":[]", "\"automationBindings\":[{}]"),
+                    valid.replace(",\"automationBindings\":[]", ""),
+                    valid.replace("\"automationBindings\":[]", "\"automationBindings\":{}"),
+                    valid.replace("\"enabled\":true", "\"enabled\":\"true\""),
+                    valid.replace("\"enabled\":true", "\"enabled\":false,\"enabled\":true"),
+                    valid.replace("\"value\":\"4\"", "\"value\":4"),
+                    valid.replace(version, "effect-semantics-v2"), valid + " {}")) {
+                assertNotEquals(valid, changed);
+                assertThrows(IllegalArgumentException.class, () -> EffectSemanticSnapshotJsonCodec.deserialize(changed));
+                assertEquals(1, tx.execute(update, changed, version, id));
+                assertInvalidRow(tx, snapshot, changed, version);
+            }
+            String swapped = valid.replace(id, mint().id().value());
+            assertEquals(1, tx.execute(update, swapped, version, id));
+            assertInvalidRow(tx, snapshot, swapped, version);
+            assertEquals(1, tx.execute(update, valid, "effect-semantics-v2", id));
+            assertInvalidRow(tx, snapshot, valid, "effect-semantics-v2");
+
+            // A valid historical document can be pretty printed or have keys reordered.
+            String restored = " \n" + valid.replace("\"type\":\"clip\",\"trackId\":\"t1\"",
+                    "\"trackId\":\"t1\", \"type\":\"clip\"");
+            assertEquals(1, tx.execute(update, restored, version, id));
+            registry.registerTx(tx, definition);
+            store.storeTx(tx, PROJECT_ID, TENANT_ID, snapshot);
+            assertEquals(restored, tx.fetchValue(
+                    "select payload_json from timeline.timeline_snapshot where id = ?", id));
+        });
+        var fresh = new JdbcEffectSemanticSnapshotStore(dsl);
+        var reloaded = fresh.findById(PROJECT_ID, TENANT_ID, snapshot.id()).orElseThrow();
+        assertEquals(snapshot, reloaded);
+        assertEquals(valid, EffectSemanticSnapshotJsonCodec.serialize(reloaded));
+    }
+
+    private static void assertInvalidRow(DSLContext tx, EffectSemanticSnapshot snapshot,
+                                         String payload, String version) {
+        var fresh = new JdbcEffectSemanticSnapshotStore(tx);
+        assertThrows(IllegalStateException.class, () -> fresh.findById(PROJECT_ID, TENANT_ID, snapshot.id()));
+        assertThrows(IllegalStateException.class, () -> fresh.storeTx(tx, PROJECT_ID, TENANT_ID, snapshot));
+        assertThrows(IllegalStateException.class, () -> new JdbcEffectDefinitionVersionRegistry(tx)
+                .registerTx(tx, snapshot.entries().getFirst().definitionSnapshot()));
+        var row = tx.fetchSingle("select payload_json, schema_version from timeline.timeline_snapshot where id = ?",
+                snapshot.id().value());
+        assertEquals(payload, row.get(0, String.class));
+        assertEquals(version, row.get(1, String.class));
+    }
+
+    @Test
     void codecRoundTripPreservesSemantics() {
         EffectSemanticSnapshot s = mint();
         String payload = EffectSemanticSnapshotJsonCodec.serialize(s);

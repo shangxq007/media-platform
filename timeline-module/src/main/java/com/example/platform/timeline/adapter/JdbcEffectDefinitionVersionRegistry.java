@@ -55,28 +55,16 @@ public final class JdbcEffectDefinitionVersionRegistry implements EffectDefiniti
                 definition.definitionId() + "@" + definition.version());
         // scan every durable Effect snapshot payload (via the SAME transaction)
         // for the same (definitionId, version)
-        java.util.List<String> payloads = tx.fetch(
-                        "select payload_json from timeline.timeline_snapshot where id like '"
-                                + JdbcEffectSemanticSnapshotStore.ID_PREFIX + "%'")
-                .getValues(0, String.class);
+        // The underscore in esnap_ is literal. A LIKE wildcard also matches unrelated rows.
+        var rows = tx.fetch("select id, schema_version, payload_json from timeline.timeline_snapshot "
+                + "where starts_with(id, ?)", JdbcEffectSemanticSnapshotStore.ID_PREFIX);
         if ("true".equalsIgnoreCase(System.getenv("RM20_REGISTRY_DIAG"))) {
-            System.out.println("[REGISTRY-DIAG] scan rows=" + payloads.size()
+            System.out.println("[REGISTRY-DIAG] scan rows=" + rows.size()
                     + " def=" + definition.definitionId() + "@" + definition.version()
                     + " digest=" + definition.definitionContentDigest());
         }
-        for (String payload : payloads) {
-            com.example.platform.timeline.semantics.effect.EffectSemanticSnapshot snapshot;
-            try {
-                snapshot = com.example.platform.timeline.semantics.effect.EffectSemanticSnapshotJsonCodec
-                        .deserialize(payload);
-            } catch (Exception e) {
-                // §14: corrupt AUTHORITATIVE esnap_ row is FAIL CLOSED — never
-                // silently skipped during definition-version integrity checks.
-                throw new IllegalStateException(
-                        "CORRUPT_AUTHORITATIVE_EFFECT_SNAPSHOT_ROW (FAIL CLOSED): an esnap_ row "
-                                + "cannot be decoded during definition-version identity verification — "
-                                + "refusing to continue semantic integrity checks: " + e.getMessage(), e);
-            }
+        for (var row : rows) {
+            var snapshot = JdbcEffectSemanticSnapshotStore.verifiedRow(row);
             for (var entry : snapshot.entries()) {
                 EffectDefinitionSnapshot d = entry.definitionSnapshot();
                 if (d.definitionId().equals(definition.definitionId())
