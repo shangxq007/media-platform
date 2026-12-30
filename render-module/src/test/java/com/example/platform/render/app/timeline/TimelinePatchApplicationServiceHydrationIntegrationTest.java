@@ -341,6 +341,33 @@ class TimelinePatchApplicationServiceHydrationIntegrationTest extends PostgresTe
     }
 
     @Test
+    void sameTrackPreviewMatchesBaseAndInvalidPositionsNeverCreateARevision() {
+        String productId = "prod-move-" + UUID.randomUUID();
+        insertProduct(productId);
+        TimelineDocument doc = sampleDocument("clip-1", "0/1", "10/1");
+        TimelineRevision base = save(productId, null, doc);
+        String digest = digester.digest(doc);
+        for (int pos : List.of(0, -1, 1)) {
+            var patch = new TimelinePatch("1.0", "patch-" + UUID.randomUUID(), productId,
+                    base.revisionId(), digest, base.revisionId(), TimelineDocument.CURRENT_SCHEMA_VERSION,
+                    List.of(new TimelinePatchOperation.MoveClip("move", "clip-1", "track-1", "track-1", pos)),
+                    null, null);
+            var preview = patchService.preview("ten-pphr", patch);
+            var applied = apply(patch);
+            if (pos == 0) {
+                assertEquals(new PatchPreviewResult.Success(digest), preview);
+                assertEquals(new PatchApplyResult.NoChanges(base.revisionId()), applied);
+            } else {
+                assertEquals(PatchErrorCode.TIMELINE_PATCH_POSITION_INVALID,
+                        ((PatchPreviewResult.Failure) preview).error().code());
+                assertEquals(PatchErrorCode.TIMELINE_PATCH_POSITION_INVALID,
+                        ((PatchApplyResult.Failure) applied).error().code());
+            }
+            assertZeroWrites(productId, base.revisionId());
+        }
+    }
+
+    @Test
     void apply_malformedOperation_failsClosedZeroWrites() {
         String productId = "prod-mal-" + UUID.randomUUID();
         insertProduct(productId);

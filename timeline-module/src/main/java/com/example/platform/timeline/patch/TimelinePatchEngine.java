@@ -14,12 +14,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.TreeMap;
 
 /**
  * Pure domain engine for applying TimelinePatch to TimelineDocument.
  * No database, no mutation, deterministic.
- * Complexity: O(T + C + O) where T=tracks, C=clips, O=operations.
+ * Each operation sees the tracks and clip positions produced by its predecessors.
  */
 public final class TimelinePatchEngine {
 
@@ -33,7 +32,7 @@ public final class TimelinePatchEngine {
         // Build indices for O(1) lookup
         Map<String, IndexedTrack> trackIndex = new LinkedHashMap<>();
         Map<TimelineClipId, IndexedClip> clipIndex = new LinkedHashMap<>();
-        indexDocument(base, trackIndex, clipIndex);
+        rebuildIndices(base.getTracks(), trackIndex, clipIndex);
 
         // Preflight validation
         List<PatchError> errors = preflight(patch, trackIndex, clipIndex);
@@ -45,13 +44,11 @@ public final class TimelinePatchEngine {
         List<TimelineTrack> tracks = new ArrayList<>(base.getTracks());
         try {
             for (TimelinePatchOperation op : patch.operations()) {
-                tracks = applyOperation(op, tracks, trackIndex, clipIndex);
+                applyOperation(op, tracks, trackIndex, clipIndex);
                 rebuildIndices(tracks, trackIndex, clipIndex);
             }
         } catch (PatchExecutionException e) {
-            return PatchApplicationResult.failure(List.of(
-                    new PatchError(PatchErrorCode.TIMELINE_PATCH_PRECONDITION_FAILED,
-                            e.getMessage(), null, null)));
+            return PatchApplicationResult.failure(List.of(e.error()));
         }
 
         TimelineDocument result = new TimelineDocument(
@@ -67,50 +64,40 @@ public final class TimelinePatchEngine {
         return PatchApplicationResult.success(result);
     }
 
-    private static List<TimelineTrack> applyOperation(
+    private static void applyOperation(
             TimelinePatchOperation op,
             List<TimelineTrack> tracks,
             Map<String, IndexedTrack> trackIndex,
             Map<TimelineClipId, IndexedClip> clipIndex) {
-
-        if (op instanceof TimelinePatchOperation.AddTrack add) {
-            return applyAddTrack(add, tracks);
-        } else if (op instanceof TimelinePatchOperation.RemoveTrack remove) {
-            return applyRemoveTrack(remove, tracks, trackIndex);
-        } else if (op instanceof TimelinePatchOperation.UpdateTrackProperty update) {
-            return applyUpdateTrackProperty(update, tracks, trackIndex);
-        } else if (op instanceof TimelinePatchOperation.ReorderTrack reorder) {
-            return applyReorderTrack(reorder, tracks, trackIndex);
-        } else if (op instanceof TimelinePatchOperation.AddClip add) {
-            return applyAddClip(add, tracks, trackIndex);
-        } else if (op instanceof TimelinePatchOperation.RemoveClip remove) {
-            return applyRemoveClip(remove, tracks, trackIndex, clipIndex);
-        } else if (op instanceof TimelinePatchOperation.UpdateClipProperty update) {
-            return applyUpdateClipProperty(update, tracks, trackIndex, clipIndex);
-        } else if (op instanceof TimelinePatchOperation.MoveClip move) {
-            return applyMoveClip(move, tracks, trackIndex, clipIndex);
-        } else if (op instanceof TimelinePatchOperation.ReorderClip reorder) {
-            return applyReorderClip(reorder, tracks, trackIndex, clipIndex);
+        switch (op) {
+            case TimelinePatchOperation.AddTrack add ->
+                    tracks.add(position(add, add.targetPosition(), tracks.size()), add.track());
+            case TimelinePatchOperation.RemoveTrack remove ->
+                    tracks.remove(trackIndex.get(remove.trackId()).position());
+            case TimelinePatchOperation.UpdateTrackProperty update -> applyUpdateTrackProperty(update, tracks, trackIndex);
+            case TimelinePatchOperation.ReorderTrack reorder -> {
+                TimelineTrack track = tracks.remove(trackIndex.get(reorder.trackId()).position());
+                tracks.add(position(reorder, reorder.targetPosition(), tracks.size()), track);
+            }
+            case TimelinePatchOperation.AddClip add -> applyAddClip(add, tracks, trackIndex);
+            case TimelinePatchOperation.RemoveClip remove -> applyRemoveClip(remove, tracks, trackIndex, clipIndex);
+            case TimelinePatchOperation.UpdateClipProperty update -> applyUpdateClipProperty(update, tracks, trackIndex, clipIndex);
+            case TimelinePatchOperation.MoveClip move -> moveClip(move, tracks, trackIndex, clipIndex);
+            case TimelinePatchOperation.ReorderClip reorder -> moveClip(new TimelinePatchOperation.MoveClip(
+                    reorder.operationId(), reorder.clipId(), reorder.trackId(), reorder.trackId(), reorder.targetPosition()),
+                    tracks, trackIndex, clipIndex);
         }
-        throw new IllegalArgumentException("Unknown operation type: " + op.getClass());
     }
 
-    private static List<TimelineTrack> applyAddTrack(TimelinePatchOperation.AddTrack op, List<TimelineTrack> tracks) {
-        List<TimelineTrack> result = new ArrayList<>(tracks);
-        int pos = Math.min(op.targetPosition(), result.size());
-        result.add(pos, op.track());
-        return result;
+    private static int position(TimelinePatchOperation op, int value, int size) {
+        if (value < 0 || value > size) {
+            throw new PatchExecutionException(new PatchError(PatchErrorCode.TIMELINE_PATCH_POSITION_INVALID,
+                    "Invalid position: " + value, op.operationId(), null));
+        }
+        return value;
     }
 
-    private static List<TimelineTrack> applyRemoveTrack(TimelinePatchOperation.RemoveTrack op, List<TimelineTrack> tracks, Map<String, IndexedTrack> trackIndex) {
-        IndexedTrack indexed = trackIndex.get(op.trackId());
-        if (indexed == null) throw new PatchExecutionException("Track not found: " + op.trackId());
-        List<TimelineTrack> result = new ArrayList<>(tracks);
-        result.remove(indexed.position());
-        return result;
-    }
-
-    private static List<TimelineTrack> applyUpdateTrackProperty(TimelinePatchOperation.UpdateTrackProperty op, List<TimelineTrack> tracks, Map<String, IndexedTrack> trackIndex) {
+    private static void applyUpdateTrackProperty(TimelinePatchOperation.UpdateTrackProperty op, List<TimelineTrack> tracks, Map<String, IndexedTrack> trackIndex) {
         IndexedTrack indexed = trackIndex.get(op.trackId());
         if (indexed == null) throw new PatchExecutionException("Track not found: " + op.trackId());
         TimelineTrack track = indexed.track();
@@ -127,35 +114,19 @@ public final class TimelinePatchEngine {
             case "type" -> new TimelineTrack(track.trackId(), track.name(), TrackType.valueOf(op.newValue()), track.clips());
             default -> throw new PatchExecutionException("Unknown track property: " + op.property());
         };
-        List<TimelineTrack> result = new ArrayList<>(tracks);
-        result.set(indexed.position(), updated);
-        return result;
+        tracks.set(indexed.position(), updated);
     }
 
-    private static List<TimelineTrack> applyReorderTrack(TimelinePatchOperation.ReorderTrack op, List<TimelineTrack> tracks, Map<String, IndexedTrack> trackIndex) {
-        IndexedTrack indexed = trackIndex.get(op.trackId());
-        if (indexed == null) throw new PatchExecutionException("Track not found: " + op.trackId());
-        List<TimelineTrack> result = new ArrayList<>(tracks);
-        TimelineTrack track = result.remove(indexed.position());
-        int pos = Math.min(op.targetPosition(), result.size());
-        result.add(pos, track);
-        return result;
-    }
-
-    private static List<TimelineTrack> applyAddClip(TimelinePatchOperation.AddClip op, List<TimelineTrack> tracks, Map<String, IndexedTrack> trackIndex) {
+    private static void applyAddClip(TimelinePatchOperation.AddClip op, List<TimelineTrack> tracks, Map<String, IndexedTrack> trackIndex) {
         IndexedTrack indexed = trackIndex.get(op.targetTrackId());
         if (indexed == null) throw new PatchExecutionException("Target track not found: " + op.targetTrackId());
         TimelineTrack track = indexed.track();
         List<TimelineClip> clips = new ArrayList<>(track.clips());
-        int pos = Math.min(op.targetPosition(), clips.size());
-        clips.add(pos, op.clip());
-        TimelineTrack updated = new TimelineTrack(track.trackId(), track.name(), track.type(), clips);
-        List<TimelineTrack> result = new ArrayList<>(tracks);
-        result.set(indexed.position(), updated);
-        return result;
+        clips.add(position(op, op.targetPosition(), clips.size()), op.clip());
+        replaceClips(tracks, indexed, clips);
     }
 
-    private static List<TimelineTrack> applyRemoveClip(TimelinePatchOperation.RemoveClip op, List<TimelineTrack> tracks, Map<String, IndexedTrack> trackIndex, Map<TimelineClipId, IndexedClip> clipIndex) {
+    private static void applyRemoveClip(TimelinePatchOperation.RemoveClip op, List<TimelineTrack> tracks, Map<String, IndexedTrack> trackIndex, Map<TimelineClipId, IndexedClip> clipIndex) {
         IndexedClip clipIdx = clipIndex.get(new TimelineClipId(op.clipId()));
         if (clipIdx == null) throw new PatchExecutionException("Clip not found: " + op.clipId());
         if (!clipIdx.trackId().equals(op.expectedTrackId())) {
@@ -165,13 +136,10 @@ public final class TimelinePatchEngine {
         TimelineTrack track = trackIdx.track();
         List<TimelineClip> clips = new ArrayList<>(track.clips());
         clips.remove(clipIdx.position());
-        TimelineTrack updated = new TimelineTrack(track.trackId(), track.name(), track.type(), clips);
-        List<TimelineTrack> result = new ArrayList<>(tracks);
-        result.set(trackIdx.position(), updated);
-        return result;
+        replaceClips(tracks, trackIdx, clips);
     }
 
-    private static List<TimelineTrack> applyUpdateClipProperty(TimelinePatchOperation.UpdateClipProperty op, List<TimelineTrack> tracks, Map<String, IndexedTrack> trackIndex, Map<TimelineClipId, IndexedClip> clipIndex) {
+    private static void applyUpdateClipProperty(TimelinePatchOperation.UpdateClipProperty op, List<TimelineTrack> tracks, Map<String, IndexedTrack> trackIndex, Map<TimelineClipId, IndexedClip> clipIndex) {
         IndexedClip clipIdx = clipIndex.get(new TimelineClipId(op.clipId()));
         if (clipIdx == null) throw new PatchExecutionException("Clip not found: " + op.clipId());
         IndexedTrack trackIdx = trackIndex.get(clipIdx.trackId());
@@ -208,56 +176,33 @@ public final class TimelinePatchEngine {
         };
         List<TimelineClip> clips = new ArrayList<>(track.clips());
         clips.set(clipIdx.position(), updated);
-        TimelineTrack updatedTrack = new TimelineTrack(track.trackId(), track.name(), track.type(), clips);
-        List<TimelineTrack> result = new ArrayList<>(tracks);
-        result.set(trackIdx.position(), updatedTrack);
-        return result;
+        replaceClips(tracks, trackIdx, clips);
     }
 
-    private static List<TimelineTrack> applyMoveClip(TimelinePatchOperation.MoveClip op, List<TimelineTrack> tracks, Map<String, IndexedTrack> trackIndex, Map<TimelineClipId, IndexedClip> clipIndex) {
-        IndexedClip clipIdx = clipIndex.get(new TimelineClipId(op.clipId()));
-        if (clipIdx == null) throw new PatchExecutionException("Clip not found: " + op.clipId());
-        if (!clipIdx.trackId().equals(op.expectedSourceTrackId())) {
-            throw new PatchExecutionException("Clip " + op.clipId() + " not in expected source track: " + op.expectedSourceTrackId());
+    private static void moveClip(TimelinePatchOperation.MoveClip op, List<TimelineTrack> tracks,
+            Map<String, IndexedTrack> trackIndex, Map<TimelineClipId, IndexedClip> clipIndex) {
+        String clipId = op.clipId();
+        String expectedSource = op.expectedSourceTrackId();
+        String targetId = op.targetTrackId();
+        IndexedClip clip = clipIndex.get(new TimelineClipId(clipId));
+        if (clip == null || !clip.trackId().equals(expectedSource)) {
+            throw new PatchExecutionException("Clip " + clipId + " not in expected source track: " + expectedSource);
         }
-        IndexedTrack targetTrackIdx = trackIndex.get(op.targetTrackId());
-        if (targetTrackIdx == null) throw new PatchExecutionException("Target track not found: " + op.targetTrackId());
-        IndexedTrack sourceTrackIdx = trackIndex.get(op.expectedSourceTrackId());
-        TimelineClip clip = clipIdx.clip();
-        // Remove from source
-        TimelineTrack sourceTrack = sourceTrackIdx.track();
-        List<TimelineClip> sourceClips = new ArrayList<>(sourceTrack.clips());
-        sourceClips.remove(clipIdx.position());
-        TimelineTrack updatedSource = new TimelineTrack(sourceTrack.trackId(), sourceTrack.name(), sourceTrack.type(), sourceClips);
-        // Add to target
-        TimelineTrack targetTrack = targetTrackIdx.track();
-        List<TimelineClip> targetClips = new ArrayList<>(targetTrack.clips());
-        int pos = Math.min(op.targetPosition(), targetClips.size());
-        targetClips.add(pos, clip);
-        TimelineTrack updatedTarget = new TimelineTrack(targetTrack.trackId(), targetTrack.name(), targetTrack.type(), targetClips);
-        // Rebuild tracks list
-        List<TimelineTrack> result = new ArrayList<>(tracks);
-        result.set(sourceTrackIdx.position(), updatedSource);
-        result.set(targetTrackIdx.position(), updatedTarget);
-        return result;
+        IndexedTrack source = trackIndex.get(expectedSource);
+        IndexedTrack target = trackIndex.get(targetId);
+        List<TimelineClip> clips = new ArrayList<>(source.track().clips());
+        TimelineClip moved = clips.remove(clip.position());
+        if (!expectedSource.equals(targetId)) {
+            replaceClips(tracks, source, clips);
+            clips = new ArrayList<>(target.track().clips());
+        }
+        clips.add(position(op, op.targetPosition(), clips.size()), moved);
+        replaceClips(tracks, target, clips);
     }
 
-    private static List<TimelineTrack> applyReorderClip(TimelinePatchOperation.ReorderClip op, List<TimelineTrack> tracks, Map<String, IndexedTrack> trackIndex, Map<TimelineClipId, IndexedClip> clipIndex) {
-        IndexedClip clipIdx = clipIndex.get(new TimelineClipId(op.clipId()));
-        if (clipIdx == null) throw new PatchExecutionException("Clip not found: " + op.clipId());
-        if (!clipIdx.trackId().equals(op.trackId())) {
-            throw new PatchExecutionException("Clip " + op.clipId() + " not in track: " + op.trackId());
-        }
-        IndexedTrack trackIdx = trackIndex.get(op.trackId());
-        TimelineTrack track = trackIdx.track();
-        List<TimelineClip> clips = new ArrayList<>(track.clips());
-        TimelineClip clip = clips.remove(clipIdx.position());
-        int pos = Math.min(op.targetPosition(), clips.size());
-        clips.add(pos, clip);
-        TimelineTrack updated = new TimelineTrack(track.trackId(), track.name(), track.type(), clips);
-        List<TimelineTrack> result = new ArrayList<>(tracks);
-        result.set(trackIdx.position(), updated);
-        return result;
+    private static void replaceClips(List<TimelineTrack> tracks, IndexedTrack indexed, List<TimelineClip> clips) {
+        TimelineTrack track = indexed.track();
+        tracks.set(indexed.position(), new TimelineTrack(track.trackId(), track.name(), track.type(), clips));
     }
 
     private static MediaTime parseMediaTime(String text) {
@@ -274,19 +219,6 @@ public final class TimelinePatchEngine {
             throw new IllegalArgumentException("MediaTime denominator must be > 0: " + text);
         }
         return MediaTime.ofRational(num, den);
-    }
-
-    private static void indexDocument(TimelineDocument doc, Map<String, IndexedTrack> trackIndex, Map<TimelineClipId, IndexedClip> clipIndex) {
-        int ti = 0;
-        for (TimelineTrack track : doc.getTracks()) {
-            trackIndex.put(track.trackId(), new IndexedTrack(track, ti));
-            int ci = 0;
-            for (TimelineClip clip : track.clips()) {
-                clipIndex.put(clip.getClipId(), new IndexedClip(clip, track.trackId(), ci));
-                ci++;
-            }
-            ti++;
-        }
     }
 
     private static void rebuildIndices(List<TimelineTrack> tracks, Map<String, IndexedTrack> trackIndex, Map<TimelineClipId, IndexedClip> clipIndex) {
@@ -325,8 +257,8 @@ public final class TimelinePatchEngine {
                     } else if (!addedTrackIds.add(add.track().trackId())) {
                         errors.add(new PatchError(PatchErrorCode.TIMELINE_PATCH_TARGET_ALREADY_EXISTS, "Track already added in patch: " + add.track().trackId(), add.operationId(), add.track().trackId()));
                     }
-                    if (add.targetPosition() < 0 || add.targetPosition() > trackIndex.size() + addedTrackIds.size()) {
-                        errors.add(new PatchError(PatchErrorCode.TIMELINE_PATCH_POSITION_INVALID, "Invalid position: " + add.targetPosition(), add.operationId(), null));
+                    for (TimelineClip clip : add.track().clips()) {
+                        checkAddedClip(clip.getClipId(), add.operationId(), clipIndex, addedClipIds, errors);
                     }
                 }
                 case TimelinePatchOperation.RemoveTrack remove -> {
@@ -348,9 +280,7 @@ public final class TimelinePatchEngine {
                     if (!trackIndex.containsKey(add.targetTrackId()) || removedEntityIds.contains("track:" + add.targetTrackId())) {
                         errors.add(new PatchError(PatchErrorCode.TIMELINE_PATCH_TARGET_NOT_FOUND, "Target track not found: " + add.targetTrackId(), add.operationId(), add.targetTrackId()));
                     }
-                    if (clipIndex.containsKey(add.clip().getClipId()) || !addedClipIds.add(add.clip().getClipId())) {
-                        errors.add(new PatchError(PatchErrorCode.TIMELINE_PATCH_TARGET_ALREADY_EXISTS, "Clip already exists: " + add.clip().getClipId(), add.operationId(), add.clip().getClipId().value()));
-                    }
+                    checkAddedClip(add.clip().getClipId(), add.operationId(), clipIndex, addedClipIds, errors);
                 }
                 case TimelinePatchOperation.RemoveClip remove -> {
                     if (!clipIndex.containsKey(new TimelineClipId(remove.clipId())) || !removedEntityIds.add("clip:" + remove.clipId())) {
@@ -381,6 +311,14 @@ public final class TimelinePatchEngine {
             }
         }
         return errors;
+    }
+
+    private static void checkAddedClip(TimelineClipId id, String operationId, Map<TimelineClipId, IndexedClip> clips,
+            Set<TimelineClipId> added, List<PatchError> errors) {
+        if (clips.containsKey(id) || !added.add(id)) {
+            errors.add(new PatchError(PatchErrorCode.TIMELINE_PATCH_TARGET_ALREADY_EXISTS,
+                    "Clip already exists: " + id, operationId, id.value()));
+        }
     }
 
     private record IndexedTrack(TimelineTrack track, int position) {}

@@ -10,9 +10,7 @@ import com.example.platform.timeline.canonical.TrackType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
 
-import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -28,7 +26,7 @@ class TimelinePatchEngineTest {
     void addTrack_emptyDocument() {
         TimelineDocument base = emptyDocument();
         TimelineTrack track = new TimelineTrack("track-1", "Video 1", TrackType.VIDEO, List.of());
-        TimelinePatch patch = patch(opId("op1", "ADD_TRACK", track, 0));
+        TimelinePatch patch = patch(new TimelinePatchOperation.AddTrack("op1", track, 0));
 
         PatchApplicationResult result = TimelinePatchEngine.apply(base, patch);
 
@@ -42,7 +40,7 @@ class TimelinePatchEngineTest {
     @DisplayName("Remove track")
     void removeTrack() {
         TimelineDocument base = documentWithTrack("track-1");
-        TimelinePatch patch = patch(opId("op1", "REMOVE_TRACK", "track-1"));
+        TimelinePatch patch = patch(new TimelinePatchOperation.RemoveTrack("op1", "track-1"));
 
         PatchApplicationResult result = TimelinePatchEngine.apply(base, patch);
 
@@ -54,7 +52,7 @@ class TimelinePatchEngineTest {
     @DisplayName("Update track property")
     void updateTrackProperty() {
         TimelineDocument base = documentWithTrack("track-1");
-        TimelinePatch patch = patch(opId("op1", "UPDATE_TRACK_PROPERTY", "track-1", "name", "Video 1", "Video 1 Updated"));
+        TimelinePatch patch = patch(new TimelinePatchOperation.UpdateTrackProperty("op1", "track-1", "name", "Video 1", "Video 1 Updated"));
 
         PatchApplicationResult result = TimelinePatchEngine.apply(base, patch);
 
@@ -71,7 +69,7 @@ class TimelinePatchEngineTest {
                         new TimelineTrack("track-2", "V2", TrackType.VIDEO, List.of()),
                         new TimelineTrack("track-3", "V3", TrackType.VIDEO, List.of())),
                 TimelineMetadata.empty());
-        TimelinePatch patch = patch(opId("op1", "REORDER_TRACK", "track-3", 0));
+        TimelinePatch patch = patch(new TimelinePatchOperation.ReorderTrack("op1", "track-3", 0));
 
         PatchApplicationResult result = TimelinePatchEngine.apply(base, patch);
 
@@ -87,7 +85,7 @@ class TimelinePatchEngineTest {
     void addClip() {
         TimelineDocument base = documentWithTrack("track-1");
         TimelineClip clip = new TimelineClip("clip-1", null, null, null, MediaTime.ofMicros((0) * 1000L), MediaTime.ofMicros((1000) * 1000L), MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
-        TimelinePatch patch = patch(opId("op1", "ADD_CLIP", "track-1", clip, 0));
+        TimelinePatch patch = patch(new TimelinePatchOperation.AddClip("op1", "track-1", clip, 0));
 
         PatchApplicationResult result = TimelinePatchEngine.apply(base, patch);
 
@@ -103,7 +101,7 @@ class TimelinePatchEngineTest {
         TimelineClip clip = new TimelineClip("clip-1", null, null, null,
                 MediaTime.ofMicros((0) * 1000L), MediaTime.ofMicros((1000) * 1000L), MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
         TimelineDocument base = documentWithTrackAndClip("track-1", clip);
-        TimelinePatch patch = patch(opId("op1", "REMOVE_CLIP", "clip-1", "track-1"));
+        TimelinePatch patch = patch(new TimelinePatchOperation.RemoveClip("op1", "clip-1", "track-1"));
 
         PatchApplicationResult result = TimelinePatchEngine.apply(base, patch);
 
@@ -117,7 +115,7 @@ class TimelinePatchEngineTest {
         TimelineClip clip = new TimelineClip("clip-1", null, null, null,
                 MediaTime.ofMicros((0) * 1000L), MediaTime.ofMicros((1000) * 1000L), MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
         TimelineDocument base = documentWithTrackAndClip("track-1", clip);
-        TimelinePatch patch = patch(opId("op1", "UPDATE_CLIP_PROPERTY", "clip-1", "mediaAssetId", "asset-1", "asset-2"));
+        TimelinePatch patch = patch(new TimelinePatchOperation.UpdateClipProperty("op1", "clip-1", "mediaAssetId", "asset-1", "asset-2"));
 
         PatchApplicationResult result = TimelinePatchEngine.apply(base, patch);
 
@@ -135,7 +133,7 @@ class TimelinePatchEngineTest {
                         new TimelineTrack("track-1", "V1", TrackType.VIDEO, List.of(clip)),
                         new TimelineTrack("track-2", "V2", TrackType.AUDIO, List.of())),
                 TimelineMetadata.empty());
-        TimelinePatch patch = patch(opId("op1", "MOVE_CLIP", "clip-1", "track-1", "track-2", 0));
+        TimelinePatch patch = patch(new TimelinePatchOperation.MoveClip("op1", "clip-1", "track-1", "track-2", 0));
 
         PatchApplicationResult result = TimelinePatchEngine.apply(base, patch);
 
@@ -158,7 +156,7 @@ class TimelinePatchEngineTest {
         TimelineDocument base = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
                 List.of(new TimelineTrack("track-1", "V1", TrackType.VIDEO, List.of(clip1, clip2, clip3))),
                 TimelineMetadata.empty());
-        TimelinePatch patch = patch(opId("op1", "REORDER_CLIP", "clip-3", "track-1", 0));
+        TimelinePatch patch = patch(new TimelinePatchOperation.ReorderClip("op1", "clip-3", "track-1", 0));
 
         PatchApplicationResult result = TimelinePatchEngine.apply(base, patch);
 
@@ -167,6 +165,68 @@ class TimelinePatchEngineTest {
         assertEquals("clip-3", clips.get(0).getClipId().value());
         assertEquals("clip-1", clips.get(1).getClipId().value());
         assertEquals("clip-2", clips.get(2).getClipId().value());
+    }
+
+    @Test
+    void sameTrackMoveUsesThePostRemovalIndexAndCanBeMovedAgain() {
+        var a = clip("a");
+        var b = clip("b");
+        var base = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION, List.of(
+                new TimelineTrack("v", "V", TrackType.VIDEO, List.of(a, b)),
+                new TimelineTrack("w", "W", TrackType.VIDEO, List.of())), TimelineMetadata.empty());
+        var same = new TimelinePatchOperation.MoveClip("same", "a", "v", "v", 1);
+        var result = (PatchApplicationResult.Success) TimelinePatchEngine.apply(base, patch(same));
+        assertEquals(List.of(b, a), result.document().getTracks().getFirst().clips());
+        var across = new TimelinePatchOperation.MoveClip("across", "a", "v", "w", 0);
+        var tracks = ((PatchApplicationResult.Success) TimelinePatchEngine.apply(base, patch(same, across)))
+                .document().getTracks();
+        assertEquals(List.of(b), tracks.getFirst().clips());
+        assertEquals(List.of(a), tracks.getLast().clips());
+        assertEquals(List.of(a, b), base.getTracks().getFirst().clips());
+        assertTrue(base.getTracks().getLast().clips().isEmpty());
+        assertTrue(TimelinePatchEngine.apply(base,
+                patch(new TimelinePatchOperation.MoveClip("wrong", "a", "w", "w", 0))).isFailure());
+    }
+
+    @Test
+    void rejectPositionsAgainstCurrentTracksAndClips() {
+        var base = documentWithTrackAndClip("v", clip("a"));
+        var track = new TimelineTrack("w", "W", TrackType.VIDEO, List.of());
+        for (int pos : List.of(-1, 2)) {
+            for (var op : List.<TimelinePatchOperation>of(
+                    new TimelinePatchOperation.AddTrack("t", track, pos),
+                    new TimelinePatchOperation.ReorderTrack("r", "v", pos),
+                    new TimelinePatchOperation.AddClip("a", "v", clip("b"), pos),
+                    new TimelinePatchOperation.MoveClip("m", "a", "v", "v", pos),
+                    new TimelinePatchOperation.ReorderClip("c", "a", "v", pos))) {
+                var failure = (PatchApplicationResult.Failure) TimelinePatchEngine.apply(base, patch(op));
+                assertEquals(PatchErrorCode.TIMELINE_PATCH_POSITION_INVALID, failure.errors().getFirst().code());
+                assertEquals(op.operationId(), failure.errors().getFirst().operationId());
+            }
+        }
+        var stale = patch(new TimelinePatchOperation.RemoveClip("d", "a", "v"),
+                new TimelinePatchOperation.AddClip("a", "v", clip("b"), 1));
+        assertTrue(TimelinePatchEngine.apply(base, stale).isFailure());
+        assertEquals(1, base.getTracks().getFirst().clips().size());
+    }
+
+    @Test
+    void rejectDuplicateClipIdsInsideAnAddedTrackOrElsewhere() {
+        var base = documentWithTrackAndClip("v", clip("a"));
+        for (var clips : List.of(List.of(clip("a")), List.of(clip("b"), clip("b")))) {
+            var track = new TimelineTrack("w", "W", TrackType.VIDEO, clips);
+            var result = TimelinePatchEngine.apply(base, patch(new TimelinePatchOperation.AddTrack("op", track, 1)));
+            assertEquals(PatchErrorCode.TIMELINE_PATCH_TARGET_ALREADY_EXISTS,
+                    ((PatchApplicationResult.Failure) result).errors().getFirst().code());
+        }
+        var track = new TimelineTrack("w", "W", TrackType.VIDEO, List.of(clip("b")));
+        assertTrue(TimelinePatchEngine.apply(base, patch(new TimelinePatchOperation.AddTrack("op", track, 1),
+                new TimelinePatchOperation.AddClip("add", "v", clip("b"), 1))).isFailure());
+    }
+
+    private TimelineClip clip(String id) {
+        return new TimelineClip(id, null, null, null, MediaTime.ZERO, MediaTime.ofMillis(1000),
+                MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
     }
 
     @Test
@@ -194,7 +254,7 @@ class TimelinePatchEngineTest {
     void addDuplicateTrackId() {
         TimelineDocument base = documentWithTrack("track-1");
         TimelineTrack track = new TimelineTrack("track-1", "V1", TrackType.VIDEO, List.of());
-        TimelinePatch patch = patch(opId("op1", "ADD_TRACK", track, 0));
+        TimelinePatch patch = patch(new TimelinePatchOperation.AddTrack("op1", track, 0));
 
         PatchApplicationResult result = TimelinePatchEngine.apply(base, patch);
 
@@ -207,7 +267,7 @@ class TimelinePatchEngineTest {
     @DisplayName("Remove non-existent track rejected")
     void removeNonExistentTrack() {
         TimelineDocument base = emptyDocument();
-        TimelinePatch patch = patch(opId("op1", "REMOVE_TRACK", "track-nonexistent"));
+        TimelinePatch patch = patch(new TimelinePatchOperation.RemoveTrack("op1", "track-nonexistent"));
 
         PatchApplicationResult result = TimelinePatchEngine.apply(base, patch);
 
@@ -221,7 +281,7 @@ class TimelinePatchEngineTest {
     void invalidPosition() {
         TimelineDocument base = emptyDocument();
         TimelineTrack track = new TimelineTrack("track-1", "V1", TrackType.VIDEO, List.of());
-        TimelinePatch patch = patch(opId("op1", "ADD_TRACK", track, -1));
+        TimelinePatch patch = patch(new TimelinePatchOperation.AddTrack("op1", track, -1));
 
         PatchApplicationResult result = TimelinePatchEngine.apply(base, patch);
 
@@ -234,7 +294,7 @@ class TimelinePatchEngineTest {
     @DisplayName("Precondition mismatch rejected")
     void preconditionMismatch() {
         TimelineDocument base = documentWithTrack("track-1");
-        TimelinePatch patch = patch(opId("op1", "UPDATE_TRACK_PROPERTY", "track-1", "name", "Wrong Name", "New Name"));
+        TimelinePatch patch = patch(new TimelinePatchOperation.UpdateTrackProperty("op1", "track-1", "name", "Wrong Name", "New Name"));
 
         PatchApplicationResult result = TimelinePatchEngine.apply(base, patch);
 
@@ -246,7 +306,7 @@ class TimelinePatchEngineTest {
     void deterministic() {
         TimelineDocument base = documentWithTrack("track-1");
         TimelineTrack track = new TimelineTrack("track-2", "V2", TrackType.VIDEO, List.of());
-        TimelinePatch patch = patch(opId("op1", "ADD_TRACK", track, 1));
+        TimelinePatch patch = patch(new TimelinePatchOperation.AddTrack("op1", track, 1));
 
         PatchApplicationResult result1 = TimelinePatchEngine.apply(base, patch);
         PatchApplicationResult result2 = TimelinePatchEngine.apply(base, patch);
@@ -263,7 +323,7 @@ class TimelinePatchEngineTest {
     void noMutation() {
         TimelineDocument base = documentWithTrack("track-1");
         TimelineTrack track = new TimelineTrack("track-2", "V2", TrackType.VIDEO, List.of());
-        TimelinePatch patch = patch(opId("op1", "ADD_TRACK", track, 1));
+        TimelinePatch patch = patch(new TimelinePatchOperation.AddTrack("op1", track, 1));
 
         TimelinePatchEngine.apply(base, patch);
 
@@ -289,54 +349,8 @@ class TimelinePatchEngineTest {
                 TimelineMetadata.empty());
     }
 
-    private TimelinePatch patch(TimelinePatchOperation op) {
-        return new TimelinePatch(
-                "1.0", PATCH_ID, PRODUCT_ID, BASE_REV, BASE_DIGEST, BASE_REV,
-                TimelineDocument.CURRENT_SCHEMA_VERSION, List.of(op), null, null);
-    }
-
-    private TimelinePatchOperation opId(String id, String kind, TimelineTrack track, int pos) {
-        return switch (kind) {
-            case "ADD_TRACK" -> new TimelinePatchOperation.AddTrack(id, track, pos);
-            default -> throw new IllegalArgumentException();
-        };
-    }
-
-    private TimelinePatchOperation opId(String id, String kind, String trackId) {
-        return switch (kind) {
-            case "REMOVE_TRACK" -> new TimelinePatchOperation.RemoveTrack(id, trackId);
-            default -> throw new IllegalArgumentException();
-        };
-    }
-
-    private TimelinePatchOperation opId(String id, String kind, String trackId, int pos) {
-        return switch (kind) {
-            case "REORDER_TRACK" -> new TimelinePatchOperation.ReorderTrack(id, trackId, pos);
-            default -> throw new IllegalArgumentException();
-        };
-    }
-
-    private TimelinePatchOperation opId(String id, String kind, String entityId, String property, String before, String after) {
-        return switch (kind) {
-            case "UPDATE_TRACK_PROPERTY" -> new TimelinePatchOperation.UpdateTrackProperty(id, entityId, property, before, after);
-            case "UPDATE_CLIP_PROPERTY" -> new TimelinePatchOperation.UpdateClipProperty(id, entityId, property, before, after);
-            default -> throw new IllegalArgumentException();
-        };
-    }
-
-    private TimelinePatchOperation opId(String id, String kind, String trackId, TimelineClip clip, int pos) {
-        return new TimelinePatchOperation.AddClip(id, trackId, clip, pos);
-    }
-
-    private TimelinePatchOperation opId(String id, String kind, String clipId, String expectedTrackId) {
-        return new TimelinePatchOperation.RemoveClip(id, clipId, expectedTrackId);
-    }
-
-    private TimelinePatchOperation opId(String id, String kind, String clipId, String sourceTrackId, String targetTrackId, int pos) {
-        return new TimelinePatchOperation.MoveClip(id, clipId, sourceTrackId, targetTrackId, pos);
-    }
-
-    private TimelinePatchOperation opId(String id, String kind, String clipId, String trackId, int pos) {
-        return new TimelinePatchOperation.ReorderClip(id, clipId, trackId, pos);
+    private TimelinePatch patch(TimelinePatchOperation... operations) {
+        return new TimelinePatch("1.0", PATCH_ID, PRODUCT_ID, BASE_REV, BASE_DIGEST, BASE_REV,
+                TimelineDocument.CURRENT_SCHEMA_VERSION, List.of(operations), null, null);
     }
 }
