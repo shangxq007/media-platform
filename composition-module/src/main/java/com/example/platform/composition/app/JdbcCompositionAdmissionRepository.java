@@ -48,7 +48,14 @@ public class JdbcCompositionAdmissionRepository implements CompositionAdmissionR
     @Override public boolean claimQuotaCharge(String id) {
         return jdbc.update("update execution.platform_execution_admission set quota_claimed=true, updated_at=? where source_domain='composition' and execution_id=? and quota_claimed=false and quota_charged=false", java.sql.Timestamp.from(Instant.now()), id) == 1;
     }
-    @Override public void markQuotaCharged(String id, BigDecimal chargedUnits) { jdbc.update("update execution.platform_execution_admission set quota_charged=true, quota_charged_units=?, updated_at=? where source_domain='composition' and execution_id=? and quota_claimed=true and quota_charged=false", chargedUnits, java.sql.Timestamp.from(Instant.now()), id); }
+    @Override public void markQuotaCharged(String id, BigDecimal chargedUnits) {
+        jdbc.update("""
+                update execution.platform_execution_admission
+                set quota_charged=true, quota_charged_units=?, updated_at=?
+                where source_domain='composition' and execution_id=? and quota_claimed=true
+                  and quota_charged=false and quota_units=?
+                """, chargedUnits, java.sql.Timestamp.from(Instant.now()), id, chargedUnits);
+    }
     @Override public void deleteUncharged(String id) { jdbc.update("delete from execution.platform_execution_admission where source_domain='composition' and execution_id=? and quota_charged=false", id); }
     private AdmissionRecord row(java.sql.ResultSet r) throws java.sql.SQLException {
         try { return new AdmissionRecord(r.getString(1),r.getString(2),r.getString(3),r.getString(4),r.getString(5),r.getLong(6),r.getString(7),r.getString(8),r.getString(9),r.getLong(10),r.getString(11),r.getBoolean(12),r.getBoolean(13),r.getBigDecimal(14),r.getString(15) == null ? null : json.readValue(r.getString(15), ProviderBoundExecutionPlan.class)); }

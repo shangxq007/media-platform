@@ -17,7 +17,7 @@ class CompositionProviderBoundExecutionPlanAdapterTest {
     private static final CompositionProviderBoundCapabilityAuthority AUTHORITY = new Authority();
     private static final CompositionPublishedRevisionAuthority REVISIONS = (tenant, workspace, id, version) -> Optional.of(published(workflow(Lifecycle.PUBLISHED)));
     private static final CompositionResourceResolver RESOURCES = (workflow, tenant, workspace) -> new CompositionResourceResolver.ResourceResolution(Set.of());
-    private static final CompositionEntitlementQuotaResolver QUOTA = (workflow, tenant, workspace, actor) -> new ProviderBoundExecutionPlan.EntitlementQuotaSnapshot("ent-1", Map.of("compose", "granted"), BigDecimal.valueOf(3));
+    private static final CompositionEntitlementQuotaResolver QUOTA = (workflow, tenant, workspace, actor) -> new ProviderBoundExecutionPlan.EntitlementQuotaSnapshot("ent-1", Map.of("compose", "granted"), BigDecimal.ONE, BigDecimal.valueOf(3));
 
     @Test
     void lowersPublishedWorkflowWithTypedProviderBindingAndIo() {
@@ -28,6 +28,17 @@ class CompositionProviderBoundExecutionPlanAdapterTest {
         assertEquals("provider.test", plan.capabilityBindings().getFirst().providerIdentity().registryReference());
         assertEquals("Artifact", plan.outputs().getFirst().contract());
         assertEquals(ProviderBoundExecutionPlan.ExecutionMode.ASYNCHRONOUS, plan.executionMode());
+    }
+
+    @Test
+    void cannotSubstituteRemainingBalanceForThePublishedCharge() {
+        CompositionEntitlementQuotaResolver mismatch = (w,t,s,a) ->
+                new ProviderBoundExecutionPlan.EntitlementQuotaSnapshot("ent-1", Map.of("compose", "granted"),
+                        BigDecimal.valueOf(3));
+        assertThrows(IllegalArgumentException.class, () -> CompositionProviderBoundExecutionPlanAdapter.lower(
+                REVISIONS, AUTHORITY, RESOURCES, mismatch,
+                new ProviderBoundExecutionPlan.Scope("tenant", "workspace", "actor"), "composition", "1.0",
+                "key", "hash", "cancel", "retry"));
     }
 
     @Test

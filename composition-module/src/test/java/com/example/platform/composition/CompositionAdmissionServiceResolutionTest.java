@@ -30,16 +30,63 @@ class CompositionAdmissionServiceResolutionTest {
         var accepted = new java.util.concurrent.atomic.AtomicReference<CompositionAdmissionRepository.AdmissionRecord>();
         when(repo.admit(any())).thenAnswer(inv -> {
             var p = inv.getArgument(0, ProviderBoundExecutionPlan.class);
-            var record = new CompositionAdmissionRepository.AdmissionRecord("execution", "tenant", "workspace", "actor", "composition", 1, "server-fingerprint", "key", "hash", 0, "ADMITTED", true, true, p);
-            accepted.set(record); return record;
+            var record = new CompositionAdmissionRepository.AdmissionRecord("execution", "tenant", "workspace", "actor",
+                    "composition", 1, "server-fingerprint", "key", p.idempotency().requestHash(), 0, "ADMITTED", false, false, p);
+            accepted.set(record);
+            return record;
         });
         when(repo.claimQuotaCharge(any())).thenReturn(true);
+        doAnswer(inv -> {
+            var p = accepted.get().plan();
+            accepted.set(new CompositionAdmissionRepository.AdmissionRecord("execution", "tenant", "workspace", "actor",
+                    "composition", 1, "server-fingerprint", "key", p.idempotency().requestHash(), 0, "ADMITTED", true, true, p));
+            return null;
+        }).when(repo).markQuotaCharged("execution", new BigDecimal("0.10"));
         when(repo.findByExecutionId(any())).thenAnswer(inv -> Optional.of(accepted.get()));
         var service = new CompositionAdmissionService(repo, charge, results, access, revisions, authority(), resources, entitlements);
         var plan = service.admit(new CompositionAdmissionRequest("workspace-selection", "composition", "1.0", "key", "hash", "cancel", "retry", Map.of()));
         assertEquals("server-fingerprint", plan.plan().planFingerprint().value());
+        assertNotEquals("hash", plan.plan().idempotency().requestHash());
+        assertTrue(plan.newlyAdmitted() && plan.quotaCharged());
         verify(access).resolve("workspace-selection"); verify(repo).admit(plan.plan()); verify(charge).charge(plan.plan(), "execution");
         assertThrows(IllegalArgumentException.class, () -> service.admit(mock(com.example.platform.execution.planning.PlatformExecutionPlan.class)));
+    }
+
+    @Test void noSuccessForUnconfirmedOrOtherActorsCharge() {
+        var repo = mock(CompositionAdmissionRepository.class);
+        var charge = mock(CompositionQuotaChargePort.class);
+        var access = mock(CompositionAccess.class);
+        when(access.resolve("workspace")).thenReturn(new CompositionAccess.Scope("tenant", "workspace", "actor"));
+        var workflow = workflow(Set.of());
+        var service = new CompositionAdmissionService(repo, charge, mock(CompositionResultRepository.class), access,
+                (t,w,id,v) -> Optional.of(new CompositionPublishedRevisionAuthority.PublishedRevision(workflow, "fp")),
+                authority(), (wf,t,w) -> new CompositionResourceResolver.ResourceResolution(Set.of()),
+                (wf,t,w,a) -> new ProviderBoundExecutionPlan.EntitlementQuotaSnapshot("quota", Map.of(), new BigDecimal("0.10")));
+        var request = new CompositionAdmissionRequest("workspace", "composition", "1.0", "key", null, "cancel", "retry", Map.of());
+        var row = new java.util.concurrent.atomic.AtomicReference<CompositionAdmissionRepository.AdmissionRecord>();
+        when(repo.admit(any())).thenAnswer(inv -> {
+            var p = inv.getArgument(0, ProviderBoundExecutionPlan.class);
+            row.set(new CompositionAdmissionRepository.AdmissionRecord("execution", "tenant", "workspace", "actor",
+                    "composition", 1, "fp", "key", p.idempotency().requestHash(), 0, "ADMITTED", false, false, p));
+            return row.get();
+        });
+        when(repo.findByExecutionId("execution")).thenAnswer(inv -> Optional.of(row.get()));
+        assertThrows(IllegalStateException.class, () -> service.admit(request));
+        verifyNoInteractions(charge);
+        when(repo.claimQuotaCharge("execution")).thenReturn(true);
+        assertThrows(IllegalStateException.class, () -> service.admit(request));
+        verify(repo).deleteUncharged("execution");
+        var p = row.get().plan();
+        var wrongActor = new CompositionAdmissionRepository.AdmissionRecord("execution", "tenant", "workspace", "other",
+                "composition", 1, "fp", "key", p.idempotency().requestHash(), 0, "ADMITTED", true, true, p);
+        when(repo.find("tenant", "workspace", "key")).thenReturn(Optional.of(wrongActor));
+        var controller = new com.example.platform.composition.api.CompositionController(mock(CompositionService.class), access, service);
+        assertEquals(409, assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> controller.admit(request)).getStatusCode().value());
+        var invalid = new CompositionAdmissionRequest("workspace", "other", "1.0", "key", null, "cancel", "retry", Map.of());
+        assertEquals(422, assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> controller.admit(invalid)).getStatusCode().value());
+        verify(charge, times(1)).charge(any(), eq("execution"));
     }
 
     @Test void compositionUsesOnlyWorkspaceOwnedActiveAssets() {

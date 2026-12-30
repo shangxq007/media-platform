@@ -27,12 +27,9 @@ public final class CanonicalCompositionEntitlementQuotaResolver implements Compo
         workflow.entitlements().forEach(r -> addRequirement(required, r));
         workflow.steps().forEach(step -> step.entitlements().forEach(r -> addRequirement(required, r)));
         if (required.isEmpty()) required.put("composition", new EntitlementRequirement("composition", "1"));
-        Set<String> identities = new HashSet<>();
         List<ProviderBoundExecutionPlan.EntitlementFact> facts = new ArrayList<>();
         BigDecimal remaining = null;
-        Map<String,String> granted = new LinkedHashMap<>();
         for (EntitlementRequirement req : required.values()) {
-            if (!identities.add(req.key())) throw new IllegalArgumentException("duplicate entitlement identity");
             var requirement = new AccessCheckRequest.VersionedRequirement(req.key(), req.version(), quotaKey, periodStart, periodEnd);
             var decision = decisions.evaluate(new AccessCheckRequest(tenantId, workspaceId, actorId, "USER", actorId,
                     "composition.admit", "COMPOSITION", workflow.id(), req.key(), null, null, "WEB", null, Map.of(), requirement));
@@ -40,12 +37,10 @@ public final class CanonicalCompositionEntitlementQuotaResolver implements Compo
                 throw new IllegalArgumentException("entitlement is unavailable: " + req.key() + "@" + req.version());
             if (decision.matchedGrantId() == null || decision.authoritativeGrant() == null) throw new IllegalArgumentException("published entitlement has no versioned grant");
             facts.add(new ProviderBoundExecutionPlan.EntitlementFact(req.key(), req.version(), decision.matchedGrantId(), decision.authoritativeGrant().version()));
-            granted.put(req.key() + "@" + req.version(), "granted:" + decision.matchedGrantId());
             if (remaining != null && remaining.compareTo(decision.quotaRemaining()) != 0)
                 throw new IllegalArgumentException("CONFLICTING_QUOTA_FACTS");
             remaining = decision.quotaRemaining();
         }
-        if (remaining == null || estimate.compareTo(remaining) > 0) throw new IllegalArgumentException("published Composition estimate exceeds remaining quota");
         String snapshot = facts.stream().map(f -> f.identity() + "@" + f.requiredVersion() + ":" + f.grantId()).sorted().reduce("quota:" + quotaKey + ":" + periodStart, (a,b) -> a + "|" + b);
         return new ProviderBoundExecutionPlan.EntitlementQuotaSnapshot(snapshot, facts, estimate, remaining, periodStart, periodEnd, quotaKey);
     }

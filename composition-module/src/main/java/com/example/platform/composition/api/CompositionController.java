@@ -26,10 +26,18 @@ public class CompositionController {
             @ApiResponse(responseCode = "422", description = "Published revision, resource, entitlement or quota validation failed")
     })
     @PostMapping("/admissions") public AdmissionResponse admit(@RequestBody com.example.platform.composition.app.CompositionAdmissionRequest request){
-        var decision=admission.admit(request);
-        var plan=decision.plan();
-        return new AdmissionResponse(decision.executionId(), decision.ownershipGeneration(), decision.state(), decision.newlyAdmitted(),
-                plan.publishedRevision().subjectId(), plan.publishedRevision().version(), plan.publishedRevision().revision(), plan.planFingerprint().value());
+        try {
+            var decision = admission.admit(request);
+            var plan = decision.plan();
+            var revision = plan.publishedRevision();
+            return new AdmissionResponse(decision.executionId(), decision.ownershipGeneration(),
+                    decision.state(), decision.newlyAdmitted(), revision.subjectId(), revision.version(),
+                    revision.revision(), plan.planFingerprint().value());
+        } catch (com.example.platform.composition.app.CompositionAdmissionService.AdmissionConflict conflict) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Composition admission conflicts with an existing key");
+        } catch (IllegalArgumentException invalid) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Composition admission is unavailable");
+        }
     }
     public record AdmissionResponse(String executionId, long ownershipGeneration, String state, boolean newlyAdmitted,
                                     String compositionId, String version, long revision, String planFingerprint) {}

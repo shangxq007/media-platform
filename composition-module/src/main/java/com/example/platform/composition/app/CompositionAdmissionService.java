@@ -46,30 +46,65 @@ public class CompositionAdmissionService implements PlatformExecutionAdmissionPo
 
     private AdmissionDecision admitResolved(ProviderBoundExecutionPlan plan) {
         var existing = repository.find(plan.scope().tenantId(), plan.scope().workspaceId(), plan.idempotency().key());
-        if (existing.isPresent()) {
-            var record = existing.get();
-            if (!record.requestHash().equals(plan.idempotency().requestHash())
-                    || !record.planFingerprint().equals(plan.planFingerprint().value()))
-                throw new IllegalArgumentException("idempotency key conflicts with an accepted Composition request");
-            return decision(record, false);
-        }
+        if (existing.isPresent()) return confirmed(existing.get(), plan, false);
+
+        // Current membership, grants and intent are resolved even for replay. Only new
+        // admissions need free quota: the last unit may have paid for this exact key.
+        var amount = plan.entitlementQuota().quotaUnits();
+        if (plan.entitlementQuota().quotaRemaining().compareTo(amount) < 0)
+            throw new IllegalArgumentException("published Composition estimate exceeds remaining quota");
+
         var record = repository.admit(plan);
-        if (!repository.claimQuotaCharge(record.executionId())) return decision(repository.findByExecutionId(record.executionId()).orElseThrow(), false);
+        // A concurrent INSERT may have won after find() returned empty.
+        if (record.quotaCharged()) return confirmed(record, plan, false);
+        requireSameRequest(record, plan);
+        String id = record.executionId();
+        if (!repository.claimQuotaCharge(id))
+            return confirmed(repository.findByExecutionId(id).orElseThrow(), plan, false);
         try {
-            quota.charge(plan, record.executionId());
-            repository.markQuotaCharged(record.executionId(), plan.entitlementQuota().quotaUnits());
-            return decision(repository.findByExecutionId(record.executionId()).orElseThrow(), true);
+            quota.charge(plan, id);
+            repository.markQuotaCharged(id, amount);
+            return confirmed(repository.findByExecutionId(id).orElseThrow(), plan, true);
         } catch (RuntimeException failure) {
-            repository.deleteUncharged(record.executionId());
+            repository.deleteUncharged(id);
             throw failure;
         }
+    }
+
+    public static final class AdmissionConflict extends IllegalArgumentException {
+        private AdmissionConflict() {
+            super("idempotency key conflicts with an accepted Composition request");
+        }
+    }
+
+    private static void requireSameRequest(AdmissionRecord record, ProviderBoundExecutionPlan plan) {
+        var saved = record.plan();
+        if (saved == null || !plan.scope().equals(saved.scope())
+                || !plan.scope().actorId().equals(record.actorId())
+                || !plan.scope().tenantId().equals(record.tenantId())
+                || !plan.scope().workspaceId().equals(record.workspaceId())
+                || !plan.publishedRevision().equals(saved.publishedRevision())
+                || !plan.publishedRevision().subjectId().equals(record.compositionId())
+                || plan.publishedRevision().revision() != record.compositionRevision()
+                || !plan.idempotency().equals(saved.idempotency())
+                || !plan.idempotency().key().equals(record.idempotencyKey())
+                || !plan.idempotency().requestHash().equals(record.requestHash())
+                || !plan.planFingerprint().equals(saved.planFingerprint())
+                || !plan.planFingerprint().value().equals(record.planFingerprint())
+                || plan.entitlementQuota().quotaUnits().compareTo(saved.entitlementQuota().quotaUnits()) != 0)
+            throw new AdmissionConflict();
     }
 
     @Override public AdmissionDecision admit(PlatformExecutionPlan plan) { throw new IllegalArgumentException("caller-constructed Composition plans are not accepted"); }
     @Override public boolean cancel(String executionId, long generation) { return repository.transition(executionId, generation, "ADMITTED", "CANCELLED"); }
     @Override public boolean retry(String executionId, long generation) { return repository.transition(executionId, generation, "FAILED", "RETRYING"); }
     @Override public Optional<com.example.platform.execution.result.PlatformCompletionReference> completed(String tenant, String key, String hash) { return results.findByIdempotency(tenant, key, hash); }
-    private static AdmissionDecision decision(AdmissionRecord record, boolean newlyAdmitted) {
+    private static AdmissionDecision confirmed(AdmissionRecord record, ProviderBoundExecutionPlan plan,
+                                               boolean newlyAdmitted) {
+        requireSameRequest(record, plan);
+        if (!record.quotaCharged() || record.quotaChargedUnits() == null
+                || plan.entitlementQuota().quotaUnits().compareTo(record.quotaChargedUnits()) != 0)
+            throw new IllegalStateException("Composition quota charge is unconfirmed");
         return new AdmissionDecision(record.executionId(), record.ownershipGeneration(), newlyAdmitted,
                 record.state(), record.quotaCharged(), record.plan());
     }

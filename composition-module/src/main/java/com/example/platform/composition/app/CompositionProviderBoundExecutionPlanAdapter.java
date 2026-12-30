@@ -52,8 +52,8 @@ public final class CompositionProviderBoundExecutionPlanAdapter {
         if (!validation.ready()) throw new IllegalArgumentException("composition plan is not admissible: " + validation.issues());
         if (workflow.estimate().quotaUnits() == null || workflow.estimate().quotaUnits().signum() <= 0)
             throw new IllegalArgumentException("published Composition estimate must be positive");
-        if (entitlementQuota.quotaRemaining().compareTo(workflow.estimate().quotaUnits()) < 0)
-            throw new IllegalArgumentException("quota snapshot is below the published Composition estimate");
+        if (entitlementQuota.quotaUnits().compareTo(workflow.estimate().quotaUnits()) != 0)
+            throw new IllegalArgumentException("quota snapshot differs from the published Composition estimate");
         List<ProviderBoundExecutionPlan.CapabilityProviderBinding> bindings = new ArrayList<>();
         for (WorkflowStep step : workflow.steps()) {
             var advertised = authority.resolve(step.capabilityId(), step.capabilityVersion())
