@@ -30,6 +30,10 @@ class ObservabilityOverviewServiceTest {
         Map<String, Object> result = service.overview();
         assertEquals("observability-module", result.get("module"));
         assertEquals("UNKNOWN", result.get("status"));
+        assertEquals(java.util.Set.of("module", "status", "description", "timestamp", "traceKeys", "headers"),
+                result.keySet());
+        org.junit.jupiter.api.Assertions.assertThrows(ClassNotFoundException.class,
+                () -> Class.forName("com.example.platform.observability.app.ThirdPartyProviderHealthService"));
     }
 
     @Test

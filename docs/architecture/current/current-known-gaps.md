@@ -72,7 +72,6 @@ owner: platform
 | `QueryHistoryService` | ConcurrentHashMap | Lost on restart |
 | `ExtensionAuditService` | ConcurrentHashMap | Lost on restart |
 | `QueryCatalogService` | ConcurrentHashMap | Lost on restart |
-| `ThirdPartyProviderHealthService` | 3 ConcurrentHashMaps | Lost on restart |
 | `ExtensionRegistryService` | 6 ConcurrentHashMaps | Lost on restart |
 
 ---
