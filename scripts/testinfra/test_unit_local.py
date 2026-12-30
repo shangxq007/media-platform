@@ -8,6 +8,7 @@ from unittest.mock import patch
 from controlled_launch import birth,EXECUTOR
 from state import PolicyError
 import local_pg18
+from local_runtime import render_test_mount
 
 class LocalAdmission(unittest.TestCase):
     def test_host_network_binding_rejected_before_password_or_output(self):
@@ -52,6 +53,41 @@ class LocalAdmission(unittest.TestCase):
             self.assertTrue(result['executor_closed'])
             self.assertEqual('QUARANTINED',result['state'])
             self.assertIsNone(result['proof'])
+
+    def test_render_mount_only_for_the_exact_local_worker_selector(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = EXECUTOR.parents[2]
+            inventory = (source / 'shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt')
+            slot = inventory.read_text().splitlines().index(
+                'local com.example.platform.runtime.render.WorkerRenderIntegrationIT')
+            root = Path(tmp).resolve()
+            binding = dict(run='pgsuite', attempt='s' + str(slot), source=str(source), runtime_dirs=[str(root)])
+            self.assertEqual([], render_test_mount(dict(binding, run='canon')))
+            self.assertEqual([], render_test_mount(dict(binding, attempt='s' + str(slot - 1))))
+            with self.assertRaisesRegex(PolicyError, 'unique'):
+                render_test_mount(binding)
+            (root / '_platform-app/classes/java/test').mkdir(parents=True)
+            runtime = root / '_ffmpeg-provider-module/ffmpeg-runtime/org/bytedeco/ffmpeg/linux-x86_64-gpl'
+            with self.assertRaisesRegex(PolicyError, 'missing'):
+                render_test_mount(binding)
+            runtime.mkdir(parents=True)
+            (runtime / 'ffmpeg').touch(mode=0o700)
+            with self.assertRaisesRegex(PolicyError, 'tool'):
+                render_test_mount(binding)
+            (runtime / 'ffprobe').touch(mode=0o700)
+            self.assertEqual(['--tmpfs', '/usr/local', '--ro-bind', str(runtime),
+                              '/usr/local/lib/media-platform/ffmpeg', '--remount-ro', '/usr/local'],
+                             render_test_mount(binding))
+            with self.assertRaisesRegex(PolicyError, 'unique'):
+                render_test_mount(dict(binding, runtime_dirs=[str(root), str(root)]))
+            (runtime / 'ffprobe').rename(runtime / 'other')
+            (runtime / 'ffprobe').symlink_to(runtime / 'other')
+            with self.assertRaisesRegex(PolicyError, 'tool'):
+                render_test_mount(binding)
+            runtime.rename(runtime.parent / 'moved')
+            runtime.symlink_to(runtime.parent / 'moved', target_is_directory=True)
+            with self.assertRaisesRegex(PolicyError, 'redirected'):
+                render_test_mount(binding)
 
     def test_secret_input_requires_private_regular_file(self):
         with tempfile.TemporaryDirectory() as temporary:

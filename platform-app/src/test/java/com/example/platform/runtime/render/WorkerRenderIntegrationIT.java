@@ -210,9 +210,17 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
     }
 
     private static Path runtimeTool(String name) {
-        Path tool = readOnlyInput("ffmpeg-runtime/org/bytedeco/ffmpeg/linux-x86_64-gpl/" + name);
-        if (!Files.isExecutable(tool)) throw new IllegalStateException("Non-executable " + name);
-        return tool;
+        Path built = readOnlyInput("ffmpeg-runtime/org/bytedeco/ffmpeg/linux-x86_64-gpl/" + name);
+        Path mounted = Path.of("/usr/local/lib/media-platform/ffmpeg", name);
+        try {
+            if (Files.isSameFile(built, mounted) && mounted.equals(mounted.toRealPath())
+                    && !Files.isWritable(mounted) && Files.isExecutable(mounted)) {
+                return mounted;
+            }
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("Missing read-only runtime for " + name, e);
+        }
+        throw new IllegalStateException("Wrong worker runtime for " + name);
     }
 
     @DynamicPropertySource

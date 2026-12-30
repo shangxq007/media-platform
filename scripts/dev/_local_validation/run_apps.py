@@ -10,7 +10,7 @@ if provider not in ('ffmpeg','bmf'):raise SystemExit('unsupported media provider
 if (provider=='bmf')!=bool(bmf_root):raise SystemExit('the bmf provider requires exactly the verified runtime root')
 if bmf_root and (not Path(bmf_root).is_absolute() or Path(bmf_root).is_symlink() or not Path(bmf_root).is_dir()):raise SystemExit('BMF runtime root must be an absolute real directory')
 from controlled_launch import birth
-from local_runtime import sandbox_prefix
+from local_runtime import ffmpeg_mount, sandbox_prefix
 prior=Path((R/'07-runtime/current-apps.txt').read_text().strip()) if (R/'07-runtime/current-apps.txt').exists() else None
 out=R/'07-runtime'/('apps-'+str(time.time_ns()));out.mkdir(mode=0o700)
 shutil.copytree(W/'scripts/startup',out/'bootstrap-source',dirs_exist_ok=True)
@@ -77,7 +77,7 @@ for role in roles:
 launcher=out/'launch.py';launcher.write_text("import json,os,sys\ne=json.load(open(sys.argv[1]));os.execve('/usr/bin/java',['/usr/bin/java','-Xmx1536m','-XX:ActiveProcessorCount=2','-XX:+DisableAttachMechanism','-XX:-UsePerfData','-jar',sys.argv[2]],e)\n")
 from subreaper import require_subreaper
 require_subreaper()
-prefix=sandbox_prefix(b);extra=['--tmpfs','/usr/local','--ro-bind',str(R/'03-build/outputs/_ffmpeg-provider-module/ffmpeg-runtime/org/bytedeco/ffmpeg/linux-x86_64-gpl'),'/usr/local/lib/media-platform/ffmpeg']
+prefix=sandbox_prefix(b);extra=ffmpeg_mount(R/'03-build/outputs')
 # The Worker's own bubblewrap boundary must expose the verified BMF distribution read-only so the
 # provider sandbox can mount the exact verified runtime root it advertises.
 if bmf_root:extra+=['--ro-bind',bmf_root,bmf_root]

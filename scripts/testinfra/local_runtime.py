@@ -9,6 +9,34 @@ import re
 from state import protected_json,PolicyError
 from controlled_launch import birth,EXECUTOR
 
+def ffmpeg_mount(outputs):
+    """Keep the approved binary and its $ORIGIN libraries together across nested sandboxes."""
+    runtime = outputs / '_ffmpeg-provider-module/ffmpeg-runtime/org/bytedeco/ffmpeg/linux-x86_64-gpl'
+    if not runtime.is_absolute() or runtime.resolve() != runtime or not runtime.is_dir():
+        raise PolicyError('missing or redirected local FFmpeg runtime')
+    for name in ('ffmpeg', 'ffprobe'):
+        tool = runtime / name
+        if tool.is_symlink() or not tool.is_file() or not os.access(tool, os.X_OK):
+            raise PolicyError('invalid local FFmpeg tool')
+    return ['--tmpfs', '/usr/local', '--ro-bind', str(runtime), '/usr/local/lib/media-platform/ffmpeg']
+
+
+def render_test_mount(binding):
+    if binding['run'] != 'pgsuite':
+        return []
+    inventory = (Path(binding['source']) /
+                 'shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt')
+    targets = inventory.read_text().splitlines()
+    target = 'local com.example.platform.runtime.render.WorkerRenderIntegrationIT'
+    if target not in targets or binding['attempt'] != 's' + str(targets.index(target)):
+        return []
+    # Use the same outputs already exposed read-only by the controller. Never search PATH.
+    roots = [Path(p) for p in binding['runtime_dirs'] if (Path(p) / '_platform-app/classes/java/test').is_dir()]
+    if len(roots) != 1:
+        raise PolicyError('unique local build required')
+    return ffmpeg_mount(roots[0]) + ['--remount-ro', '/usr/local']
+
+
 def sandbox_prefix(path):
     d=protected_json(path)
     if set(d)!={'container_id','identity','network_namespace','user_namespace','source','runtime_dirs','ca','scratch','run','attempt','launch'}:
@@ -36,6 +64,7 @@ def sandbox_prefix(path):
         p=Path(value)
         if not p.is_absolute() or p.is_symlink() or not p.exists():raise PolicyError('local mounted runtime missing')
         prefix+=['--ro-bind',str(p),str(p)]
+    prefix+=render_test_mount(d)
     prefix+=['--bind',d['scratch'],d['scratch'],'--setenv','PATH','/usr/bin:/bin','--setenv','HOME',d['scratch'],
              '--setenv','TMPDIR',d['scratch'],'--setenv','LANG','C.UTF-8','--setenv','LC_ALL','C.UTF-8','--chdir',d['scratch'],'--']
     return prefix
