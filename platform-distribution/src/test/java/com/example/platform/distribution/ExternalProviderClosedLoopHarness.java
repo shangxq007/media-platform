@@ -447,8 +447,9 @@ final class ExternalProviderClosedLoopHarness {
         }
 
         @Override
-        public boolean evict(String tenant, ExecutionReuseKey key) {
-            return winners.remove(id(tenant, key)) != null;
+        public boolean evict(ReusableArtifactRecord observed) {
+            return winners.remove(id(observed.tenantId(), observed.executionReuseKey()),
+                    new ReusableArtifactPublication(observed));
         }
 
         @Override

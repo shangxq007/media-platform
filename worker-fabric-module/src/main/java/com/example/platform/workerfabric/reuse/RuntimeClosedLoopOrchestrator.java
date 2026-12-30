@@ -130,9 +130,6 @@ public final class RuntimeClosedLoopOrchestrator {
             metrics.reuseLookup(decision.outcome());
             if (decision.outcome() == ValidatedReuseDecision.Outcome.VALIDATED_HIT) {
                 validatedHitIds.add(task.id());
-            } else if (decision.outcome() == ValidatedReuseDecision.Outcome.STALE
-                    || decision.outcome() == ValidatedReuseDecision.Outcome.CORRUPT) {
-                reuseResolver.evictInvalid(request.tenantId(), keys.get(task.id()), decision);
             }
         }
 
@@ -183,9 +180,9 @@ public final class RuntimeClosedLoopOrchestrator {
 
             StagedExecutionOutput staged = stageProviderOutput(
                     cancellation == null ? runtimeBinding : runtimeBinding.withCancellation(cancellation), task, taskExecution, inputs);
-            LOG.info("BYTE_STAGED job={} task={} attempt={} bytes={} sha256={} path={}",
+            LOG.info("BYTE_STAGED job={} task={} attempt={} bytes={} sha256={}",
                     renderJobId, taskId.sha256Hex(), attemptId, staged.byteLength(),
-                    staged.contentDigest().canonicalValue(), staged.path());
+                    staged.contentDigest().canonicalValue());
             RuntimeClosedLoopTaskResult published;
             try {
                 if(Thread.currentThread().isInterrupted())throw new java.io.InterruptedIOException("Runtime output cancelled before commitment");

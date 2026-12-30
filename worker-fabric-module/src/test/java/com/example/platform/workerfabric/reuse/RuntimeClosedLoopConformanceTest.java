@@ -950,8 +950,9 @@ class RuntimeClosedLoopConformanceTest {
             return ReusePublicationResult.ACTIVATED_WINNER;
         }
 
-        @Override public synchronized boolean evict(String tenantId, ExecutionReuseKey key) {
-            return winners.remove(id(tenantId, key)) != null;
+        @Override public synchronized boolean evict(ReusableArtifactRecord observed) {
+            return winners.remove(id(observed.tenantId(), observed.executionReuseKey()),
+                    new ReusableArtifactPublication(observed));
         }
         @Override public synchronized int purgePendingBefore(Instant cutoff) {
             int size = pending.size(); pending.clear(); return size;

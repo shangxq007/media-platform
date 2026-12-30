@@ -16,8 +16,8 @@ public interface ArtifactReuseIndexPort {
             ReusableArtifactPublication publication,
             CompletionEvidence completionEvidence);
 
-    /** Removes index metadata only. Implementations must never delete Artifact or storage bytes. */
-    boolean evict(String tenantId, ExecutionReuseKey executionReuseKey);
+    /** Remove only this observed winner. Pending rows, successors and Artifact bytes are untouched. */
+    boolean evict(ReusableArtifactRecord observed);
 
     /** Deletes abandoned pending metadata only; winning entries and Artifacts are untouched. */
     int purgePendingBefore(Instant cutoff);

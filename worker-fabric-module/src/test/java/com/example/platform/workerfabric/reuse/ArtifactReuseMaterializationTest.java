@@ -108,6 +108,48 @@ class ArtifactReuseMaterializationTest {
     }
 
     @Test
+    void temporaryAuthorityFailureAndMismatchedIdentityCannotEvictOrGrantReuse() {
+        var index = mock(ArtifactReuseIndexPort.class);
+        var artifacts = mock(ArtifactQueryService.class);
+        var digest = digest("readable".getBytes());
+        var observed = record("tenant-a", digest);
+        var resolver = new ArtifactReuseResolver(index, artifacts);
+        when(index.lookup("tenant-a", KEY)).thenReturn(Optional.of(observed));
+        when(artifacts.getArtifact("tenant-a", ARTIFACT_ID))
+                .thenThrow(new IllegalStateException("temporary lookup failure"))
+                .thenReturn(Optional.of(artifact("tenant-b", digest, ArtifactState.AVAILABLE)))
+                .thenReturn(Optional.of(artifact("tenant-a", digest, ArtifactState.AVAILABLE)));
+        assertThat(resolver.resolve("tenant-a", KEY, Cacheability.CACHEABLE).outcome())
+                .isEqualTo(ValidatedReuseDecision.Outcome.MISS);
+        assertThat(resolver.resolve("tenant-a", KEY, Cacheability.CACHEABLE).outcome())
+                .isEqualTo(ValidatedReuseDecision.Outcome.UNAUTHORIZED);
+        assertThat(resolver.resolve("tenant-a", KEY, Cacheability.CACHEABLE).record()).contains(observed);
+        var other = key("another-task");
+        when(index.lookup("tenant-a", other)).thenReturn(Optional.of(observed));
+        assertThat(resolver.resolve("tenant-a", other, Cacheability.CACHEABLE).outcome())
+                .isEqualTo(ValidatedReuseDecision.Outcome.MISS);
+        verify(index, never()).evict(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void intermediateReadCannotEvictAndFailedCleanupCannotAuthorizeAStaleResult() {
+        var index = mock(ArtifactReuseIndexPort.class);
+        var artifacts = mock(ArtifactQueryService.class);
+        var observed = record("tenant-a", digest("removed".getBytes()));
+        var resolver = new ArtifactReuseResolver(index, artifacts);
+        when(index.lookup("tenant-a", KEY)).thenReturn(Optional.of(observed));
+        when(artifacts.getArtifact("tenant-a", ARTIFACT_ID)).thenReturn(Optional.empty());
+        assertThat(resolver.resolveIntermediate("tenant-a", "project", KEY, Cacheability.CACHEABLE,
+                observed.executableTaskId()).outcome()).isEqualTo(ValidatedReuseDecision.Outcome.STALE);
+        verify(index, never()).evict(org.mockito.ArgumentMatchers.any());
+        when(index.evict(observed)).thenThrow(new IllegalStateException("cleanup unavailable"));
+        var decision = resolver.resolve("tenant-a", KEY, Cacheability.CACHEABLE);
+        assertThat(decision.outcome()).isEqualTo(ValidatedReuseDecision.Outcome.STALE);
+        assertThat(decision.record()).isEmpty();
+        verify(index).evict(observed);
+    }
+
+    @Test
     void notCacheableAndMissingIndexNeverConsultArtifactAuthority() {
         ArtifactReuseIndexPort index = mock(ArtifactReuseIndexPort.class);
         ArtifactQueryService artifacts = mock(ArtifactQueryService.class);

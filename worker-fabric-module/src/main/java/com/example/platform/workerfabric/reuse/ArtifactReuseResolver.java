@@ -29,6 +29,12 @@ public final class ArtifactReuseResolver {
             String tenantId,
             ExecutionReuseKey executionReuseKey,
             Cacheability cacheability) {
+        return resolve(tenantId, executionReuseKey, cacheability, true);
+    }
+
+    private ValidatedReuseDecision resolve(
+            String tenantId, ExecutionReuseKey executionReuseKey, Cacheability cacheability,
+            boolean removeInvalidWinner) {
         Objects.requireNonNull(tenantId, "tenantId");
         Objects.requireNonNull(executionReuseKey, "executionReuseKey");
         Objects.requireNonNull(cacheability, "cacheability");
@@ -57,19 +63,40 @@ public final class ArtifactReuseResolver {
                     ValidatedReuseDecision.Outcome.UNAUTHORIZED,
                     "reuse index record tenant does not match request tenant");
         }
+        if (!executionReuseKey.equals(record.executionReuseKey())) {
+            return ValidatedReuseDecision.reject(
+                    ValidatedReuseDecision.Outcome.MISS, "reuse index returned a different key");
+        }
+        var decision = validate(tenantId, record);
+        if (removeInvalidWinner && (decision.outcome() == ValidatedReuseDecision.Outcome.STALE
+                || decision.outcome() == ValidatedReuseDecision.Outcome.CORRUPT)) {
+            try {
+                index.evict(record);
+            } catch (RuntimeException unavailable) {
+                // Failure to remove a hint cannot turn the rejected result into a hit.
+            }
+        }
+        return decision;
+    }
+
+    private ValidatedReuseDecision validate(String tenantId, ReusableArtifactRecord record) {
         Artifact artifact;
         try {
             artifact = artifacts.getArtifact(tenantId, record.artifactPin().artifactId())
                     .orElse(null);
         } catch (RuntimeException authorityFailure) {
             return ValidatedReuseDecision.reject(
-                    ValidatedReuseDecision.Outcome.STALE,
-                    "Artifact authority validation failed closed");
+                    ValidatedReuseDecision.Outcome.MISS,
+                    "Artifact authority validation unavailable");
         }
         if (artifact == null) {
             return ValidatedReuseDecision.reject(
                     ValidatedReuseDecision.Outcome.STALE,
                     "Artifact authority has no tenant-authorized Artifact");
+        }
+        if (!tenantId.equals(artifact.tenantId()) || !record.artifactPin().artifactId().equals(artifact.artifactId())) {
+            return ValidatedReuseDecision.reject(
+                    ValidatedReuseDecision.Outcome.UNAUTHORIZED, "Artifact authority returned a different identity");
         }
         if (!artifact.contentDigest().matches(record.artifactPin().contentDigest())) {
             return ValidatedReuseDecision.reject(
@@ -94,41 +121,23 @@ public final class ArtifactReuseResolver {
     public ValidatedReuseDecision resolveIntermediate(String tenantId, String projectId,
             ExecutionReuseKey key, Cacheability cacheability,
             com.example.platform.execution.taskgraph.ExecutableTaskId expectedTask) {
-        var decision = resolve(tenantId, key, cacheability);
+        var decision = resolve(tenantId, key, cacheability, false);
         if (decision.outcome() != ValidatedReuseDecision.Outcome.VALIDATED_HIT) return decision;
         var record = decision.record().orElseThrow();
         if (scopedArtifacts == null || projectId == null || !expectedTask.equals(record.executableTaskId()))
             return ValidatedReuseDecision.reject(ValidatedReuseDecision.Outcome.UNAUTHORIZED, "intermediate input scope or computation proof absent");
         try {
+            var id = record.artifactPin().artifactId();
             var artifact = scopedArtifacts.findProjectArtifact(
-                    new com.example.platform.artifact.app.ArtifactProjectScope(tenantId, projectId), record.artifactPin().artifactId());
-            if (artifact.isEmpty() || artifact.orElseThrow().state() != ArtifactState.AVAILABLE
-                    || artifact.orElseThrow().artifactKind() != com.example.platform.artifact.domain.ArtifactKind.DERIVED_MEDIA
-                    || !artifact.orElseThrow().contentDigest().matches(record.artifactPin().contentDigest()))
+                    new com.example.platform.artifact.app.ArtifactProjectScope(tenantId, projectId), id).orElse(null);
+            if (artifact == null || !tenantId.equals(artifact.tenantId()) || !id.equals(artifact.artifactId())
+                    || artifact.state() != ArtifactState.AVAILABLE
+                    || artifact.artifactKind() != com.example.platform.artifact.domain.ArtifactKind.DERIVED_MEDIA
+                    || !artifact.contentDigest().matches(record.artifactPin().contentDigest()))
                 return ValidatedReuseDecision.reject(ValidatedReuseDecision.Outcome.UNAUTHORIZED, "no committed derived input in execution project");
             return decision;
         } catch (RuntimeException unavailable) {
             return ValidatedReuseDecision.reject(ValidatedReuseDecision.Outcome.MISS, "intermediate input authority unavailable; execute normally");
-        }
-    }
-
-    /** Removes only invalid index metadata discovered by an authoritative validation. */
-    public boolean evictInvalid(
-            String tenantId,
-            ExecutionReuseKey executionReuseKey,
-            ValidatedReuseDecision decision) {
-        Objects.requireNonNull(tenantId, "tenantId");
-        Objects.requireNonNull(executionReuseKey, "executionReuseKey");
-        Objects.requireNonNull(decision, "decision");
-        if (decision.outcome() != ValidatedReuseDecision.Outcome.STALE
-                && decision.outcome() != ValidatedReuseDecision.Outcome.CORRUPT) {
-            throw new IllegalArgumentException(
-                    "only stale or corrupt reuse metadata may be evicted by validation");
-        }
-        try {
-            return index.evict(tenantId, executionReuseKey);
-        } catch (RuntimeException evictionFailure) {
-            return false;
         }
     }
 }

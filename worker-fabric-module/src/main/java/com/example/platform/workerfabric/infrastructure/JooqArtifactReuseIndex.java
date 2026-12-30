@@ -168,17 +168,23 @@ public class JooqArtifactReuseIndex implements ArtifactReuseIndexPort {
     }
 
     @Override
-    public boolean evict(String tenantId, ExecutionReuseKey executionReuseKey) {
-        Objects.requireNonNull(tenantId, "tenantId");
-        Objects.requireNonNull(executionReuseKey, "executionReuseKey");
+    public boolean evict(ReusableArtifactRecord observed) {
+        var key = observed.executionReuseKey();
+        var pin = observed.artifactPin();
         return dsl.execute(
                 """
                 delete from worker_fabric.wf_artifact_reuse_index
                  where tenant_id = ? and reuse_key_version = ? and reuse_key_digest = ?
+                   and publication_status = 'WINNING' and reuse_key_canonical = ?
+                   and task_id = ? and attempt_id = ? and generation = ?
+                   and artifact_id = ? and artifact_digest_algorithm = ? and artifact_digest_value = ?
+                   and published_at = cast(? as timestamptz)
                 """,
-                tenantId,
-                executionReuseKey.version(),
-                executionReuseKey.stableDigest()) == 1;
+                observed.tenantId(), key.version(), key.stableDigest(), key.canonicalSerialization(),
+                observed.executableTaskId().sha256Hex(), observed.executionAttemptId().value(),
+                observed.ownershipGeneration().value(), pin.artifactId().value(),
+                pin.contentDigest().algorithm().name(), pin.contentDigest().canonicalValue(),
+                databaseTime(observed.publishedAt())) == 1;
     }
 
     @Override

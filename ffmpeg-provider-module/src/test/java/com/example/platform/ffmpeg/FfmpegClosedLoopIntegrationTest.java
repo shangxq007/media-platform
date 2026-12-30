@@ -523,8 +523,9 @@ class FfmpegClosedLoopIntegrationTest {
             pending.remove(id);
             return ReusePublicationResult.ACTIVATED_WINNER;
         }
-        @Override public boolean evict(String tenant, ExecutionReuseKey key) {
-            return winners.remove(id(tenant, key)) != null;
+        @Override public boolean evict(ReusableArtifactRecord observed) {
+            return winners.remove(id(observed.tenantId(), observed.executionReuseKey()),
+                    new ReusableArtifactPublication(observed));
         }
         @Override public int purgePendingBefore(Instant cutoff) {
             int size = pending.size(); pending.clear(); return size;

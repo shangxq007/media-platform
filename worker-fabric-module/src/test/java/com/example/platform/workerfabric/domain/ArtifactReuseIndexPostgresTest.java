@@ -31,7 +31,6 @@ import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /** PostgreSQL acceptance for persistent tenant-scoped pending/winning reuse publication. */
@@ -42,32 +41,16 @@ class ArtifactReuseIndexPostgresTest extends PostgresTestContainerSupport {
     private static final String TENANT = "tenant-reuse";
     private static final ArtifactId ARTIFACT_ID = new ArtifactId("artifact-reuse-pg");
     private static final ContentDigest ARTIFACT_DIGEST = digest("artifact-bytes");
-    private static final ExecutionReuseKey REUSE_KEY = key("postgres-index");
-
-    private static com.example.platform.shared.test.TestDatabaseSchema schema;
     private static DataSource dataSource;
     private static DSLContext dsl;
-
-    private JooqArtifactReuseIndex index;
+    private static JooqArtifactReuseIndex index;
+    private final ExecutionReuseKey reuseKey = key("postgres-index-" + java.util.UUID.randomUUID());
 
     @BeforeAll
-    static void startDatabaseAuthority() throws Exception {
-        schema = com.example.platform.shared.test.TestDatabaseSchema.open(PROVIDER);
-        dataSource = createDataSourceForSchema(schema.name());
+    static void startDatabaseAuthority() {
+        // The launcher migrates this class's disposable database. Every test uses a distinct key and attempts.
+        dataSource = createDataSource();
         dsl = DSL.using(dataSource, SQLDialect.POSTGRES);
-        AssignmentGrantPostgresFixture.migrate(PROVIDER);
-    }
-
-    @AfterAll
-    static void closeDatabaseAuthority() throws Exception {
-        closeDataSource(dataSource);
-        if (schema != null) schema.close();
-    }
-
-    @BeforeEach
-    void resetAuthority() {
-        AssignmentGrantPostgresFixture.truncate(dsl);
-        dsl.execute("truncate table worker_fabric.wf_artifact_reuse_index, artifacts.artifact cascade");
         dsl.execute(
                 """
                 insert into artifacts.artifact (
@@ -79,6 +62,11 @@ class ArtifactReuseIndexPostgresTest extends PostgresTestContainerSupport {
                 ARTIFACT_ID.value(), TENANT, ARTIFACT_DIGEST.canonicalValue(),
                 OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC));
         index = new JooqArtifactReuseIndex(dsl);
+    }
+
+    @AfterAll
+    static void closeDatabaseAuthority() {
+        closeDataSource(dataSource);
     }
 
     @Test
@@ -93,8 +81,8 @@ class ArtifactReuseIndexPostgresTest extends PostgresTestContainerSupport {
         ReusableArtifactPublication conflictingPublication = publication(grant(804));
         assertThat(index.stageWinningPublication(conflictingPublication))
                 .isEqualTo(ReusePublicationResult.CONFLICT_REJECTED);
-        assertThat(index.lookup(TENANT, REUSE_KEY)).isEmpty();
-        assertThat(index.lookup("other-tenant", REUSE_KEY)).isEmpty();
+        assertThat(index.lookup(TENANT, reuseKey)).isEmpty();
+        assertThat(index.lookup("other-tenant", reuseKey)).isEmpty();
 
         CompletionEvidence completion = recordAuthoritativeCompletion(grant);
         assertThat(index.activateWinningPublication(publication, completion))
@@ -103,13 +91,49 @@ class ArtifactReuseIndexPostgresTest extends PostgresTestContainerSupport {
                 .isEqualTo(ReusePublicationResult.WINNER_IDEMPOTENT);
         assertThat(index.stageWinningPublication(conflictingPublication))
                 .isEqualTo(ReusePublicationResult.CONFLICT_REJECTED);
-        assertThat(index.lookup(TENANT, REUSE_KEY)).contains(publication.record());
-        assertThat(index.lookup("other-tenant", REUSE_KEY)).isEmpty();
-        assertThat(index.evict(TENANT, REUSE_KEY)).isTrue();
-        assertThat(index.lookup(TENANT, REUSE_KEY)).isEmpty();
+        assertThat(index.lookup(TENANT, reuseKey)).contains(publication.record());
+        assertThat(index.lookup("other-tenant", reuseKey)).isEmpty();
+        assertThat(index.evict(publication.record())).isTrue();
+        assertThat(index.lookup(TENANT, reuseKey)).isEmpty();
         assertThat(dsl.fetchExists(
                 DSL.selectOne().from("artifacts.artifact").where(DSL.field("id").eq(ARTIFACT_ID.value()))))
                 .isTrue();
+    }
+
+    @Test
+    void delayedEvictionCannotRemovePendingOrReplacementWinner() throws Exception {
+        var first = grant(805);
+        var original = publication(first);
+        assertThat(index.stageWinningPublication(original)).isEqualTo(ReusePublicationResult.STAGED_PENDING);
+        assertThat(index.evict(original.record())).isFalse();
+        assertThat(index.activateWinningPublication(original, recordAuthoritativeCompletion(first)))
+                .isEqualTo(ReusePublicationResult.ACTIVATED_WINNER);
+
+        var read = new java.util.concurrent.CountDownLatch(1);
+        var replaced = new java.util.concurrent.CountDownLatch(1);
+        var reader = Executors.newSingleThreadExecutor();
+        try {
+            var delayed = reader.submit(() -> {
+                var winner = index.lookup(TENANT, reuseKey).orElseThrow();
+                read.countDown();
+                assertThat(replaced.await(20, TimeUnit.SECONDS)).isTrue();
+                return index.evict(winner);
+            });
+            assertThat(read.await(20, TimeUnit.SECONDS)).isTrue();
+            assertThat(index.evict(original.record())).isTrue();
+            var second = grant(806);
+            var replacement = publication(second);
+            assertThat(index.stageWinningPublication(replacement)).isEqualTo(ReusePublicationResult.STAGED_PENDING);
+            assertThat(index.evict(original.record())).isFalse();
+            assertThat(index.activateWinningPublication(replacement, recordAuthoritativeCompletion(second)))
+                    .isEqualTo(ReusePublicationResult.ACTIVATED_WINNER);
+            replaced.countDown();
+            assertThat(delayed.get(20, TimeUnit.SECONDS)).isFalse();
+            assertThat(index.lookup(TENANT, reuseKey)).contains(replacement.record());
+        } finally {
+            replaced.countDown();
+            reader.shutdownNow();
+        }
     }
 
     @Test
@@ -130,7 +154,7 @@ class ArtifactReuseIndexPostgresTest extends PostgresTestContainerSupport {
         assertThat(index.stageWinningPublication(publication))
                 .isEqualTo(ReusePublicationResult.STAGED_PENDING);
         assertThat(index.purgePendingBefore(NOW.plusSeconds(1))).isOne();
-        assertThat(index.lookup(TENANT, REUSE_KEY)).isEmpty();
+        assertThat(index.lookup(TENANT, reuseKey)).isEmpty();
         assertThat(dsl.fetchExists(
                 DSL.selectOne().from("artifacts.artifact").where(DSL.field("id").eq(ARTIFACT_ID.value()))))
                 .isTrue();
@@ -169,8 +193,10 @@ class ArtifactReuseIndexPostgresTest extends PostgresTestContainerSupport {
                     select count(*) from worker_fabric.wf_artifact_reuse_index
                      where tenant_id = ? and reuse_key_version = ? and reuse_key_digest = ?
                     """,
-                    TENANT, REUSE_KEY.version(), REUSE_KEY.stableDigest()).get(0, Long.class))
+                    TENANT, reuseKey.version(), reuseKey.stableDigest()).get(0, Long.class))
                     .isOne();
+            assertThat(index.activateWinningPublication(publication, recordAuthoritativeCompletion(grant)))
+                    .isEqualTo(ReusePublicationResult.ACTIVATED_WINNER);
         } finally {
             executor.shutdownNow();
         }
@@ -215,10 +241,10 @@ class ArtifactReuseIndexPostgresTest extends PostgresTestContainerSupport {
         return (AssignmentGrant) ((RequestWorkResult.Granted) result).grant();
     }
 
-    private static ReusableArtifactPublication publication(AssignmentGrant grant) {
+    private ReusableArtifactPublication publication(AssignmentGrant grant) {
         return new ReusableArtifactPublication(new ReusableArtifactRecord(
                 TENANT,
-                REUSE_KEY,
+                reuseKey,
                 new ArtifactPin(ARTIFACT_ID, ARTIFACT_DIGEST),
                 grant.executableTaskId(),
                 grant.attempt().id(),
