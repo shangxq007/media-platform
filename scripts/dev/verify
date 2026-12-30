@@ -26,6 +26,7 @@ import argparse, datetime, json, os, shutil, socket, subprocess, sys, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+RENDER_STACK = runpy.run_path(str(ROOT / 'scripts/dev/_local_validation/render_stack.py'))
 DEFAULT_EVIDENCE = ROOT.parent / (ROOT.name + '-evidence') / 'verify'
 
 
@@ -100,60 +101,6 @@ def userns(probe: bool) -> dict:
             'reason': '' if result.returncode == 0 else (result.stderr or 'podman unshare failed').strip()[-300:]}
 
 
-def bmf_runtime(root: Path | None) -> dict:
-    """Provider-aware preflight input: the exact verified BMF 0.2.0 runtime distribution."""
-    import hashlib
-    source = '8fb3ec03b06ba56e5276a6844614879cdc0ae3886b42a4bf783782708130e327'
-    allowed_bundles = {
-        '0d4c2e9220a582f9ce286f7185f513ca71a0272910d0e79da8a226d734a03be1',
-        '7b6de78d235e77e14c3de47ed84268b17a071298465d72fb321af0565a0aff4c',
-    }
-    report = {'configured': bool(root), 'path': str(root) if root else '', 'certificate': 'NOT_RUN',
-              'digest': None, 'blockers': []}
-    if root is None:
-        report['blockers'].append('--bmf-runtime-root is required by the bmf provider')
-        return report
-    candidate = root.absolute()
-    if candidate.is_symlink() or not candidate.is_dir():
-        report['blockers'].append('bmf runtime root is not an existing real directory')
-        return report
-    resolved = candidate.resolve()
-    manifest = resolved / 'runtime-manifest.properties'
-    metadata = {}
-    if manifest.is_file() and not manifest.is_symlink():
-        for line in manifest.read_text().splitlines():
-            if '=' in line:
-                key, _, value = line.partition('=')
-                metadata[key.strip()] = value.strip()
-    expected = {'bmf.version': '0.2.0', 'ffmpeg.version': '4.3.7', 'python.version': '3.9.2',
-                'numpy.version': '1.19.5', 'source.sha256': source}
-    bundle = metadata.get('bundle.sha256')
-    if bundle not in allowed_bundles or any(metadata.get(key) != value for key, value in expected.items()):
-        report['blockers'].append('bmf runtime manifest does not declare the pinned distribution')
-        return report
-    python = resolved / 'host-bundle/usr/bin/python3.9'
-    if python.is_symlink() or not python.is_file() or not os.access(python, os.X_OK):
-        report['blockers'].append('bmf runtime Python is unavailable')
-        return report
-    digest = hashlib.sha256()
-    for subtree in ('output/bmf', 'host-bundle'):
-        for path in sorted((resolved / subtree).rglob('*'),
-                           key=lambda item: item.relative_to(resolved).as_posix()):
-            if path.is_symlink():
-                value = 'link:' + os.readlink(path)
-            elif path.is_file():
-                with path.open('rb') as data:
-                    value = 'file:' + hashlib.file_digest(data, 'sha256').hexdigest()
-            else:
-                continue
-            digest.update((path.relative_to(resolved).as_posix() + '\0' + value + '\n').encode())
-    report['digest'] = digest.hexdigest()
-    report['certificate'] = 'PASS' if report['digest'] == bundle else 'FAIL'
-    if report['digest'] != bundle:
-        report['blockers'].append('bmf runtime bundle digest does not match the pinned distribution')
-    return report
-
-
 def preflight(level: str, provider: str = 'ffmpeg', bmf_root: Path | None = None, *, owned_services=False) -> dict:
     worker_ffmpeg = Path(os.environ.get('FFMPEG_WORKER_FFMPEG_PATH', '/usr/bin/ffmpeg'))
     worker_font_value = os.environ.get('FFMPEG_WORKER_FONT', '')
@@ -204,7 +151,7 @@ def preflight(level: str, provider: str = 'ffmpeg', bmf_root: Path | None = None
         # host FFmpeg filter/encoder, no subtitle font and no externally provisioned service, because
         # the internal stack owns PG18/Temporal/OIDC and the BMF bundle carries its own FFmpeg.
         # It does require rootless namespaces and the exact verified runtime distribution.
-        checks['bmf_runtime'] = bmf_runtime(bmf_root)
+        _, checks['bmf_runtime'] = RENDER_STACK['bmf_runtime'](bmf_root)
         blockers += checks['bmf_runtime']['blockers']
         if not checks['userns']['available']:
             blockers.append('rootless podman/namespace unavailable (native runner required)')
@@ -580,8 +527,7 @@ def main() -> int:
     integration.add_argument('--classpath-file', type=Path, required=True)
     integration.add_argument('--timeout', type=int, default=5400)
     e2e = sub.add_parser('e2e', allow_abbrev=False)
-    stack = runpy.run_path(str(ROOT / 'scripts/dev/_local_validation/render_stack.py'))
-    stack['arguments'](e2e)
+    RENDER_STACK['arguments'](e2e)
     args = parser.parse_args()
     if args.command == 'e2e':
         # Preserve verify's browser default. Explicit scenarios retain their own flags.
@@ -592,7 +538,7 @@ def main() -> int:
                 args.timeline_split, args.timeline_operation_editing, args.n01_history, args.n02_branches)):
             args.nle_browser = True
             extra = ['--nle-browser']
-        stack['validate'](e2e, args)
+        RENDER_STACK['validate'](e2e, args)
 
     if args.command == 'preflight':
         report = preflight(args.level, getattr(args, 'provider', 'ffmpeg'),

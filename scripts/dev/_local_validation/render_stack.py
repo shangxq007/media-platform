@@ -80,6 +80,67 @@ def require_idle_test_namespace(base, env, service, command, stage):
     raise RuntimeError('Temporal test namespace readiness or closure uncertain')
 
 
+def bmf_runtime(root: Path | None) -> tuple[Path | None, dict]:
+    """Read the pinned BMF distribution afresh at each preflight and launch."""
+    source = '8fb3ec03b06ba56e5276a6844614879cdc0ae3886b42a4bf783782708130e327'
+    allowed_bundles = {
+        '0d4c2e9220a582f9ce286f7185f513ca71a0272910d0e79da8a226d734a03be1',
+        '7b6de78d235e77e14c3de47ed84268b17a071298465d72fb321af0565a0aff4c',
+    }
+    report = {'configured': bool(root), 'path': str(root) if root else '', 'certificate': 'NOT_RUN',
+              'digest': None, 'blockers': []}
+
+    def reject(message):
+        report['blockers'].append(message)
+        return None, report
+
+    if root is None:
+        return reject('--bmf-runtime-root is required by the bmf provider')
+    candidate = root.absolute()
+    if '..' in candidate.parts or candidate.is_symlink() or not candidate.is_dir():
+        return reject('--bmf-runtime-root must be an existing real directory')
+    resolved = candidate.resolve()
+    manifest = resolved / 'runtime-manifest.properties'
+    if manifest.is_symlink() or not manifest.is_file():
+        return reject('BMF runtime manifest missing')
+    metadata = {}
+    for line in manifest.read_text().splitlines():
+        if '=' in line:
+            key, _, value = line.partition('=')
+            metadata[key.strip()] = value.strip()
+    versions = {'bmf.version': '0.2.0', 'ffmpeg.version': '4.3.7',
+                'python.version': '3.9.2', 'numpy.version': '1.19.5'}
+    if any(metadata.get(key) != value for key, value in versions.items()):
+        return reject('BMF runtime manifest does not declare the pinned versions')
+    bundle = metadata.get('bundle.sha256')
+    if bundle not in allowed_bundles or metadata.get('source.sha256') != source:
+        return reject('BMF runtime manifest does not declare the pinned distribution')
+    python = resolved / 'host-bundle/usr/bin/python3.9'
+    if python.is_symlink() or not python.is_file() or not os.access(python, os.X_OK):
+        return reject('BMF runtime Python is unavailable')
+    for required in ('output/bmf/lib/libbuiltin_modules.so', 'host-bundle/usr/lib/python3.9',
+                     'host-bundle/usr/lib/python3/dist-packages/numpy'):
+        if not (resolved / required).exists():
+            return reject('BMF runtime is incomplete: ' + required)
+    digest = hashlib.sha256()
+    for subtree in ('output/bmf', 'host-bundle'):
+        for path in sorted((resolved / subtree).rglob('*'),
+                           key=lambda item: item.relative_to(resolved).as_posix()):
+            if path.is_symlink():
+                value = 'link:' + os.readlink(path)
+            elif path.is_file():
+                with path.open('rb') as data:
+                    value = 'file:' + hashlib.file_digest(data, 'sha256').hexdigest()
+            else:
+                continue
+            digest.update((path.relative_to(resolved).as_posix() + '\0' + value + '\n').encode())
+    report['digest'] = digest.hexdigest()
+    report['certificate'] = 'PASS' if report['digest'] == bundle else 'FAIL'
+    if report['digest'] != bundle:
+        return reject('BMF runtime bundle digest does not match the pinned distribution')
+    return resolved, report
+
+
 def validate(p, a):
     exclusive = (a.build_only, a.services_only, a.pg18_only)
     scenario = any((a.combined_smoke, a.operation_batch, a.timeline_split, a.nle_workflow,
@@ -180,39 +241,11 @@ def validate(p, a):
      tools += ['curl'] if a.services_only else ['ffmpeg','curl']
     for tool in tools:
      if not shutil.which(tool):p.error('required tool missing: '+tool)
-    # Provider-aware preflight. The FFmpeg provider keeps every existing requirement; the BMF provider
-    # additionally requires its exact verified runtime bundle and needs no host FFmpeg encoder, filter,
-    # subtitle font or libx264 (the bundle carries its own FFmpeg 4.3.7 and the host binary is only used
-    # to synthesize the source clip).
-    BMF_SOURCE_ARCHIVE_SHA256='8fb3ec03b06ba56e5276a6844614879cdc0ae3886b42a4bf783782708130e327'
-    BMF_RUNTIME_BUNDLE_SHA256='0d4c2e9220a582f9ce286f7185f513ca71a0272910d0e79da8a226d734a03be1'
-    BMF_RUNTIME_BUNDLE_WITH_SNDIO_SHA256='7b6de78d235e77e14c3de47ed84268b17a071298465d72fb321af0565a0aff4c'
-    def verified_bmf_runtime(value):
-     candidate=value.absolute()
-     if '..' in candidate.parts or candidate.is_symlink() or not candidate.is_dir():p.error('--bmf-runtime-root must be an existing real directory')
-     root=candidate.resolve()
-     manifest=root/'runtime-manifest.properties'
-     if manifest.is_symlink() or not manifest.is_file():p.error('BMF runtime manifest missing')
-     metadata={}
-     for line in manifest.read_text().splitlines():
-      if '=' in line:key,_,text=line.partition('=');metadata[key.strip()]=text.strip()
-     if (metadata.get('bmf.version'),metadata.get('ffmpeg.version'),metadata.get('python.version'),metadata.get('numpy.version'))!=('0.2.0','4.3.7','3.9.2','1.19.5'):p.error('BMF runtime manifest does not declare the pinned versions')
-     if metadata.get('source.sha256')!=BMF_SOURCE_ARCHIVE_SHA256 or metadata.get('bundle.sha256') not in (BMF_RUNTIME_BUNDLE_SHA256,BMF_RUNTIME_BUNDLE_WITH_SNDIO_SHA256):p.error('BMF runtime manifest does not declare the pinned distribution')
-     python=root/'host-bundle/usr/bin/python3.9'
-     if python.is_symlink() or not python.is_file() or not os.access(python,os.X_OK):p.error('BMF runtime Python is unavailable')
-     for required in ['output/bmf/lib/libbuiltin_modules.so','host-bundle/usr/lib/python3.9','host-bundle/usr/lib/python3/dist-packages/numpy']:
-      if not (root/required).exists():p.error('BMF runtime is incomplete: '+required)
-     digest=hashlib.sha256()
-     for subtree in ['output/bmf','host-bundle']:
-      for path in sorted((root/subtree).rglob('*'),key=lambda item:item.relative_to(root).as_posix()):
-       if path.is_symlink():value='link:'+os.readlink(path)
-       elif path.is_file():
-        with path.open('rb') as data:value='file:'+hashlib.file_digest(data,'sha256').hexdigest()
-       else:continue
-       digest.update((path.relative_to(root).as_posix()+'\0'+value+'\n').encode())
-     if digest.hexdigest()!=metadata['bundle.sha256']:p.error('BMF runtime bundle digest does not match the pinned distribution')
-     return root
-    bmf_root=verified_bmf_runtime(a.bmf_runtime_root) if a.provider=='bmf' else None
+    bmf_root = None
+    if a.provider == 'bmf':
+        bmf_root, report = bmf_runtime(a.bmf_runtime_root)
+        if bmf_root is None:
+            p.error(report['blockers'][0])
     return R, bmf_root
 
 

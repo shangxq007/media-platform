@@ -64,6 +64,50 @@ class BmfProviderGuardTest(unittest.TestCase):
         self.reject(['--provider','ffmpeg','--bmf-runtime-root','/tmp'])
     def test_bmf_rejects_the_operation_editing_flow(self):
         self.reject(['--provider','bmf','--timeline-operation-editing'])
+
+    def test_preflight_and_launch_reject_the_same_invalid_distribution(self):
+        import json
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.fake_runtime(directory)
+            manifest = root / 'runtime-manifest.properties'
+            pinned = manifest.read_text()
+            for candidate, data, reason in (
+                (root / '..' / root.name, pinned, 'real directory'),
+                (root, pinned.replace('0.2.0', '0.3.0'), 'pinned versions'),
+                (root, pinned.replace(BMF_SOURCE, '0' * 64), 'pinned distribution'),
+                (root, pinned.replace(BMF_BUNDLE, '0' * 64), 'pinned distribution'),
+            ):
+                with self.subTest(reason=reason):
+                    manifest.write_text(data)
+                    probe = subprocess.run(
+                        [sys.executable, '-IB', str(ENTRY), 'preflight', '--level', 'l3', '--provider',
+                         'bmf', '--bmf-runtime-root', str(candidate), '--json'],
+                        env={'PATH': '/usr/bin:/bin'}, capture_output=True, timeout=15, text=True)
+                    self.assertEqual(1, probe.returncode, probe.stderr)
+                    report = json.loads(probe.stdout)['bmf_runtime']
+                    self.assertEqual('NOT_RUN', report['certificate'])
+                    self.assertIn(reason, report['blockers'][0])
+                    result = self.reject(['--provider', 'bmf', '--scenario', 'single-video-no-audio',
+                                          '--bmf-runtime-root', str(candidate)])
+                    self.assertIn(report['blockers'][0], result.stderr)
+
+    def test_bundle_is_reread_and_incomplete_runtime_is_refused_before_hashing(self):
+        import runpy
+        check = runpy.run_path(str(ENTRY.parent / '_local_validation/render_stack.py'))['bmf_runtime']
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.fake_runtime(directory)
+            library = root / 'output/bmf/lib/libbuiltin_modules.so'
+            path, first = check(root)
+            self.assertIsNone(path)
+            self.assertEqual('FAIL', first['certificate'])
+            library.write_bytes(b'changed')
+            self.assertNotEqual(first['digest'], check(root)[1]['digest'])
+            library.rename(library.with_suffix('.absent'))
+            path, report = check(root)
+            self.assertIsNone(path)
+            self.assertIn('incomplete', report['blockers'][0])
+            self.assertIsNone(report['digest'])
+
 class PgDecisionTest(unittest.TestCase):
     def setUp(self):
         import runpy
