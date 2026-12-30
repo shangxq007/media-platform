@@ -126,7 +126,30 @@ def filesystem(p):
     return key, free, headroom
 
 
-def allocation(root, rootless=False):
+def allocation_scan(command, on_wait=None):
+    options = dict(stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={**os.environ, "LC_ALL": "C"})
+    if on_wait is None:
+        return subprocess.run(command, timeout=20, **options)
+    # A large tree may take longer to measure than the sandbox cleanup deadline.
+    # Continue reaping during the same scan, preserving both Popen exit statuses.
+    with subprocess.Popen(command, **options) as scan:
+        deadline = time.monotonic() + 20
+        try:
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(command, 20)
+                try:
+                    stdout, stderr = scan.communicate(timeout=min(0.1, remaining))
+                    return subprocess.CompletedProcess(command, scan.returncode, stdout, stderr)
+                except subprocess.TimeoutExpired:
+                    on_wait(scan.pid)
+        except BaseException:
+            scan.kill()
+            raise
+
+
+def allocation(root, rootless=False, on_wait=None):
     # Fail closed if private mounts, subtrees or ownership prevent a complete measurement.
     command = ["/usr/bin/du", "-sx", "-B1", "--", str(root)]
     if rootless:
@@ -138,8 +161,7 @@ def allocation(root, rootless=False):
     # Never count a partial scan. Retry once only for vanished descendants.
     original = identity(root)
     for attempt in range(2):
-        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                env={**os.environ, "LC_ALL": "C"}, timeout=20)
+        result = allocation_scan(command, on_wait)
         require(identity(root) == original, "allocation root changed")
         if result.returncode == 0:
             break
@@ -170,14 +192,14 @@ def budget(free, floor, margin, remaining):
     require(free >= floor + margin + remaining, "insufficient disk headroom")
 
 
-def sample(r, deep=True):
+def sample(r, deep=True, on_wait=None):
     pools = {}
     for item in r["roots"]:
         p = validate(item)
         key, free, available = filesystem(p)
         require(key == item["pool"], "filesystem changed")
         if deep:
-            used = allocation(p, r["rootless"])
+            used = allocation(p, r["rootless"], on_wait)
             validate(item)
             item.setdefault("start", used)
             require(item["start"] + item["peak"] <= item["cap"], "insufficient retained budget")
@@ -194,7 +216,7 @@ def sample(r, deep=True):
         budget(row["end"], r["floor"], r["margin"], remaining)
 
 
-def reap_adopted(primary_pid):
+def reap_adopted(primary_pid, scan_pid=None):
     """Reap exited orphans while the workload is still running its own cleanup checks."""
     # Peek first. Popen alone owns the primary status, even when the command exits
     # between this check and the wait for an adopted descendant. Limit work per
@@ -202,7 +224,7 @@ def reap_adopted(primary_pid):
     count = 0
     for _ in range(64):
         ready = os.waitid(os.P_ALL, 0, os.WEXITED | os.WNOHANG | os.WNOWAIT)
-        if ready is None or ready.si_pid == primary_pid:
+        if ready is None or ready.si_pid in (primary_pid, scan_pid):
             break
         pid, _ = os.waitpid(ready.si_pid, os.WNOHANG)
         require(pid == ready.si_pid, "adopted child exit not confirmed")
@@ -269,6 +291,14 @@ def run(a):
         save(state, r)
         os.write(gate, b"1")
         os.close(gate)
+        def drain(scan_pid=None):
+            require(not interrupted, "interrupted")
+            reaped = reap_adopted(child.pid, scan_pid)
+            if reaped:
+                r["adopted_exits_while_running"] = r.get("adopted_exits_while_running", 0) + reaped
+                if scan_pid is not None:
+                    r["adopted_exits_during_scan"] = r.get("adopted_exits_during_scan", 0) + reaped
+
         last = time.monotonic()
         while child.poll() is None:
             require(not interrupted, "interrupted")
@@ -276,11 +306,9 @@ def run(a):
             try:
                 child.wait(timeout=0.1)
             except subprocess.TimeoutExpired:
-                reaped = reap_adopted(child.pid)
-                if reaped:
-                    r["adopted_exits_while_running"] = r.get("adopted_exits_while_running", 0) + reaped
+                drain()
                 deep = time.monotonic() - last >= 1
-                sample(r, deep)
+                sample(r, deep, drain)
                 if deep:
                     last = time.monotonic()
                     save(state, r)

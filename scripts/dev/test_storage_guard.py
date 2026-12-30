@@ -163,6 +163,22 @@ raise SystemExit(42)
         self.assertEqual(23, record["result"])
         self.assertEqual(1, record["adopted_exits_while_running"])
 
+    def test_long_scan_preserves_its_status_output_and_pending_command(self):
+        waited = []
+        with subprocess.Popen([sys.executable, "-IB", "-c", "raise SystemExit(37)"]) as primary:
+            os.waitid(os.P_PID, primary.pid, os.WEXITED | os.WNOWAIT)
+            def drain(scan_pid):
+                waited.append(scan_pid)
+                self.assertEqual(0, guard.reap_adopted(primary.pid, scan_pid))
+            code = "import time,sys; print(42,flush=True); time.sleep(.35); print('incomplete',file=sys.stderr); sys.exit(9)"
+            result = guard.allocation_scan([sys.executable, "-IB", "-c", code], drain)
+            self.assertGreaterEqual(len(waited), 1)
+            self.assertEqual(1, len(set(waited)))
+            self.assertEqual(9, result.returncode)
+            self.assertEqual(b"42\n", result.stdout)
+            self.assertEqual(b"incomplete\n", result.stderr)
+            self.assertEqual(37, primary.wait())
+
     def test_reaper_leaves_primary_status_to_popen(self):
         with subprocess.Popen([sys.executable, "-IB", "-c", "raise SystemExit(37)"]) as primary:
             os.waitid(os.P_PID, primary.pid, os.WEXITED | os.WNOWAIT)
