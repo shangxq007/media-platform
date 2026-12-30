@@ -137,7 +137,6 @@ import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowOptions;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.lang.reflect.Method;
 import java.time.Clock;
@@ -229,27 +228,61 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
     private static final String TENANT = "tenant-fr-e2e";
     private static final String PROJECT = "project-fr-e2e";
 
-    /** Host-visible runtime roots. NOT under /tmp: the sandbox bind-mounts a private tmpfs on /tmp. */
-    private static final Path WORK = Path.of(
-            System.getProperty("user.dir"), "build", "worker-render-integration").toAbsolutePath().normalize();
+    // This inventory entry is local PG18 only. The controller binds the Gradle outputs
+    // read-only and gives each attempt its own writable scratch outside the checkout.
+    private static final Path WORK = attemptRoot();
+    private static final Path PROVIDER_BUILD = providerBuild();
+    private static final Path FFMPEG = runtimeTool("ffmpeg");
+    private static final Path FFPROBE = runtimeTool("ffprobe");
 
-    private static final Path FFMPEG = runtimeTool("FFMPEG_WORKER_FFMPEG_PATH");
-    private static final Path FFPROBE = runtimeTool("FFMPEG_WORKER_FFPROBE_PATH");
-
-    private static Path runtimeTool(String key) {
-        String value = System.getenv(key);
-        if (value == null || value.isBlank()) throw new IllegalStateException("Missing approved " + key);
-        Path tool = Path.of(value);
-        if (!tool.isAbsolute() || !tool.equals(tool.normalize()) || Files.isSymbolicLink(tool)
-                || !Files.isRegularFile(tool) || !Files.isExecutable(tool)) {
-            throw new IllegalStateException("Invalid runtime tool for " + key);
+    private static Path attemptRoot() {
+        if (!PROVIDER.isIsolatedLocalResource() || !"pgsuite".equals(PROVIDER.runId())) {
+            throw new IllegalStateException("Controlled local PG18 suite required");
         }
+        Path scratch = Path.of(System.getProperty("media.platform.pg18.scratch"));
+        if (!scratch.isAbsolute() || !scratch.equals(scratch.normalize()) || scratch.startsWith("/tmp")
+                || !Files.isDirectory(scratch) || Files.isSymbolicLink(scratch) || !Files.isWritable(scratch)) {
+            throw new IllegalStateException("Missing private worker scratch");
+        }
+        return scratch.resolve("worker-render-integration");
+    }
+
+    private static Path providerBuild() {
+        try {
+            Path tests = Path.of(WorkerRenderIntegrationIT.class.getProtectionDomain()
+                    .getCodeSource().getLocation().toURI());
+            if (!tests.endsWith("_platform-app/classes/java/test") || !tests.equals(tests.toRealPath())
+                    || Files.isWritable(tests)) {
+                throw new IllegalStateException("Expected the read-only test build");
+            }
+            return tests.getParent().getParent().getParent().resolveSibling("_ffmpeg-provider-module");
+        } catch (java.io.IOException | java.net.URISyntaxException e) {
+            throw new IllegalStateException("Cannot verify the test build", e);
+        }
+    }
+
+    private static Path readOnlyInput(String relative) {
+        Path path = PROVIDER_BUILD.resolve(relative);
+        try {
+            if (path.isAbsolute() && path.equals(path.toRealPath()) && Files.isRegularFile(path)
+                    && Files.isReadable(path) && !Files.isWritable(path)) {
+                return path;
+            }
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("Unavailable worker input " + relative, e);
+        }
+        throw new IllegalStateException("Invalid worker input " + relative);
+    }
+
+    private static Path runtimeTool(String name) {
+        Path tool = readOnlyInput("ffmpeg-runtime/org/bytedeco/ffmpeg/linux-x86_64-gpl/" + name);
+        if (!Files.isExecutable(tool)) throw new IllegalStateException("Non-executable " + name);
         return tool;
     }
 
     @DynamicPropertySource
     static void harnessProperties(DynamicPropertyRegistry registry) throws Exception {
-        // Apply the canonical migrations to the isolated Testcontainers database explicitly
+        // Apply the canonical migrations to the isolated PG18 database explicitly
         // (the worker context does not auto-run Flyway in this slice).
         org.flywaydb.core.Flyway.configure()
                 .dataSource(jdbcUrl(), username(), password())
@@ -258,7 +291,8 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
                 .load()
                 .migrate();
 
-        Path plugins = Files.createDirectories(WORK.resolve("plugins"));
+        Files.createDirectory(WORK);
+        Path plugins = Files.createDirectory(WORK.resolve("plugins"));
         Path workspace = Files.createDirectories(WORK.resolve("workspace"));
         Files.createDirectories(WORK.resolve("staging"));
         Files.createDirectories(WORK.resolve("work"));
@@ -266,9 +300,9 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
         Files.createDirectories(WORK.resolve("local-storage"));
 
         // Provide the real provider plugin JAR to the PF4J host.
-        Path pluginJar = locatePluginJar();
-        Files.copy(pluginJar, plugins.resolve(pluginJar.getFileName().toString()),
-                StandardCopyOption.REPLACE_EXISTING);
+        Path pluginJar = readOnlyInput("libs/ffmpeg-provider-plugin-1.3.0.jar");
+        Path staged = Files.copy(pluginJar, plugins.resolve(pluginJar.getFileName()));
+        assertThat(Files.mismatch(pluginJar, staged)).isEqualTo(-1L);
 
         registry.add("platform.ffmpeg-worker.plugins-directory", () -> plugins.toString());
         registry.add("platform.ffmpeg-worker.workspace-root", () -> workspace.toString());
@@ -743,18 +777,6 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
 
     private static String sha256Hex(byte[] bytes) throws Exception {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-    }
-
-    private static Path locatePluginJar() {
-        Path base = Path.of(System.getProperty("user.dir")).toAbsolutePath().normalize();
-        for (Path root : List.of(base, base.getParent())) {
-            if (root == null) continue;
-            Path jar = root.resolve("ffmpeg-provider-module/build/libs/ffmpeg-provider-plugin-1.3.0.jar");
-            if (Files.isRegularFile(jar)) {
-                return jar;
-            }
-        }
-        throw new IllegalStateException("ffmpeg-provider plugin JAR not found from " + base);
     }
 
     private static void stage(String label) {
