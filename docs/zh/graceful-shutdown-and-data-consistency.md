@@ -1,5 +1,7 @@
 # 优雅停机与数据一致性
 
+> **当前做法**　旧的重启重排和全域清理指引已失效。先核实已提交的效果和仍在使用的租约，保护历史引用。 [开发导航](../architecture/current/current-module-status.md#08-调度执行与隔离)
+
 > 与 [asset-lifecycle-governance.md](asset-lifecycle-governance.md)、[persistence-restart-semantics.md](../persistence-restart-semantics.md) 互补。
 
 ## 优雅停机能力（当前）

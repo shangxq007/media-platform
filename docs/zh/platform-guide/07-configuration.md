@@ -1,5 +1,7 @@
 # 07 · 配置与 Spring Profiles
 
+> **当前做法**　此处的开发数据库及进程角色配置已经变化。请按对应版本的构建与配置核实。 [开发导航](../../architecture/current/current-module-status.md#12-应用装配与共享基础)
+
 > [← 分卷索引](README.md) | 上一卷：[06-集成矩阵](06-integration.md) | 下一卷：[08-部署与数据](08-deployment.md)
 
 ---

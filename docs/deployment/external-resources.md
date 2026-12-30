@@ -1,5 +1,7 @@
 # External Resources: Notification Configuration
 
+> **Current guidance**  External notification settings describe a historical integration. Configuration alone does not prove delivery. Check the recipient, channel authorization and recorded outcome before any retry. [Developer guide](../architecture/current/current-module-status.md#09-交付通知与发布)
+
 > **Module:** `platform-app`, `notification-module`
 > **Last Updated:** 2026-05-20
 

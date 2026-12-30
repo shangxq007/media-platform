@@ -1,5 +1,7 @@
 # 媒体平台指南（分卷索引）
 
+> **当前做法**　这是历史分卷。请从[现行中文索引](../../README-ZH.md)查找当前入口，旧操作步骤不要直接执行。 [开发导航](../../architecture/current/current-module-status.md)
+
 > **适用版本:** `platform` `0.2.0-SNAPSHOT`、前端 `0.1.0`  
 > **最后更新:** 2026-05-21
 

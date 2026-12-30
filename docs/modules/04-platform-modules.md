@@ -1,5 +1,7 @@
 # Platform Services Modules
 
+> **Current guidance**  Historical extension and aggregate query endpoints below are obsolete. Check the current host, platform authorization and registered tool recipes separately. [Developer guide](../architecture/current/current-module-status.md#07-媒体引擎与插件)
+
 > **Last Updated:** 2026-05-18
 
 ## prompt-module

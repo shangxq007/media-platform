@@ -1,5 +1,7 @@
 # Sandbox Runtime
 
+> **Current guidance**  The legacy execution interface described here is obsolete. Current media processes use the sandbox isolation module. Script execution and the Render Worker remain separate. [Developer guide](../architecture/current/current-module-status.md#08-调度执行与隔离)
+
 > **Module:** `sandbox-runtime-module`
 > **Last Updated:** 2026-05-18
 

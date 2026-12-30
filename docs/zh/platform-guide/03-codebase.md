@@ -1,5 +1,7 @@
 # 03 · 仓库与模块
 
+> **当前做法**　目录树及项目数量只反映旧快照。现有工程归属及可选工程见开发导航。 [开发导航](../../architecture/current/current-module-status.md#12-应用装配与共享基础)
+
 > [← 分卷索引](README.md) | 上一卷：[02-技术栈与依赖](02-dependencies.md) | 下一卷：[04-核心实现](04-implementation.md)
 
 ---

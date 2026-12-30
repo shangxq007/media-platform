@@ -1,5 +1,9 @@
 # Media Platform — Full Document Index
 
+> **Current guidance**  This generated list preserves the former directory names. For current paths, use the [technical index](documentation/documentation-index.md). [Developer guide](architecture/current/current-module-status.md#12-应用装配与共享基础) · [Migrations and recovery](database/flyway-migration-baseline.md)
+
+## Historical reference only
+
 > **Auto-generated index of all documentation files.**
 > **Last Updated:** 2026-05-18
 

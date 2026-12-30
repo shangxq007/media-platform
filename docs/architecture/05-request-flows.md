@@ -1,9 +1,13 @@
 # Request Flows & Data Flows
 
+> **Current guidance**  Render requests now bind a saved project revision through `POST /api/render-jobs`. Use `POST /api/incremental-render/plans` for incremental planning. The diagrams below predate these routes and the retirement of generic extension execution and new checkout creation. [Developer guide](current/current-module-status.md#06-渲染提交与执行规划)
+>
+> Start with an authenticated project member. Upload media, save the edit as a revision, verify entitlement and quota, then submit that revision. The worker uses the bound implementation in isolation. On completion, check recipient authorization and private delivery separately. [Trace the handoffs](current/current-module-status.md).
+
 > **Module:** All
 > **Last Updated:** 2026-05-18
 
-## Render Job Request Flow
+## Historical Render Job Request Flow
 
 ```mermaid
 sequenceDiagram
@@ -68,7 +72,7 @@ graph TB
     BILL -->|"no subscription"| B_DENY["DENY<br/>(billing)"]
 ```
 
-## Commerce → Payment → Billing → Entitlement Flow
+## Historical Commerce → Payment → Billing → Entitlement Flow
 
 ```mermaid
 sequenceDiagram
@@ -117,7 +121,7 @@ sequenceDiagram
     NLQ-->>FE: { rows, columns, chartSuggestions }
 ```
 
-## Extension Execution Flow
+## Historical Extension Execution Flow
 
 ```mermaid
 sequenceDiagram

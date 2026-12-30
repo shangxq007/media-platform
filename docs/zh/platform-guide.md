@@ -1,5 +1,7 @@
 # 媒体平台综合指南
 
+> **当前做法**　这是旧分卷目录。请从[现行中文索引](../README-ZH.md)按业务问题查找实现和测试。 [开发导航](../architecture/current/current-module-status.md)
+
 > **说明：** 本文档已拆分为分卷，请使用 **[platform-guide/README.md](platform-guide/README.md)** 作为入口。
 
 ---

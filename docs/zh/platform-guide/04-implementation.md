@@ -1,5 +1,7 @@
 # 04 · 核心实现（后端）
 
+> **当前做法**　旧提交示例已失效。完整渲染使用 `POST /api/render-jobs`，按项目和已保存的修订提交。 [开发导航](../../architecture/current/current-module-status.md#06-渲染提交与执行规划)
+
 > [← 分卷索引](README.md) | 上一卷：[03-仓库与模块](03-codebase.md) | 下一卷：[05-前端实现](05-frontend.md)
 
 ---

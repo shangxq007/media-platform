@@ -1,5 +1,7 @@
 # 05 · 前端实现
 
+> **当前做法**　旧组件名和租户头示例不能作为现行接入依据。客户端不能借请求头改变认证范围。 [开发导航](../../architecture/current/current-module-status.md#01-身份项目与访问)
+
 > [← 分卷索引](README.md) | 上一卷：[04-核心实现](04-implementation.md) | 下一卷：[06-集成矩阵](06-integration.md)
 
 ---

@@ -1,5 +1,7 @@
 # 10 · 路线图与未来开发
 
+> **当前做法**　旧售卖与履约路线仅供追溯。现有权益、配额与历史结算仍需单独核对。 [开发导航](../../architecture/current/current-module-status.md#10-用量成本与商业功能)
+
 > [← 分卷索引](README.md) | 上一卷：[09-安全与可观测](09-security-ops.md)
 
 ---

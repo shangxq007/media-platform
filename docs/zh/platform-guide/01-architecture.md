@@ -1,5 +1,7 @@
 # 01 · 架构原则
 
+> **当前做法**　旧双模型说明仅作设计沿革。当前渲染入口接受项目中已经保存的修订。 [开发导航](../../architecture/current/current-module-status.md#03-编辑时间线与修订)
+
 > [← 分卷索引](README.md) | 下一卷：[02-技术栈与依赖](02-dependencies.md)
 
 ---

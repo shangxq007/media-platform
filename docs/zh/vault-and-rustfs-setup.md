@@ -1,5 +1,9 @@
 # Vault、RustFS 与 Temporal 部署配置指南
 
+> **当前做法**　请勿按前缀定期删除对象。须先由制品生命周期服务检查历史、共享、交付及在用引用，无法确认时保留。 [开发导航](../architecture/current/current-module-status.md#02-素材接入与存储)
+
+## 历史资料（请勿照此操作）
+
 > **最后更新:** 2026-05-20  
 > **适用:** 自托管 HashiCorp Vault + 自部署 [RustFS](https://docs.rustfs.com/)（S3 兼容）+ 自部署 [Temporal](https://docs.temporal.io/) Server  
 > **相关:** [密钥管理](secrets-management.md)、[部署清单](deployment.md)、[交付子系统](delivery-subsystem.md)

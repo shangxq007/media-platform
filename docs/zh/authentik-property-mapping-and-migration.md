@@ -1,5 +1,7 @@
 # Authentik Property Mapping 示例与 `user-1` 迁移指南
 
+> **当前做法**　外部组名不能授予成员角色或平台管理权限。身份映射必须与已持久化的成员资格相符。 [开发导航](../architecture/current/current-module-status.md#01-身份项目与访问)
+
 > **最后更新:** 2026-05-21
 > **前置:** [authentik-oidc-resource-server.md](authentik-oidc-resource-server.md)
 > **Blueprint 文件:** [platform/docs/authentik/blueprint-media-platform-claims.yaml](../authentik/blueprint-media-platform-claims.yaml)

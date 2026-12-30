@@ -1,5 +1,7 @@
 # Core Infrastructure Modules
 
+> **Current guidance**  Project names and ownership here predate consolidation. Configuration, data source and scheduling entries below no longer identify independent source projects. [Developer guide](../architecture/current/current-module-status.md#12-应用装配与共享基础)
+
 > **Last Updated:** 2026-05-18
 
 ## shared-kernel

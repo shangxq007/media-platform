@@ -1,5 +1,7 @@
 # 渲染产物交付子系统（Delivery）
 
+> **当前做法**　当前交付在项目内授权。收件人须另行通过私有结果读取检查，收到通知不代表允许下载。 [开发导航](../architecture/current/current-module-status.md#09-交付通知与发布)
+
 > **最后更新:** 2026-05-20  
 > **状态:** M3 已落地（SMB/HTTPS_PUT、Admin 运维、Temporal Activity、目的地/策略 CRUD）  
 > **相关:** [架构说明](architecture.md)、[增量渲染](incremental-rendering.md)、[动态扩展](dynamic-extension.md)

@@ -1,5 +1,7 @@
 # Temporal 生产 Namespace 创建与验收
 
+> **当前做法**　队列名称及工作进程角色以当前工作流启动与注册配置为准，旧运维命令仅供追溯。 [开发导航](../architecture/current/current-module-status.md#08-调度执行与隔离)
+
 > **最后更新:** 2026-05-20  
 > **相关:** [vault-and-rustfs-setup.md](vault-and-rustfs-setup.md)、[production-acceptance-checklist.md](production-acceptance-checklist.md)
 

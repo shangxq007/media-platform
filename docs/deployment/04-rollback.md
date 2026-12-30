@@ -1,5 +1,9 @@
 # Rollback Plan
 
+> **Current guidance**  Do not run the restore or history repair examples below on an existing database. Recover a verified backup into a separate target and reconcile post-cutover writes before any authorized switch. [Developer guide](../architecture/current/current-module-status.md) · [Migrations and recovery](../database/flyway-migration-baseline.md)
+
+## Historical reference only
+
 > **Last Updated:** 2026-05-18
 
 ## Overview

@@ -1,5 +1,7 @@
 # 项目架构
 
+> **当前做法**　渲染以项目和已保存的修订为起点。已经固定的引擎不可静默改选。 [开发导航](../architecture/current/current-module-status.md#06-渲染提交与执行规划)
+
 > **最后更新:** 2026-05-14  
 > **综合整理（分卷）：** 见 [platform-guide/README.md](platform-guide/README.md)
 

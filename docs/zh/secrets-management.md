@@ -1,5 +1,9 @@
 # 密钥管理（SecretResolver + Vault）
 
+> **当前做法**　旧交付凭据及迁移操作已失效。请勿按下文复制、移动或输出凭据。 [开发导航](../architecture/current/current-module-status.md#09-交付通知与发布)
+
+## 历史资料（请勿照此操作）
+
 > **最后更新:** 2026-05-20  
 > **模块:** `secrets-config-module`  
 > **相关:** [Vault、RustFS 与 Temporal 部署配置](vault-and-rustfs-setup.md)、[交付子系统](delivery-subsystem.md)、[部署](deployment.md)

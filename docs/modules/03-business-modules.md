@@ -1,5 +1,7 @@
 # Business Logic Modules
 
+> **Current guidance**  The commerce list describes earlier functionality. Existing entitlements, usage limits and settlement obligations survive the retirement of new checkout creation. [Developer guide](../architecture/current/current-module-status.md#10-用量成本与商业功能)
+
 > **Last Updated:** 2026-05-18
 
 ## billing-module

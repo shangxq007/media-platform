@@ -1,5 +1,9 @@
 # 文档阅读指南
 
+> **当前做法**　旧版清单包含已退役的入口和失效的路径。请从[技术索引](documentation/documentation-index.md)查阅当前契约及历史材料。平台工具仅允许已授权的平台管理员调用已注册配方。 [开发导航](architecture/current/current-module-status.md#07-媒体引擎与插件) · [迁移与恢复](database/flyway-migration-baseline.md)
+
+## 历史资料（请勿照此操作）
+
 > **最后更新**: 2026-05-13
 > **适用版本**: Media Platform v5
 > **目标读者**: 开发者、运维、产品经理、架构师
@@ -236,7 +240,7 @@
 
 ```
 1. docs/security-and-tenancy.md (必读)
-2. docs/extension-module-boundary.md (必读)
+2. docs/extension-module-boundary.md (仅参阅开篇的现行权限说明)
 3. docs/identity-access-module.md (参考)
 4. secrets-config-module.md (参考)
 5. sandbox-runtime-module.md (参考)

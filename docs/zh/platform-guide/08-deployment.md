@@ -1,5 +1,7 @@
 # 08 · 部署与数据
 
+> **当前做法**　旧启动与回滚步骤仅供追溯。提交后恢复须用已验证的备份在独立目标进行。 [开发导航](../../architecture/current/current-module-status.md) · [迁移与恢复](../../database/flyway-migration-baseline.md)
+
 > [← 分卷索引](README.md) | 上一卷：[07-配置与 Profiles](07-configuration.md) | 下一卷：[09-安全与可观测](09-security-ops.md)
 
 ---

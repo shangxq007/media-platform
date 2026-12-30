@@ -1,5 +1,9 @@
 # 生产验收清单
 
+> **当前做法**　本清单的清理和新结账步骤已失效。保留作历史记录，不可据此操作数据或宣布发布就绪。 [开发导航](../architecture/current/current-module-status.md#12-应用装配与共享基础)
+
+## 历史资料（请勿照此操作）
+
 > **最后更新:** 2026-05-20  
 > **相关:** [platform-guide/10-roadmap.md](platform-guide/10-roadmap.md)、[graceful-shutdown-and-data-consistency.md](graceful-shutdown-and-data-consistency.md)
 

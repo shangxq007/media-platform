@@ -1,5 +1,7 @@
 # Dynamic Extension Platform
 
+> **Current guidance**  Generic execution, routing changes and metadata rollback have been retired. Current tool calls use registered recipes and the bounded sandbox. Plugin installation does not grant invocation rights. [Developer guide](../architecture/current/current-module-status.md#07-媒体引擎与插件)
+
 > **Module:** `extension-module`
 > **Last Updated:** 2026-05-18
 

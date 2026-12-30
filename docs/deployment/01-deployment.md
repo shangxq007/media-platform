@@ -1,5 +1,7 @@
 # Deployment Guide
 
+> **Current guidance**  Database versions and automatic migration steps below are historical. Application processes validate migration history. Use the migration baseline for supported upgrades. [Developer guide](../architecture/current/current-module-status.md) · [Migrations and recovery](../database/flyway-migration-baseline.md)
+
 > **Module:** `platform-app`, `frontend/`, infrastructure
 > **Last Updated:** 2026-05-18
 

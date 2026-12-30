@@ -1,5 +1,7 @@
 # AI 网关架构：进程内 SPI vs LiteLLM 中间层
 
+> **当前做法**　Spring AI 适配工程仍处于 HOLD，默认构建和运行不加载。现有 AI 调用以实际注册和运行配置为准。 [开发导航](../architecture/current/current-module-status.md#05-智能辅助与模板)
+
 > **Flyway 治理说明：**本文中的 V19 迁移是目标或历史设计示例，不属于当前执行清单。当前清单为 V1–V9，请参阅[规范 Flyway 文档](../database/flyway-migration-baseline.md)。
 
 > **最后更新:** 2026-05-20  

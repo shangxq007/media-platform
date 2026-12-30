@@ -1,5 +1,7 @@
 # 02 · 技术栈与依赖
 
+> **当前做法**　旧内存库与依赖版本仅供追溯。数据库行为须用受支持的 PostgreSQL 版本验证。 [开发导航](../../architecture/current/current-module-status.md#12-应用装配与共享基础)
+
 > [← 分卷索引](README.md) | 上一卷：[01-架构原则](01-architecture.md) | 下一卷：[03-仓库与模块](03-codebase.md)
 
 ---

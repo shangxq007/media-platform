@@ -1,5 +1,7 @@
 # Demo Script
 
+> **Current guidance**  The example uses an older job lifecycle. Confirm the current job state, completion and private result separately. [Developer guide](../architecture/current/current-module-status.md#06-渲染提交与执行规划)
+
 > **Last Updated:** 2026-05-18
 
 ## Prerequisites

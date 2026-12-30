@@ -1,5 +1,7 @@
 # 09 · 安全与可观测
 
+> **当前做法**　角色声明须与当前成员资格核对。平台管理权限由账户的持久授权决定。 [开发导航](../../architecture/current/current-module-status.md#01-身份项目与访问)
+
 > [← 分卷索引](README.md) | 上一卷：[08-部署与数据](08-deployment.md) | 下一卷：[10-路线图](10-roadmap.md)
 
 ---

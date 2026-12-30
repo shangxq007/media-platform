@@ -1,5 +1,7 @@
 # Media Processing Modules
 
+> **Current guidance**  Engine defaults and workflow states below are historical. Check the selected implementation and pinned plan for the saved revision. [Developer guide](../architecture/current/current-module-status.md#07-媒体引擎与插件)
+
 > **Flyway governance note:** The V10 migration reference below is a target or historical design claim. The current executable inventory is V1–V9; see [the canonical Flyway policy](../database/flyway-migration-baseline.md).
 
 > **Last Updated:** 2026-05-20

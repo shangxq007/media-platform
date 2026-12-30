@@ -1,5 +1,9 @@
 # 部署清单与回滚方案
 
+> **当前做法**　旧迁移逆转步骤已失效。提交后恢复须用已验证备份恢复到独立目标，并核对切换后的写入。 [开发导航](../architecture/current/current-module-status.md) · [迁移与恢复](../database/flyway-migration-baseline.md)
+
+## 历史资料（请勿照此操作）
+
 > **最后更新:** 2026-05-14
 
 ---

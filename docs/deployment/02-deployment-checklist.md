@@ -1,5 +1,7 @@
 # Deployment Checklist
 
+> **Current guidance**  This historical checklist includes obsolete remote feature flags and retired query paths. It cannot establish release readiness. [Developer guide](../architecture/current/current-module-status.md#12-应用装配与共享基础)
+
 > **Last Updated:** 2026-05-18
 
 ## Pre-Deployment

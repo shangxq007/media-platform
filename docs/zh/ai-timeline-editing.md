@@ -1,5 +1,7 @@
 # AI 时间线编辑（Internal Timeline 1.0）
 
+> **当前做法**　采用创意提案要先预览，再由有编辑权限的操作者确认。旧示例不能直接改写当前修订。 [开发导航](../architecture/current/current-module-status.md#05-智能辅助与模板)
+
 > **最后更新:** 2026-05-20  
 > **相关:** [timeline-version-control.md](timeline-version-control.md)、[Internal Timeline Schema 1.0](../media-rendering/13-internal-timeline-schema-v1.md)、[AI 网关架构](ai-gateway-architecture.md)
 

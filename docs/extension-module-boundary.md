@@ -1,5 +1,9 @@
 # Extension Module Boundary
 
+> **Current guidance**  Platform administrators may list configured recipes at `GET /api/extensions/cli-tools` and invoke a recipe at `POST /api/extensions/cli-tools/{toolKey}/run`. The response exposes only the exit code. Direct executable requests and the old versioned routes below are retired. [Developer guide](architecture/current/current-module-status.md#07-媒体引擎与插件)
+
+## Historical reference only
+
 > **Last updated**: 2026-05-12
 > **Status**: Apache Commons Exec still present, JavaCV migration partial
 > **Security Review**: Required

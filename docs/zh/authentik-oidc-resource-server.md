@@ -1,5 +1,7 @@
 # Authentik 自托管与 OIDC Resource Server 技术选型
 
+> **当前做法**　验签后还要按签发方、主体和租户查找已存在的账号与成员资格。旧的自动开通说明已失效。 [开发导航](../architecture/current/current-module-status.md#01-身份项目与访问)
+
 > **最后更新:** 2026-05-20  
 > **适用:** 自托管 [Authentik](https://goauthentik.io/) + 媒体平台 **OAuth2 Resource Server**（浏览器 Authorization Code + PKCE）  
 > **相关:** [部署清单](deployment.md)、[09-安全与可观测](platform-guide/09-security-ops.md)、[08-部署与数据](platform-guide/08-deployment.md)、[密钥管理](secrets-management.md)
