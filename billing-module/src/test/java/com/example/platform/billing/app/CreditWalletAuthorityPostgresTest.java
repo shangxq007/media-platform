@@ -132,6 +132,33 @@ class CreditWalletAuthorityPostgresTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void aRejectedFinishLeavesTheHoldActiveAndTheAvailableBalanceUnchanged() {
+        createWallet("w", "tenant-a", "USD");
+        var owner = principal("tenant-a");
+        service.execute(CreditWalletCommand.credit(owner, "w", new Money(100, "USD"), 1,
+                "PURCHASE", "paid", "credit", "credit", "actor", "reason", "trace", NOW));
+        service.execute(CreditWalletCommand.reserve(owner, "w", "hold", new Money(80, "USD"), 2,
+                "USAGE", "one", "reserve", "reserve", "actor", "reason", "trace", NOW));
+
+        assertThrows(IllegalStateException.class, () -> service.execute(CreditWalletCommand.releaseReservation(
+                owner, "w", "hold", 2, "USAGE", "one", "release", "stale", "actor", "reason", "trace", NOW)));
+        for (var amount : java.util.List.of(new Money(1, "EUR"), new Money(81, "USD"))) {
+            assertThrows(IllegalStateException.class, () -> service.execute(CreditWalletCommand.finalizeReservation(
+                    owner, "w", "hold", amount, 3, "USAGE", "one", "finish", "finish", "actor", "reason", "trace", NOW)));
+        }
+        assertThrows(IllegalStateException.class, () -> service.execute(CreditWalletCommand.debit(
+                owner, "w", new Money(21, "USD"), 3, "USAGE", "two", "debit", "debit", "actor", "reason", "trace", NOW)));
+        assertEquals(80L, repository.activeReservedMinor("tenant-a", "w"));
+        assertEquals(2, service.getTransactions("tenant-a", "w").size());
+        assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM billing.credit_wallet_command", Integer.class));
+        var result = service.execute(CreditWalletCommand.finalizeReservation(
+                owner, "w", "hold", new Money(80, "USD"), 3,
+                "USAGE", "one", "finish", "finish", "actor", "reason", "trace", NOW));
+        assertEquals(new Money(20, "USD"), result.wallet().balance());
+        assertEquals(0L, repository.activeReservedMinor("tenant-a", "w"));
+    }
+
+    @Test
     void receiptKeepsHistoricalBalanceOnlyForTheDurableWalletOwner() {
         PrincipalRef owner = new PrincipalRef("tenant-a", PrincipalType.USER, "user-1", "ws-a", null);
         PrincipalRef other = new PrincipalRef("tenant-a", PrincipalType.USER, "user-1", "ws-b", null);

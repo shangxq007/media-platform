@@ -5,6 +5,7 @@ import com.example.platform.billing.domain.CreditTransaction;
 import com.example.platform.billing.domain.CreditWallet;
 import com.example.platform.billing.domain.CreditWalletCommand;
 import com.example.platform.billing.domain.CreditWalletCommandResult;
+import com.example.platform.billing.domain.CreditWalletCommandType;
 import com.example.platform.billing.infrastructure.CreditWalletJdbcRepository;
 import com.example.platform.shared.commercial.Money;
 import com.example.platform.shared.commercial.PrincipalRef;
@@ -63,7 +64,6 @@ public class CreditWalletService {
 
     private CreditWalletCommandResult creditCommand(CreditWalletCommand command) {
         CreditWallet wallet = requireWallet(command);
-        requireVersionCurrency(wallet, command);
         Money next = wallet.balance().add(command.amount());
         CreditWallet updated = repository.updateWallet(wallet, next, command.expectedVersion(),
                 command.occurredAt());
@@ -73,12 +73,7 @@ public class CreditWalletService {
 
     private CreditWalletCommandResult debitCommand(CreditWalletCommand command) {
         CreditWallet wallet = requireWallet(command);
-        requireVersionCurrency(wallet, command);
-        long reserved = repository.activeReservedMinor(wallet.tenantId(), wallet.walletId());
-        long available = Math.subtractExact(wallet.balanceMinor(), reserved);
-        if (available < command.amount().amountMinor()) {
-            throw new IllegalStateException("Insufficient available wallet balance");
-        }
+        requireAvailable(wallet, command.amount(), "Insufficient available wallet balance");
         Money next = wallet.balance().subtract(command.amount());
         CreditWallet updated = repository.updateWallet(wallet, next, command.expectedVersion(),
                 command.occurredAt());
@@ -88,12 +83,7 @@ public class CreditWalletService {
 
     private CreditWalletCommandResult reserveCommand(CreditWalletCommand command) {
         CreditWallet wallet = requireWallet(command);
-        requireVersionCurrency(wallet, command);
-        long reserved = repository.activeReservedMinor(wallet.tenantId(), wallet.walletId());
-        long available = Math.subtractExact(wallet.balanceMinor(), reserved);
-        if (available < command.amount().amountMinor()) {
-            throw new IllegalStateException("Insufficient available wallet balance for reservation");
-        }
+        requireAvailable(wallet, command.amount(), "Insufficient available wallet balance for reservation");
         CreditReservation reservation = repository.insertReservation(command);
         CreditWallet updated = repository.updateWallet(wallet, wallet.balance(),
                 command.expectedVersion(), command.occurredAt());
@@ -104,14 +94,7 @@ public class CreditWalletService {
 
     private CreditWalletCommandResult finalizeCommand(CreditWalletCommand command) {
         CreditWallet wallet = requireWallet(command);
-        requireVersionCurrency(wallet, command);
-        CreditReservation reservation = requireActiveReservation(command);
-        if (!reservation.amount().currency().equals(wallet.currencyCode())) {
-            throw new IllegalStateException("Reservation currency mismatch");
-        }
-        if (!reservation.amount().currency().equals(command.amount().currency())) {
-            throw new IllegalStateException("Reservation currency mismatch");
-        }
+        CreditReservation reservation = requireActiveReservation(command, wallet);
         if (command.amount().amountMinor() > reservation.amount().amountMinor()) {
             throw new IllegalStateException("Final amount exceeds reserved amount");
         }
@@ -127,11 +110,7 @@ public class CreditWalletService {
 
     private CreditWalletCommandResult releaseCommand(CreditWalletCommand command) {
         CreditWallet wallet = requireWallet(command);
-        if (wallet.version() != command.expectedVersion()) throw new IllegalStateException("Wallet CAS rejected");
-        CreditReservation reservation = requireActiveReservation(command);
-        if (!reservation.amount().currency().equals(wallet.currencyCode())) {
-            throw new IllegalStateException("Reservation currency mismatch");
-        }
+        CreditReservation reservation = requireActiveReservation(command, wallet);
         CreditReservation released = repository.transitionReservation(
                 reservation, "RELEASED", command.occurredAt());
         CreditWallet updated = repository.updateWallet(wallet, wallet.balance(),
@@ -148,24 +127,32 @@ public class CreditWalletService {
         if (!wallet.principal().equals(command.principal())) {
             throw new IllegalStateException("Wallet principal mismatch");
         }
+        if (wallet.version() != command.expectedVersion()) throw new IllegalStateException("Wallet CAS rejected");
+        if (command.commandType() != CreditWalletCommandType.RELEASE
+                && !wallet.currencyCode().equals(command.amount().currency())) {
+            throw new IllegalStateException("Wallet command currency mismatch");
+        }
         return wallet;
     }
 
-    private CreditReservation requireActiveReservation(CreditWalletCommand command) {
+    private void requireAvailable(CreditWallet wallet, Money amount, String failure) {
+        long reserved = repository.activeReservedMinor(wallet.tenantId(), wallet.walletId());
+        if (Math.subtractExact(wallet.balanceMinor(), reserved) < amount.amountMinor()) {
+            throw new IllegalStateException(failure);
+        }
+    }
+
+    private CreditReservation requireActiveReservation(CreditWalletCommand command, CreditWallet wallet) {
         CreditReservation reservation = repository.findReservationForUpdate(
                         command.principal().tenantId(), command.walletId(), command.reservationId())
                 .orElseThrow(() -> new IllegalStateException("Reservation not found in wallet"));
         if (!"ACTIVE".equals(reservation.status())) {
             throw new IllegalStateException("Reservation is not active");
         }
-        return reservation;
-    }
-
-    private static void requireVersionCurrency(CreditWallet wallet, CreditWalletCommand command) {
-        if (wallet.version() != command.expectedVersion()) throw new IllegalStateException("Wallet CAS rejected");
-        if (!wallet.currencyCode().equals(command.amount().currency())) {
-            throw new IllegalStateException("Wallet command currency mismatch");
+        if (!reservation.amount().currency().equals(wallet.currencyCode())) {
+            throw new IllegalStateException("Reservation currency mismatch");
         }
+        return reservation;
     }
 
     private void appendTransaction(CreditWalletCommand command, CreditWallet wallet,
