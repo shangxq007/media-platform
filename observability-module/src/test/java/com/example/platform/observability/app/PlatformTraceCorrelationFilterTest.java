@@ -15,7 +15,9 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -43,6 +45,10 @@ class PlatformTraceCorrelationFilterTest {
         filter.doFilterInternal(request, response, chain);
 
         verify(chain).doFilter(request, response);
+        verify(response).setHeader(org.mockito.ArgumentMatchers.eq(PlatformTraceCorrelationFilter.TRACE_HEADER),
+                org.mockito.ArgumentMatchers.argThat(value -> value != null && !value.isBlank()));
+        verify(response).setHeader(org.mockito.ArgumentMatchers.eq(PlatformTraceCorrelationFilter.REQUEST_HEADER),
+                org.mockito.ArgumentMatchers.argThat(value -> value != null && !value.isBlank()));
     }
 
     @Test
@@ -87,6 +93,8 @@ class PlatformTraceCorrelationFilterTest {
         assertNotNull(captured[1]);
         assertFalse(captured[0].isBlank());
         assertFalse(captured[1].isBlank());
+        verify(response).setHeader(PlatformTraceCorrelationFilter.TRACE_HEADER, captured[0]);
+        verify(response).setHeader(PlatformTraceCorrelationFilter.REQUEST_HEADER, captured[1]);
     }
 
     @Test
@@ -102,6 +110,23 @@ class PlatformTraceCorrelationFilterTest {
 
         assertNull(MDC.get(TraceKeys.TRACE_ID));
         assertNull(MDC.get(TraceKeys.REQUEST_ID));
+    }
+
+    @Test
+    void clearsScopeEvenWhenTheChainFails() {
+        var request = mock(HttpServletRequest.class);
+        var response = mock(HttpServletResponse.class);
+        when(request.getHeader("X-Project-Id")).thenReturn("project");
+        FilterChain chain = (req, res) -> {
+            assertEquals("project", MDC.get(TraceKeys.PROJECT_ID));
+            com.example.platform.shared.web.TenantContext.set("temporary");
+            throw new ServletException("application failed");
+        };
+        assertThrows(ServletException.class, () -> filter.doFilterInternal(request, response, chain));
+        assertNull(MDC.get(TraceKeys.TRACE_ID));
+        assertNull(MDC.get(TraceKeys.REQUEST_ID));
+        assertNull(MDC.get(TraceKeys.PROJECT_ID));
+        assertNull(com.example.platform.shared.web.TenantContext.get());
     }
 
     @Test
@@ -141,5 +166,6 @@ class PlatformTraceCorrelationFilterTest {
         assertEquals(2, traceIds.size());
         assertNotNull(traceIds.get(0));
         assertNotNull(traceIds.get(1));
+        assertNotEquals(traceIds.get(0), traceIds.get(1));
     }
 }

@@ -1,7 +1,6 @@
+package com.example.platform.storage.contract;
+
 import com.example.platform.storage.contract.namespace.*;
-import com.example.platform.storage.contract.StorageObjectId;
-import com.example.platform.storage.contract.StorageProviderId;
-import com.example.platform.storage.contract.StorageReplicaId;
 import com.example.platform.storage.contract.error.StorageError;
 import org.junit.jupiter.api.Test;
 import java.util.List;
