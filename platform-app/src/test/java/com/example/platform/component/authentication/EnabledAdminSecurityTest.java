@@ -4,7 +4,6 @@ import com.example.platform.security.JwtProperties;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import java.net.URI;
 import java.net.http.*;
-import java.nio.file.*;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -54,6 +53,48 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
 
     private static final StringBuilder evidence = new StringBuilder();
 
+    @BeforeAll
+    static void seedAccounts(
+            @Autowired org.springframework.jdbc.core.JdbcTemplate db,
+            @Autowired com.example.platform.identity.app.AccountMembershipService accounts,
+            @Autowired com.example.platform.identity.app.BuiltinDataInitializer builtins) {
+        builtins.init();
+        var operator = com.example.platform.shared.authorization.CanonicalActor.system(
+                "system:identity-provisioning", null);
+        db.update("""
+                insert into identity.tenant(id,name,status,created_at) values
+                ('tenant-1','Security fixture','ACTIVE',now()),
+                ('other-tenant','Other fixture','ACTIVE',now())
+                """);
+        db.update("""
+                insert into identity.workspace(id,tenant_id,name,status,created_at,updated_at) values
+                ('admin-ws','tenant-1','Workspace','ACTIVE',now(),now()),
+                ('foreign-ws','other-tenant','Other','ACTIVE',now(),now())
+                """);
+        db.update("""
+                insert into identity.project(id,tenant_id,workspace_id,name,status,created_at) values
+                ('owned','tenant-1','admin-ws','Owned','ACTIVE',now()),
+                ('unassigned','tenant-1','admin-ws','Hidden','ACTIVE',now()),
+                ('foreign','other-tenant','foreign-ws','Other','ACTIVE',now())
+                """);
+        for (String subject : java.util.List.of("test-user", "test-admin", "tenant-admin")) {
+            var account = accounts.provisionVerifiedAccount(operator, JwtTestHelper.ISSUER, subject);
+            var membership = accounts.createMembership(operator, account, "tenant-1", subject,
+                    subject + "@test.invalid", subject.equals("test-user") ? "MEMBER" : "ADMIN");
+            if (subject.equals("test-admin")) {
+                accounts.setPlatformAdministrator(operator, account, true);
+                db.update("""
+                        insert into identity.workspace_member(id,workspace_id,user_id,role,status,joined_at,updated_at)
+                        values ('test-member','admin-ws',?,'VIEWER','ACTIVE',now(),now())
+                        """, membership.membershipId());
+                Assertions.assertEquals(1, db.update("""
+                        insert into identity.user_role_assignment(id,tenant_id,project_id,user_id,role_id,created_at)
+                        select 'test-read','tenant-1','owned',?,id,now() from identity.role where role_key='VIEWER'
+                        """, membership.membershipId()));
+            }
+        }
+    }
+
     @BeforeEach
     void setUp() {
         client = HttpClient.newHttpClient();
@@ -70,7 +111,8 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
             javax.crypto.SecretKey key = io.jsonwebtoken.security.Keys.hmacShaKeyFor(
                     jwtProperties.secretKey().getBytes(java.nio.charset.StandardCharsets.UTF_8));
             io.jsonwebtoken.Claims claims = io.jsonwebtoken.Jwts.parser()
-                    .verifyWith(key).build()
+                    .verifyWith(key)
+                    .requireIssuer(JwtTestHelper.ISSUER).build()
                     .parseSignedClaims(token).getPayload();
             java.time.Instant issuedAt = claims.getIssuedAt() != null
                     ? claims.getIssuedAt().toInstant()
@@ -81,6 +123,7 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
             org.springframework.security.oauth2.jwt.Jwt.Builder builder =
                     org.springframework.security.oauth2.jwt.Jwt.withTokenValue(token)
                             .header("alg", "HS256")
+                            .issuer(claims.getIssuer())
                             .subject(claims.getSubject())
                             .issuedAt(issuedAt)
                             .expiresAt(expiresAt);
@@ -99,10 +142,9 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
     }
 
     @AfterAll
-    static void writeEvidence() throws Exception {
-        Path output = Path.of("build", "reports", "admin-security-evidence.txt");
-        Files.createDirectories(output.getParent());
-        Files.writeString(output, evidence.toString());
+    static void writeEvidence() {
+        // The controlled runner persists stdout per target, including assertion failures.
+        System.out.print(evidence);
     }
 
     // ========== Helper methods ==========
@@ -143,9 +185,24 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
 
     @Test
     void deliveryAdministratorUsesProductionActorCompositionAcrossTenantScope() throws Exception {
-        HttpResponse<String> response = httpGet("/api/admin/delivery/jobs?tenantId=other-tenant", jwtHelper.adminToken());
-        Assertions.assertEquals(200, response.statusCode(),
-                "Canonical authenticated ADMIN must reach the Delivery application boundary: " + response.body());
+        String admin = jwtHelper.adminToken();
+        Assertions.assertEquals(404, httpGet("/api/admin/delivery/jobs?tenantId=other-tenant", admin).statusCode());
+        var response = httpGet("/api/projects/owned/deliveries", admin);
+        Assertions.assertEquals(200, response.statusCode());
+        Assertions.assertEquals("[]", response.body());
+        for (String project : java.util.List.of("unassigned", "foreign")) {
+            Assertions.assertEquals(403, httpGet("/api/projects/" + project + "/deliveries", admin).statusCode());
+        }
+    }
+
+    @Test
+    void signedRoleCannotReplaceAccountOrMembership() throws Exception {
+        String tenantAdmin = jwtHelper.createToken("tenant-admin", "tenant-1", java.util.List.of("ADMIN"));
+        Assertions.assertEquals(403, httpGet("/api/identity/admin/tenants", tenantAdmin).statusCode());
+        String forgedRole = jwtHelper.createToken("test-user", "tenant-1", java.util.List.of("ADMIN"));
+        Assertions.assertEquals(403, httpGet("/api/admin/feature-flags", forgedRole).statusCode());
+        String missing = jwtHelper.createToken("missing", "tenant-1", java.util.List.of("ADMIN"));
+        Assertions.assertEquals(403, httpGet("/api/admin/feature-flags", missing).statusCode());
     }
 
     @Test
@@ -215,7 +272,8 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
             {"POST", "/api/admin/notifications/deliveries/d1/retry"},
         };
         for (String[] mutation : mutations) {
-            HttpResponse<String> response = httpPost(mutation[1], null, "{}");
+            HttpResponse<String> response = "PUT".equals(mutation[0])
+                    ? httpPut(mutation[1], null, "{}") : httpPost(mutation[1], null, "{}");
             int status = response.statusCode();
             evidence.append(String.format("ANON_ADMIN_MUTATION %s %s: %d%n", mutation[0], mutation[1], status));
             Assertions.assertTrue(status == 401 || status == 403,
@@ -273,8 +331,7 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
         HttpResponse<String> response = httpGet("/api/admin/feature-flags", admin);
         int status = response.statusCode();
         evidence.append(String.format("ADMIN_READ /admin/feature-flags: %d%n", status));
-        // Should reach handler (200 or 404 for empty list, not 401/403)
-        Assertions.assertTrue(status == 200 || status == 404,
+        Assertions.assertEquals(200, status,
             "Authorized admin read should reach handler: got " + status);
     }
 
@@ -317,8 +374,7 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
         HttpResponse<String> response = httpGet("/api/identity/admin/tenants", admin);
         int status = response.statusCode();
         evidence.append(String.format("IDENTITY_ADMIN_ADMIN: %d%n", status));
-        // Should reach handler (200 or 404), not 401/403
-        Assertions.assertTrue(status == 200 || status == 404,
+        Assertions.assertEquals(200, status,
             "Admin identity/admin should reach handler: got " + status);
     }
 

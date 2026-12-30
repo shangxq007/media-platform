@@ -15,6 +15,7 @@ import javax.crypto.SecretKey;
  */
 public class JwtTestHelper {
 
+    static final String ISSUER = "https://admin-security.test.invalid";
     private final JwtProperties jwtProperties;
 
     public JwtTestHelper(JwtProperties jwtProperties) {
@@ -25,7 +26,9 @@ public class JwtTestHelper {
         SecretKey key = Keys.hmacShaKeyFor(jwtProperties.secretKey().getBytes(StandardCharsets.UTF_8));
         Instant now = Instant.now();
         return Jwts.builder()
+                .issuer(ISSUER)
                 .subject(userId)
+                .claim("tenant_id", tenantId)
                 .claim("tenantId", tenantId)
                 .claim("roles", roles)
                 .issuedAt(Date.from(now))
