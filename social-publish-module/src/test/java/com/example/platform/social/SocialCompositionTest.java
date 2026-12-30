@@ -121,6 +121,33 @@ class SocialCompositionTest {
                     verify(posts, never()).save(any());
                 });
     }
+    @Test void publishedPostWithInvalidCredentialsCannotFetchOrPersistMetrics() {
+        var metrics = mock(PostAnalyticsRepository.class);
+        var posts = mock(SocialPostRepository.class);
+        var accounts = mock(ConnectedPlatformRepository.class);
+        var provider = adapter();
+        var reads = mock(SocialPostReadService.class);
+        var service = new PublishAnalyticsService(metrics, posts, accounts, reads, provider);
+        var published = new SocialPost("post", "tenant", "actor", "project", "account", 1L, null,
+                "text", List.of(), PlatformType.TWITTER, PostStatus.PUBLISHED, "remote-id", null,
+                null, Instant.EPOCH, null, null, null, 0, Instant.EPOCH, Instant.EPOCH);
+        when(posts.findById("post")).thenReturn(Optional.of(published));
+        var bound = account();
+        when(accounts.findById("account")).thenReturn(Optional.of(bound));
+        when(provider.validateCredentials(bound)).thenReturn(false);
+        com.example.platform.shared.web.TenantContext.set("tenant");
+        try {
+            assertThatThrownBy(() -> service.getPostAnalytics("tenant", "actor", "post"))
+                    .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                    .hasMessageContaining("404");
+        } finally {
+            com.example.platform.shared.web.TenantContext.clear();
+        }
+        verify(provider).validateCredentials(bound);
+        verify(provider, never()).fetchAnalytics(any(), any());
+        verifyNoInteractions(metrics);
+    }
+
     private static PlatformAdapter adapter() {
         var adapter = mock(PlatformAdapter.class);
         when(adapter.platform()).thenReturn(PlatformType.TWITTER);

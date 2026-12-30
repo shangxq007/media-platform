@@ -177,11 +177,4 @@ docker compose up --build
 
 ## API Integration
 
-### Backend Endpoints Used
-| Endpoint | Method | Purpose |
-|----------|--------|---------|
-| `/api/v1/projects` | GET/POST | List/create projects |
-| `/api/v1/render/jobs` | POST | Submit render job |
-| `/api/v1/render/jobs/{id}` | GET | Poll job status |
-| `/api/v1/analytics/events` | POST | Track user behavior |
-| `/api/v1/analytics/profiles/{userId}` | GET | Get user profile |
+Use the API routes published by the running application for the selected profile. Project access requires an authenticated member. Submit a render against the saved revision and poll the returned job identifier. See the [developer navigation](architecture/current/current-module-status.md) for the project and rendering entry points.
