@@ -110,6 +110,37 @@ class RenderReadHttpTest extends PostgresTestContainerSupport {
         }
     }
 
+    @Test void resultLifecycleAndHistoryUseTheSameScopedReadAndNeverDisclosePrivateFailures() throws Exception {
+        String auth = token("reader", "read-tenant");
+        String denied = token("denied", "read-tenant");
+        String job = jobs("read-project") + "/read-job/";
+        String code = "GRAPH_PREPARATION_PLANNING_FAILED";
+        assertEquals(1, jdbc.update("update render.render_job set error_message=? where id='read-job'", code));
+        for (String path : List.of("result", "lifecycle", "status-history")) {
+            var response = get(job + path, auth);
+            assertEquals(200, response.statusCode(), response.body());
+            var result = mapper.readTree(response.body());
+            if (path.equals("status-history")) {
+                assertTrue(result.isArray());
+            } else {
+                assertEquals("FAILED", result.path("status").asText());
+                assertEquals(code, result.path("failureCode").asText());
+                assertFalse(result.hasNonNull("finalArtifactId"));
+                assertFalse(result.hasNonNull("attemptId"));
+            }
+            assertEquals(403, get(job + path, denied).statusCode());
+            assertEquals(404, get(jobs("empty-project") + "/read-job/" + path, auth).statusCode());
+            assertEquals(404, get(jobs("read-project") + "/foreign-job/" + path, auth).statusCode());
+        }
+        jdbc.update("update render.render_job set error_message=? where id='read-job'", code + "-private");
+        for (String path : List.of("result", "lifecycle")) {
+            var response = get(job + path, auth);
+            assertEquals(200, response.statusCode());
+            assertFalse(response.body().contains("private"));
+            assertFalse(mapper.readTree(response.body()).hasNonNull("failureCode"));
+        }
+    }
+
     @Test void authorizedDiscoveryResolutionListAndDetailUseTheExistingExactDto() throws Exception {
         assertEquals(1, context.getBeansOfType(com.example.platform.identity.api.project.ProjectReadQuery.class).size());
         assertSame(context.getBean(com.example.platform.identity.app.TenantProjectService.class), context.getBean(com.example.platform.identity.api.project.ProjectReadQuery.class));

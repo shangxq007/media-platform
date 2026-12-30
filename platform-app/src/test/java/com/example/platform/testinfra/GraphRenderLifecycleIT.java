@@ -43,6 +43,7 @@ class GraphRenderLifecycleIT {
                 throw new IllegalStateException("Graph fixture requires a fresh class-owned PG18 database");
             schema.dsl().execute("""
                     truncate identity.tenant, identity.workspace, artifacts.artifact, render.render_job,
+                             render.render_job_status_history,
                              render.render_binding_inputs, infrastructure.outbox_events,
                              entitlement.quota_usage, entitlement.quota_usage_operation,
                              execution.platform_execution_result, execution.platform_execution_admission,
@@ -266,11 +267,16 @@ class GraphRenderLifecycleIT {
     }
     @Test void dispatchOrPreparationFailureLeavesVisibleFailedJobInsteadOfQueued() throws Exception {
         try(var w=new World()) {w.tx(()->{w.owner.fail("tenant-a","job-a","plan-ref",PLAN,GRAPH,false);return null;});assertEquals("FAILED",w.state());assertEquals(0,w.count("entitlement.quota_usage_operation"));assertEquals(2,w.count("infrastructure.outbox_events"));
+            assertEquals(1, w.count("render.render_job_status_history"));
             var beforeAttempt = w.jobs.findResult("tenant-a", "project-a", "job-a").orElseThrow();
             assertEquals("GRAPH_EXECUTION_FAILED", beforeAttempt.failureCode());
             assertNull(beforeAttempt.attemptId());
             w.db.execute("update render.render_job set error_message='private-detail' where id='job-a'");
             w.db.execute("update render.render_job_status_history set error_code='private-detail' where job_id='job-a'");
+            assertNull(w.jobs.findResult("tenant-a", "project-a", "job-a").orElseThrow().failureCode());
+            new RenderJobStatusHistoryRepository(w.db).record(
+                    "job-a", "QUEUED", "FAILED", null, "GRAPH_EXECUTION_FAILED");
+            assertEquals(2, w.count("render.render_job_status_history"));
             assertNull(w.jobs.findResult("tenant-a", "project-a", "job-a").orElseThrow().failureCode());
             assertTrue(w.jobs.findResult("tenant-b", "project-a", "job-a").isEmpty());
             assertTrue(w.jobs.findResult("tenant-a", "project-b", "job-a").isEmpty());
