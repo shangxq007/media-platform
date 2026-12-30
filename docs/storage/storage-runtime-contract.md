@@ -108,11 +108,12 @@ storageReferenceId
 - Worker needs credentials/config
 - Signed URLs are not canonical storageReferenceId
 
-### Future OpenDAL Adapter
+### Provider selection
 
-- OpenDAL NOT introduced
-- May become StorageRuntime provider adapter
-- Platform models must not depend on OpenDAL types
+StorageRuntime remains authoritative. Use a recognized local or S3-compatible location.
+Reject retired and unrecognized locations. Preserve the recorded key and digest for
+recovery. Check a pending write before retrying it. An unreadable object is not
+proof of absence. Never overwrite a conflicting destination during replay.
 
 ---
 
@@ -160,5 +161,4 @@ storageReferenceId
 
 - STORAGE-RUNTIME-CONTRACT.0: COMPLETE
 - Contract formalized: YES
-- OpenDAL: NOT INTRODUCED (deferred)
 - OpenCue: NOT STARTED

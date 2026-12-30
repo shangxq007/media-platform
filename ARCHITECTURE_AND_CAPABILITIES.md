@@ -93,7 +93,7 @@ GenerationPanel 管候选状态。用 PicturePair 比较，在 ShotRenditionEdit
 
 ## 怎样检查配置与数据来源
 
-从模块装配和角色配置核对启用条件。spring-ai-adapter 需显式启用。按迁移查结构，从控制器与 DTO 核对 HTTP 导出，生成物只供比对。
+从模块装配和角色配置核对启用条件。模型路由未配置时明确拒绝。按迁移查结构，从控制器与 DTO 核对 HTTP 导出，生成物只供比对。
 
 [settings.gradle.kts](settings.gradle.kts) · [flyway-migration-baseline.md](docs/database/flyway-migration-baseline.md) · [V1__baseline.sql](platform-app/src/main/resources/db/migration/V1__baseline.sql) · [V2__domain_schemas.sql](platform-app/src/main/resources/db/migration/V2__domain_schemas.sql) · [openapi-preview-current.json](docs/api/openapi-preview-current.json) · [K1SharedKernelAuthorityGuardTest.java](platform-app/src/test/java/com/example/platform/K1SharedKernelAuthorityGuardTest.java) · [architecture_delta.py](scripts/dev/architecture_delta.py)
 

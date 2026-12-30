@@ -22,7 +22,7 @@ This document lists status-critical architecture assertions that must remain tru
 | SDP-004 | No active StorageDeliveryProfileResolver is used by artifact access runtime |
 | SDP-005 | Artifact access runtime does not use StorageDeliveryProfileRegistry for provider selection |
 | SDP-006 | Current default runtime path remains preview R2 signed access |
-| SDP-007 | OpenDAL remains experimental and disabled by default |
+| SDP-007 | The preview catalog excludes retired storage adapters |
 | SDP-008 | RustFS remains lab-only |
 | SDP-009 | MinIO remains optional/design-only |
 | SDP-010 | No remote calls are made by profile registry/config/validator |
@@ -81,7 +81,7 @@ This document lists status-critical architecture assertions that must remain tru
 |----|-----------|
 | FUT-001 | OpenCue remains NOT_STARTED |
 | FUT-002 | Artifact DAG remains POSTPONED |
-| FUT-003 | OpenDAL production path remains DEFERRED |
+| FUT-003 | Storage providers implement the platform contract without an optional adapter project |
 | FUT-004 | Customer-owned storage runtime is NOT_IMPLEMENTED |
 | FUT-005 | Export bundle runtime is NOT_IMPLEMENTED |
 | FUT-006 | Camel/APISIX/EventMesh runtime is NOT_INTRODUCED |

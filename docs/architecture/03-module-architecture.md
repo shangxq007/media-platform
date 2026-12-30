@@ -13,7 +13,7 @@
 
 [按用户操作定位代码与测试](current/current-module-status.md)
 
-[Owner 决定](../governance/OWNER_DECISIONS.md)和[模块状态及退役记录](current/current-module-status.md)说明约束与候选处理。下表从 settings 与各工程 build.gradle.kts 的正式依赖生成。以 Gradle 的 projects 输出及各角色实际类路径为准。根工程、隐式父工程和 HOLD 适配器分别统计。配置管理和命名数据源由应用维护，默认 PostgreSQL 上下文参与 Spring 事务。
+[Owner 决定](../governance/OWNER_DECISIONS.md)和[模块状态及退役记录](current/current-module-status.md)说明约束与候选处理。下表从 settings 与各工程 build.gradle.kts 的正式依赖生成。以 Gradle 的 projects 输出及各角色实际类路径为准。根工程和隐式父工程单列。配置管理和命名数据源由应用维护，默认 PostgreSQL 上下文参与 Spring 事务。
 
 ```mermaid
 flowchart LR
@@ -77,9 +77,7 @@ API、流程 Worker、媒体 Worker 和迁移是不同的启动职责。远端�
 | secrets-config-module | 受保护的解析与适配 | shared-kernel, typed-schema-module |
 | shared-kernel | 跨域基础类型 | — |
 | social-publish-module | 社交发布适配和审核 | identity-access-module, shared-kernel |
-| spring-ai-adapter (HOLD) | 可选模型接入 | — |
 | storage-module | 物化、校验及引用 | shared-kernel, typed-schema-module |
-| storage-provider-opendal | 文件与 S3 适配 | shared-kernel, storage-module |
 | timeline-module | 规范文档、不可变修订及序列化 | artifact-module, audio-module, font-text-module, identity-access-module, media-module, outbox-event-module, shared-kernel, typed-schema-module |
 | typed-schema-module | jOOQ 生成类型 | — |
 | usage-contract-module | 用量观测接口 | shared-kernel |
