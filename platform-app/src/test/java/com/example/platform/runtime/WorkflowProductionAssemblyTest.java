@@ -42,9 +42,7 @@ class WorkflowProductionAssemblyTest extends PostgresTestContainerSupport {
     void productionProfileDiscoversAndExecutesItsPersistedPlan() throws Exception {
         assertThat(context.getBeansOfType(WorkerFactory.class)).isEmpty();
         assertThat(context.getEnvironment().getProperty("platform.runtime.role")).isEqualTo("API");
-        var target = context.getEnvironment().getRequiredProperty("spring.temporal.connection.target");
-        try (var worker = start(
-                jdbcUrl(), username(), password(), manualMaxPoolSize(), target, client.getOptions().getNamespace())) {
+        try (var worker = startWorker()) {
             assertThat(worker.getParent()).isNull();
             assertThat(worker.getEnvironment().getProperty("platform.runtime.role")).isEqualTo("WORKFLOW_WORKER");
             assertThat(worker.getBeansOfType(WorkerFactory.class)).hasSize(1);
@@ -61,16 +59,23 @@ class WorkflowProductionAssemblyTest extends PostgresTestContainerSupport {
         }
     }
 
-    private static ConfigurableApplicationContext start(
-            String url, String user, String password, int capacity, String target, String namespace) {
+    @Test
+    void independentWorkerRecoversTheSameApprovalAfterRestart() throws Exception {
+        assertThat(context.getBeansOfType(WorkerFactory.class)).isEmpty();
+        context.getAutowireCapableBeanFactory().createBean(WorkflowTimerAssertions.class)
+                .verifyApprovalRestart(this::startWorker);
+    }
+
+    private ConfigurableApplicationContext startWorker() {
+        var target = context.getEnvironment().getRequiredProperty("spring.temporal.connection.target");
         var env = new StandardEnvironment();
         env.getPropertySources().addFirst(new MapPropertySource("isolatedWorker", Map.of(
-                "spring.datasource.url", url,
-                "spring.datasource.username", user,
-                "spring.datasource.password", password,
-                "spring.datasource.hikari.maximum-pool-size", capacity,
+                "spring.datasource.url", jdbcUrl(),
+                "spring.datasource.username", username(),
+                "spring.datasource.password", password(),
+                "spring.datasource.hikari.maximum-pool-size", manualMaxPoolSize(),
                 "spring.datasource.hikari.minimum-idle", 0,
-                "TEMPORAL_NAMESPACE", namespace,
+                "TEMPORAL_NAMESPACE", client.getOptions().getNamespace(),
                 "TEMPORAL_TARGET", target)));
         return ShotWorkflowWorker.application().environment(env).registerShutdownHook(false).run();
     }
