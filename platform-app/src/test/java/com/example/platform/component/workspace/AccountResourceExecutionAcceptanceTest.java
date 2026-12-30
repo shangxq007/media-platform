@@ -439,6 +439,13 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
     @Test void archiveImportChecksCreationAndCommitsOnlyScrubbedMetadata() throws Exception {
         var response = uploadShell(creator, wsA, "archived-source");
         String id = readId(response, "targetProjectId");
+        var preview = Map.of("exportPackage", Map.of("schemaVersion", "project-export-v1",
+                "exportMode", "metadata_only", "project", Map.of("projectId", "source")));
+        String suffix = "/project-imports/preview";
+        assertEquals(403, call("POST", "/api/identity/tenants/" + tenantB + suffix, preview, creator).statusCode());
+        assertEquals(0, count("select count(*) from policy.audit_records where event_tenant=? and action='PROJECT_IMPORT_PREVIEW'", tenant));
+        assertEquals(200, call("POST", "/api/identity/tenants/" + tenant + suffix, preview, creator).statusCode());
+        assertEquals(1, count("select count(*) from policy.audit_records where event_tenant=? and action='PROJECT_IMPORT_PREVIEW'", tenant));
         assertEquals(wsA, jdbc.queryForObject("select workspace_id from identity.project where tenant_id=? and id=?",
                 String.class, tenant, id));
         var metadata = context.getBean(ProjectImportMetadataRepository.class)
@@ -466,26 +473,19 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
     }
 
     private HttpResponse<String> uploadShell(String actor, String workspace, String sourceId) throws Exception {
-        var parts = Map.of(
-                "manifest.json", Map.of("schemaVersion", "project-export-v1", "exportMode", "metadata_only"),
-                "project.json", Map.of("projectId", sourceId, "tenantId", tenantB, "name", "Archive"),
-                "assets.json", Map.of("assets", List.of()),
-                "render/render-plan.json", Map.of(
-                        "renderPlan", Map.of("operations", List.of(Map.of("effectKey", "video.blur", "signed_url", "private-marker"))),
-                        "spatialPlan", Map.of("width", 1920, "storageUri", "private-marker")));
-        var archive = new java.io.ByteArrayOutputStream();
-        try (var zip = new java.util.zip.ZipOutputStream(archive)) {
-            for (var part : parts.entrySet()) {
-                zip.putNextEntry(new java.util.zip.ZipEntry("project-export-v1/" + part.getKey()));
-                zip.write(json.writeValueAsBytes(part.getValue()));
-                zip.closeEntry();
-            }
-        }
+        String schema = "project-export-v1";
+        var project = new ProjectExportProjectDto(sourceId, tenantB, "Archive", "", null, null, "ACTIVE");
+        var render = new ProjectExportRenderDto(schema,
+                Map.of("operations", List.of(Map.of("effectKey", "video.blur", "signed_url", "private-marker"))),
+                Map.of("width", 1920, "storageUri", "private-marker"), null);
+        var source = new ProjectExportResponse(schema, "export-probe", "metadata_only", Instant.now(), null,
+                project, null, new ProjectExportTimelineDto(schema, List.of(), 0), render, null, null, null);
+        byte[] archive = context.getBean(ProjectExportZipPackagingService.class).packageMetadataOnly(source);
         String boundary = "zip-" + UUID.randomUUID();
         var body = HttpRequest.BodyPublishers.concat(
                 HttpRequest.BodyPublishers.ofString("--" + boundary
                         + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"export.zip\"\r\nContent-Type: application/zip\r\n\r\n"),
-                HttpRequest.BodyPublishers.ofByteArray(archive.toByteArray()),
+                HttpRequest.BodyPublishers.ofByteArray(archive),
                 HttpRequest.BodyPublishers.ofString("\r\n--" + boundary + "--\r\n"));
         var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/identity/tenants/"
                         + tenant + "/project-imports/archive" + (workspace == null ? "" : "?workspaceId=" + workspace)))

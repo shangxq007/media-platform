@@ -96,10 +96,10 @@ This document summarizes the current state of the media platform for production 
 | linked_assets export contains no storageUri | ✅ | `ProjectExportAssetDto.storageRef = null` |
 | Signed URL TTL finite | ✅ | Max 86400s enforced |
 | Signed URL not in audit | ✅ | Audit payload uses safe map without URLs |
-| Import SSRF protection | ✅ | `SafeDownloadUrlValidator` + `ImportAssetDownloader` |
-| Checksum/size validation | ✅ | `ProjectImportService` validates before storage |
-| Rollback cleanup | ✅ | `ImportCleanupTracker` with blob + artifact cleanup |
-| Wrong tenant denied | ✅ | `assertTenantAccess()` check in service |
+| Import network access | Disabled | Preview checks URL eligibility. Download and registration are refused before project or storage changes. |
+| Archive validation | Local | Required entries, bounded reads, unique normalized paths and verification of supplied checksums |
+| Archive rollback | Local | Project creation and import metadata share one transaction. No blob cleanup or artifact tombstone is dispatched. |
+| Tenant isolation | Local | Authenticated tenant and explicit destination workspace with project creation permission |
 | StorageUri not in API response | ✅ | DTO excludes storageUri/storageRef |
 | Signed URL not in audit | ✅ | Audit uses `exportId`, `mode`, `tenantId`, `assetCount` only |
 

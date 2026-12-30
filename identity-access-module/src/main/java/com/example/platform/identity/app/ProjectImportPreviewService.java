@@ -80,22 +80,26 @@ public class ProjectImportPreviewService {
         List<ImportPreviewIssueDto> warnings = new ArrayList<>();
         List<ImportPreviewIssueDto> errors = new ArrayList<>();
 
+        com.example.platform.shared.web.TenantGuard.assertSameTenant(tenantId);
+        if (request == null || request.exportPackage() == null) {
+            throw new IllegalArgumentException("Export package required");
+        }
         ProjectExportPackageDto exportPkg = request.exportPackage();
 
         // 1. Validate schema version
         if (exportPkg.schemaVersion() == null || !SUPPORTED_SCHEMA_VERSION.equals(exportPkg.schemaVersion())) {
             errors.add(new ImportPreviewIssueDto(
                     "UNSUPPORTED_SCHEMA_VERSION", "error",
-                    "Unsupported export schema version: " + exportPkg.schemaVersion(),
+                    "Unsupported export schema version",
                     "Expected: " + SUPPORTED_SCHEMA_VERSION));
-            return buildIncompatibleResponse(exportPkg, warnings, errors, tenantId);
+            return buildIncompatibleResponse(exportPkg, warnings, errors);
         }
 
         // 2. Validate export mode
         if (exportPkg.exportMode() == null || !SUPPORTED_EXPORT_MODES.contains(exportPkg.exportMode())) {
             errors.add(new ImportPreviewIssueDto(
                     "UNSUPPORTED_EXPORT_MODE", "error",
-                    "Unsupported export mode: " + exportPkg.exportMode(),
+                    "Unsupported export mode",
                     "Supported: " + SUPPORTED_EXPORT_MODES));
         }
 
@@ -298,8 +302,7 @@ public class ProjectImportPreviewService {
 
     private ProjectImportPreviewResponse buildIncompatibleResponse(ProjectExportPackageDto exportPkg,
                                                                      List<ImportPreviewIssueDto> warnings,
-                                                                     List<ImportPreviewIssueDto> errors,
-                                                                     String tenantId) {
+                                                                     List<ImportPreviewIssueDto> errors) {
         return new ProjectImportPreviewResponse(
                 "project-import-preview-v1",
                 false,
@@ -316,10 +319,12 @@ public class ProjectImportPreviewService {
                                      ImportPreviewEffectSummaryDto effectSummary) {
         try {
             if (auditPort != null) {
+                String source = exportPkg.project() == null ? null : exportPkg.project().projectId();
+                String mode = exportPkg.exportMode();
                 auditPort.record("TENANT", "PROJECT_IMPORT_PREVIEW", "PROJECT_IMPORT",
-                        "project", exportPkg.project() != null ? exportPkg.project().projectId() : "unknown",
+                        "project", source != null && source.matches("[A-Za-z0-9_.-]{1,64}") ? source : "unknown",
                         Map.of("compatible", compatible,
-                                "exportMode", exportPkg.exportMode() != null ? exportPkg.exportMode() : "unknown",
+                                "exportMode", mode != null && SUPPORTED_EXPORT_MODES.contains(mode) ? mode : "unknown",
                                 "assetCount", assetSummary.total(),
                                 "supportedEffects", effectSummary.supported(),
                                 "unsupportedEffects", effectSummary.unsupported(),

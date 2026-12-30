@@ -127,7 +127,7 @@ public class ProjectImportExecuteController {
                     "message", e.getMessage()
             ));
         } catch (Exception e) {
-            log.error("Import failed", e);
+            log.error("Import failed with {}", e.getClass().getSimpleName());
             return ResponseEntity.internalServerError().body(Map.of(
                     "error", "import_failed",
                     "message", "An unexpected error occurred during import."

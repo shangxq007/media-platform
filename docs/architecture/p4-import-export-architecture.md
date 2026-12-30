@@ -1,5 +1,7 @@
 # P4 Import/Export Pipeline 架构文档
 
+> 以下保留 2026 年 6 月的历史实现说明。当前导入路径见[归档导入](../media-rendering/project-export.md#import-execute-shell-from-zip-archive)。下载和登记策略在创建项目前拒绝，历史图中的下载器、临时文件与补偿清理器已退出，不再作为部署依据。
+
 ## 文档信息
 - **版本**: v1.1
 - **生成时间**: 2026-06-08

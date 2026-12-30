@@ -39,8 +39,8 @@ public class ProjectExportZipPackagingService {
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
 
     // Allowed entry names — prevents zip slip
-    private static final String CANONICAL_ROOT = "project-export-v1";
-    private static final Set<String> ALLOWED_ENTRIES = Set.of(
+    static final String CANONICAL_ROOT = "project-export-v1";
+    static final Set<String> ALLOWED_ENTRIES = Set.of(
             "manifest.json",
             "project.json",
             "assets.json",
@@ -79,7 +79,9 @@ public class ProjectExportZipPackagingService {
             // Write all entries with canonical root prefix
             for (Map.Entry<String, String> entry : entries.entrySet()) {
                 String entryName = CANONICAL_ROOT + "/" + entry.getKey();
-                validateEntryName(entryName);
+                if (!ALLOWED_ENTRIES.contains(entry.getKey())) {
+                    throw new SecurityException("Unknown zip entry");
+                }
                 zos.putNextEntry(new ZipEntry(entryName));
                 zos.write(entry.getValue().getBytes(StandardCharsets.UTF_8));
                 zos.closeEntry();
@@ -287,43 +289,13 @@ public class ProjectExportZipPackagingService {
         return sb.toString();
     }
 
-    /**
-     * Validate entry name — prevent zip slip.
-     */
-    private void validateEntryName(String entryName) {
-        if (entryName == null || entryName.isBlank()) {
-            throw new SecurityException("Zip entry name cannot be null or blank");
-        }
-        if (entryName.contains("..")) {
-            throw new SecurityException("Zip entry name cannot contain '..': " + entryName);
-        }
-        if (entryName.startsWith("/") || entryName.startsWith("\\")) {
-            throw new SecurityException("Zip entry name cannot start with / or \\: " + entryName);
-        }
-        // Strip canonical root prefix before allowlist check
-        String stripped = entryName;
-        String rootPrefix = CANONICAL_ROOT + "/";
-        if (stripped.startsWith(rootPrefix)) {
-            stripped = stripped.substring(rootPrefix.length());
-        }
-        if (!ALLOWED_ENTRIES.contains(stripped)) {
-            throw new SecurityException("Zip entry name not in allowlist: " + entryName);
-        }
-    }
-
     private String serialize(Object obj) throws IOException {
         return MAPPER.writeValueAsString(obj);
     }
 
-    private static String sha256hex(byte[] data) {
+    static String sha256hex(byte[] data) {
         try {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] hash = md.digest(data);
-            StringBuilder sb = new StringBuilder();
-            for (byte b : hash) {
-                sb.append(String.format("%02x", b));
-            }
-            return sb.toString();
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 not available", e);
         }

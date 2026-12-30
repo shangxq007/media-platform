@@ -80,6 +80,7 @@ public class ProjectImportPreviewController {
             @PathVariable String tenantId,
             @RequestParam("file") MultipartFile file) {
 
+        com.example.platform.shared.web.TenantGuard.assertSameTenant(tenantId);
         // Validate file upload
         if (file == null || file.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of(

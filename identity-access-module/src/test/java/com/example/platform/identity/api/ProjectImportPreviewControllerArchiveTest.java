@@ -69,6 +69,13 @@ class ProjectImportPreviewControllerArchiveTest {
     // ─── Happy path ───
 
     @Test
+    void foreignPreviewStopsBeforeReadingBytes() {
+        assertThrows(com.example.platform.shared.web.PlatformException.class,
+                () -> controller.previewImportFromArchive("tenant-2", null));
+        verifyNoInteractions(zipReader, previewService);
+    }
+
+    @Test
     void previewArchiveShouldAcceptValidMetadataOnlyZip() throws Exception {
         ProjectExportPackageDto pkg = buildExportPackage("metadata_only");
         ProjectExportZipReader.ZipReadResult readResult = new ProjectExportZipReader.ZipReadResult(

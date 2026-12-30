@@ -4,6 +4,7 @@ import com.example.platform.identity.api.dto.*;
 import com.example.platform.auditcontract.api.AuditPort;
 import com.example.platform.identity.security.SafeDownloadUrlValidator;
 import org.junit.jupiter.api.Test;
+import com.example.platform.shared.web.TenantContext;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -23,6 +24,26 @@ class ProjectImportPreviewServiceTest {
 
     @Mock
     private AuditPort auditPort;
+
+    @org.junit.jupiter.api.BeforeEach
+    void bindTenant() { TenantContext.set("tenant-1"); }
+
+    @org.junit.jupiter.api.AfterEach
+    void clearTenant() { TenantContext.clear(); }
+
+    @Test
+    void previewRequiresCurrentTenantBeforeAuditOrResolution() {
+        var service = new ProjectImportPreviewService(new SafeDownloadUrlValidator(host -> {
+            throw new AssertionError("Unexpected resolution");
+        }), auditPort);
+        var request = createHostnameAssetRequest("signed.example.test");
+        assertThrows(com.example.platform.shared.web.PlatformException.class,
+                () -> service.previewImport("tenant-2", request));
+        TenantContext.clear();
+        assertThrows(com.example.platform.shared.web.PlatformException.class,
+                () -> service.previewImport("tenant-1", request));
+        verifyNoInteractions(auditPort);
+    }
 
     /**
      * Create a resolver that maps any host to a safe public IP (93.184.216.34).
@@ -419,6 +440,7 @@ class ProjectImportPreviewServiceTest {
         // Thread A: public resolver — should always accept
         Thread threadA = new Thread(() -> {
             try {
+                bindTenant();
                 startLatch.await();
                 for (int i = 0; i < callsPerThread; i++) {
                     ProjectImportPreviewResponse response =
@@ -436,6 +458,7 @@ class ProjectImportPreviewServiceTest {
             } catch (Exception e) {
                 errors.incrementAndGet();
             } finally {
+                clearTenant();
                 doneLatch.countDown();
             }
         });
@@ -443,6 +466,7 @@ class ProjectImportPreviewServiceTest {
         // Thread B: private resolver — should always reject
         Thread threadB = new Thread(() -> {
             try {
+                bindTenant();
                 startLatch.await();
                 for (int i = 0; i < callsPerThread; i++) {
                     ProjectImportPreviewResponse response =
@@ -455,6 +479,7 @@ class ProjectImportPreviewServiceTest {
             } catch (Exception e) {
                 errors.incrementAndGet();
             } finally {
+                clearTenant();
                 doneLatch.countDown();
             }
         });

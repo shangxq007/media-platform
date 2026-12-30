@@ -190,16 +190,14 @@ public class ProjectImportExecuteService {
                     assetSummary, assetMappings, warnings, metadata);
 
         } catch (Exception e) {
-            // Rollback: delete the project shell if it was created
-            // Note: @Transactional will also rollback, but we explicitly delete to handle
-            // cases where the transaction boundary might be different
-            if (projectId != null) {
-                log.error("Import failed, rolling back project shell: projectId={}", projectId, e);
+            // Spring rolls the whole transaction back. An aborted SQL transaction cannot run a DELETE.
+            if (projectId != null && !org.springframework.transaction.support.TransactionSynchronizationManager
+                    .isActualTransactionActive()) {
                 try {
                     projectRepository.deleteById(projectId);
                     log.info("Successfully rolled back project shell: projectId={}", projectId);
                 } catch (Exception rollbackEx) {
-                    log.error("Failed to rollback project shell: projectId={}", projectId, rollbackEx);
+                    log.error("Failed to rollback project shell: projectId={}", projectId);
                 }
             }
             throw e;

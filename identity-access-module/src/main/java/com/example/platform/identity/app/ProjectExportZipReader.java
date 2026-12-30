@@ -1,20 +1,18 @@
 package com.example.platform.identity.app;
 
 import com.example.platform.identity.api.dto.*;
-import com.example.platform.storage.contract.ChecksumFormat;
+import static com.example.platform.identity.app.ProjectExportZipPackagingService.ALLOWED_ENTRIES;
+import static com.example.platform.identity.app.ProjectExportZipPackagingService.CANONICAL_ROOT;
+import static com.example.platform.identity.app.ProjectExportZipPackagingService.sha256hex;
+import java.io.ByteArrayOutputStream;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -34,11 +32,10 @@ import java.util.zip.ZipInputStream;
 @Service
 public class ProjectExportZipReader {
 
-    private static final Logger log = LoggerFactory.getLogger(ProjectExportZipReader.class);
     private static final ObjectMapper MAPPER = new ObjectMapper()
             .registerModule(new JavaTimeModule())
-            .enable(SerializationFeature.INDENT_OUTPUT)
-            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+            .enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+            .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
     // Zip bomb protection limits
     private static final long MAX_ZIP_SIZE_BYTES = 50L * 1024 * 1024; // 50 MB compressed
@@ -49,24 +46,6 @@ public class ProjectExportZipReader {
     // Required entries that must be present
     private static final Set<String> REQUIRED_ENTRIES = Set.of(
             "manifest.json", "project.json", "assets.json"
-    );
-
-    // Allowed entry names (without root prefix)
-    private static final String CANONICAL_ROOT = "project-export-v1";
-    private static final Set<String> ALLOWED_ENTRIES = Set.of(
-            "manifest.json",
-            "project.json",
-            "assets.json",
-            "timeline/timeline.json",
-            "render/render-plan.json",
-            "render/spatial-plan.json",
-            "render/export-profiles.json",
-            "effects/effect-taxonomy.json",
-            "effects/applied-effects.json",
-            "outputs/outputs-manifest.json",
-            "audit/audit-summary.json",
-            "checksums/sha256sums.txt",
-            "README.md"
     );
 
     /**
@@ -99,7 +78,7 @@ public class ProjectExportZipReader {
         Map<String, String> entryContents = new LinkedHashMap<>();
         long totalUncompressedSize = 0;
         int entryCount = 0;
-        String detectedRootPrefix = null;
+        byte[] buf = new byte[8192];
 
         try (ZipInputStream zis = new ZipInputStream(zipInputStream)) {
             ZipEntry entry;
@@ -114,32 +93,18 @@ public class ProjectExportZipReader {
 
                 String rawEntryName = entry.getName();
 
-                // Zip slip and path traversal protection
                 String pathError = validateEntryName(rawEntryName);
-                if (pathError != null) {
-                    errors.add(pathError);
-                    zis.closeEntry();
-                    continue;
+                String entryName = stripRootPrefix(rawEntryName);
+                if (pathError != null || !ALLOWED_ENTRIES.contains(entryName)) {
+                    errors.add(pathError != null ? pathError : "Zip entry has unknown root prefix or name");
+                    return new ZipReadResult(null, warnings, errors, false);
+                }
+                if (entryContents.containsKey(entryName)) {
+                    errors.add("Duplicate zip entry: " + entryName);
+                    return new ZipReadResult(null, warnings, errors, false);
                 }
 
-                // Normalize: strip canonical root prefix
-                String entryName = stripRootPrefix(rawEntryName, warnings);
-                if (entryName == null) {
-                    errors.add("Zip entry has unknown root prefix: " + rawEntryName);
-                    zis.closeEntry();
-                    continue;
-                }
-
-                // Entry allowlist
-                if (!ALLOWED_ENTRIES.contains(entryName)) {
-                    errors.add("Unknown zip entry not in allowlist: " + entryName);
-                    zis.closeEntry();
-                    continue;
-                }
-
-                // Read entry content with size limit
                 ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-                byte[] buf = new byte[8192];
                 int bytesRead;
                 long entrySize = 0;
                 while ((bytesRead = zis.read(buf)) != -1) {
@@ -150,26 +115,25 @@ public class ProjectExportZipReader {
                     if (entrySize > MAX_ENTRY_SIZE_BYTES) {
                         errors.add("Zip entry '" + entryName + "' exceeds per-entry size limit of "
                                 + MAX_ENTRY_SIZE_BYTES / (1024 * 1024) + " MB");
-                        zis.closeEntry();
-                        break;
+                        return new ZipReadResult(null, warnings, errors, false);
                     }
 
                     // Total uncompressed size limit
                     if (totalUncompressedSize > MAX_UNCOMPRESSED_SIZE_BYTES) {
                         errors.add("Total uncompressed size exceeds " +
                                 MAX_UNCOMPRESSED_SIZE_BYTES / (1024 * 1024) + " MB (zip bomb protection)");
-                        zis.closeEntry();
-                        break;
+                        return new ZipReadResult(null, warnings, errors, false);
                     }
 
                     buffer.write(buf, 0, bytesRead);
                 }
 
-                entryContents.put(entryName, buffer.toString(StandardCharsets.UTF_8));
+                entryContents.put(entryName, StandardCharsets.UTF_8.newDecoder()
+                        .decode(java.nio.ByteBuffer.wrap(buffer.toByteArray())).toString());
                 zis.closeEntry();
             }
-        } catch (IOException e) {
-            errors.add("Failed to read zip: " + e.getMessage());
+        } catch (IOException | IllegalArgumentException e) {
+            errors.add("Failed to read zip");
             return new ZipReadResult(null, warnings, errors, false);
         }
 
@@ -224,38 +188,34 @@ public class ProjectExportZipReader {
                         ProjectExportRenderDto.class);
             }
 
+            if (entryContents.containsKey("render/spatial-plan.json")) {
+                var spatial = MAPPER.readValue(entryContents.get("render/spatial-plan.json"), ProjectExportRenderDto.class);
+                if (spatial == null || spatial.spatialPlan() == null || spatial.renderPlan() != null
+                        || (render != null && render.schemaVersion() != null && spatial.schemaVersion() != null
+                            && !render.schemaVersion().equals(spatial.schemaVersion()))
+                        || (render != null && render.spatialPlan() != null
+                            && !render.spatialPlan().equals(spatial.spatialPlan()))) {
+                    errors.add("Invalid or conflicting spatial plan");
+                    return new ZipReadResult(null, warnings, errors, false);
+                }
+                render = render == null ? spatial : new ProjectExportRenderDto(render.schemaVersion(),
+                        render.renderPlan(), spatial.spatialPlan(), render.effectTaxonomyVersion());
+            }
+
             ProjectExportPackageDto exportPackage = new ProjectExportPackageDto(
                     schemaVersion, exportMode, manifest, project, assets, timeline, render);
 
             return new ZipReadResult(exportPackage, warnings, errors, true);
 
         } catch (Exception e) {
-            errors.add("Failed to parse zip contents: " + e.getMessage());
+            errors.add("Failed to parse zip contents");
             return new ZipReadResult(null, warnings, errors, false);
         }
     }
 
-    /**
-     * Strip the canonical root prefix from an entry name.
-     * Returns the normalized entry name, or null if the prefix is unknown.
-     */
-    private String stripRootPrefix(String rawEntryName, List<String> warnings) {
-        // Already normalized (no prefix)
-        if (ALLOWED_ENTRIES.contains(rawEntryName)) {
-            return rawEntryName;
-        }
-
-        // Check for canonical root prefix
+    private static String stripRootPrefix(String path) {
         String prefix = CANONICAL_ROOT + "/";
-        if (rawEntryName.startsWith(prefix)) {
-            String stripped = rawEntryName.substring(prefix.length());
-            if (ALLOWED_ENTRIES.contains(stripped)) {
-                return stripped;
-            }
-        }
-
-        // Unknown entry
-        return null;
+        return path.startsWith(prefix) ? path.substring(prefix.length()) : path;
     }
 
     /**
@@ -266,13 +226,13 @@ public class ProjectExportZipReader {
             return "Zip entry name cannot be null or blank";
         }
         if (entryName.contains("..")) {
-            return "Zip entry name cannot contain '..': " + entryName;
+            return "Zip entry name cannot contain '..'";
         }
         if (entryName.startsWith("/") || entryName.startsWith("\\")) {
-            return "Zip entry name cannot start with / or \\: " + entryName;
+            return "Zip entry name cannot start with / or \\";
         }
         if (entryName.contains("\\")) {
-            return "Zip entry name cannot contain backslash: " + entryName;
+            return "Zip entry name cannot contain backslash";
         }
         return null;
     }
@@ -283,18 +243,14 @@ public class ProjectExportZipReader {
     private String validateChecksums(Map<String, String> entryContents, String checksumsContent) {
         // Parse checksums, normalizing paths by stripping root prefix
         Map<String, String> expectedChecksums = new LinkedHashMap<>();
-        String rootPrefix = CANONICAL_ROOT + "/";
         for (String line : checksumsContent.split("\n")) {
             line = line.trim();
             if (line.startsWith("#") || line.isEmpty()) continue;
             String[] parts = line.split("\\s+", 2);
-            if (parts.length == 2) {
-                String path = parts[1].trim();
-                // Normalize: strip root prefix
-                if (path.startsWith(rootPrefix)) {
-                    path = path.substring(rootPrefix.length());
-                }
-                expectedChecksums.put(path, parts[0].trim());
+            if (parts.length != 2 || !parts[0].matches("[0-9a-f]{64}")) return "Invalid checksum entry";
+            String path = stripRootPrefix(parts[1].trim());
+            if (!entryContents.containsKey(path) || expectedChecksums.putIfAbsent(path, parts[0]) != null) {
+                return "Unknown or duplicate checksum path";
             }
         }
 
@@ -303,42 +259,11 @@ public class ProjectExportZipReader {
             return "sha256sums.txt should not reference itself";
         }
 
-        // Verify each entry's checksum
-        for (Map.Entry<String, String> entry : entryContents.entrySet()) {
-            String entryName = entry.getKey();
-            if ("checksums/sha256sums.txt".equals(entryName)) continue;
-
-            String expected = expectedChecksums.get(entryName);
-            if (expected == null) {
-                // Missing checksum is a warning, not an error
-                continue;
-            }
-
-            String actual = sha256hex(entry.getValue().getBytes(StandardCharsets.UTF_8));
-            if (!expected.equals(actual)) {
-                return "Checksum mismatch for " + entryName + ": expected " + expected + ", got " + actual;
-            }
+        for (var item : expectedChecksums.entrySet()) {
+            String actual = sha256hex(entryContents.get(item.getKey()).getBytes(StandardCharsets.UTF_8));
+            if (!item.getValue().equals(actual)) return "Checksum mismatch for " + item.getKey();
         }
 
         return null; // All checksums valid
-    }
-
-    private static String sha256hex(byte[] data) {
-        try {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] hash = md.digest(data);
-            StringBuilder sb = new StringBuilder();
-            for (byte b : hash) {
-                sb.append(String.format("%02x", b));
-            }
-            return sb.toString();
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 not available", e);
-        }
-    }
-
-    // ByteArrayOutputStream for reading zip entries
-    private static class ByteArrayOutputStream extends java.io.ByteArrayOutputStream {
-        ByteArrayOutputStream() { super(); }
     }
 }

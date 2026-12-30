@@ -148,6 +148,41 @@ class ProjectExportZipReaderTest {
         return buildZipFromEntries(entries);
     }
 
+    @Test
+    void separateSpatialPlanMustAgreeWithEmbeddedMetadata() throws Exception {
+        var entries = new LinkedHashMap<>(Map.of("manifest.json", "{}", "project.json", "{}", "assets.json", "{}",
+                "render/render-plan.json", "{\"renderPlan\":{},\"spatialPlan\":{\"width\":720}}"));
+        byte[] embedded = buildZipFromEntries(entries);
+        var old = reader.readArchive(new ByteArrayInputStream(embedded), embedded.length);
+        assertTrue(old.valid());
+        assertEquals(720, old.exportPackage().render().spatialPlan().get("width"));
+        entries.put("render/spatial-plan.json", "{\"spatialPlan\":{\"width\":1920}}");
+        byte[] conflict = buildZipFromEntries(entries);
+        var result = reader.readArchive(new ByteArrayInputStream(conflict), conflict.length);
+        assertFalse(result.valid());
+        assertTrue(result.errors().contains("Invalid or conflicting spatial plan"));
+    }
+
+    @Test
+    void rejectsAmbiguousEntriesAndInvalidChecksumsWithoutReflectingInput() throws Exception {
+        for (var part : List.of(
+                Map.entry("project-export-v1/manifest.json", "{}"),
+                Map.entry("checksums/sha256sums.txt", "private-marker  manifest.json"),
+                Map.entry("checksums/sha256sums.txt", "0".repeat(64) + "  private-marker"),
+                Map.entry("checksums/sha256sums.txt", "0".repeat(64) + "  manifest.json\n"
+                        + "1".repeat(64) + "  project-export-v1/manifest.json"),
+                Map.entry("render/render-plan.json", "{\"renderPlan\":{},\"renderPlan\":{\"private-marker\":1}}"),
+                Map.entry("render/spatial-plan.json", "{} private-marker"),
+                Map.entry("../private-marker", "{}"))) {
+            byte[] data = buildZipFromEntries(Map.of("manifest.json", "{}", "project.json", "{}",
+                    "assets.json", "{}", part.getKey(), part.getValue()));
+            var result = reader.readArchive(new ByteArrayInputStream(data), data.length);
+            assertFalse(result.valid(), part.getKey());
+            assertNull(result.exportPackage());
+            assertFalse(result.errors().toString().contains("private-marker"));
+        }
+    }
+
     private byte[] buildZipFromEntries(Map<String, String> entries) throws Exception {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (ZipOutputStream zos = new ZipOutputStream(baos)) {
