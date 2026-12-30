@@ -7,6 +7,8 @@ import com.example.platform.providerplugin.PendingNativeWorkProjection;
 import com.example.platform.providerplugin.PendingNativeWorkProjectionException;
 import com.example.platform.providerplugin.ProviderPluginContribution;
 import com.example.platform.workerfabric.domain.AssignmentGrant;
+import com.example.platform.workerfabric.reuse.AdmissionCapacityRetryableException;
+import com.example.platform.workerfabric.reuse.TaskRuntimeExecutionConstructionException;
 import com.example.platform.workerfabric.domain.AtomicAssignmentGrantBoundary;
 import com.example.platform.workerfabric.domain.AvailabilityState;
 import com.example.platform.workerfabric.domain.CapacitySnapshot;
@@ -149,6 +151,46 @@ public final class MediaTaskGrantMinter {
         }
     }
 
+    // Render and artifact tasks may share the same executable ID. A live grant must
+    // belong to this exact delivery as well as this process, including after admission.
+    AssignmentGrant currentGrantOrMint(String owner, ExecutableTaskId task, ProviderBoundExecutableTaskGraph graph,
+            java.util.function.Supplier<ProviderPluginContribution> contribution, long attempt) {
+        var current = grantBoundary.findCurrentGrant(task);
+        if (current.isEmpty()) {
+            var result = mint(owner, task, graph, contribution.get(), attempt);
+            if (result instanceof Result.Unavailable missing) {
+                throw new TaskRuntimeExecutionConstructionException("GRANT_ABSENT",
+                        "missing authoritative inputs: " + String.join(",", missing.missingAuthoritativeInputs()));
+            }
+            if (result instanceof Result.Rejected rejected) {
+                String reason = rejected.reason();
+                if (reason.equals("ADMISSION_REJECTED: RESERVATION_CONFLICT")
+                        || reason.equals("ADMISSION_REJECTED: HOST_RESOURCE_SNAPSHOT_MISMATCH")
+                        || reason.equals("READINESS_GENERATION_MISMATCH")
+                        || reason.startsWith("ADMISSION_REPROBE_REQUIRED:")) {
+                    throw new AdmissionCapacityRetryableException(reason);
+                }
+                throw new TaskRuntimeExecutionConstructionException("GRANT_MINT_REJECTED", reason);
+            }
+            if (!(result instanceof Result.Minted minted)) {
+                throw new TaskRuntimeExecutionConstructionException("GRANT_ABSENT", "no grant issued");
+            }
+            requireOwnedGrant(minted.grant(), owner, task, attempt);
+            current = grantBoundary.findCurrentGrant(task);
+        }
+        var grant = current.orElseThrow(() -> new TaskRuntimeExecutionConstructionException(
+                "GRANT_NO_LONGER_CURRENT", "new grant lost its current ownership"));
+        requireOwnedGrant(grant, owner, task, attempt);
+        requireLocalGrant(grant);
+        return grant;
+    }
+
+    static void requireOwnedGrant(AssignmentGrant grant, String owner, ExecutableTaskId task, long attempt) {
+        if (!requestWorkId(owner, task, attempt).equals(grant.requestWorkId()) || !task.equals(grant.executableTaskId())) {
+            throw new AdmissionCapacityRetryableException("TASK_OWNERSHIP_BUSY");
+        }
+    }
+
     /** A newly scheduled activity starts at attempt one again, including after a capacity wait. */
     static String scheduledAdmissionOwner(String owner, String runId, String activityId) {
         return owner.length() + ":" + owner + runId.length() + ":" + runId + activityId;
@@ -243,9 +285,6 @@ public final class MediaTaskGrantMinter {
             return new Result.Rejected(requestWorkId, "RUNTIME_REGISTRATION_EXPIRED");
         }
 
-        if (!localIncarnation.equals(runtimeRegistration.workerRuntimeIncarnationId())) {
-            return new Result.Rejected(requestWorkId,"SUPERSEDED_RUNTIME");
-        }
         PhysicalHostId physicalHostId = hostRegistration.physicalHostId();
         PhysicalHostIncarnationId physicalHostIncarnationId =
                 hostRegistration.physicalHostIncarnationId();
@@ -350,9 +389,6 @@ public final class MediaTaskGrantMinter {
             return new Result.Unavailable(
                     requestWorkId,
                     List.of("pending-native-work-candidates: " + unprojectable.getMessage()));
-        }
-        if (candidates.isEmpty()) {
-            return new Result.Rejected(requestWorkId, "ADMISSION_NO_WORK");
         }
 
         List<String> missingEvidence = new ArrayList<>();

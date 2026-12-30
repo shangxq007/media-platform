@@ -18,7 +18,6 @@ import com.example.platform.providerplugin.ProviderPluginContribution;
 import com.example.platform.providerplugin.ProviderCandidateProjection;
 import com.example.platform.workerfabric.domain.AssignmentGrant;
 import com.example.platform.workerfabric.domain.AtomicAssignmentGrantBoundary;
-import com.example.platform.workerfabric.reuse.AdmissionCapacityRetryableException;
 import com.example.platform.workerfabric.reuse.ArtifactCommitMetadata;
 import com.example.platform.workerfabric.reuse.DurableOutputTarget;
 import com.example.platform.workerfabric.reuse.RuntimeClosedLoopOrchestrator;
@@ -483,55 +482,14 @@ public final class MediaTaskActivity {
                         physicalReleaseConfirmationId(grant.attempt().id()), fence, grant.assignment().reservationIds(), java.time.Instant.now()));
     }
 
-    static void requireOwnedGrant(AssignmentGrant grant, String job, ExecutableTaskId task, long activityAttempt) {
-        if (!MediaTaskGrantMinter.requestWorkId(job, task, activityAttempt).equals(grant.requestWorkId()))
-            throw new AdmissionCapacityRetryableException("TASK_OWNERSHIP_BUSY");
-    }
-
-    private AssignmentGrant currentGrantOrMint(
-            String renderJobId,
-            ExecutableTaskId taskId,
-            ProviderBoundExecutableTaskGraph graph,
-            ExecutableTask executableTask,
-            long admissionAttempt) {
-        var current = grantBoundary.findCurrentGrant(taskId);
-        if (current.isPresent()) {
-            if (grantMinter != null) {
-                requireOwnedGrant(current.orElseThrow(), renderJobId, taskId, admissionAttempt);
-                grantMinter.requireLocalGrant(current.orElseThrow());
-            }
-            return current.orElseThrow();
+    AssignmentGrant currentGrantOrMint(String owner, ExecutableTaskId taskId,
+            ProviderBoundExecutableTaskGraph graph, ExecutableTask executableTask, long attempt) {
+        if (grantMinter == null) {
+            // Direct planning fixtures supply an existing grant without an admission service.
+            return grantBoundary.findCurrentGrant(taskId).orElseThrow(() ->
+                    new TaskRuntimeExecutionConstructionException("GRANT_ABSENT", "no current grant exists for this task"));
         }
-        if (grantMinter != null) {
-            MediaTaskGrantMinter.Result result = grantMinter.mint(
-                    renderJobId, taskId, graph, requireContribution(executableTask),
-                    admissionAttempt);
-            if (result instanceof MediaTaskGrantMinter.Result.Minted minted) {
-                var grant=grantBoundary.findCurrentGrant(taskId).orElseThrow(()->new TaskRuntimeExecutionConstructionException(
-                        "GRANT_NO_LONGER_CURRENT","new grant lost its current ownership"));
-                requireOwnedGrant(grant, renderJobId, taskId, admissionAttempt);
-                grantMinter.requireLocalGrant(grant);
-                return grant;
-            }
-            if (result instanceof MediaTaskGrantMinter.Result.Unavailable unavailable) {
-                throw new TaskRuntimeExecutionConstructionException(
-                        "GRANT_ABSENT", "missing authoritative inputs: "
-                                + String.join(",", unavailable.missingAuthoritativeInputs()));
-            }
-            if (result instanceof MediaTaskGrantMinter.Result.Rejected rejected) {
-                String reason = rejected.reason();
-                if (reason.equals("ADMISSION_REJECTED: RESERVATION_CONFLICT")
-                        || reason.equals("ADMISSION_REJECTED: HOST_RESOURCE_SNAPSHOT_MISMATCH")
-                        || reason.equals("READINESS_GENERATION_MISMATCH")
-                        || reason.startsWith("ADMISSION_REPROBE_REQUIRED:")) {
-                    throw new AdmissionCapacityRetryableException(reason);
-                }
-                throw new TaskRuntimeExecutionConstructionException(
-                        "GRANT_MINT_REJECTED", reason);
-            }
-        }
-        throw new TaskRuntimeExecutionConstructionException(
-                "GRANT_ABSENT", "no current grant exists for this task");
+        return grantMinter.currentGrantOrMint(owner, taskId, graph, () -> requireContribution(executableTask), attempt);
     }
 
     /**

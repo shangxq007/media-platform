@@ -25,7 +25,6 @@ import java.util.*;
 public class CapabilityExecutionActivity implements CapabilityExecutionActivities {
     private final PlatformExecutionAdmissionPort.ArtifactCapabilities executions;
     private final CapabilityExecutionCompletionPort completion;
-    private final AtomicAssignmentGrantBoundary grants;
     private final MediaTaskGrantMinter minter;
     private final ProviderPluginCatalog catalog;
     private final RuntimeClosedLoopOrchestrator runtime;
@@ -35,13 +34,13 @@ public class CapabilityExecutionActivity implements CapabilityExecutionActivitie
     private final com.example.platform.runtime.nodes.NativeWorkerDispatch routing;
 
     public CapabilityExecutionActivity(PlatformExecutionAdmissionPort.ArtifactCapabilities executions,
-            CapabilityExecutionCompletionPort completion,AtomicAssignmentGrantBoundary grants,MediaTaskGrantMinter minter,
+            CapabilityExecutionCompletionPort completion,MediaTaskGrantMinter minter,
             ProviderPluginCatalog catalog,RuntimeClosedLoopOrchestrator runtime,MediaTaskPublicationSettings publication,
             ExecutionLifecycleBoundary lifecycle,com.example.platform.config.mediaexecution.SourceRepresentationVerifier representations,
             com.example.platform.runtime.nodes.NativeWorkerDispatch routing) {
         this.routing=routing;
         this.representations=representations;
-        this.executions=executions;this.completion=completion;this.grants=grants;this.minter=minter;this.catalog=catalog;
+        this.executions=executions;this.completion=completion;this.minter=minter;this.catalog=catalog;
         this.runtime=runtime;this.publication=publication;this.lifecycle=lifecycle;
     }
     private com.example.platform.runtime.nodes.NativeWorkerDispatch.Demand demand(String tenant,String project,String execution,long generation) {
@@ -73,15 +72,10 @@ public class CapabilityExecutionActivity implements CapabilityExecutionActivitie
         var contribution=catalog.find(task.providerBindingPin()).orElseThrow(()->new IllegalArgumentException("bound provider unavailable"));
         var pinned=inputs.candidates().stream().filter(c->c.bindingPin().equals(task.providerBindingPin())).findFirst().orElseThrow();
         ProviderCandidateProjection.requireMatching(contribution, pinned);
-        var grant=grants.findCurrentGrant(task.id()).orElseGet(()-> {
-            // Each actual Activity delivery is a distinct RequestWork, not a reused terminal resolution.
-            var delivery = Activity.getExecutionContext().getInfo();
-            String dispatch = MediaTaskGrantMinter.scheduledAdmissionOwner(
-                    execution + ":epoch:" + generation, delivery.getRunId(), delivery.getActivityId());
-            minter.mint(dispatch, task.id(), graph, contribution, delivery.getAttempt());
-            return grants.findCurrentGrant(task.id()).orElseThrow(()->new IllegalStateException("native admission did not grant execution"));
-        });
-        minter.requireLocalGrant(grant);
+        var delivery = Activity.getExecutionContext().getInfo();
+        String dispatch = MediaTaskGrantMinter.scheduledAdmissionOwner(
+                execution + ":epoch:" + generation, delivery.getRunId(), delivery.getActivityId());
+        var grant = minter.currentGrantOrMint(dispatch, task.id(), graph, () -> contribution, delivery.getAttempt());
         var representation=accepted.plan().request().representation();
         var context=TaskOutputPublicationContext.forExecution(tenant,project,execution,
                 new StorageProviderId(publication.storageProvider()),publication.region(),representation == null ? ArtifactMediaType.IMAGE : ArtifactMediaType.VIDEO,
