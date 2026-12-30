@@ -68,7 +68,7 @@ for key, project in deployments.items():
     if project not in active or likec4_containers.count((key, project)) != 1 or members.count(key) != 1:
         failures.append(f"missing or duplicate deployment unit: {project}")
 
-retired = {"config-module", "datasource-module", "scheduler-module", "cloud-resource-module",
+retired = {"spring-ai-adapter", "storage-provider-opendal", "config-module", "datasource-module", "scheduler-module", "cloud-resource-module",
            "federation-query-module", "composite-resource-module", "marketplace-module",
            "quota-billing-module", "product-layer-module", "artifact-catalog-module",
            "sandbox-runtime-module", "ingest-module"}
@@ -129,7 +129,7 @@ for key in ("FLOW_PRODUCT_VALIDATION", "MULTI_SURFACE_SEMANTIC_EQUIVALENCE_V1"):
         failures.append(f"incomplete surface coverage: {key}")
 
 print(f"active modules: {len(active)}")
-print(f"maintained projects: {len(active) + exclusions}")
+print(f"maintained projects: {len(active)}")
 print(f"likec4 containers: {len(likec4_containers)}")
 print(f"deployment units: {len(deployments)}")
 print(f"failures: {len(failures)}")

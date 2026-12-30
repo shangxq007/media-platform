@@ -66,8 +66,8 @@ NOT require LikeC4 updates.
 
 The [map guard](scripts/architecture-map-drift-guard.py) compares the literal Gradle
 includes with the [twelve business groups](../current/current-module-status.md).
-Each default source project has one primary home. The optional Spring AI adapter
-has a separate HOLD entry. The project count has no pass threshold.
+Each default source project has one primary home. The guard rejects retired
+provider projects in settings and the deployment map. The project count has no pass threshold.
 
 It checks the three deployment declarations and their view, selected retired
 names, the direct Artifact dependency on Storage, authority markers and the
