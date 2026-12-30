@@ -24,7 +24,6 @@ public class RemoteWorkerRuntimeConfiguration {
         var runtime = kind == RuntimeLifecycleKind.REMOTE_RUNTIME ? WorkerRuntimeDescriptor.remote(id)
                 : WorkerRuntimeDescriptor.local(id, kind, PhysicalHostId.of(environment.getRequiredProperty("app.remote-worker.physical-host-id")));
         Path root = Path.of(environment.getRequiredProperty("app.remote-worker.workspace-root")).toAbsolutePath().normalize();
-        Files.createDirectories(root);
         Map<RuntimeSupportIdentifier, RuntimeSupportEvidence> support = new HashMap<>();
         Map<String, Path> executables = new HashMap<>();
         for (var contribution : host.catalog().contributions()) {
@@ -37,14 +36,21 @@ public class RemoteWorkerRuntimeConfiguration {
         var advertisement = new WorkerRuntimeSupportAdvertisement(id, kind, support);
         Duration timeout = Duration.parse(environment.getProperty("app.remote-worker.timeout", "PT1M"));
         long captureBytes = Long.parseLong(environment.getProperty("app.remote-worker.capture-bytes", "67108864"));
+        if (timeout.isZero() || timeout.isNegative() || captureBytes <= 0) {
+            throw new IllegalArgumentException("Worker timeout and capture limit must be positive");
+        }
+        Path font = environment.containsProperty("app.remote-worker.font")
+                ? Path.of(environment.getRequiredProperty("app.remote-worker.font")).toAbsolutePath().normalize()
+                : null;
+        if (font != null && (!Files.isRegularFile(font, LinkOption.NOFOLLOW_LINKS) || !Files.isReadable(font))) {
+            throw new IllegalStateException("Configured worker font is unavailable");
+        }
+        Files.createDirectories(root);
         return new RemoteRenderService(runtime, incarnation, advertisement, host.catalog(), (contribution, cancellation) -> {
             try {
                 Path executionRoot = Files.createTempDirectory(root, "execution-");
                 return new ProviderPluginRuntimeContext(executables.get(contribution.pluginId()), executionRoot,
-                        timeout, captureBytes, cancellation,
-                        environment.containsProperty("app.remote-worker.font")
-                                ? Path.of(environment.getProperty("app.remote-worker.font"))
-                                : null);
+                        timeout, captureBytes, cancellation, font);
             } catch (java.io.IOException failure) { throw new IllegalStateException("Cannot create bounded runtime workspace", failure); }
         }, root);
     }

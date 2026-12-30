@@ -52,7 +52,7 @@ public final class HttpWorkerRuntimeCommandExecutor implements RuntimeCommandExe
             if (!WorkerInvocationCodec.correlation(context).equals(
                     response.headers().firstValue("X-Execution-Context").orElse(""))) {
                 response.body().close();
-                throw new ProviderNativeExecutionFailure(ProviderNativeFailureCode.RUNTIME_BINDING_MISMATCH,
+                throw new ProviderNativeExecutionFailure(ProviderNativeFailureCode.RUNTIME_EXECUTION_UNKNOWN,
                         "Worker response did not confirm this exact execution context");
             }
             String correlation=WorkerInvocationCodec.correlation(context);

@@ -42,6 +42,7 @@ class RemoteRenderWorkerTest {
     ProviderPluginCatalog catalog;
     AtomicInteger executions;
     AtomicBoolean block;
+    RuntimeException processFailure;
     CountDownLatch started;
     AtomicBoolean cancellationObserved;
     RuntimeExecutionBundle bundle;
@@ -67,6 +68,7 @@ class RemoteRenderWorkerTest {
                     (commands, inputs) -> {
                         executions.incrementAndGet();
                         started.countDown();
+                        if (processFailure != null) throw processFailure;
                         if (block.get()) {
                             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
                             while (!context.cancellation().isCancellationRequested() && System.nanoTime() < deadline) {
@@ -209,7 +211,8 @@ class RemoteRenderWorkerTest {
             }
             assertEquals(1, adapted.get());
             staleResponse.set(true);
-            assertThrows(ProviderNativeExecutionFailure.class, () -> http.execute(bundle, List.of()));
+            assertEquals(ProviderNativeFailureCode.RUNTIME_EXECUTION_UNKNOWN,
+                    assertThrows(ProviderNativeExecutionFailure.class, () -> http.execute(bundle, List.of())).code());
             failedResponse.set(true);
             assertEquals(ProviderNativeFailureCode.PROCESS_TIMEOUT,
                     assertThrows(ProviderNativeExecutionFailure.class, () -> http.execute(bundle, List.of())).code());
@@ -236,11 +239,13 @@ class RemoteRenderWorkerTest {
 
     @Test void hostCannotReadInputOutsideMaterializationRoot(@TempDir Path other) throws Exception {
         Path file = Files.write(other.resolve("foreign.bin"), new byte[]{9});
-        var pin = new ArtifactPin(new ArtifactId("artifact-test"), ContentDigest.sha256("0".repeat(64)));
+        var pin = new ArtifactPin(new ArtifactId("artifact-test"), ContentDigest.sha256(HexFormat.of().formatHex(
+                java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)))));
         var input = new MaterializedExecutionInput(new com.example.platform.execution.domain.ExecutionInputId("input-a"),
                 pin, new MaterializedArtifact(pin, file, 1));
-        assertThrows(ProviderNativeExecutionFailure.class, () -> service.execute(RUNTIME.value(), INCARNATION.value(),
-                new RemoteWorkerInvocation(bundle, List.of(input))));
+        var refusal = assertThrows(ProviderNativeExecutionFailure.class, () -> service.execute(
+                RUNTIME.value(), INCARNATION.value(), new RemoteWorkerInvocation(bundle, List.of(input))));
+        assertEquals(ProviderNativeFailureCode.INVALID_MATERIALIZED_INPUT_BINDING, refusal.code());
         assertEquals(0, executions.get());
     }
 
@@ -271,14 +276,50 @@ class RemoteRenderWorkerTest {
 
     @Test void outputCloseRetiresOnlyPrivateScratchAndKeepsMaterializedInputs() throws Exception {
         Path input = Files.write(root.resolve("retained-input"), new byte[]{7});
+        Path scratch = usePrivateScratch();
+        try (var output = execute()) { assertEquals(3, output.content().readAllBytes().length); }
+        assertFalse(Files.exists(scratch));
+        assertTrue(Files.exists(input));
+    }
+
+    private Path usePrivateScratch() throws IOException {
         Path scratch = Files.createTempDirectory(root, "execution-");
         service = new RemoteRenderService(WorkerRuntimeDescriptor.local(RUNTIME, RuntimeLifecycleKind.EPHEMERAL_TASK,
                 PhysicalHostId.of("host-a")), INCARNATION, new WorkerRuntimeSupportAdvertisement(RUNTIME,
                 RuntimeLifecycleKind.EPHEMERAL_TASK, Map.of(SUPPORT, new RuntimeSupportEvidence("provider-plugin", "test"))),
                 catalog, (contribution, cancel) -> new ProviderPluginRuntimeContext(Path.of("/bin/true"), scratch,
                         Duration.ofSeconds(5), 1024, cancel, null), root);
-        try (var output = execute()) { assertEquals(3, output.content().readAllBytes().length); }
+        return scratch;
+    }
+
+    @Test void unconfirmedExitRetainsScratchAndRefusesReentryEvenAfterCancellation() throws Exception {
+        for (var reason : List.of(ProviderNativeFailureCode.PROCESS_CLEANUP_FAILED,
+                ProviderNativeFailureCode.RUNTIME_EXECUTION_UNKNOWN)) {
+            processFailure = new ProviderNativeExecutionFailure(reason, "unconfirmed");
+            checkUnconfirmedExit(reason);
+        }
+        processFailure = new IllegalStateException("no process observation");
+        checkUnconfirmedExit(ProviderNativeFailureCode.RUNTIME_EXECUTION_UNKNOWN);
+    }
+
+    private void checkUnconfirmedExit(ProviderNativeFailureCode reason) throws IOException {
+        Path scratch = usePrivateScratch();
+        Path evidence = Files.writeString(scratch.resolve("in-use"), "preserved");
+        int before = executions.get();
+        assertEquals(reason, assertThrows(ProviderNativeExecutionFailure.class, this::execute).code());
+        assertTrue(service.cancel(RUNTIME.value(), INCARNATION.value(), WorkerInvocationCodec.context(bundle)));
+        assertEquals(ProviderNativeFailureCode.RUNTIME_EXECUTION_UNKNOWN,
+                assertThrows(ProviderNativeExecutionFailure.class, this::execute).code());
+        assertEquals(before + 1, executions.get());
+        assertEquals("preserved", Files.readString(evidence));
+    }
+
+    @Test void observedNonzeroExitReleasesOnlyItsPrivateFiles() throws Exception {
+        var scratch = usePrivateScratch();
+        processFailure = new ProviderNativeExecutionFailure(ProviderNativeFailureCode.PROCESS_NONZERO_EXIT, "exited");
+        assertEquals(ProviderNativeFailureCode.PROCESS_NONZERO_EXIT,
+                assertThrows(ProviderNativeExecutionFailure.class, this::execute).code());
         assertFalse(Files.exists(scratch));
-        assertTrue(Files.exists(input));
+        assertFalse(service.cancel(RUNTIME.value(), INCARNATION.value(), WorkerInvocationCodec.context(bundle)));
     }
 }

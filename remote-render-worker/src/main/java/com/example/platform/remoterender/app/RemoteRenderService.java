@@ -73,36 +73,58 @@ public final class RemoteRenderService {
         }
         var cancellation = new AtomicBoolean();
         if (active.putIfAbsent(context, cancellation) != null) {
-            throw failure(ProviderNativeFailureCode.RUNTIME_BINDING_MISMATCH, "Execution context already active");
+            throw failure(ProviderNativeFailureCode.RUNTIME_EXECUTION_UNKNOWN, "Execution context already active");
         }
         Path scratch = null;
+        boolean dispatched = false;
         try {
             var hostContext = contexts.create(contribution, cancellation::get);
             scratch = hostContext.workspaceRoot();
             final Path ownedScratch = scratch;
             var binding = contribution.createRuntimeBinding(hostContext);
+            dispatched = true;
             var output = binding.executePrepared(bundle, invocation.inputs());
             if (cancellation.get()) {
                 output.close();
                 throw failure(ProviderNativeFailureCode.PROCESS_CANCELLED, "Execution cancellation requested");
             }
             return new ProviderExecutionOutput(new FilterInputStream(output.content()) {
-                @Override public void close() throws IOException {
-                    Exception failure = null;
-                    try { super.close(); } catch (IOException | RuntimeException error) { failure = error; }
-                    try { cleanupScratch(ownedScratch); }
-                    catch (IOException | RuntimeException cleanup) {
-                        if (failure == null) failure = cleanup; else failure.addSuppressed(cleanup);
-                    } finally { active.remove(context, cancellation); }
-                    if (failure instanceof IOException io) throw io;
-                    if (failure instanceof RuntimeException runtimeFailure) throw runtimeFailure;
+                private boolean closed;
+
+                @Override public synchronized void close() throws IOException {
+                    if (closed) return;
+                    closed = true;
+                    super.close();
+                    retire(context, cancellation, ownedScratch);
                 }
             });
         } catch (IOException | RuntimeException failure) {
-            active.remove(context, cancellation);
-            try { cleanupScratch(scratch); } catch (IOException | RuntimeException cleanup) { failure.addSuppressed(cleanup); }
+            // Match the platform's physical-exit boundary. Never retire a possibly running
+            // attempt or reuse its private files on a timeout without cleanup evidence.
+            if (dispatched && (!(failure instanceof ProviderNativeExecutionFailure typed)
+                    || typed.code() == ProviderNativeFailureCode.RUNTIME_EXECUTION_UNKNOWN
+                    || typed.code() == ProviderNativeFailureCode.PROCESS_CLEANUP_FAILED)) {
+                cancellation.set(true);
+                if (failure instanceof ProviderNativeExecutionFailure typed) throw typed;
+                var unknown = failure(ProviderNativeFailureCode.RUNTIME_EXECUTION_UNKNOWN, "Worker exit unconfirmed");
+                unknown.initCause(failure);
+                throw unknown;
+            }
+            try {
+                retire(context, cancellation, scratch);
+            } catch (IOException | RuntimeException cleanup) {
+                var held = failure(ProviderNativeFailureCode.PROCESS_CLEANUP_FAILED, "Worker cleanup unconfirmed");
+                held.addSuppressed(failure);
+                held.addSuppressed(cleanup);
+                throw held;
+            }
             throw failure;
         }
+    }
+
+    private void retire(RuntimeExecutionContext context, AtomicBoolean cancellation, Path scratch) throws IOException {
+        cleanupScratch(scratch);
+        active.remove(context, cancellation);
     }
 
     public boolean cancel(String runtimeId, String incarnationId, RuntimeExecutionContext context) {
