@@ -3,237 +3,108 @@ package com.example.platform.storage.infrastructure;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import java.io.IOException;
-import java.net.Socket;
+import com.example.platform.storage.domain.PutObjectCommand;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HexFormat;
-import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
-import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
-import software.amazon.awssdk.core.sync.RequestBody;
-import software.amazon.awssdk.regions.Region;
-import software.amazon.awssdk.services.s3.S3Client;
-import software.amazon.awssdk.services.s3.S3Configuration;
-import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
-import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
-import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
-/**
- * Integration test for {@link S3ObjectMaterializer} against a real S3-compatible backend.
- *
- * <p>This test is <b>opt-in</b>: it only runs when the S3 endpoint at
- * {@code http://localhost:9000} is reachable (e.g., RustFS dev profile is up).
- * Run with:
- * <pre>
- * docker compose -f docker-compose.dev.yml --profile s3 up -d
- * ./gradlew :storage-module:test --tests "*S3ObjectMaterializerIntegrationTest"
- * </pre>
- *
- * <p>Uses dev-only credentials (no production secrets).</p>
- */
+/** Opt-in against a dedicated local RustFS fixture with its own empty bucket. */
 class S3ObjectMaterializerIntegrationTest {
-
-    private static final String ENDPOINT = "http://localhost:9000";
-    private static final String REGION = "us-east-1";
-    private static final String ACCESS_KEY = "dev-access-key";
-    private static final String SECRET_KEY = "dev-secret-key";
-    private static final String BUCKET = "r10a-smoke-test";
+    private static S3BlobStorageProvider storage;
+    private static S3ObjectMaterializer materializer;
+    private static String bucket;
 
     @BeforeAll
     static void requireS3Endpoint() {
-        boolean reachable = false;
-        try (Socket socket = new Socket("localhost", 9000)) {
-            reachable = true;
-        } catch (IOException ignored) {}
-        assumeTrue(reachable, "S3 endpoint not reachable at localhost:9000; skipping integration test");
-    }
-
-    private static StorageS3Properties createProperties() {
-        StorageS3Properties props = new StorageS3Properties();
+        String endpointPort = System.getenv("TEST_RUSTFS_PORT");
+        assumeTrue(endpointPort != null, "No dedicated RustFS fixture configured");
+        int port = Integer.parseInt(endpointPort);
+        assertTrue(port > 1023 && port <= 65535);
+        bucket = "r10a-" + UUID.fromString(required("TEST_RUSTFS_RUN_ID"));
+        var props = new StorageS3Properties();
         props.setEnabled(true);
-        props.setEndpoint(ENDPOINT);
-        props.setRegion(REGION);
-        props.setAccessKey(ACCESS_KEY);
-        props.setSecretKey(SECRET_KEY);
-        props.setPathStyleAccess(true);
-        props.setDefaultBucket(BUCKET);
-        return props;
+        props.setEndpoint("http://127.0.0.1:" + port);
+        props.setAccessKey(required("TEST_RUSTFS_ACCESS_KEY"));
+        props.setSecretKey(required("TEST_RUSTFS_SECRET_KEY"));
+        props.setDefaultBucket(bucket);
+        storage = new S3BlobStorageProvider(props);
+        materializer = new S3ObjectMaterializer(storage);
+        assertTrue(materializer.isEnabled());
+        assertTrue(storage.listObjects(bucket, "", 1).isEmpty(), "Expected a new empty test bucket");
     }
 
-    private static S3Client createS3Client() {
-        StorageS3Properties props = createProperties();
-        S3ClientSettingsResolver.Resolved resolved = S3ClientSettingsResolver.resolve(props);
-        return S3Client.builder()
-                .region(Region.of(resolved.region()))
-                .serviceConfiguration(S3Configuration.builder()
-                        .pathStyleAccessEnabled(resolved.pathStyleAccess())
-                        .chunkedEncodingEnabled(resolved.chunkedEncodingEnabled())
-                        .build())
-                .endpointOverride(resolved.endpointUri())
-                .credentialsProvider(StaticCredentialsProvider.create(
-                        AwsBasicCredentials.create(props.getAccessKey(), props.getSecretKey())))
-                .build();
+    private static String required(String name) {
+        String value = System.getenv(name);
+        if (value == null || value.isBlank()) throw new IllegalStateException("Missing " + name);
+        return value;
+    }
+
+    @AfterAll
+    static void closeStorage() {
+        if (storage != null) storage.close();
     }
 
     @Test
-    @DisplayName("R10A: materializes S3 object to local temp file")
-    void materializesS3ObjectToLocalFile(@TempDir Path tempDir) throws Exception {
-        S3Client s3Client = createS3Client();
-        StorageS3Properties props = createProperties();
-
-        // Ensure bucket exists
-        try {
-            s3Client.createBucket(CreateBucketRequest.builder().bucket(BUCKET).build());
-        } catch (Exception ignored) {
-            // Bucket may already exist
-        }
-
-        // Upload a test object
-        byte[] testData = "hello rustfs r10a smoke".getBytes();
-        String objectKey = "smoke/r10a-test-" + System.currentTimeMillis() + ".txt";
-        String expectedChecksum = computeSha256(testData);
-
-        s3Client.putObject(
-                PutObjectRequest.builder()
-                        .bucket(BUCKET)
-                        .key(objectKey)
-                        .contentType("text/plain")
-                        .build(),
-                RequestBody.fromBytes(testData));
-
-        try {
-            // Materialize via S3ObjectMaterializer
-            S3ObjectMaterializer materializer = new S3ObjectMaterializer(props);
-            assertTrue(materializer.isEnabled(), "Materializer must be enabled");
-
-            Optional<S3ObjectMaterializer.MaterializedObject> result =
-                    materializer.materialize(BUCKET, objectKey, expectedChecksum);
-
-            assertTrue(result.isPresent(), "Materialization must succeed");
-            S3ObjectMaterializer.MaterializedObject obj = result.get();
-
-            // Verify local file
-            assertTrue(Files.exists(obj.localPath()), "Local file must exist");
-            assertEquals(testData.length, obj.sizeBytes(), "Size must match");
-            assertEquals(expectedChecksum, obj.checksum(), "Checksum must match");
-            assertEquals("text/plain", obj.contentType(), "Content type must match");
-
-            // Verify file content
-            byte[] downloaded = Files.readAllBytes(obj.localPath());
-            assertArrayEquals(testData, downloaded, "Downloaded content must match uploaded");
-
-            // Cleanup local file
-            Files.deleteIfExists(obj.localPath());
-
-        } finally {
-            // Cleanup S3 object
-            try {
-                s3Client.deleteObject(DeleteObjectRequest.builder()
-                        .bucket(BUCKET).key(objectKey).build());
-            } catch (Exception ignored) {}
-        }
+    void materializesS3ObjectToLocalFile() throws Exception {
+        roundTrip("hello rustfs r10a smoke", true);
     }
 
     @Test
-    @DisplayName("R10A: returns empty for non-existent S3 object")
     void returnsEmptyForNonExistentObject() {
-        StorageS3Properties props = createProperties();
-        S3ObjectMaterializer materializer = new S3ObjectMaterializer(props);
-
-        Optional<S3ObjectMaterializer.MaterializedObject> result =
-                materializer.materialize(BUCKET, "nonexistent/key-" + System.currentTimeMillis(), null);
-
-        assertTrue(result.isEmpty(), "Must return empty for non-existent object");
+        assertTrue(materializer.materialize(bucket, "missing/" + UUID.randomUUID(), null).isEmpty());
     }
 
     @Test
-    @DisplayName("R10A: returns empty for checksum mismatch")
     void returnsEmptyForChecksumMismatch() throws Exception {
-        S3Client s3Client = createS3Client();
-        StorageS3Properties props = createProperties();
-
-        // Ensure bucket exists
+        String key = "mismatch/" + UUID.randomUUID();
+        var data = "checksum mismatch test".getBytes(StandardCharsets.UTF_8);
+        storage.put(new PutObjectCommand(bucket, key, data, "text/plain"));
         try {
-            s3Client.createBucket(CreateBucketRequest.builder().bucket(BUCKET).build());
-        } catch (Exception ignored) {}
-
-        // Upload a test object
-        byte[] testData = "checksum mismatch test".getBytes();
-        String objectKey = "smoke/r10a-checksum-" + System.currentTimeMillis() + ".txt";
-
-        s3Client.putObject(
-                PutObjectRequest.builder()
-                        .bucket(BUCKET)
-                        .key(objectKey)
-                        .build(),
-                RequestBody.fromBytes(testData));
-
-        try {
-            S3ObjectMaterializer materializer = new S3ObjectMaterializer(props);
-
-            // Use wrong checksum
-            Optional<S3ObjectMaterializer.MaterializedObject> result =
-                    materializer.materialize(BUCKET, objectKey, "0000000000000000000000000000000000000000000000000000000000000000");
-
-            assertTrue(result.isEmpty(), "Must return empty for checksum mismatch");
-        } finally {
+            assertArrayEquals(data, storage.get(bucket, key).orElseThrow());
+            var result = materializer.materialize(bucket, key, "0".repeat(64));
             try {
-                s3Client.deleteObject(DeleteObjectRequest.builder()
-                        .bucket(BUCKET).key(objectKey).build());
-            } catch (Exception ignored) {}
+                assertTrue(result.isEmpty());
+            } finally {
+                if (result.isPresent()) Files.delete(result.get().localPath());
+            }
+        } finally {
+            removeFixture(key);
         }
     }
 
     @Test
-    @DisplayName("R10A: materializes without checksum verification when no expected checksum")
     void materializesWithoutChecksumVerification() throws Exception {
-        S3Client s3Client = createS3Client();
-        StorageS3Properties props = createProperties();
+        roundTrip("no checksum verification", false);
+    }
 
+    private static void roundTrip(String content, boolean verify) throws Exception {
+        byte[] data = content.getBytes(StandardCharsets.UTF_8);
+        String key = "round-trip/" + UUID.randomUUID();
+        String checksum = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
+        storage.put(new PutObjectCommand(bucket, key, data, "text/plain"));
         try {
-            s3Client.createBucket(CreateBucketRequest.builder().bucket(BUCKET).build());
-        } catch (Exception ignored) {}
-
-        byte[] testData = "no checksum verification".getBytes();
-        String objectKey = "smoke/r10a-nocheck-" + System.currentTimeMillis() + ".txt";
-
-        s3Client.putObject(
-                PutObjectRequest.builder()
-                        .bucket(BUCKET)
-                        .key(objectKey)
-                        .build(),
-                RequestBody.fromBytes(testData));
-
-        try {
-            S3ObjectMaterializer materializer = new S3ObjectMaterializer(props);
-
-            Optional<S3ObjectMaterializer.MaterializedObject> result =
-                    materializer.materialize(BUCKET, objectKey, null);
-
-            assertTrue(result.isPresent(), "Must succeed without expected checksum");
-            assertEquals(testData.length, result.get().sizeBytes());
-
-            Files.deleteIfExists(result.get().localPath());
-        } finally {
+            var obj = materializer.materialize(bucket, key, verify ? checksum : null).orElseThrow();
             try {
-                s3Client.deleteObject(DeleteObjectRequest.builder()
-                        .bucket(BUCKET).key(objectKey).build());
-            } catch (Exception ignored) {}
+                assertTrue(Files.exists(obj.localPath()));
+                assertEquals(data.length, obj.sizeBytes());
+                assertEquals(checksum, obj.checksum());
+                assertEquals("text/plain", obj.contentType());
+                assertArrayEquals(data, Files.readAllBytes(obj.localPath()));
+            } finally {
+                Files.delete(obj.localPath());
+            }
+        } finally {
+            removeFixture(key);
         }
     }
 
-    private static String computeSha256(byte[] data) {
-        try {
-            byte[] hash = MessageDigest.getInstance("SHA-256").digest(data);
-            return HexFormat.of().formatHex(hash);
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
+    private static void removeFixture(String key) {
+        assertTrue(storage.delete(bucket, key));
+        assertTrue(storage.get(bucket, key).isEmpty());
     }
 }

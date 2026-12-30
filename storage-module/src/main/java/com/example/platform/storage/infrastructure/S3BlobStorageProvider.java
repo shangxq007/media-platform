@@ -4,27 +4,27 @@ import com.example.platform.storage.domain.BlobStorage;
 import com.example.platform.storage.domain.PutObjectCommand;
 import com.example.platform.storage.domain.StorageObjectRef;
 import com.example.platform.storage.domain.StoredObject;
-import java.net.URI;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3Configuration;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.model.S3Object;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
@@ -40,47 +40,39 @@ import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignReques
 @Component
 @Primary
 @ConditionalOnProperty(prefix = "storage.s3", name = "enabled", havingValue = "true")
-public class S3BlobStorageProvider implements BlobStorage {
-
-    private static final Logger log = LoggerFactory.getLogger(S3BlobStorageProvider.class);
-
+public class S3BlobStorageProvider implements BlobStorage, AutoCloseable {
     private final StorageS3Properties properties;
-    private volatile S3Client s3Client;
-    private volatile S3Presigner presigner;
+    private S3Client s3Client;
+    private S3Presigner presigner;
+    private boolean closed;
 
     public S3BlobStorageProvider(StorageS3Properties properties) {
         this.properties = properties;
-        S3ClientSettingsResolver.Resolved resolved = S3ClientSettingsResolver.resolve(properties);
-        log.info("S3BlobStorageProvider enabled compatibility={} region={} endpoint={} (client will be initialized on first use)",
-                resolved.compatibilityMode(), resolved.region(), resolved.endpoint());
     }
 
-    private S3Client getClient() {
-        S3Client result = s3Client;
-        if (result == null) {
-            synchronized (this) {
-                result = s3Client;
-                if (result == null) {
-                    log.info("Lazily initializing S3Client...");
-                    s3Client = result = buildClient(properties);
-                }
-            }
-        }
-        return result;
+    boolean hasConfiguredEndpoint() {
+        return properties.isEnabled() && S3ClientSettingsResolver.resolve(properties).endpoint() != null;
     }
 
-    private S3Presigner getPresigner() {
-        S3Presigner result = presigner;
-        if (result == null) {
-            synchronized (this) {
-                result = presigner;
-                if (result == null) {
-                    log.info("Lazily initializing S3Presigner...");
-                    presigner = result = buildPresigner(properties);
-                }
-            }
+    private synchronized S3Client getClient() {
+        if (closed) throw new IllegalStateException("Storage provider closed");
+        if (s3Client == null) s3Client = buildClient(properties);
+        return s3Client;
+    }
+
+    private synchronized S3Presigner getPresigner() {
+        if (closed) throw new IllegalStateException("Storage provider closed");
+        if (presigner == null) presigner = buildPresigner(properties);
+        return presigner;
+    }
+
+    @Override
+    public synchronized void close() {
+        if (closed) return;
+        closed = true;
+        try (var client = s3Client; var signer = presigner) {
+            // Close only resources that were actually initialized.
         }
-        return result;
     }
 
     @Override
@@ -96,12 +88,9 @@ public class S3BlobStorageProvider implements BlobStorage {
                 .key(command.objectKey())
                 .contentType(command.contentType())
                 .build();
-        RequestBody body;
-        if (command.isFileBased()) {
-            body = RequestBody.fromFile(command.contentPath().toFile());
-        } else {
-            body = RequestBody.fromBytes(command.content());
-        }
+        RequestBody body = command.isFileBased()
+                ? RequestBody.fromFile(command.contentPath())
+                : RequestBody.fromBytes(command.content());
         getClient().putObject(request, body);
         return new StorageObjectRef(code(), bucket, command.objectKey());
     }
@@ -149,41 +138,38 @@ public class S3BlobStorageProvider implements BlobStorage {
 
     @Override
     public Optional<byte[]> get(String bucket, String objectKey) {
-        String resolvedBucket = bucket != null && !bucket.isBlank() ? bucket : properties.getDefaultBucket();
-        GetObjectRequest request = GetObjectRequest.builder()
-                .bucket(resolvedBucket)
-                .key(objectKey)
-                .build();
         try {
-            return Optional.of(getClient().getObjectAsBytes(request).asByteArray());
-        } catch (software.amazon.awssdk.services.s3.model.S3Exception e) {
-            if (isObjectNotFound(e)) {
-                log.debug("S3 object not found: bucket={} key={}", resolvedBucket, objectKey);
-                return Optional.empty();
+            var response = openObject(bucket, objectKey);
+            if (response.isEmpty()) return Optional.empty();
+            try (var input = response.get()) {
+                return Optional.of(input.readAllBytes());
             }
-            throw new IllegalStateException(
-                    "S3 get failed: bucket=" + resolvedBucket + " key=" + objectKey
-                            + " status=" + e.statusCode() + " error=" + e.awsErrorDetails().errorCode(), e);
+        } catch (java.io.IOException | S3Exception failure) {
+            throw new IllegalStateException("S3 read failed", failure);
         }
     }
 
     @Override
     public Optional<InputStream> open(String bucket, String objectKey) {
+        return openObject(bucket, objectKey).map(input -> input);
+    }
+
+    Optional<ResponseInputStream<GetObjectResponse>> openObject(String bucket, String objectKey) {
         String resolvedBucket = bucket != null && !bucket.isBlank() ? bucket : properties.getDefaultBucket();
         try {
             return Optional.of(getClient().getObject(GetObjectRequest.builder()
                     .bucket(resolvedBucket).key(objectKey).build()));
-        } catch (software.amazon.awssdk.services.s3.model.S3Exception failure) {
+        } catch (S3Exception failure) {
             if (isObjectNotFound(failure)) return Optional.empty();
             throw failure;
         }
     }
 
     /**
-     * Checks if the S3Exception indicates that the object (or bucket) does not exist.
+     * A missing bucket or an unknown error must remain a failure.
      * Returns true for 404 NoSuchKey/NotFound, false for other errors (403, 500, etc.).
      */
-    private static boolean isObjectNotFound(software.amazon.awssdk.services.s3.model.S3Exception e) {
+    static boolean isObjectNotFound(S3Exception e) {
         if (e.statusCode() != 404) {
             return false;
         }
@@ -214,10 +200,7 @@ public class S3BlobStorageProvider implements BlobStorage {
         if (resolved.endpointUri() != null) {
             builder.endpointOverride(resolved.endpointUri());
         }
-        if (properties.getAccessKey() != null && !properties.getAccessKey().isBlank() && properties.getSecretKey() != null && !properties.getSecretKey().isBlank()) {
-            builder.credentialsProvider(StaticCredentialsProvider.create(
-                    AwsBasicCredentials.create(properties.getAccessKey(), properties.getSecretKey())));
-        }
+        credentials(properties).ifPresent(builder::credentialsProvider);
         return builder.build();
     }
 
@@ -229,11 +212,15 @@ public class S3BlobStorageProvider implements BlobStorage {
         if (resolved.endpointUri() != null) {
             builder.endpointOverride(resolved.endpointUri());
         }
-        if (properties.getAccessKey() != null && !properties.getAccessKey().isBlank() && properties.getSecretKey() != null && !properties.getSecretKey().isBlank()) {
-            builder.credentialsProvider(StaticCredentialsProvider.create(
-                    AwsBasicCredentials.create(properties.getAccessKey(), properties.getSecretKey())));
-        }
+        credentials(properties).ifPresent(builder::credentialsProvider);
         return builder.build();
+    }
+
+    private static Optional<StaticCredentialsProvider> credentials(StorageS3Properties properties) {
+        String key = properties.getAccessKey();
+        String secret = properties.getSecretKey();
+        if (key == null || key.isBlank() || secret == null || secret.isBlank()) return Optional.empty();
+        return Optional.of(StaticCredentialsProvider.create(AwsBasicCredentials.create(key, secret)));
     }
 
     private static S3Configuration buildServiceConfiguration(S3ClientSettingsResolver.Resolved resolved) {

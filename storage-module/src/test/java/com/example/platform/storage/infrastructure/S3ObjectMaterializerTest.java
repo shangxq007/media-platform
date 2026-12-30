@@ -5,8 +5,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.util.HexFormat;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,7 +25,7 @@ class S3ObjectMaterializerTest {
         StorageS3Properties props = new StorageS3Properties();
         props.setEnabled(true);
         props.setEndpoint(null);
-        S3ObjectMaterializer materializer = new S3ObjectMaterializer(props);
+        S3ObjectMaterializer materializer = new S3ObjectMaterializer(new S3BlobStorageProvider(props));
         assertFalse(materializer.isEnabled());
     }
 
@@ -37,7 +35,7 @@ class S3ObjectMaterializerTest {
         StorageS3Properties props = new StorageS3Properties();
         props.setEnabled(true);
         props.setEndpoint("   ");
-        S3ObjectMaterializer materializer = new S3ObjectMaterializer(props);
+        S3ObjectMaterializer materializer = new S3ObjectMaterializer(new S3BlobStorageProvider(props));
         assertFalse(materializer.isEnabled());
     }
 
@@ -47,7 +45,7 @@ class S3ObjectMaterializerTest {
         StorageS3Properties props = new StorageS3Properties();
         props.setEnabled(false);
         props.setEndpoint("http://localhost:9000");
-        S3ObjectMaterializer materializer = new S3ObjectMaterializer(props);
+        S3ObjectMaterializer materializer = new S3ObjectMaterializer(new S3BlobStorageProvider(props));
         assertFalse(materializer.isEnabled());
     }
 
@@ -60,8 +58,19 @@ class S3ObjectMaterializerTest {
         props.setRegion("us-east-1");
         props.setAccessKey("test-key");
         props.setSecretKey("test-secret");
-        S3ObjectMaterializer materializer = new S3ObjectMaterializer(props);
+        S3ObjectMaterializer materializer = new S3ObjectMaterializer(new S3BlobStorageProvider(props));
         assertTrue(materializer.isEnabled());
+    }
+
+    @Test
+    void accountDerivedEndpointUsesTheSameR2SettingsAsTheClient() {
+        var props = new StorageS3Properties();
+        props.setEnabled(true);
+        props.setCompatibility(S3CompatibilityMode.R2);
+        props.setAccountId("fixture");
+        try (var provider = new S3BlobStorageProvider(props)) {
+            assertTrue(new S3ObjectMaterializer(provider).isEnabled());
+        }
     }
 
     @Test
@@ -70,7 +79,7 @@ class S3ObjectMaterializerTest {
         StorageS3Properties props = new StorageS3Properties();
         props.setEnabled(true);
         props.setEndpoint("http://localhost:9000");
-        S3ObjectMaterializer materializer = new S3ObjectMaterializer(props);
+        S3ObjectMaterializer materializer = new S3ObjectMaterializer(new S3BlobStorageProvider(props));
 
         Optional<S3ObjectMaterializer.MaterializedObject> result =
                 materializer.materialize(null, "some-key", null);
@@ -83,7 +92,7 @@ class S3ObjectMaterializerTest {
         StorageS3Properties props = new StorageS3Properties();
         props.setEnabled(true);
         props.setEndpoint("http://localhost:9000");
-        S3ObjectMaterializer materializer = new S3ObjectMaterializer(props);
+        S3ObjectMaterializer materializer = new S3ObjectMaterializer(new S3BlobStorageProvider(props));
 
         Optional<S3ObjectMaterializer.MaterializedObject> result =
                 materializer.materialize("  ", "some-key", null);
@@ -96,7 +105,7 @@ class S3ObjectMaterializerTest {
         StorageS3Properties props = new StorageS3Properties();
         props.setEnabled(true);
         props.setEndpoint("http://localhost:9000");
-        S3ObjectMaterializer materializer = new S3ObjectMaterializer(props);
+        S3ObjectMaterializer materializer = new S3ObjectMaterializer(new S3BlobStorageProvider(props));
 
         Optional<S3ObjectMaterializer.MaterializedObject> result =
                 materializer.materialize("bucket", null, null);
@@ -109,7 +118,7 @@ class S3ObjectMaterializerTest {
         StorageS3Properties props = new StorageS3Properties();
         props.setEnabled(true);
         props.setEndpoint("http://localhost:9000");
-        S3ObjectMaterializer materializer = new S3ObjectMaterializer(props);
+        S3ObjectMaterializer materializer = new S3ObjectMaterializer(new S3BlobStorageProvider(props));
 
         Optional<S3ObjectMaterializer.MaterializedObject> result =
                 materializer.materialize("bucket", "  ", null);
