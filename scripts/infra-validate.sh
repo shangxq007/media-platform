@@ -60,11 +60,10 @@ fi
 log_info "Step 3: Checking .env.example..."
 if [ -f .env.example ]; then
     check_pass ".env.example exists"
-    # Check no real secrets
-    if grep -q "change-me\|EXAMPLE_\|your-" .env.example; then
-        check_pass ".env.example uses placeholder values"
+    if grep -Eq '^[A-Z_]*(PASSWORD|SECRET|API_KEY|ACCESS_KEY|SECRET_KEY)=.+' .env.example; then
+        check_fail "Expected empty private inputs in .env.example"
     else
-        log_warn ".env.example may contain real values — verify manually"
+        check_pass "Private inputs are empty"
     fi
 else
     check_fail ".env.example not found"
