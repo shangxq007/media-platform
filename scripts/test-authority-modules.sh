@@ -20,8 +20,8 @@ case "${1:-}" in
       :platform-app:test --tests '*SourceMediaUploadControllerTest' --tests '*MarketplaceMigrationTest' --tests '*MarketplaceRetirementMigrationTest' --tests '*TimelineReviewOwnerIntegrationTest' --tests '*TimelineEventBoundaryTest' --tests '*TimelineSourceValidationArtifactPinWiringTest' --tests '*MediaAuthorityBoundaryTest' --tests '*JwtAuthFilterTest' --tests '*OutboxNotificationCompositionTest' --tests '*NotificationIngressPersistenceTest' --tests '*ModularityTest'
     ;;
   workflow)
-    # Requires an isolated Temporal service (EP07_TEMPORAL_TARGET, default 127.0.0.1:17233)
-    # and a Docker-compatible endpoint for disposable PostgreSQL Testcontainers.
+    # The controlled PG18 route also requires the isolated Temporal service.
+    # Direct Gradle checks alone do not establish integration coverage.
     gradle_selection --no-daemon --console=plain \
       :workflow-module:test :operation-module:test \
       :identity-access-module:test --tests '*PermissionServiceTest' --tests '*RbacAuthorizationDecisionPortTest' --tests '*ProjectReadAuthorizationTest' \
@@ -30,7 +30,7 @@ case "${1:-}" in
       :platform-app:test --tests '*WorkflowFoundationIntegrationTest' --tests '*WorkflowProductionAssemblyTest' --tests '*UserWorkflowDefinitionApiTest' --tests '*ModularityTest'
     ;;
   workflow-plan)
-    ./gradlew --offline --no-daemon --console=plain :workflow-module:test \
+    gradle_selection --offline --no-daemon --console=plain :workflow-module:test \
       --tests '*WorkflowPlanTest' --tests '*PlanWalkSdkTest' --tests '*UserWorkflowNodeTypeVocabularyTest'
     ;;
   identity)
@@ -63,7 +63,7 @@ case "${1:-}" in
       :outbox-event-module:test --tests '*OutboxEventServiceTest' \
       :ai-module:test --tests '*AiUsageEmissionTest' \
       :render-module:test --tests '*RenderLifecycleBoundaryTest' \
-      :extension-module:test --tests '*RuntimeUsageEmitterTest' --tests '*RuntimeObservedUsageEmitterTest' \
+      :extension-module:test --tests '*RuntimeObservedUsageEmitterTest' \
         --tests '*PluginRuntimeRedMatrixTest' --tests '*PluginRuntimeArchitectureGuardTest' \
       :platform-app:test --tests '*BillingUsageCompositionTest' --tests '*SandboxRuntimeConvergenceTest' --tests '*ModularityTest'
     ;;
@@ -109,7 +109,7 @@ case "${1:-}" in
     exec python3 -IB scripts/dev/verify affected --base "$base" --head "$head" "${options[@]}"
     ;;
   compile)
-    ./gradlew --no-daemon --console=plain compileJava compileTestJava pfirr1RemediationCheck :platform-app:bootJar
+    gradle_selection --no-daemon --console=plain compileJava compileTestJava pfirr1RemediationCheck :platform-app:bootJar
     ;;
   *) echo 'Usage: bash scripts/test-authority-modules.sh identity|observation|billing|execution|outbox|render-read|owner-events|workflow|workflow-plan|compile|affected BASE HEAD' >&2; exit 2 ;;
 esac

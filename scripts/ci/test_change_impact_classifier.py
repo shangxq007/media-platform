@@ -727,6 +727,24 @@ def assert_authority_test_selection() -> None:
         broad = classifier.Classification.from_paths([path])
         assert broad.policy()["backend_ci"] and broad.authority_test_groups() == classifier.AUTHORITY_GROUPS
     runner = (ROOT / classifier.AUTHORITY_TEST_ENTRYPOINT).read_text()
+    # Compare descriptions with actual arguments without ever running a real Gradle process.
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        script = root / classifier.AUTHORITY_TEST_ENTRYPOINT
+        script.parent.mkdir()
+        script.write_text(runner)
+        recorder = root / "gradlew"
+        recorder.write_text('#!/bin/sh\nprintf "%s\\0" "$@" > invoked\n')
+        recorder.chmod(0o700)
+        invoked = root / "invoked"
+        for group in (*classifier.AUTHORITY_GROUPS, "owner-events", "workflow", "workflow-plan", "compile"):
+            description = subprocess.check_output(["bash", script, "--describe", group], cwd=root)
+            assert description.endswith(b"\0") and not invoked.exists(), group
+            subprocess.run(["bash", script, group], cwd=root, check=True)
+            assert description == invoked.read_bytes(), group
+            invoked.unlink()
+        billing = classifier.task_filters(root, ["billing"])["extension-module"]
+        assert "*RuntimeObservedUsageEmitterTest" in billing
     assert 'exec python3 -IB scripts/dev/verify affected' in runner
     import runpy
     inventory = runpy.run_path(str(ROOT/'scripts/dev/_local_validation/postgres_suite.py'))['inventory'](ROOT)
