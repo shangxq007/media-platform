@@ -136,11 +136,13 @@ def test_repository_policy() -> None:
     import test_execution_policy as policy
 
     declared = policy.declared_test_tasks(ROOT)
-    require(len(declared) == 52, f"expected 52 declared Test task, got {len(declared)}")
+    require(len(declared) == 50, f"expected 50 declared Test task, got {len(declared)}")
+    require(not {":commerce-module", ":payment-module"}.intersection(project for project, _ in declared),
+            "retired sales projects reappeared in the active task census")
     require((":platform-algorithms", "test") in declared,
             "realized platform-algorithms parent Test task is missing from the declared census")
     report = validate_repository(ROOT)
-    require(report.task_count == 52, f"expected 52 active Test task, got {report.task_count}")
+    require(report.task_count == 50, f"expected 50 active Test task, got {report.task_count}")
     require(report.serial_task_count > 0, "serial-only ledger must contain explicit tasks")
     require(report.pure_task_count == 9, "database/Spring scopes must not retain historical pure promotion")
     require(POLICY_LEVELS == ("V0_PRE_COMMIT", "V1_IMPLEMENTATION", "V2_CANDIDATE_FCV", "V3_CHECKPOINT"),
