@@ -1,5 +1,9 @@
 # Project Export v1
 
+> **当前范围**　[项目导出入口](../../identity-access-module/src/main/java/com/example/platform/identity/api/ProjectExportController.java)先核对项目读取权限。JSON 可省略模式，ZIP 须明示。两者仅提供 `metadata_only`，无媒体与下载链接，授权后请求 `linked_assets` 返回 501。ZIP 读取仍兼容历史包。下文的签发链接、完整备份与复现描述属于设计记录。
+>
+> [样例清单](project-export-v1-example/manifest.json)与[素材表](project-export-v1-example/assets.json)演示三个外部素材条目。每项大小表示原素材示例值，随包媒体为零字节。未提供源文件，故省略素材摘要。[当前导出服务](../../identity-access-module/src/main/java/com/example/platform/identity/app/ProjectExportService.java)生成的素材表为空。导入项目壳后仍需重新上传素材。
+
 ## Overview
 
 Project Export v1 defines a standardized export package format for media platform projects. It enables users to backup, share, and archive their projects, and provides the foundation for future import capabilities.

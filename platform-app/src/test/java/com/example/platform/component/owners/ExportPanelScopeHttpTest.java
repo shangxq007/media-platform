@@ -187,6 +187,47 @@ class ExportPanelScopeHttpTest extends AuthenticatedOwnerReadsHttpTest {
   assertNull(policy.getFirst().provider());
   assertEquals(expected,durableState());
  }
+ @Test void projectExportChecksAccessBeforeModeAndNeverExposesPrivateLinks() throws Exception {
+  var owner = actor();
+  var peer = sameTenant(owner);
+  var foreign = actor();
+  String ws = workspace(owner), id = project(owner, ws);
+  String path = "/api/identity/tenants/" + owner.tenant() + "/projects/" + id + "/exports";
+  var metadata = Map.of("mode", "metadata_only");
+  var linked = Map.of("mode", "linked_assets", "signedUrlTtlSeconds", 3600);
+  var before = durableState();
+  for (String target : List.of(path, path + "/archive")) {
+   for (Actor rejected : List.of(peer, foreign)) {
+    for (var body : List.of(metadata, linked)) {
+     var denied = http(rejected, "POST", target, body, null);
+     assertTrue(Set.of(403, 404).contains(denied.statusCode()), "project read denied " + denied.statusCode());
+     assertFalse(denied.body().contains("Export project"));
+     assertFalse(denied.body().contains("supportedModes"));
+    }
+   }
+   var deniedMode = http(owner, "POST", target, linked, ws);
+   assertEquals(501, deniedMode.statusCode(), deniedMode.body());
+   var error = json.readTree(deniedMode.body());
+   assertEquals("not_implemented", error.required("error").asText());
+   assertEquals(json.readTree("[\"metadata_only\"]"), error.required("supportedModes"));
+   assertFalse(error.has("exportId"));
+   assertFalse(error.has("assets"));
+   assertTrue(deniedMode.headers().firstValue("Content-Disposition").isEmpty());
+  }
+  assertEquals(before, durableState());
+  var allowed = http(owner, "POST", path, null, ws);
+  assertEquals(200, allowed.statusCode(), allowed.body());
+  var result = json.readTree(allowed.body());
+  assertEquals(id, result.required("project").required("projectId").asText());
+  assertEquals("metadata_only", result.required("exportMode").asText());
+  assertTrue(result.required("assets").required("assets").isEmpty());
+  assertFalse(result.required("manifest").required("security").required("containsSignedUrls").asBoolean(true));
+  var archive = http(owner, "POST", path + "/archive", metadata, ws);
+  assertEquals(200, archive.statusCode());
+  assertTrue(archive.headers().firstValue("Content-Type").orElseThrow().startsWith("application/zip"));
+  assertTrue(archive.body().startsWith("PK"));
+ }
+
  @Test void workspaceAndProjectDenialsAreIsolatedAcrossRequests() throws Exception {
   var owner=actor();var peer=sameTenant(owner);var foreign=actor();
   String ws=workspace(owner),p=project(owner,ws);

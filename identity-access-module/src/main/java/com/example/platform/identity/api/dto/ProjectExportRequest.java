@@ -1,10 +1,6 @@
 package com.example.platform.identity.api.dto;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
-
-import java.util.List;
-import java.util.Map;
 
 /**
  * Request to create a project export.
@@ -29,6 +25,6 @@ public record ProjectExportRequest(
     }
 
     public boolean isSupported() {
-        return MODE_METADATA_ONLY.equals(mode) || MODE_LINKED_ASSETS.equals(mode);
+        return isMetadataOnly();
     }
 }

@@ -50,6 +50,28 @@ class ProjectExportSchemaTest {
         assertTrue(root.get("assets").isArray());
         assertTrue(root.get("assets").size() > 0);
 
+        var manifest = MAPPER.readTree(Files.readString(assetsPath.resolveSibling("manifest.json")));
+        assertEquals("metadata_only", manifest.required("exportMode").textValue());
+        assertEquals(manifest.required("exportMode"), root.required("exportMode"));
+        assertEquals(manifest.required("schemaVersion"), root.required("schemaVersion"));
+        var inventory = manifest.required("assets");
+        assertEquals(root.required("exportMode"), inventory.required("mode"));
+        assertEquals(root.required("assets").size(), inventory.required("count").intValue());
+        assertEquals(0, inventory.required("totalSizeBytes").longValue());
+        assertFalse(manifest.required("security").required("containsMedia").asBoolean(true));
+        assertFalse(manifest.required("security").required("containsSignedUrls").asBoolean(true));
+        assertFalse(root.hasNonNull("signedUrls"));
+        var seen = new java.util.HashSet<String>();
+        for (var asset : root.required("assets")) {
+            assertTrue(seen.add(asset.required("assetId").textValue()));
+            assertTrue(asset.required("sizeBytes").longValue() > 0);
+            // This example contains no source media from which to compute a digest.
+            assertFalse(asset.hasNonNull("sha256"));
+            assertFalse(asset.hasNonNull("checksum"));
+            assertFalse(asset.hasNonNull("storageRef"));
+            assertFalse(asset.hasNonNull("downloadUrl"));
+        }
+
         var firstAsset = root.get("assets").get(0);
         assertNotNull(firstAsset.get("assetId"));
         assertNotNull(firstAsset.get("filename"));
@@ -60,10 +82,7 @@ class ProjectExportSchemaTest {
     @Test
     void spatialPlanJson_shouldBeValid() throws Exception {
         Path spatialPlanPath = FixturePath.goldenProjectRoot().resolve("manifests/golden-spatial-plan.json");
-        if (!Files.exists(spatialPlanPath)) {
-            // Golden assets not generated; skip
-            return;
-        }
+        assertTrue(Files.isRegularFile(spatialPlanPath), "Tracked golden spatial plan is required");
         String json = Files.readString(spatialPlanPath);
         var root = MAPPER.readTree(json);
         assertNotNull(root.get("version"));

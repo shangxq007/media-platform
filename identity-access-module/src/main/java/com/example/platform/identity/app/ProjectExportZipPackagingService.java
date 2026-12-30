@@ -110,7 +110,7 @@ public class ProjectExportZipPackagingService {
         entries.put("project.json", serialize(response.project()));
 
         // assets.json (strip signed URLs and storageRef for security)
-        entries.put("assets.json", serialize(sanitizeAssets(response.assets())));
+        entries.put("assets.json", serialize(sanitizeAssets(response)));
 
         // timeline/timeline.json
         entries.put("timeline/timeline.json", serialize(response.timeline()));
@@ -164,11 +164,14 @@ public class ProjectExportZipPackagingService {
      * Sanitize assets: remove signedUrls map, keep per-asset downloadUrl for
      * linked_assets mode but strip storageRef.
      */
-    private ProjectExportAssetsDto sanitizeAssets(ProjectExportAssetsDto assets) {
+    private ProjectExportAssetsDto sanitizeAssets(ProjectExportResponse response) {
+        ProjectExportAssetsDto assets = response.assets();
         if (assets == null) {
             return new ProjectExportAssetsDto("project-export-v1", "metadata_only", List.of(), null);
         }
-        // Clone assets with storageRef=null and no signedUrls map
+        // A nested asset list cannot change the enclosing archive mode.
+        boolean linked = ProjectExportRequest.MODE_LINKED_ASSETS.equals(response.exportMode())
+                && response.exportMode().equals(assets.exportMode());
         List<ProjectExportAssetDto> sanitized = new ArrayList<>();
         if (assets.assets() != null) {
             for (ProjectExportAssetDto a : assets.assets()) {
@@ -177,12 +180,12 @@ public class ProjectExportZipPackagingService {
                         a.sizeBytes(), a.checksum(), a.duration(),
                         a.width(), a.height(),
                         null, // storageRef always null
-                        a.downloadUrl() // keep downloadUrl for linked_assets
+                        linked ? a.downloadUrl() : null
                 ));
             }
         }
         return new ProjectExportAssetsDto(
-                assets.schemaVersion(), assets.exportMode(), sanitized, null);
+                assets.schemaVersion(), response.exportMode(), sanitized, null);
     }
 
     /**

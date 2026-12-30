@@ -291,6 +291,29 @@ class ProjectExportZipPackagingServiceTest {
         assertTrue(readme.contains("metadata_only"));
     }
 
+    @Test
+    void metadataArchiveAlwaysDropsLinksEvenIfNestedModeConflicts() throws Exception {
+        var metadata = buildMetadataOnlyResponse();
+        for (String mode : List.of("linked_assets", "metadata_only")) {
+            var assets = new ProjectExportAssetsDto("project-export-v1", mode,
+                    buildLinkedAssetsResponse().assets().assets(), Map.of("private", "forbidden"));
+            var response = new ProjectExportResponse(metadata.schemaVersion(), metadata.exportId(),
+                    metadata.exportMode(), metadata.exportedAt(), metadata.manifest(), metadata.project(),
+                    assets, metadata.timeline(), metadata.render(), metadata.effects(), metadata.outputs(), metadata.audit());
+            var files = readZipContents(service.packageMetadataOnly(response));
+            var list = mapper.readTree(files.get("project-export-v1/assets.json"));
+            assertEquals("metadata_only", list.required("exportMode").textValue());
+            assertFalse(list.hasNonNull("signedUrls"));
+            assertEquals(2, list.required("assets").size());
+            for (var item : list.required("assets")) {
+                assertFalse(item.hasNonNull("downloadUrl"));
+                assertFalse(item.hasNonNull("storageRef"));
+            }
+            assertFalse(files.values().stream().anyMatch(s -> s.contains("signed.example.com")
+                    || s.contains("forbidden")));
+        }
+    }
+
     // ─── Linked assets zip ───
 
     @Test
