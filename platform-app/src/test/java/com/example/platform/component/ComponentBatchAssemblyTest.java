@@ -24,6 +24,7 @@ import java.net.http.*;
 import java.util.*;
 import static org.assertj.core.api.Assertions.*;
 
+@org.springframework.context.annotation.Import(PlatformAdapterAssembly.class)
 @SpringBootTest(classes = PlatformApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "app.social-publish.enabled=true", "app.social-publish.scheduler.enabled=true",
         "app.analytics.enabled=true", "app.analytics.persistence=jdbc", "app.analytics.scheduler.enabled=true",

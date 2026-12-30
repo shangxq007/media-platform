@@ -37,7 +37,7 @@ class SocialCompositionTest {
                 .withBean(TaskScheduler.class, () -> mock(TaskScheduler.class));
     }
     @Test void unregisteredAdaptersCannotReturnFabricatedSuccessEvenByReflection() {
-        for (String adapter : List.of("InstagramPlatformAdapter", "LinkedInPlatformAdapter", "TikTokPlatformAdapter")) {
+        for (String adapter : List.of("StubPlatformAdapter", "TwitterPlatformAdapter", "InstagramPlatformAdapter", "LinkedInPlatformAdapter", "TikTokPlatformAdapter")) {
             assertThatThrownBy(() -> Class.forName(PlatformAdapter.class.getPackageName() + "." + adapter))
                     .isInstanceOf(ClassNotFoundException.class);
         }
@@ -65,13 +65,19 @@ class SocialCompositionTest {
                 .withPropertyValues("app.social-publish.enabled=true");
         runner.run(c -> assertThat(c).hasFailed());
         runner.withPropertyValues("spring.profiles.active=dev,prod").run(c -> assertThat(c).hasFailed());
+        runner.withPropertyValues("spring.profiles.active=dev").run(c -> assertThat(c).hasFailed());
         runner.withPropertyValues("spring.profiles.active=dev")
+                .withBean("one", PlatformAdapter.class, () -> adapter())
                 .withBean("other", PlatformAdapter.class, () -> adapter()).run(c -> assertThat(c).hasFailed());
     }
-    @Test void devAdapterCannotConnectPublishOrFabricateAnalytics() {
+    @Test void unavailableAdapterCannotConnectPublishOrFabricateAnalytics() {
         var posts = mock(SocialPostRepository.class);
         var accounts = mock(ConnectedPlatformRepository.class);
-        runner(posts, accounts).withPropertyValues("app.social-publish.enabled=true", "spring.profiles.active=dev").run(c -> {
+        var unavailable = adapter();
+        when(unavailable.publish(any(), any())).thenReturn(new PublishResult(false, null, null, "UNAVAILABLE", null));
+        when(unavailable.fetchAnalytics(any(), any())).thenThrow(UnsupportedOperationException.class);
+        runner(posts, accounts).withPropertyValues("app.social-publish.enabled=true", "spring.profiles.active=dev")
+                .withBean(PlatformAdapter.class, () -> unavailable).run(c -> {
             assertThat(c).hasNotFailed();
             assertThat(c.getBean(ScheduledAnnotationBeanPostProcessor.class).getScheduledTasks()).isEmpty();
             var provider = c.getBean(PlatformAdapter.class);

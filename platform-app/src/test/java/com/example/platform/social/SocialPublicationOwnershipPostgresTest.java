@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 /** Real application, Identity authorization, migrations, PostgreSQL and transaction proxies. Only IO/timing is controlled. */
+@org.springframework.context.annotation.Import(PlatformAdapterAssembly.class)
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties={"app.security.enabled=true", "app.security.jwt.secret-key=ep34-correction-http-test-key-at-least-256-bits", "app.social-publish.enabled=true", "app.social-publish.scheduler.enabled=true", "render.providers.natron.enabled=false"})
 @ActiveProfiles({"dev","test","preview"})
@@ -34,7 +35,7 @@ class SocialPublicationOwnershipPostgresTest extends PostgresTestContainerSuppor
     @Autowired SocialPostRepository posts;
     @Autowired PostSchedulerService scheduler;
     @Autowired PlatformTransactionManager manager;
-    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean PlatformAdapter provider;
+    @Autowired PlatformAdapter provider;
     @MockitoBean(name="taskScheduler") TaskScheduler clock;
     // The controlled selector owns a separate database. Flyway and the HTTP application use that same database.
     String tenant, actor, project, account, id, workspace;
@@ -59,6 +60,7 @@ class SocialPublicationOwnershipPostgresTest extends PostgresTestContainerSuppor
         jdbc.update("INSERT INTO publication.social_connected_platform(id,tenant_id,user_id,platform_type,status) VALUES (?,?,?,'TWITTER','ACTIVE')","x"+account,tenant,actor);
         jdbc.update("INSERT INTO publication.social_connected_platform(id,tenant_id,user_id,platform_type,status,binding_version) VALUES (?,?,?,'TWITTER','ACTIVE',2)",account,tenant,actor);
         jdbc.update("INSERT INTO publication.social_post(id,tenant_id,user_id,project_id,connected_platform_id,connected_platform_binding_version,platform_type,status,scheduled_at) VALUES (?,?,?,?,?,2,'TWITTER','SCHEDULED',?)",id,tenant,actor,project,account,LocalDateTime.now(ZoneOffset.UTC).minusMinutes(1));
+        org.mockito.Mockito.reset(provider);
         when(provider.platform()).thenReturn(PlatformType.TWITTER);
         doReturn(true).when(provider).validateCredentials(any());
         doAnswer(inv -> {
