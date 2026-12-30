@@ -38,6 +38,7 @@ class DeliveryServiceTest {
         when(graph.find("tenant","project","job")).thenReturn(Optional.of(new GraphRenderLifecycle.Status(null,"COMPLETED","artifact",null,null)));
         var artifact=mock(Artifact.class);when(artifact.state()).thenReturn(ArtifactState.AVAILABLE);when(artifact.artifactKind()).thenReturn(ArtifactKind.RENDER_MASTER);
         when(artifacts.findArtifact(reference.scope(),reference.artifactId())).thenReturn(Optional.of(artifact));when(output.find(reference.scope())).thenReturn(Optional.of(reference));
+        when(artifacts.lockAvailableOutput(reference)).thenReturn(true);
         when(output.read(reference)).thenReturn(new ArtifactOutputRead.Content(new byte[]{1},ArtifactMediaType.VIDEO,"video/mp4","output.mp4"));
         when(repository.byKey("tenant","project","key")).thenReturn(Optional.empty());when(repository.insert(any())).thenAnswer(call->{
             DeliveryRecord saved=call.getArgument(0);
@@ -46,6 +47,13 @@ class DeliveryServiceTest {
         when(repository.find("tenant","project","delivery")).thenReturn(Optional.of(record));
     }
     @AfterEach void clear(){TenantContext.clear();}
+    @Test void outputLostAfterSelectionCannotBeReadOrCommitted() {
+        when(artifacts.lockAvailableOutput(reference)).thenReturn(false);
+        var error=assertThrows(DeliveryFailure.class,()->service.create("project","job",null,"key"));
+        assertEquals("ARTIFACT_UNAVAILABLE",error.code());
+        verify(output,never()).read(any());
+        verifyNoInteractions(repository);
+    }
     @Test void createsIndependentImmutableSelectionThroughOwners() {
         var result=service.create("project","job",null,"key");assertTrue(result.created());assertNotEquals("job",result.delivery().deliveryId());
         assertEquals("artifact",result.delivery().artifactId());assertEquals("READY",result.delivery().status());verify(output).read(reference);
@@ -114,6 +122,7 @@ class DeliveryServiceTest {
         var response = http.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                 .get("/api/projects/project/deliveries/delivery/result")).andReturn().getResponse();
         assertEquals(200, response.getStatus());
+        verify(artifacts,never()).lockAvailableOutput(any());
         assertArrayEquals(movie, response.getContentAsByteArray());
         assertEquals("video/mp4", response.getContentType());
         assertEquals(movie.length, response.getContentLength());

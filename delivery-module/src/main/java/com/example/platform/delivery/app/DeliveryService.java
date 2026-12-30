@@ -56,6 +56,9 @@ public class DeliveryService {
             try { return creation.execute(tx -> {
                 authorize(tenant,project,true);
                 ArtifactOutputReference selected=select(tenant,project,job,requestedArtifact);
+                if (!artifacts.lockAvailableOutput(selected)) {
+                    throw failure(HttpStatus.CONFLICT, "ARTIFACT_UNAVAILABLE");
+                }
                 // Official Artifact+Storage read verifies content, length, state and media representation.
                 read(selected);
                 String hash=requestHash(job,selected.artifactId().value());

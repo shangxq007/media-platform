@@ -1,6 +1,5 @@
 package com.example.platform.artifact.app;
 
-import com.example.platform.artifact.domain.Artifact;
 import com.example.platform.artifact.domain.ArtifactCatalogEntry;
 import com.example.platform.artifact.domain.ArtifactStatus;
 import com.example.platform.artifact.infrastructure.ArtifactPinRepository;
@@ -49,10 +48,11 @@ public class ArtifactLifecycleService {
                             "detail", "Artifact is protected by a historical revision pin")));
         }
 
-        List<Map<String, Object>> references = new ArrayList<>();
-        references.addAll(catalogService.findRelationReferences(tenantId, artifactId));
-        boolean deletable = references.isEmpty();
-        return new DeleteCheckResult(artifactId, artifact.projectId(), deletable, references);
+        var references = new ArrayList<>(catalogService.findRelationReferences(tenantId, artifactId));
+        if (canonicalArtifactRepository.hasDeliveryReference(tenantId, projectId, artifactId)) {
+            references.add(Map.of("reason", "REFERENCED_BY_DELIVERY"));
+        }
+        return new DeleteCheckResult(artifactId, artifact.projectId(), references.isEmpty(), List.copyOf(references));
     }
 
     /**
@@ -69,6 +69,9 @@ public class ArtifactLifecycleService {
             throw ArtifactLifecycleErrors.notFound(artifactId);
         }
         boolean pinned = pinRepository.isPinned(tenantId, artifactId);
+        if (!pinned && canonicalArtifactRepository.hasDeliveryReference(tenantId, projectId, artifactId)) {
+            return new ReplicaDeleteCheckResult(artifactId, replicaId, false, "REFERENCED_BY_DELIVERY");
+        }
         if (!pinned) {
             return new ReplicaDeleteCheckResult(artifactId, replicaId, true, "UNPINNED");
         }

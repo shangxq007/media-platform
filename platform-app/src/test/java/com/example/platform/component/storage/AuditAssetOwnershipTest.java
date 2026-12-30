@@ -4,6 +4,9 @@ import com.example.platform.auditcontract.api.*;
 import com.example.platform.audit.app.*;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.shared.web.TenantContext;
+import com.example.platform.artifact.app.ArtifactApplicationQuery;
+import com.example.platform.artifact.app.ArtifactLifecycleService;
+import com.example.platform.delivery.app.DeliveryService;
 import com.example.platform.storage.contract.StorageUriReferenceContributor;
 import java.util.Map;
 import java.util.UUID;
@@ -49,8 +52,12 @@ class AuditAssetOwnershipTest extends PostgresTestContainerSupport {
         assertEquals(1,context.getBeansOfType(AdminAuditPublisher.class).size());
         assertInstanceOf(AuditPortAdapter.class,audit);
         assertInstanceOf(AdminAuditPublisherImpl.class,admin);
-        assertTrue(context.getBeansOfType(StorageUriReferenceContributor.class).values().stream()
-                .anyMatch(c->c.contributorId().equals("delivery")));
+        // Delivery now retains an immutable scoped Artifact identity. The retired
+        // URI scanner must not become another deletion authority.
+        assertEquals(1,context.getBeansOfType(DeliveryService.class).size());
+        assertEquals(1,context.getBeansOfType(ArtifactApplicationQuery.class).size());
+        assertEquals(1,context.getBeansOfType(ArtifactLifecycleService.class).size());
+        assertTrue(context.getBeansOfType(StorageUriReferenceContributor.class).isEmpty());
         for(String retired:new String[]{"com.example.platform.shared.audit.AuditPort",
                 "com.example.platform.shared.audit.AdminAuditPublisher",
                 "com.example.platform.shared.asset.StorageUriReferenceContributor",

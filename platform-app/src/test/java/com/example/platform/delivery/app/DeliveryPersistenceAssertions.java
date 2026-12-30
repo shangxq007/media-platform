@@ -13,9 +13,14 @@ public final class DeliveryPersistenceAssertions {
         return new DeliveryRecord(id,tenant,project,job,artifact,"key","a".repeat(64),"requester",OffsetDateTime.now());
     }
 
+    public static void accept(DSLContext db) {
+        assertTrue(new DeliveryRepository(db).insert(
+                record("delivery-a","tenant-a","project-a","job-a","artifact-a")));
+    }
+
     public static void uniqueAndImmutable(DSLContext db) {
         var repo=new DeliveryRepository(db);
-        assertTrue(repo.insert(record("delivery-a","tenant-a","project-a","job-a","artifact-a")));
+        accept(db);
         assertFalse(repo.insert(record("delivery-repeat","tenant-a","project-a","job-a","artifact-a")));
         assertEquals("delivery-a",repo.byKey("tenant-a","project-a","key").orElseThrow().id());
         assertTrue(repo.find("tenant-b","project-b","delivery-a").isEmpty());

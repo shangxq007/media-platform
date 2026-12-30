@@ -159,6 +159,11 @@ class ArtifactApplicationControllerTest {
     private static final class ArtifactApplicationQueryStub
             implements com.example.platform.artifact.app.ArtifactApplicationQuery {
         @Override
+        public boolean lockAvailableOutput(com.example.platform.artifact.app.ArtifactOutputReference output) {
+            throw new AssertionError("Read-only requests cannot reserve output");
+        }
+
+        @Override
         public java.util.Optional<com.example.platform.artifact.domain.Artifact> findProjectArtifact(
                 com.example.platform.artifact.app.ArtifactProjectScope scope, ArtifactId id) {
             return java.util.Optional.empty();

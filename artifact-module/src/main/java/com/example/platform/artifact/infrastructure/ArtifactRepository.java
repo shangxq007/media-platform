@@ -5,6 +5,8 @@ import static com.example.platform.typedschema.jooq.generated.artifacts.tables.A
 import static com.example.platform.typedschema.jooq.generated.artifacts.tables.ArtifactRelation.ARTIFACT_RELATION;
 import static com.example.platform.typedschema.jooq.generated.artifacts.tables.ArtifactReplica.ARTIFACT_REPLICA;
 
+import static com.example.platform.typedschema.jooq.generated.publication.tables.Delivery.DELIVERY;
+
 import com.example.platform.artifact.domain.Artifact;
 import com.example.platform.artifact.domain.ArtifactKind;
 import com.example.platform.artifact.domain.ArtifactMediaType;
@@ -197,16 +199,51 @@ public class ArtifactRepository {
                                 .and(ARTIFACT.TENANT_ID.eq(tenantId)))))));
     }
 
+    /** Only the immutable foreign key is relevant here. No delivery details leave this check. */
+    public boolean hasDeliveryReference(String tenantId, String projectId, String id) {
+        return dsl.fetchExists(ARTIFACT, inProject(tenantId, projectId).and(ARTIFACT.ID.eq(id))
+                .and(deliveryReference()));
+    }
+
+    private static org.jooq.Condition deliveryReference() {
+        return org.jooq.impl.DSL.exists(org.jooq.impl.DSL.selectOne().from(DELIVERY)
+                .where(DELIVERY.TENANT_ID.eq(ARTIFACT.TENANT_ID))
+                .and(DELIVERY.PROJECT_ID.eq(ARTIFACT.PROJECT_ID))
+                .and(DELIVERY.SOURCE_RENDER_JOB_ID.eq(ARTIFACT.RENDER_JOB_ID))
+                .and(DELIVERY.ARTIFACT_ID.eq(ARTIFACT.ID)));
+    }
+
+    private static org.jooq.Condition unreferenced(String id) {
+        return deliveryReference().not()
+                .andNotExists(org.jooq.impl.DSL.selectOne().from(ARTIFACT_PIN).where(ARTIFACT_PIN.ARTIFACT_ID.eq(id)))
+                .andNotExists(org.jooq.impl.DSL.selectOne().from(ARTIFACT_RELATION)
+                        .where(ARTIFACT_RELATION.SOURCE_ARTIFACT_ID.eq(id)
+                                .or(ARTIFACT_RELATION.TARGET_ARTIFACT_ID.eq(id))));
+    }
+
+    private static String lockForDisposition(DSLContext tx, org.jooq.Condition scope) {
+        // A stale transaction snapshot could miss a reference committed while we waited.
+        if (tx.connectionResult(java.sql.Connection::getTransactionIsolation)
+                != java.sql.Connection.TRANSACTION_READ_COMMITTED) {
+            throw new IllegalStateException("Artifact disposition requires a fresh statement snapshot");
+        }
+        return tx.select(ARTIFACT.STATE).from(ARTIFACT).where(scope).forUpdate().fetchOne(ARTIFACT.STATE);
+    }
+
     public boolean deleteReplica(String tenantId, String artifactId, String replicaId) {
         requireTenantId(tenantId);
-        return dsl.deleteFrom(ARTIFACT_REPLICA)
-                .where(ARTIFACT_REPLICA.ARTIFACT_ID.eq(artifactId)
-                        .and(ARTIFACT_REPLICA.REPLICA_ID.eq(replicaId))
-                        .and(org.jooq.impl.DSL.exists(dsl.selectOne()
-                                .from(ARTIFACT)
-                                .where(ARTIFACT.ID.eq(ARTIFACT_REPLICA.ARTIFACT_ID)
-                                        .and(ARTIFACT.TENANT_ID.eq(tenantId))))))
-                .execute() == 1;
+        var owner = ARTIFACT.ID.eq(artifactId).and(ARTIFACT.TENANT_ID.eq(tenantId));
+        return dsl.transactionResult(configuration -> {
+            var tx = configuration.dsl();
+            if (lockForDisposition(tx, owner) == null) {
+                return false;
+            }
+            return tx.deleteFrom(ARTIFACT_REPLICA)
+                    .where(ARTIFACT_REPLICA.ARTIFACT_ID.eq(artifactId))
+                    .and(ARTIFACT_REPLICA.REPLICA_ID.eq(replicaId))
+                    .andExists(tx.selectOne().from(ARTIFACT).where(owner).and(unreferenced(artifactId)))
+                    .execute() == 1;
+        });
     }
 
     public boolean exists(String tenantId, ArtifactId artifactId) {
@@ -247,7 +284,7 @@ public class ArtifactRepository {
         return dsl.transactionResult(configuration -> {
             var tx = configuration.dsl();
             // Wait for foreign key writers. The next statement takes a fresh READ COMMITTED snapshot.
-            var current = tx.select(ARTIFACT.STATE).from(ARTIFACT).where(scope).forUpdate().fetchOne(ARTIFACT.STATE);
+            var current = lockForDisposition(tx, scope);
             if (current == null || !ArtifactStateMachine.canTransition(ArtifactState.valueOf(current), target)) {
                 return false;
             }
@@ -255,10 +292,7 @@ public class ArtifactRepository {
                     .set(ARTIFACT.STATE, target.name())
                     .set(ARTIFACT.TOMBSTONED_AT, toDb(now))
                     .where(scope)
-                    .andNotExists(tx.selectOne().from(ARTIFACT_PIN).where(ARTIFACT_PIN.ARTIFACT_ID.eq(id)))
-                    .andNotExists(tx.selectOne().from(ARTIFACT_RELATION)
-                            .where(ARTIFACT_RELATION.SOURCE_ARTIFACT_ID.eq(id)
-                                    .or(ARTIFACT_RELATION.TARGET_ARTIFACT_ID.eq(id))))
+                    .and(unreferenced(id))
                     .execute() == 1;
         });
     }

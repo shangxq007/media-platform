@@ -14,6 +14,11 @@ public final class ArtifactPinFixture {
         return new com.example.platform.artifact.infrastructure.JooqArtifactApplicationQuery(db);
     }
 
+    public static ArtifactLifecycleService lifecycle(DSLContext db) {
+        var catalog = new ArtifactCatalogService(new ArtifactCatalogRepository(db), new ArtifactRelationRepository(db));
+        return new ArtifactLifecycleService(catalog, new ArtifactRepository(db), new ArtifactPinRepository(db));
+    }
+
     public static ArtifactQueryService query(DSLContext dsl) {
         return new JooqArtifactQueryService(new ArtifactRepository(dsl), new ArtifactRelationRepository(dsl));
     }

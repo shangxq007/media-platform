@@ -14,4 +14,7 @@ public interface ArtifactApplicationQuery {
     long countArtifacts(ArtifactScope scope);
 
     Optional<Artifact> findArtifact(ArtifactScope scope, ArtifactId artifactId);
+
+    /** Hold this exact, still usable output until the referencing transaction ends. */
+    boolean lockAvailableOutput(ArtifactOutputReference output);
 }

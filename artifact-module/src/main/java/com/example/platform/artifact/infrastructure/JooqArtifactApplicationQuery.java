@@ -4,6 +4,7 @@ import static com.example.platform.typedschema.jooq.generated.artifacts.tables.A
 
 import com.example.platform.artifact.app.ArtifactApplicationQuery;
 import com.example.platform.artifact.app.ArtifactScope;
+import com.example.platform.artifact.app.ArtifactOutputReference;
 import com.example.platform.artifact.app.ArtifactProjectScope;
 import com.example.platform.artifact.domain.Artifact;
 import com.example.platform.artifact.domain.ArtifactKind;
@@ -55,6 +56,23 @@ public class JooqArtifactApplicationQuery implements ArtifactApplicationQuery {
                         .and(ARTIFACT.RENDER_JOB_ID.eq(scope.renderJobId())))
                 .fetchOptional()
                 .map(this::toArtifact);
+    }
+
+    @Override
+    public boolean lockAvailableOutput(ArtifactOutputReference output) {
+        if (dsl.connectionResult(java.sql.Connection::getAutoCommit)) {
+            throw new IllegalStateException("Referencing an output requires a transaction");
+        }
+        var scope = output.scope();
+        return dsl.selectOne().from(ARTIFACT)
+                .where(ARTIFACT.TENANT_ID.eq(scope.tenantId()))
+                .and(ARTIFACT.PROJECT_ID.eq(scope.projectId()))
+                .and(ARTIFACT.RENDER_JOB_ID.eq(scope.renderJobId()))
+                .and(ARTIFACT.ID.eq(output.artifactId().value()))
+                .and(ARTIFACT.ARTIFACT_KIND.eq(ArtifactKind.RENDER_MASTER.name()))
+                .and(ARTIFACT.STATE.eq(ArtifactState.AVAILABLE.name()))
+                .and(ARTIFACT.TOMBSTONED_AT.isNull())
+                .forShare().fetchOne() != null;
     }
 
     @Override
