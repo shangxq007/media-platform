@@ -73,6 +73,18 @@ class FfmpegWorkerRuntimeConfigurationTest {
     }
 
     @Test
+    void explicitPublicationRequiresARegisteredStorageProvider() throws Exception {
+        String property = "platform.ffmpeg-worker.publication.storage-provider=";
+        runner().withPropertyValues(property + "test-provider").run(context -> assertThat(context).hasNotFailed());
+        for (String missing : java.util.List.of("opendal", "absent")) {
+            runner().withPropertyValues(property + missing).run(context -> {
+                assertThat(context).hasFailed();
+                assertThat(context.getStartupFailure()).hasRootCauseMessage("unregistered worker publication storage provider");
+            });
+        }
+    }
+
+    @Test
     void nonWorkerProfileLoadsNoRuntimeBeans() throws Exception {
         runner().withPropertyValues("platform.runtime.role=API").run(context -> {
             assertThat(context).hasNotFailed();

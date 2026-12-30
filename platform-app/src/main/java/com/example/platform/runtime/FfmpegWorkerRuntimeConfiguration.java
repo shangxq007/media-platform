@@ -162,7 +162,7 @@ public class FfmpegWorkerRuntimeConfiguration {
      */
     @Bean
     MediaTaskPublicationSettings mediaTaskPublicationSettings(
-            Clock clock,
+            Clock clock, Map<StorageProviderId, StorageProvider> workerStorageProviders,
             @Value("${platform.ffmpeg-worker.publication.project-id:}") String projectId,
             @Value("${platform.ffmpeg-worker.publication.storage-provider:}") String storageProvider,
             @Value("${platform.ffmpeg-worker.publication.region:local}") String region,
@@ -170,6 +170,9 @@ public class FfmpegWorkerRuntimeConfiguration {
                     ArtifactMediaType mediaType,
             @Value("${platform.ffmpeg-worker.publication.artifact-kind:RENDER_MASTER}")
                     ArtifactKind artifactKind) {
+        if (!storageProvider.isBlank() && !workerStorageProviders.containsKey(new StorageProviderId(storageProvider))) {
+            throw new IllegalStateException("unregistered worker publication storage provider");
+        }
         return new MediaTaskPublicationSettings(
                 projectId, storageProvider, region, mediaType, artifactKind, clock);
     }
