@@ -56,7 +56,27 @@ class ProviderBindingRetirementArchitectureTest {
                 "render-module/src/main/java/com/example/platform/render/infrastructure/environment/OpenCueEnvironmentCompiler.java",
                 "render-module/src/main/java/com/example/platform/render/infrastructure/environment/OpenCueExecutionEnvironment.java");
 
-        List<String> present = retiredPaths.stream()
+        // An isolated simulation cannot select the provider or adjust a live plan.
+        List<String> retiredSimulations = List.of(
+                "render-module/src/main/java/com/example/platform/render/infrastructure/anchor/DriftLock.java",
+                "render-module/src/main/java/com/example/platform/render/infrastructure/anchor/EvolutionBoundaryController.java",
+                "render-module/src/main/java/com/example/platform/render/infrastructure/anchor/SystemAnchorFunction.java",
+                "render-module/src/main/java/com/example/platform/render/infrastructure/anchor/SystemAnchorFunctionConfiguration.java",
+                "render-module/src/main/java/com/example/platform/render/infrastructure/anchor/SystemIdentityRegistry.java",
+                "render-module/src/main/java/com/example/platform/render/infrastructure/evolution/EvolutionSafetyController.java",
+                "render-module/src/main/java/com/example/platform/render/infrastructure/evolution/MetaLearningLoop.java",
+                "render-module/src/main/java/com/example/platform/render/infrastructure/evolution/SystemEvolutionEngine.java",
+                "render-module/src/main/java/com/example/platform/render/infrastructure/evolution/SystemMutationGraph.java",
+                "render-module/src/main/java/com/example/platform/render/infrastructure/soul/ConflictResolver.java",
+                "render-module/src/main/java/com/example/platform/render/infrastructure/soul/GlobalObjectiveFunction.java",
+                "render-module/src/main/java/com/example/platform/render/infrastructure/soul/ObjectiveDrivenDecisionEngine.java",
+                "render-module/src/main/java/com/example/platform/render/infrastructure/soul/PreferenceLearningLayer.java",
+                "render-module/src/main/java/com/example/platform/render/infrastructure/strategy/ExecutionStrategyGraph.java",
+                "render-module/src/main/java/com/example/platform/render/infrastructure/strategy/RuntimeStrategyAdjuster.java",
+                "render-module/src/main/java/com/example/platform/render/infrastructure/strategy/StrategyFeedbackLoop.java",
+                "render-module/src/main/java/com/example/platform/render/infrastructure/strategy/StrategyPlannerEngine.java");
+
+        List<String> present = Stream.concat(retiredPaths.stream(), retiredSimulations.stream())
                 .filter(path -> Files.exists(root.resolve(path)))
                 .toList();
 
