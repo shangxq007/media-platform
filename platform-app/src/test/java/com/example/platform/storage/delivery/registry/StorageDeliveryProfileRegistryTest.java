@@ -69,7 +69,7 @@ class StorageDeliveryProfileRegistryTest {
         assertNotNull(result);
         assertTrue(result.valid(), () -> result.errors().toString());
         assertEquals(java.util.List.of(), result.errors());
-        assertTrue(registry.findById(StorageDeliveryProfileId.EXPORT_BUNDLE_R2).isEmpty());
+        assertTrue(registry.findById(new StorageDeliveryProfileId("export-bundle-r2")).isEmpty());
         var bundle = StorageDeliveryDesignExamples.exportBundleR2();
         assertTrue(bundle.capabilities().exportBundle());
         assertTrue(bundle.isDesignOnly());
