@@ -13,7 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** Verify V1 definitions, V2 placement and the unique production writer for each Billing table. */
+/** Verify V1 definitions, V2 placement and absence of writers for retired tables. */
 public final class BillingSchemaAssertions {
     public static final Path ROOT = locateRoot();
     private static final Path MIGRATIONS = ROOT.resolve("platform-app/src/main/resources/db/migration");
@@ -46,7 +46,7 @@ public final class BillingSchemaAssertions {
         return names;
     }
 
-    public static synchronized void assertSoleWriter(String repository, String... tables) throws IOException {
+    public static synchronized void assertNoWriter(String... tables) throws IOException {
         if (writers == null) {
             Map<String, Set<Path>> found = new HashMap<>();
             try (var paths = Files.walk(ROOT)) {
@@ -59,9 +59,7 @@ public final class BillingSchemaAssertions {
             }
             writers = found;
         }
-        Path expected = Path.of("billing-module/src/main/java/com/example/platform/billing/infrastructure",
-                repository + ".java");
-        for (String name : tables) assertEquals(Set.of(expected), writers.get(name), name);
+        for (String name : tables) assertEquals(Set.of(), writers.getOrDefault(name, Set.of()), name);
     }
 
     private static Path locateRoot() {

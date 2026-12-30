@@ -1,7 +1,7 @@
 package com.example.platform.billing.architecture;
 
 import static com.example.platform.billing.architecture.BillingSchemaAssertions.ROOT;
-import static com.example.platform.billing.architecture.BillingSchemaAssertions.assertSoleWriter;
+import static com.example.platform.billing.architecture.BillingSchemaAssertions.assertNoWriter;
 import static com.example.platform.billing.architecture.BillingSchemaAssertions.baseline;
 import static com.example.platform.billing.architecture.BillingSchemaAssertions.table;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -9,34 +9,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
-import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 class I5PricingRatingArchitectureTest {
 
-    private static final Pattern FLOAT_TYPE = Pattern.compile("\\b(?:double|Double|float|Float)\\b");
-
     @Test
-    void pricingRatingAuthorityHasNoProcessMapOrFloatingCommercialTypes() throws IOException {
-        List<Path> roots = List.of(
-                ROOT.resolve("billing-module/src/main/java/com/example/platform/billing/app"),
-                ROOT.resolve("billing-module/src/main/java/com/example/platform/billing/domain"),
-                ROOT.resolve("billing-module/src/main/java/com/example/platform/billing/api/dto"),
-                ROOT.resolve("billing-module/src/main/java/com/example/platform/billing/infrastructure"));
-        List<String> commercialNames = List.of("Pricing", "Price", "Discount", "Rating", "RatedUsage");
-        for (Path root : roots) {
-            try (var paths = Files.walk(root)) {
-                for (Path path : paths.filter(value -> value.toString().endsWith(".java")).toList()) {
-                    if (commercialNames.stream().noneMatch(name -> path.getFileName().toString().contains(name))) continue;
-                    String source = Files.readString(path);
-                    assertFalse(FLOAT_TYPE.matcher(source).find(), () -> "floating commercial type: " + path);
-                    assertFalse(source.contains("ConcurrentHashMap"), () -> "process pricing/rating map: " + path);
-                    assertFalse(source.contains("Math.round"), () -> "manual floating rounding: " + path);
-                }
-            }
-        }
+    void pricingAndRatingServicesAreAbsent() {
+        var root = ROOT.resolve("billing-module/src/main/java/com/example/platform/billing/app");
+        assertFalse(Files.exists(root.resolve("PricingRuleService.java")));
+        assertFalse(Files.exists(root.resolve("RatingEngine.java")));
     }
 
     @Test
@@ -59,25 +41,17 @@ class I5PricingRatingArchitectureTest {
     }
 
     @Test
-    void eachPricingAndRatingTableHasOneSqlWriter() throws IOException {
-        assertSoleWriter("CommercialPricingJdbcRepository", "pricing_rule", "custom_pricing_rule", "discount_policy");
-        assertSoleWriter("RatedUsageJdbcRepository", "rated_usage_record");
+    void pricingAndRatingTablesHaveNoSqlWriter() throws IOException {
+        assertNoWriter("pricing_rule", "custom_pricing_rule", "discount_policy");
+        assertNoWriter("rated_usage_record");
     }
 
     @Test
-    void pricingApiCarriesStableRuleVersionAndDoesNotDefaultUnknownModels() throws ReflectiveOperationException {
-        for (Class<?> dto : List.of(com.example.platform.billing.api.dto.QuoteRequest.class,
-                com.example.platform.billing.api.dto.QuoteResponse.class)) {
-            assertTrue(dto.getMethod("pricingRuleVersion").getReturnType() == long.class);
-        }
-        assertTrue(com.example.platform.billing.domain.PricingRule.class
-                .getMethod("version").getReturnType() == long.class);
+    void pricingApiAndQuoteTypesAreAbsent() {
         for (String retired : List.of("PricingRuleController", "dto.CreatePricingRuleRequest",
-                "dto.PricingRuleResponse")) {
+                "dto.PricingRuleResponse", "dto.QuoteRequest", "dto.QuoteResponse")) {
             org.junit.jupiter.api.Assertions.assertThrows(ClassNotFoundException.class,
                     () -> Class.forName("com.example.platform.billing.api." + retired));
         }
-        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
-                () -> com.example.platform.billing.domain.PricingModel.valueOf("UNKNOWN"));
     }
 }

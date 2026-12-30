@@ -7,7 +7,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.example.platform.app.AppCorsProperties;
-import com.example.platform.billing.infrastructure.SubscriptionJdbcRepository;
 import com.example.platform.policy.featureflag.FeatureFlagJdbcStore;
 import com.example.platform.security.JwtProperties;
 import com.example.platform.production.PlatformRuntimeProperties;
@@ -27,7 +26,7 @@ class ProductionSafetyValidatorTest {
         PlatformRuntimeProperties props = new PlatformRuntimeProperties();
         props.setProductionChecksEnabled(false);
         var validator = new ProductionSafetyValidator(
-                env, props, jwtProps(), corsProps(), emptyProvider(), emptyProvider());
+                env, props, jwtProps(), corsProps(), emptyProvider());
         assertDoesNotThrow(() -> validator.validateProductionReadiness());
     }
 
@@ -43,7 +42,7 @@ class ProductionSafetyValidatorTest {
         PlatformRuntimeProperties props = new PlatformRuntimeProperties();
         props.setProductionChecksEnabled(true);
         var validator = new ProductionSafetyValidator(
-                env, props, jwtProps(), corsProps(), emptyProvider(), emptyProvider());
+                env, props, jwtProps(), corsProps(), emptyProvider());
         assertThrows(IllegalStateException.class, () -> validator.validateProductionReadiness());
     }
 
@@ -60,14 +59,11 @@ class ProductionSafetyValidatorTest {
         props.setProductionChecksEnabled(true);
 
         @SuppressWarnings("unchecked")
-        ObjectProvider<SubscriptionJdbcRepository> subs = mock(ObjectProvider.class);
-        when(subs.getIfAvailable()).thenReturn(mock(SubscriptionJdbcRepository.class));
-        @SuppressWarnings("unchecked")
         ObjectProvider<FeatureFlagJdbcStore> flags = mock(ObjectProvider.class);
         when(flags.getIfAvailable()).thenReturn(mock(FeatureFlagJdbcStore.class));
 
         var validator = new ProductionSafetyValidator(
-                env, props, jwtProps(), corsProps(), subs, flags);
+                env, props, jwtProps(), corsProps(), flags);
         assertDoesNotThrow(() -> validator.validateProductionReadiness());
     }
 
@@ -85,14 +81,11 @@ class ProductionSafetyValidatorTest {
         JwtProperties insecure = new JwtProperties("", 3600000);
 
         @SuppressWarnings("unchecked")
-        ObjectProvider<SubscriptionJdbcRepository> subs = mock(ObjectProvider.class);
-        when(subs.getIfAvailable()).thenReturn(mock(SubscriptionJdbcRepository.class));
-        @SuppressWarnings("unchecked")
         ObjectProvider<FeatureFlagJdbcStore> flags = mock(ObjectProvider.class);
         when(flags.getIfAvailable()).thenReturn(mock(FeatureFlagJdbcStore.class));
 
         var validator = new ProductionSafetyValidator(
-                env, props, insecure, corsProps(), subs, flags);
+                env, props, insecure, corsProps(), flags);
         assertThrows(IllegalStateException.class, () -> validator.validateProductionReadiness());
     }
 
@@ -112,14 +105,11 @@ class ProductionSafetyValidatorTest {
         JwtProperties devDefault = new JwtProperties(JwtProperties.INSECURE_DEV_DEFAULT, 3600000);
 
         @SuppressWarnings("unchecked")
-        ObjectProvider<SubscriptionJdbcRepository> subs = mock(ObjectProvider.class);
-        when(subs.getIfAvailable()).thenReturn(mock(SubscriptionJdbcRepository.class));
-        @SuppressWarnings("unchecked")
         ObjectProvider<FeatureFlagJdbcStore> flags = mock(ObjectProvider.class);
         when(flags.getIfAvailable()).thenReturn(mock(FeatureFlagJdbcStore.class));
 
         var validator = new ProductionSafetyValidator(
-                env, props, devDefault, corsProps(), subs, flags);
+                env, props, devDefault, corsProps(), flags);
         IllegalStateException ex = assertThrows(
                 IllegalStateException.class, () -> validator.validateProductionReadiness());
         assertTrue(ex.getMessage().contains("APP_JWT_SECRET"),

@@ -101,9 +101,7 @@ class UsageMeteringAuthorityPostgresTest extends PostgresTestContainerSupport {
         var billed = service.meter(command(render, "runtime-duration", "v1"));
         service.meter(command(preview, "preview-duration", "v1"));
         assertThrows(IllegalArgumentException.class, () -> service.getBillableUsage(" ", null));
-        var mvc = MockMvcBuilders.standaloneSetup(new UsageBillingController(service,
-                org.mockito.Mockito.mock(BillingLedgerService.class),
-                org.mockito.Mockito.mock(PricingRuleService.class))).build();
+        var mvc = MockMvcBuilders.standaloneSetup(new UsageBillingController(service)).build();
         TenantContext.set("tenant-a");
         try {
             mvc.perform(get("/api/billing/usage")).andExpect(status().isOk())

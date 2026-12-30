@@ -64,15 +64,9 @@ class I4UsageLineageArchitectureTest {
     }
 
     @Test
-    void billingRatingCanSeeBillableUsageButNotObservationsOrLegacyUsage() throws IOException {
-        String rating = code(BILLING_MAIN.resolve("app/RatingEngine.java"));
-        String boundary = code(BILLING_MAIN.resolve("usage/BillingConsumptionBoundary.java"));
-        assertTrue(rating.contains("BillableUsage"));
-        assertTrue(boundary.contains("BillableUsage"));
-        assertFalse(rating.contains("ObservedRuntimeUsage"));
-        assertFalse(Pattern.compile("\\bUsageRecord\\b").matcher(rating).find());
-        assertFalse(boundary.contains("ObservedRuntimeUsage"));
-        assertFalse(Pattern.compile("\\bUsageRecord\\b").matcher(boundary).find());
+    void retiredRatingAndConsumptionBoundaryAreAbsent() {
+        assertFalse(Files.exists(BILLING_MAIN.resolve("app/RatingEngine.java")));
+        assertFalse(Files.exists(BILLING_MAIN.resolve("usage/BillingConsumptionBoundary.java")));
     }
 
     @Test

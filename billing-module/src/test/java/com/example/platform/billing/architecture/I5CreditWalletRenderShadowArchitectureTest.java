@@ -1,7 +1,7 @@
 package com.example.platform.billing.architecture;
 
 import static com.example.platform.billing.architecture.BillingSchemaAssertions.ROOT;
-import static com.example.platform.billing.architecture.BillingSchemaAssertions.assertSoleWriter;
+import static com.example.platform.billing.architecture.BillingSchemaAssertions.assertNoWriter;
 import static com.example.platform.billing.architecture.BillingSchemaAssertions.baseline;
 import static com.example.platform.billing.architecture.BillingSchemaAssertions.table;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -10,11 +10,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 class I5CreditWalletRenderShadowArchitectureTest {
-    private static final Pattern FLOAT_TYPE = Pattern.compile("\\b(?:double|Double|float|Float)\\b");
 
     @Test
     void walletSchemaIsVersionedTenantScopedDurableAndExact() throws IOException {
@@ -28,20 +26,18 @@ class I5CreditWalletRenderShadowArchitectureTest {
         assertTrue(table(schema, "credit_wallet_command").contains("unique (tenant_id, idempotency_key)"));
         assertTrue(transaction.contains("tenant_id varchar(64) not null"));
         assertTrue(transaction.contains("idempotency_key varchar(255) not null"));
-        assertSoleWriter("CreditWalletJdbcRepository", "credit_wallet", "credit_reservation",
+        assertNoWriter("credit_wallet", "credit_reservation",
                 "credit_transaction", "credit_wallet_command");
     }
 
     @Test
-    void walletAuthorityHasNoProcessMapUnscopedLoadOrFloatingMoney() throws IOException {
+    void walletServiceAndPersistenceAreAbsent() {
         Path service = ROOT.resolve(
                 "billing-module/src/main/java/com/example/platform/billing/app/CreditWalletService.java");
         Path repository = ROOT.resolve(
                 "billing-module/src/main/java/com/example/platform/billing/infrastructure/CreditWalletJdbcRepository.java");
-        String source = Files.readString(service) + Files.readString(repository);
-        assertFalse(source.contains("ConcurrentHashMap"));
-        assertFalse(source.contains("loadAll"));
-        assertFalse(FLOAT_TYPE.matcher(source).find());
+        assertFalse(Files.exists(service));
+        assertFalse(Files.exists(repository));
     }
 
     @Test

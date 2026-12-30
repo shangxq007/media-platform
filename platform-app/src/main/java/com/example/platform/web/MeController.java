@@ -139,7 +139,6 @@ public class MeController {
         onboarding.put("hasCompletedProfile", userId != null && !userId.equals("anonymous"));
         onboarding.put("hasInvitedTeamMembers", false);
         onboarding.put("hasCompletedFirstExport", false);
-        onboarding.put("hasSetBilling", false);
         dashboard.put("onboarding", onboarding);
 
         auditPort.record("USER", "VIEW_DASHBOARD", AuditCategory.IDENTITY.name(),
@@ -333,7 +332,6 @@ public class MeController {
         actions.add(Map.of("key", "try_demo", "label", "Try Demo", "icon", "🎬", "path", "/?demo=true", "enabled", true, "visible", true));
         actions.add(adminAction("invite_team", "Invite Team", "👥", "/workspace/current/members", canAdmin));
         actions.add(Map.of("key", "view_reports", "label", "View Reports", "icon", "📊", "path", "/me/reports", "enabled", true, "visible", true));
-        actions.add(adminAction("manage_billing", "Manage Billing", "💳", "/me/billing", canAdmin));
         return actions;
     }
 

@@ -102,7 +102,9 @@ class OutboxOpenApiTest extends PostgresTestContainerSupport {
                 "/api/admin/billing/discount-policies")) {
             assertFalse(paths.has(path), path);
         }
-        assertTrue(paths.has("/api/billing/quote"));
+        assertTrue(paths.has("/api/billing/usage"));
+        assertFalse(paths.has("/api/billing/quote"));
+        assertFalse(paths.has("/api/billing/ledger"));
         assertTrue(paths.has("/api/timelines/{projectId}/{timelineId}/reviews/workspace"));
         var access = paths.path("/api/tenants/{tenantId}/projects/{projectId}/source-artifacts/{artifactId}/content");
         assertFalse(access.path("get").path("operationId").asText().isBlank());

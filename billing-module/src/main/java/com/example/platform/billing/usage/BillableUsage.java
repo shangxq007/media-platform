@@ -11,7 +11,7 @@ import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Objects;
 
-/** Immutable Billing-owned usage that is eligible for commercial rating. */
+/** Immutable metered usage linked to the original observation and metering rule. */
 public record BillableUsage(
         String billableUsageId,
         String tenantId,
@@ -30,7 +30,7 @@ public record BillableUsage(
         Instant meteredAt,
         String idempotencyKey,
         String traceId,
-        String provenanceReference) implements UsageRecord {
+        String provenanceReference) {
 
     public BillableUsage {
         billableUsageId = requireNonBlank(billableUsageId, "billableUsageId");
@@ -94,26 +94,6 @@ public record BillableUsage(
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException("SHA-256 unavailable", impossible);
         }
-    }
-
-    @Override
-    public String recordId() {
-        return billableUsageId;
-    }
-
-    @Override
-    public UsageDimension dimension() {
-        return billableDimension;
-    }
-
-    @Override
-    public UsageQuantity quantity() {
-        return billableQuantity;
-    }
-
-    @Override
-    public Instant recordedAt() {
-        return meteredAt;
     }
 
     private static String requireNonBlank(String value, String field) {

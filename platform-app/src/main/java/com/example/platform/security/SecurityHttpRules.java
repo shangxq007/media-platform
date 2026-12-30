@@ -52,7 +52,7 @@ public final class SecurityHttpRules {
         }
 
         auth.requestMatchers("/api/admin/**").hasAuthority("ROLE_ADMIN")
-                .requestMatchers("/api/billing/ledger", "/api/billing/usage", "/api/navigation/preview",
+                .requestMatchers("/api/billing/usage", "/api/navigation/preview",
                         "/api/commerce/events/recent/*", "/api/commerce/revenue/*",
                         "/api/commerce/sessions/active-count/*").hasAuthority("ROLE_ADMIN")
                 .requestMatchers("/dev/tenants/*/projects/*/ingest/preflight/safe-reports/**").authenticated()

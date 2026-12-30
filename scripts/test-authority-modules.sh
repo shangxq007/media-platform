@@ -59,7 +59,7 @@ case "${1:-}" in
     ;;
   billing)
     gradle_selection --no-daemon --console=plain \
-      :billing-module:test --tests '*Usage*' --tests '*BillingConsumptionBoundaryTest' \
+      :billing-module:test --tests '*Usage*' \
       :outbox-event-module:test --tests '*OutboxEventServiceTest' \
       :ai-module:test --tests '*AiUsageEmissionTest' \
       :render-module:test --tests '*RenderLifecycleBoundaryTest' \
@@ -84,7 +84,7 @@ case "${1:-}" in
   outbox)
     gradle_selection --no-daemon --console=plain \
       :outbox-event-module:test \
-      :billing-module:test --tests '*Usage*' --tests '*CostObservationEmissionServiceTest' --tests '*BillingConsumptionBoundaryTest' \
+      :billing-module:test --tests '*Usage*' --tests '*CostObservationEmissionServiceTest' \
       :notification-module:test :render-module:test --tests '*RenderOutboxEventsTest' --tests '*RenderLifecycleBoundaryTest' \
       :platform-app:test --tests '*BillingUsageCompositionTest' --tests '*OutboxNotificationCompositionTest' --tests '*NotificationIngressPersistenceTest' --tests '*ModularityTest'
     ;;

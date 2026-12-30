@@ -19,7 +19,7 @@ owner: platform
 
 十二组是阅读顺序，每个源工程只列一次主归属。原有十九项职责继续由原组件决定。跨组排查顺着方法调用查下一位责任方。工程边界见[模块依赖图](../03-module-architecture.md)，变更依据见[有效决定](../../governance/OWNER_DECISIONS.md)。
 
-按 [Gradle 设置](../../../settings.gradle.kts)统计，默认构建包含 **46 个源工程**，连同保留的可选源码共 **47 个**。根工程与隐式父工程 `platform-algorithms` 只参与组织，默认项目模型共 48 项。没有复合构建引入的额外源工程。生成的 jOOQ 类型随 `typed-schema-module` 计一次。OpenDAL 仍在默认构建中。角色包、部署容器、测试夹具与付费订阅功能不另算工程。
+按 [Gradle 设置](../../../settings.gradle.kts)统计，默认构建包含 **46 个源工程**，连同保留的可选源码共 **47 个**。根工程与隐式父工程 `platform-algorithms` 只参与组织，默认项目模型共 48 项。没有复合构建引入的额外源工程。生成的 jOOQ 类型随 `typed-schema-module` 计一次。OpenDAL 仍在默认构建中。角色包、部署容器、测试夹具不另算工程。
 
 **TARGET**　中长期希望将默认源工程控制在 30 个以内。每次合并需核对职责、传递依赖、角色包和回滚。远端渲染 Worker 不应因合并获得计费或用量依赖。数量不参与产品验收。
 
@@ -125,7 +125,7 @@ owner: platform
 
 **上传重试后，怎样确认额度只扣了一次？**
 
-沿第 02 组的请求键查 [`CommercialAdmissionService.decideForAcceptance`](../../../entitlement-module/src/main/java/com/example/platform/entitlement/app/CommercialAdmissionService.java)、[`QuotaUsageAuthority.execute`](../../../entitlement-module/src/main/java/com/example/platform/entitlement/app/QuotaUsageAuthority.java) 和 [`QuotaUsageJdbcRepository.apply`](../../../entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/QuotaUsageJdbcRepository.java)。额度归第 01 组的权益服务，按主体、周期和操作键核对回执。[`UsageBillingController.getLedger`](../../../billing-module/src/main/java/com/example/platform/billing/api/UsageBillingController.java) 提供账务读取。成本、账本与历史结算应各按原单位核对。
+沿第 02 组的请求键查 [`CommercialAdmissionService.decideForAcceptance`](../../../entitlement-module/src/main/java/com/example/platform/entitlement/app/CommercialAdmissionService.java)、[`QuotaUsageAuthority.execute`](../../../entitlement-module/src/main/java/com/example/platform/entitlement/app/QuotaUsageAuthority.java) 和 [`QuotaUsageJdbcRepository.apply`](../../../entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/QuotaUsageJdbcRepository.java)。额度归第 01 组的权益服务，按主体、周期和操作键核对回执。[`UsageBillingController.listUsage`](../../../billing-module/src/main/java/com/example/platform/billing/api/UsageBillingController.java) 按租户读取计量记录。核对成本时保留原始观测、单位和计量规则版本。
 
 [`QuotaUsageAuthorityPostgresTest.concurrentDuplicateKeyHasOneAuditRowAndOneCommittedResult`](../../../entitlement-module/src/test/java/com/example/platform/entitlement/app/QuotaUsageAuthorityPostgresTest.java) 验证并发同键。载荷改变时应拒绝，见 [`QuotaUsageAuthorityPostgresTest.reusedIdempotencyKeyWithDifferentSemanticPayloadFailsClosed`](../../../entitlement-module/src/test/java/com/example/platform/entitlement/app/QuotaUsageAuthorityPostgresTest.java)。商城、购物车、新结账、公开取消订阅和周期扣款入口已退出。商城与支付工程已退出默认构建和角色包。原迁移保留。
 

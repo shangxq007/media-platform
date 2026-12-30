@@ -24,14 +24,10 @@ class EventConsumerClosureAssemblyTest extends PostgresTestContainerSupport {
             ApplicationContext context,
             OutboxEventRouter router,
             List<OutboxEventCatalog> catalogs,
-            com.example.platform.billing.app.BillingProjectionService billing,
-            com.example.platform.billing.infrastructure.SubscriptionJdbcRepository subscriptions,
             org.springframework.jdbc.core.JdbcTemplate jdbc) {
         this.context = context;
         this.router = router;
         this.catalogs = catalogs;
-        this.billing = billing;
-        this.subscriptions = subscriptions;
         this.jdbc = jdbc;
     }
 
@@ -140,30 +136,7 @@ class EventConsumerClosureAssemblyTest extends PostgresTestContainerSupport {
         }
     }
 
-    private final com.example.platform.billing.app.BillingProjectionService billing;
-    private final com.example.platform.billing.infrastructure.SubscriptionJdbcRepository subscriptions;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
-
-    @Test void billingReadProjectionStillReadsOnlyTheScopedPrincipalWithoutPublishing() {
-        String id = "ep23-" + java.util.UUID.randomUUID();
-        var principal = com.example.platform.shared.commercial.PrincipalRef.tenantScoped(
-                "ep23", com.example.platform.shared.commercial.PrincipalType.USER, id);
-        java.time.Instant now = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
-        var contract = new com.example.platform.billing.domain.SubscriptionContract(id, "ep23", id, null,
-                now, now.plusSeconds(3600), "ACTIVE", 0, "USD", java.util.Map.of(), java.util.Map.of(),
-                com.example.platform.billing.domain.SubscriptionContractRole.BASE, "ep23-product");
-        subscriptions.insertContract(contract, principal, now);
-        long before = jdbc.queryForObject("select count(*) from infrastructure.outbox_events", Long.class);
-        assertEquals("ACTIVE", billing.currentState(principal).contractState());
-        assertEquals("ep23-product", billing.currentState(principal).canonicalProductCode());
-        assertEquals(id, billing.getContract(principal, id).contractId());
-        var foreign = com.example.platform.shared.commercial.PrincipalRef.tenantScoped(
-                "foreign", com.example.platform.shared.commercial.PrincipalType.USER, id);
-        assertNull(billing.currentState(foreign));
-        assertNull(billing.getContract(foreign, id));
-        assertEquals(before, jdbc.queryForObject("select count(*) from infrastructure.outbox_events", Long.class));
-        assertEquals("ACTIVE", billing.getContract(principal, id).lifecycleState());
-    }
 
     private void assertOwner(String name, String owner) {
         var definingCatalogs = catalogs.stream().filter(c -> c.types().stream()

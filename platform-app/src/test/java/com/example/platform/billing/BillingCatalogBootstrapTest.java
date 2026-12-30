@@ -2,10 +2,8 @@ package com.example.platform.billing;
 
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
-import com.example.platform.billing.app.PricingRuleService;
 import com.example.platform.billing.app.UsageMeteringService;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
@@ -17,13 +15,11 @@ class BillingCatalogBootstrapTest {
 
     @Test
     void applicationReadyBootstrapDoesNotWriteCommercialPricing() {
-        PricingRuleService pricing = mock(PricingRuleService.class);
         UsageMeteringService metering = mock(UsageMeteringService.class);
 
         try (var context = new AnnotationConfigApplicationContext()) {
             context.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource(
                     "explicit-bootstrap", java.util.Map.of("app.billing.catalog-bootstrap.enabled", "true")));
-            context.registerBean(PricingRuleService.class, () -> pricing);
             context.registerBean(UsageMeteringService.class, () -> metering);
             context.register(BillingCatalogBootstrap.class);
             context.refresh();
@@ -33,7 +29,8 @@ class BillingCatalogBootstrapTest {
                     new String[0], context, Duration.ZERO));
         }
 
-        verifyNoInteractions(pricing);
+        org.junit.jupiter.api.Assertions.assertThrows(ClassNotFoundException.class,
+                () -> Class.forName("com.example.platform.billing.app.PricingRuleService"));
         verify(metering).getMeter("render.minutes");
         verify(metering).registerMeter(
                 "render.minutes", "Render Minutes", "Render Minutes", "minute", "SUM");

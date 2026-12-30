@@ -173,11 +173,11 @@ class MeControllerProjectsAuthorizationTest {
                     .thenReturn("NONE".equals(variant) ? java.util.Set.of() : java.util.Set.of(variant.split(",")));
         }
         var actions = (List<?>) controller.getDashboard(dashboard()).getBody().get("quickActions");
-        assertEquals(List.of("new_project", "upload_media", "try_demo", "invite_team", "view_reports", "manage_billing"),
+        assertEquals(List.of("new_project", "upload_media", "try_demo", "invite_team", "view_reports"),
                 actions.stream().map(item -> ((Map<?, ?>) item).get("key")).toList());
         for (var item : actions) {
             var action = (Map<?, ?>) item;
-            boolean restricted = List.of("invite_team", "manage_billing").contains(action.get("key"));
+            boolean restricted = "invite_team".equals(action.get("key"));
             boolean enabled = !restricted || List.of("ADMIN", "MEMBER_MANAGE", "ADMIN,MEMBER_MANAGE").contains(variant);
             assertEquals(true, action.get("visible"));
             assertEquals(enabled, action.get("enabled"));

@@ -1,7 +1,6 @@
 package com.example.platform.production;
 
 import com.example.platform.app.AppCorsProperties;
-import com.example.platform.billing.infrastructure.SubscriptionJdbcRepository;
 import com.example.platform.policy.featureflag.FeatureFlagJdbcStore;
 import com.example.platform.security.JwtProperties;
 import com.example.platform.production.PlatformRuntimeProperties;
@@ -23,7 +22,6 @@ public class ProductionSafetyValidator {
     private final PlatformRuntimeProperties runtimeProperties;
     private final JwtProperties jwtProperties;
     private final AppCorsProperties corsProperties;
-    private final org.springframework.beans.factory.ObjectProvider<SubscriptionJdbcRepository> subscriptionStore;
     private final org.springframework.beans.factory.ObjectProvider<FeatureFlagJdbcStore> featureFlagStore;
 
     public ProductionSafetyValidator(
@@ -31,13 +29,11 @@ public class ProductionSafetyValidator {
             PlatformRuntimeProperties runtimeProperties,
             JwtProperties jwtProperties,
             AppCorsProperties corsProperties,
-            @Qualifier("subscriptionJdbcRepository") org.springframework.beans.factory.ObjectProvider<SubscriptionJdbcRepository> subscriptionStore,
             @Qualifier("featureFlagJdbcStore") org.springframework.beans.factory.ObjectProvider<FeatureFlagJdbcStore> featureFlagStore) {
         this.environment = environment;
         this.runtimeProperties = runtimeProperties;
         this.jwtProperties = jwtProperties;
         this.corsProperties = corsProperties;
-        this.subscriptionStore = subscriptionStore;
         this.featureFlagStore = featureFlagStore;
     }
 
@@ -82,10 +78,6 @@ public class ProductionSafetyValidator {
 
         if (featureFlagStore.getIfAvailable() == null) {
             errors.add("FeatureFlagJdbcStore bean required (feature flags must persist to database)");
-        }
-
-        if (subscriptionStore.getIfAvailable() == null) {
-            errors.add("SubscriptionJdbcRepository required (billing subscriptions must use JDBC authority)");
         }
 
         if (!errors.isEmpty()) {

@@ -355,37 +355,23 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
         return id;
     }
 
-    @Test void subscriptionBeneficiaryIsTenantAndBillingManagementDoesNotGrantContent() throws Exception {
-        var billing=context.getBean(com.example.platform.billing.app.SubscriptionBillingService.class);
+    @Test void withdrawnSubscriptionsAndAdministrationCannotGrantContent() throws Exception {
         String plan = "basic_monthly";
-        assertEquals("seed-plan-basic", billing.getPlan(plan).planId());
         var request=new HashMap<String,Object>();request.put("tenantId",tenant);request.put("userId",creator);request.put("contractId","sub-"+UUID.randomUUID());
         request.put("planKey",plan);request.put("periodDays",30);request.put("idempotencyKey",UUID.randomUUID().toString());request.put("actor",creator);request.put("reason","test");request.put("traceId","test");request.put("effectiveAt",Instant.now().toString());
         // The withdrawn purchase route cannot grant an entitlement to either role.
         assertEquals(404,callScope(tenant,creator,"POST","/api/billing/subscriptions",request).statusCode());
         String subject="billing-subject-"+UUID.randomUUID();String a=accounts.provisionVerifiedAccount(operator(),"urn:media-platform:local-hmac",subject);
-        var admin=accounts.createMembership(operator(),a,tenant,"billing-admin","billing@test.invalid","ADMIN");
+        accounts.createMembership(operator(),a,tenant,"billing-admin","billing@test.invalid","ADMIN");
         assertEquals(403,callScope(tenant,subject,"GET","/api/identity/admin/tenants",null).statusCode());
         accounts.setPlatformAdministrator(operator(),a,true);
         assertEquals(200,callScope(tenant,subject,"GET","/api/identity/admin/tenants",null).statusCode());
         assertEquals(404,callScope(tenant,subject,"POST","/api/billing/subscriptions",request).statusCode());
         assertEquals(0,count("select count(*) from billing.subscription_contract where tenant_id=?", tenant));
         assertEquals(0,count("select count(*) from billing.subscription_command where tenant_id=?", tenant));
-        // Simulate an existing historical obligation via the isolated fixture only.
-        asScope(tenant,subject,() -> billing.execute(new com.example.platform.billing.domain.SubscriptionCommand(
-                com.example.platform.billing.domain.SubscriptionCommandType.CREATE,
-                com.example.platform.shared.commercial.PrincipalRef.tenantScoped(tenant,
-                        com.example.platform.shared.commercial.PrincipalType.ORGANIZATION, tenant),
-                request.get("contractId").toString(), plan, plan, 30,
-                com.example.platform.billing.domain.SubscriptionContractRole.BASE, 0,
-                request.get("idempotencyKey").toString(), admin.membershipId(), "test", "test", Instant.now())));
-        var response=callScope(tenant,subject,"GET","/api/billing/subscriptions/current",null);
-        assertEquals(200,response.statusCode(),response.body());
-        assertEquals(tenant,json.readTree(response.body()).get("beneficiaryTenantId").asText());
-        assertEquals(1,count("select count(*) from billing.subscription_contract where tenant_id=? and subject_type='ORGANIZATION' and subject_id=?",tenant,tenant));
-        assertEquals(1,count("select count(*) from billing.subscription_command where tenant_id=? and actor=?",tenant,admin.membershipId()));
         assertEquals(403,callScope(tenant,subject,"GET","/api/tenants/"+tenant+"/projects/"+projectA+"/articles/sources",null).statusCode());
-        assertEquals(200,callScope(tenant,member,"GET","/api/billing/subscriptions/current",null).statusCode());
+        assertEquals(404,callScope(tenant,subject,"GET","/api/billing/subscriptions/current",null).statusCode());
+        assertEquals(404,callScope(tenant,member,"GET","/api/billing/subscriptions/current",null).statusCode());
     }
     @Test void projectRoleBindingsStayProjectScopedAndMembershipRevocationRemovesThem() throws Exception {
         commitSource(tenant, creator, projectA, wsA, artifactA);

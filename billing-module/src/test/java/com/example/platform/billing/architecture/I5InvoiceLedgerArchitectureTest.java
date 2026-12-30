@@ -1,7 +1,6 @@
 package com.example.platform.billing.architecture;
 
-import static com.example.platform.billing.architecture.BillingSchemaAssertions.ROOT;
-import static com.example.platform.billing.architecture.BillingSchemaAssertions.assertSoleWriter;
+import static com.example.platform.billing.architecture.BillingSchemaAssertions.assertNoWriter;
 import static com.example.platform.billing.architecture.BillingSchemaAssertions.baseline;
 import static com.example.platform.billing.architecture.BillingSchemaAssertions.table;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -9,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
@@ -48,15 +46,8 @@ class I5InvoiceLedgerArchitectureTest {
     }
 
     @Test
-    void invoiceAndLedgerHaveOneWriterAndNoUnscopedLoadAll() throws IOException {
-        assertSoleWriter("BillingInvoiceRepository", "billing_invoice", "invoice_line_item", "billing_invoice_command");
-        assertSoleWriter("BillingLedgerJdbcRepository", "billing_ledger_entry");
-        String ledgerRepository = Files.readString(ROOT.resolve(
-                "billing-module/src/main/java/com/example/platform/billing/infrastructure/BillingLedgerJdbcRepository.java"));
-        String invoiceRepository = Files.readString(ROOT.resolve(
-                "billing-module/src/main/java/com/example/platform/billing/infrastructure/BillingInvoiceRepository.java"));
-        assertFalse(ledgerRepository.contains("loadAll"));
-        assertFalse(invoiceRepository.contains("findById("));
-        assertFalse(invoiceRepository.contains("findByContractId("));
+    void invoiceAndLedgerHaveNoWriters() throws IOException {
+        assertNoWriter("billing_invoice", "invoice_line_item", "billing_invoice_command");
+        assertNoWriter("billing_ledger_entry");
     }
 }

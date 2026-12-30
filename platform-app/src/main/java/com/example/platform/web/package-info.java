@@ -19,8 +19,6 @@
             "prompt",
             "prompt :: app",
             "prompt :: domain",
-            "billing :: app",
-            "billing :: domain",
             "entitlement :: app",
             "entitlement :: domain",
             "artifact :: app",

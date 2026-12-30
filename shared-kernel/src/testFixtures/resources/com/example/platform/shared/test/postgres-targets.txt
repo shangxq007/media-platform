@@ -101,12 +101,6 @@ local com.example.platform.audit.app.AuditCategoryBackfillTest
 local com.example.platform.audit.app.AuditServiceTest
 local com.example.platform.audit.app.UsageAnomalyPublicationTest
 local com.example.platform.audit.app.UsageAnomalySavepointTest
-local com.example.platform.billing.app.BillingCycleServiceTest
-local com.example.platform.billing.app.BillingInvoiceLedgerAuthorityPostgresTest
-local com.example.platform.billing.app.BillingLedgerServiceTest
-local com.example.platform.billing.app.CommercialPricingRatingAuthorityPostgresTest
-local com.example.platform.billing.app.CreditWalletAuthorityPostgresTest
-local com.example.platform.billing.app.SubscriptionCommandAuthorityPostgresTest
 local com.example.platform.billing.app.UsageMeteringAuthorityPostgresTest
 local com.example.platform.billing.infrastructure.ProviderCostObservationCorrelationTest
 local com.example.platform.billing.infrastructure.ProviderCostObservationJdbcRepositoryTest

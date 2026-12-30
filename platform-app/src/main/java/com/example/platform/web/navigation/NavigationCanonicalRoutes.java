@@ -25,7 +25,6 @@ final class NavigationCanonicalRoutes {
                 route("me-reports", "/me/reports", "MyReportsPage", "Reports", "content", "📊", 90),
                 route("me-capabilities", "/me/capabilities", "UserMyCapabilitiesPage", "Capabilities", "account", "🛡️", 50),
                 route("me-usage", "/me/usage", "MyUsagePage", "Usage", "account", "📈", 60),
-                route("me-billing", "/me/billing", "MyBillingPage", "Billing", "account", "💳", 70),
                 route("me-credits", "/me/credits", "MyCreditsPage", "Credits", "account", "💰", 80),
                 route("me-delivery-destinations", "/me/delivery-destinations", "DeliveryDestinationsPage", "Delivery", "account", "📦", 85),
                 route("me-settings", "/me/settings", "MySettingsPage", "Settings", "account", "⚙️", 120),
@@ -59,8 +58,7 @@ final class NavigationCanonicalRoutes {
                 route("admin-feedback", "/admin/feedback", "FeedbackAdminPage", "Feedback", "admin", "💬", 113, "admin"),
                 route("admin-nlq-datasets", "/admin/analytics/datasets", "DatasetCatalogPage", "NLQ Datasets", "admin", "📊", 114, "admin"),
                 route("admin-nlq-query-audit", "/admin/analytics/query-audit", "QueryAuditPage", "NLQ Query Audit", "admin", "📊", 115, "admin"),
-                route("admin-entitlement-bundles", "/admin/entitlements/bundles", "EntitlementBundleList", "Entitlement Bundles", "admin", "🎁", 120, "admin"),
-                route("admin-billing-plans", "/admin/billing/plans", "BillingPlanManagementPage", "Billing Plans", "admin", "💳", 130, "admin")
+                route("admin-entitlement-bundles", "/admin/entitlements/bundles", "EntitlementBundleList", "Entitlement Bundles", "admin", "🎁", 120, "admin")
         );
     }
 
