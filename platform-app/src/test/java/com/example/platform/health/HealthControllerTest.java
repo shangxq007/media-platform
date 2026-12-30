@@ -62,7 +62,8 @@ class HealthControllerTest extends PostgresTestContainerSupport {
   return client.send(request,HttpResponse.BodyHandlers.ofString());
  }
 
- @Test void globalConfigRequiresAccountAuthorityAndSerializesConcurrentVersions() throws Exception {
+ @Test void globalConfigRequiresAccountAuthorityAndSerializesConcurrentVersions(
+         @Autowired org.springframework.beans.factory.BeanFactory context) throws Exception {
   String admin=token(true), tenantAdmin=token(false), namespace="config-"+UUID.randomUUID();
   String path="/api/configs?namespace="+namespace;
   String json="{\"namespaceKey\":\""+namespace+"\",\"configKey\":\"mode\",\"valueJson\":\"1\"}";
@@ -97,14 +98,9 @@ class HealthControllerTest extends PostgresTestContainerSupport {
   assertEquals(1,rows.get(0).required("value_version").intValue());
   assertEquals(2,rows.get(1).required("value_version").intValue());
   assertEquals(Set.of("1","2"),Set.of(rows.get(0).required("value_json").asText(),rows.get(1).required("value_json").asText()));
-  assertThrows(IllegalStateException.class,()->new TransactionTemplate(tm).executeWithoutResult(tx->{
-   configs.upsert(namespace,"mode","3");
-   throw new IllegalStateException("rollback configuration");
-  }));
+  com.example.platform.config.ConfigRollbackFixture.rollbackWrite(context, tm, namespace);
   assertEquals(2,db.queryForObject("select count(*) from infrastructure.config_item where namespace_key=?",Integer.class,namespace));
  }
-
- @Autowired com.example.platform.config.app.ConfigService configs;
 
  @Test void actualHttpDistinguishesPlatformAdminFromTenantAdminAndPublicReadiness() throws Exception {
   assertEquals(401,get("/metrics/summary",null).statusCode());

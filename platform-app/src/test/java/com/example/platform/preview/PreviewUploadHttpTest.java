@@ -111,7 +111,7 @@ class PreviewUploadHttpTest extends PostgresTestContainerSupport {
     @Test void noRegisteredUploadHandlerOrEvenAuthorizedWrite() throws Exception {
         var routes = mappings.stream().flatMap(mapping -> mapping.getHandlerMethods().entrySet().stream()).toList();
         assertTrue(routes.stream().anyMatch(route ->
-                route.getValue().getBeanType().equals(com.example.platform.artifact.api.SourceArtifactContentController.class)
+                com.example.platform.artifact.app.ArtifactSourceFixture.isContentController(route.getValue().getBeanType())
                 && route.getKey().getMethodsCondition().getMethods().contains(org.springframework.web.bind.annotation.RequestMethod.GET)
                 && route.getKey().getPatternValues().contains("/api/tenants/{tenantId}/projects/{projectId}/source-artifacts/{artifactId}/content")));
         assertFalse(routes.stream().flatMap(route -> route.getKey().getPatternValues().stream())

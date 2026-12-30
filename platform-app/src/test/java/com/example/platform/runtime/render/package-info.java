@@ -1,0 +1,20 @@
+/**
+ * Dependencies of the worker integration test alone. The production Runtime module
+ * must not acquire the timeline, account or audio inputs used to assemble a test job.
+ */
+@org.springframework.modulith.ApplicationModule(
+        id = "worker-render-tests",
+        allowedDependencies = {
+            "runtime", "runtime :: mediatask",
+            "artifact :: domain", "audio :: mix", "config", "config :: interoperability",
+            "execution :: binding", "execution :: compatibility", "execution :: domain",
+            "execution :: provider", "execution :: planning", "execution :: taskgraph",
+            "identity :: authorization", "persistence :: binding", "providerplugin",
+            "render :: app", "render :: renderplan",
+            "shared :: authorization", "shared :: digest", "shared :: identity",
+            "shared :: postgres", "shared :: time", "shared :: web",
+            "storage :: contract", "timeline :: app", "timeline :: canonical",
+            "timeline :: effect", "timeline :: revision", "timeline :: temporal",
+            "timeline :: version", "workerfabric :: domain", "workflow :: mediatask"
+        })
+package com.example.platform.runtime.render;

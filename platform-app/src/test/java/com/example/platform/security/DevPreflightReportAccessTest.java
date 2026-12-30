@@ -1,10 +1,7 @@
 package com.example.platform.security;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
-
-import com.example.platform.ingest.preflight.persistence.SafePreflightReportRecordRepository;
-import com.example.platform.shared.test.PostgresTestContainerSupport;
+import com.example.platform.ingest.preflight.ReportAccessFixture;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -18,7 +15,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "app.security.enabled=true", "app.security.oauth2.enabled=false",
@@ -27,10 +23,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
         "ingest.preflight.upload-integration.enabled=true",
         "ingest.preflight.safe-report.persistence.mode=DEV_PREVIEW_EPHEMERAL_ONLY"})
 @ActiveProfiles({"dev", "test", "preview"})
-class DevPreflightReportAccessTest extends PostgresTestContainerSupport {
+class DevPreflightReportAccessTest extends ReportAccessFixture {
     @LocalServerPort int port;
     @Autowired JdbcTemplate jdbc;
-    @MockitoSpyBean SafePreflightReportRecordRepository reports;
     @Autowired org.springframework.context.ApplicationContext context;
 
     @Test
@@ -92,13 +87,13 @@ class DevPreflightReportAccessTest extends PostgresTestContainerSupport {
         report("other", "RECORDED", -24);
         var before = jdbc.queryForList("select * from media.ingest_preflight_safe_report_records order by id");
         var paths = List.of(ROOT, ROOT + "/" + live, ROOT + "/retention/dry-run");
-        clearInvocations(reports);
+        startObservingReports();
         for (String path : paths) {
             assertEquals(401, get(path, false).statusCode());
             assertEquals(403, get(path.replace("/local/", "/foreign/"), true).statusCode());
             assertEquals(403, get(path.replace("/allowed/", "/other/"), true).statusCode());
         }
-        verifyNoInteractions(reports);
+        assertReportsUntouched();
         var list = get(ROOT, true);
         assertEquals(200, list.statusCode());
         var response = json.readTree(list.body());
@@ -123,9 +118,9 @@ class DevPreflightReportAccessTest extends PostgresTestContainerSupport {
         var jobRoutes = jobExplanations();
         assertEquals(1, jdbc.update("delete from identity.user_role_assignment where id='grant'"));
         for (String path : jobRoutes) assertEquals(403, get(path, true).statusCode());
-        clearInvocations(reports);
+        startObservingReports();
         for (String path : paths) assertEquals(403, get(path, true).statusCode());
-        verifyNoInteractions(reports);
+        assertReportsUntouched();
         assertEquals(before, jdbc.queryForList("select * from media.ingest_preflight_safe_report_records order by id"));
     }
 

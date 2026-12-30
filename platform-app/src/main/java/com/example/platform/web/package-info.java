@@ -1,7 +1,7 @@
 @org.springframework.modulith.ApplicationModule(
         allowedDependencies = {
             // Isolated integration tests only. Neither grants nor storage configuration are Web APIs.
-            "shared :: postgres", "notification :: review-tests",
+            "shared :: postgres", "notification :: review-tests", "composition :: workflow-tests",
             "outbox :: app", // TimelineReviewOwnerIntegrationTest checks dispatch, rollback and replay.
             // Representation operations and the two public representation purposes.
             "config :: mediaexecution", "execution :: planning", "audit-ports :: api",

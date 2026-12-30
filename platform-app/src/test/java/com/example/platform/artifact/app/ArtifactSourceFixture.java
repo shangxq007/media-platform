@@ -26,6 +26,10 @@ public final class ArtifactSourceFixture {
         return new ArtifactUploadAdmissionService(storage, commits, probe, observations, transactions);
     }
 
+    public static boolean isContentController(Class<?> handler) {
+        return handler == com.example.platform.artifact.api.SourceArtifactContentController.class;
+    }
+
     public void assertNoObservations() {
         verifyNoInteractions(observations);
     }

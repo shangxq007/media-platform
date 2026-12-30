@@ -2,8 +2,6 @@ package com.example.platform.web.render;
 
 import com.example.platform.creative.CreativeProposalDraft;
 
-import com.example.platform.operation.application.TimelineBatchCommand.Target;
-import com.example.platform.operation.application.TimelineOperationStep;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.util.List;
@@ -17,7 +15,7 @@ class ProposalTransportTest {
     final ObjectMapper json=new ObjectMapper();
     @Test void workflowEdgesAndProposalPlacementsKeepDistinctWireTypes() {
         var models = io.swagger.v3.core.converter.ModelConverters.getInstance(true);
-        var edge = models.readAll(com.example.platform.composition.domain.CompositionModels.TemplateWorkflow.class);
+        var edge = models.readAll(com.example.platform.composition.fixture.WorkflowFixture.templateType());
         var draft = models.readAll(CreativeProposalDraft.class);
         var wire = io.swagger.v3.core.util.Json31.mapper();
         var links = wire.valueToTree(edge);
