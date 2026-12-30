@@ -438,7 +438,7 @@ public final class InternalTimelineCandidateAdapter {
         JsonNode frame = position.path("frame");
         try {
             if (frame.isIntegralNumber() && frame.canConvertToInt() && frame.intValue() >= (duration ? 1 : 0)) {
-                FrameRate rate = position.has("rate") && (duration || "sourceRange".equals(field))
+                FrameRate rate = position.hasNonNull("rate") && (duration || "sourceRange".equals(field))
                         ? TimelineFrameRateCodec.parse(position.path("rate"), false) : fallback;
                 return MediaTime.ofFrames(frame.intValue(), rate.numerator().longValueExact(), rate.denominator());
             }

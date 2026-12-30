@@ -209,7 +209,7 @@ public final class TimelineSourceBindingCanonicalSemantics {
         }
         try {
             FrameRate rate = TimelineFrameRateCodec.parse(startNode.path("rate"), false);
-            FrameRate durationRate = durationNode.has("rate")
+            FrameRate durationRate = durationNode.hasNonNull("rate")
                     ? TimelineFrameRateCodec.parse(durationNode.path("rate"), false) : rate;
             MediaTime start = frameTime(startNode, rate);
             return new MediaClip.TimeRange(start, start.add(frameTime(durationNode, durationRate)));

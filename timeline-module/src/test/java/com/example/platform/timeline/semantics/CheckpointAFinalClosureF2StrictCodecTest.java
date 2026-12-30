@@ -301,6 +301,11 @@ class CheckpointAFinalClosureF2StrictCodecTest {
         rate.put("num", 25).put("den", 1);
         var typed = (MediaStreamSourceBinding) flatBinding(range);
         assertEquals(MediaTime.ofTicks(31, 30), typed.sourceRange().end());
+        ObjectNode duration = (ObjectNode) range.get("duration");
+        duration.putNull("rate");
+        var inherited = (MediaStreamSourceBinding) flatBinding(range);
+        assertEquals(MediaTime.ofTicks(26, 30), inherited.sourceRange().end());
+        duration.set("rate", rate);
         rate.put("den", 0);
         assertThrows(IllegalStateException.class, () -> flatBinding(range));
     }
