@@ -6,8 +6,11 @@ import static org.junit.jupiter.api.Assertions.*;
 class WorkspaceMembershipResolutionTest extends WorkspaceAuthorityHttpTest {
     @Test void workspaceRoleCannotManageTenantIdentityAndTenantCountsAreIsolated() throws Exception {
         String ws = create();
+        // The HTTP fixture starts with migrated tables and no application seed data.
+        context.getBean(com.example.platform.identity.app.BuiltinDataInitializer.class).init();
         var roles = context.getBean(com.example.platform.identity.infrastructure.RoleRepository.class);
         String role = roles.findByKey("ADMIN").orElseThrow().id();
+        assertTrue(roles.findPermissionsByRoleId(role).stream().anyMatch(p -> p.permissionKey().equals("ADMIN")));
         String assignment = """
                 insert into identity.user_role_assignment (id,tenant_id,workspace_id,user_id,role_id,created_at)
                 values (?,?,?,?,?,now())
