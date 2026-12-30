@@ -58,13 +58,14 @@ public class ApiKeyRepository {
 
     public Optional<ApiKeyRecord> findByFingerprint(String fingerprint) {
         // The short display value is not unique. Ambiguity cannot identify a record.
-        var matches = dsl.selectFrom(API_KEY).where(API_KEY.FINGERPRINT.eq(fingerprint)).limit(2).fetch();
-        return matches.size() == 1 && matches.getFirst().getTenantId() != null
-                ? Optional.of(mapRecord(matches.getFirst())) : Optional.empty();
+        var matches = dsl.select().from(API_KEY).where(API_KEY.FINGERPRINT.eq(fingerprint)).limit(2).fetch();
+        if (matches.size() != 1) return Optional.empty();
+        Record row = matches.getFirst();
+        return row.get(API_KEY.TENANT_ID) == null ? Optional.empty() : Optional.of(mapRecord(row));
     }
 
     public List<ApiKeyRecord> findByTenant(String tenantId) {
-        return dsl.selectFrom(API_KEY).where(API_KEY.TENANT_ID.eq(tenantId))
+        return dsl.select().from(API_KEY).where(API_KEY.TENANT_ID.eq(tenantId))
                 .orderBy(API_KEY.CREATED_AT.desc(), API_KEY.ID).fetch(this::mapRecord);
     }
 

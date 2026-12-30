@@ -1,4 +1,4 @@
-package com.example.platform;
+package com.example.platform.extension;
 
 import org.junit.jupiter.api.Test;
 
@@ -55,7 +55,9 @@ class RegistryExecutionAuthorityTest {
         Path providers = repoRoot().resolve(
                 "render-module/src/main/java/com/example/platform/render/infrastructure/asset/provider");
         try (var files = Files.walk(providers)) {
-            for (var file : files.filter(f -> f.toString().endsWith(".java")).toList()) {
+            var consumers = files.filter(f -> f.toString().endsWith(".java")).toList();
+            assertFalse(consumers.isEmpty(), "expected render asset providers");
+            for (var file : consumers) {
                 String src = Files.readString(file);
                 assertFalse(src.contains("legacy-media-disabled"), file::toString);
                 if (src.contains(".executeProvider(")) {
@@ -91,7 +93,7 @@ class RegistryExecutionAuthorityTest {
     /** Registry retains registration/metadata responsibilities. */
     @Test
     void registryRetainsMetadataResponsibilities() throws ReflectiveOperationException {
-        Class<?> registry = Class.forName("com.example.platform.extension.app.ExtensionRegistryService");
+        var registry = com.example.platform.extension.app.ExtensionRegistryService.class;
         var port = com.example.platform.extension.api.port.ProviderContributions.class;
         assertTrue(port.isAssignableFrom(registry));
         var binding = com.example.platform.extension.runtime.PluginRuntimeProviderBinding.class;

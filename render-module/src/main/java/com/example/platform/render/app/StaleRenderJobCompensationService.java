@@ -42,7 +42,10 @@ public class StaleRenderJobCompensationService {
     public int compensate() {
         // begin() serializes graph installation with the very same scoped row
         // lock. Never expire a replacement attempt or a dispatched graph.
-        var expired = dsl.selectFrom(RENDER_JOB)
+        var expired = dsl.select(RENDER_JOB.TENANT_ID, RENDER_JOB.PROJECT_ID, RENDER_JOB.ID,
+                        RENDER_JOB.GRAPH_PREPARATION_STAGE, RENDER_JOB.INITIATOR_TYPE,
+                        RENDER_JOB.INITIATOR_ID, RENDER_JOB.INITIATOR_TENANT_ID)
+                .from(RENDER_JOB)
                 .where(RENDER_JOB.STATUS.eq(RenderJobStatus.QUEUED.name()),
                         RENDER_JOB.INITIATOR_TENANT_ID.eq(RENDER_JOB.TENANT_ID),
                         RENDER_JOB.GRAPH_PREPARATION_STAGE.isNotNull(),

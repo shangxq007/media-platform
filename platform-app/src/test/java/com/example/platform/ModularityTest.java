@@ -58,11 +58,13 @@ class ModularityTest {
     );
 
     @Test
-    void productionWebCannotReadOrDispatchGlobalEvents() {
+    void productionWebCannotReadOrDispatchGlobalEvents() throws java.net.URISyntaxException {
+        var main = java.nio.file.Path.of(PlatformApplication.class.getProtectionDomain()
+                .getCodeSource().getLocation().toURI());
         var web = new com.tngtech.archunit.core.importer.ClassFileImporter()
-                .withImportOption(com.tngtech.archunit.core.importer.ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-                .importPackages("com.example.platform.web");
+                .importPath(main.resolve("com/example/platform/web"));
         assertTrue(web.contain("com.example.platform.web.render.TimelineWorkbenchController"));
+        assertTrue(!web.contain("com.example.platform.web.render.TimelineReviewOwnerIntegrationTest"));
         com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses()
                 .should().dependOnClassesThat().resideInAPackage("com.example.platform.outbox..")
                 .check(web);
