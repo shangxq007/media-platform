@@ -182,15 +182,6 @@ public class StorageDeliveryProfileValidator {
     private void validateLabDesignProfiles(StorageDeliveryProfile profile, List<StorageDeliveryProfileValidationIssue> errors) {
         var id = profile.id();
 
-        if (StorageDeliveryProfileId.LAB_OPENDAL_FS_INTERNAL.equals(id)) {
-            if (profile.enabled()) {
-                errors.add(issue(id, "LAB_PROFILE_CANNOT_BE_RUNTIME_SELECTABLE", "OpenDAL lab profile must be disabled"));
-            }
-            if (profile.runtimeSelectable()) {
-                errors.add(issue(id, "LAB_PROFILE_CANNOT_BE_RUNTIME_SELECTABLE", "OpenDAL lab profile cannot be runtimeSelectable"));
-            }
-        }
-
         if (StorageDeliveryProfileId.LAB_RUSTFS_S3_SIGNED_URL.equals(id)) {
             if (profile.enabled()) {
                 errors.add(issue(id, "LAB_PROFILE_CANNOT_BE_RUNTIME_SELECTABLE", "RustFS lab profile must be disabled"));

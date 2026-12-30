@@ -20,7 +20,7 @@ class StorageDeliveryProfileDiagnosticsServiceTest {
         assertFalse(response.artifactAccessUsesRegistry());
         assertFalse(response.providerSelectionUsesRegistry());
         assertFalse(response.remoteCallsPerformed());
-        assertEquals(3, response.profileCount());
+        assertEquals(2, response.profileCount());
         assertTrue(service.getProfileDiagnostics(StorageDeliveryProfileId.EXPORT_BUNDLE_R2).isEmpty());
         assertEquals(StorageDeliveryProfileId.PREVIEW_R2_SIGNED_URL, response.defaultProfileId());
     }
@@ -40,8 +40,7 @@ class StorageDeliveryProfileDiagnosticsServiceTest {
     @Test
     void onDemandSigningDescribesTheAccessPolicyEvenForInactiveCatalogEntries() {
         for (var profile : service.getDiagnostics().profiles()) {
-            boolean signed = !profile.profileId().equals(StorageDeliveryProfileId.LAB_OPENDAL_FS_INTERNAL);
-            assertEquals(signed, profile.securityPolicy().signedUrlGeneratedOnDemand(), profile.profileId().value());
+            assertTrue(profile.securityPolicy().signedUrlGeneratedOnDemand(), profile.profileId().value());
             assertFalse(profile.securityPolicy().signedUrlPersisted());
             assertEquals(profile.securityPolicy(),
                     service.getProfileDiagnostics(profile.profileId()).orElseThrow().securityPolicy());

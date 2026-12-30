@@ -8,18 +8,18 @@ import org.junit.jupiter.api.Test;
 class StorageDeliveryProfileRegistryTest {
 
     @Test
-    void diagnosticsRegisterOnlyThePreviewAndTwoLabProfiles() {
+    void diagnosticsRegisterOnlyPreviewAndRustFsLab() {
         var registry = StorageDeliveryProfileRegistry.fromCanonicalCatalog();
         assertEquals(java.util.List.of(StorageDeliveryProfileId.PREVIEW_R2_SIGNED_URL,
-                StorageDeliveryProfileId.LAB_OPENDAL_FS_INTERNAL, StorageDeliveryProfileId.LAB_RUSTFS_S3_SIGNED_URL),
+                StorageDeliveryProfileId.LAB_RUSTFS_S3_SIGNED_URL),
                 registry.profiles().stream().map(StorageDeliveryProfile::id).toList());
         var all = new java.util.ArrayList<>(registry.profiles());
         var examples = StorageDeliveryDesignExamples.profiles();
         assertEquals(5, examples.size());
         all.addAll(examples);
         var complete = new StorageDeliveryProfileRegistry(all);
-        assertEquals(8, complete.profileCount());
-        assertEquals(8, complete.snapshot().profileCount());
+        assertEquals(7, complete.profileCount());
+        assertEquals(7, complete.snapshot().profileCount());
         assertTrue(complete.validationResult().valid());
         assertEquals(registry.snapshot().enabledProfileIds(), complete.snapshot().enabledProfileIds());
         assertEquals(registry.snapshot().runtimeSelectableProfileIds(), complete.snapshot().runtimeSelectableProfileIds());
@@ -84,10 +84,13 @@ class StorageDeliveryProfileRegistryTest {
     @Test
     void testLabProfilesDisabled() {
         var registry = StorageDeliveryProfileRegistry.fromCanonicalCatalog();
-        var opendal = registry.findById(StorageDeliveryProfileId.LAB_OPENDAL_FS_INTERNAL);
-        assertTrue(opendal.isPresent());
-        assertFalse(opendal.get().enabled());
-        assertFalse(opendal.get().runtimeSelectable());
+        var lab = registry.findById(StorageDeliveryProfileId.LAB_RUSTFS_S3_SIGNED_URL).orElseThrow();
+        assertFalse(lab.enabled());
+        assertFalse(lab.runtimeSelectable());
+        var retired = new StorageDeliveryProfileId("lab-opendal-fs-internal");
+        assertTrue(registry.findById(retired).isEmpty());
+        assertFalse(registry.contains(retired));
+        assertThrows(IllegalArgumentException.class, () -> StorageProviderType.valueOf("OPENDAL"));
     }
 
     @Test
@@ -120,7 +123,7 @@ class StorageDeliveryProfileRegistryTest {
     void testSnapshot() {
         var registry = StorageDeliveryProfileRegistry.fromCanonicalCatalog();
         var snapshot = registry.snapshot();
-        assertEquals(3, snapshot.profileCount());
+        assertEquals(2, snapshot.profileCount());
         assertEquals(StorageDeliveryProfileId.PREVIEW_R2_SIGNED_URL, snapshot.defaultProfileId());
         assertFalse(snapshot.runtimeSelectableProfileIds().isEmpty());
     }

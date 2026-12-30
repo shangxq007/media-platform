@@ -68,19 +68,17 @@ class StorageDeliveryProfileValidatorTest {
     void testLabProfilesDisabled() {
         var preview = validator.validate(StorageDeliveryProfile.previewR2SignedUrl());
         assertTrue(preview.valid());
-        for (var lab : List.of(StorageDeliveryProfileCatalog.labOpenDalFsInternal(),
-                StorageDeliveryProfileCatalog.labRustFsS3SignedUrl())) {
-            assertTrue(validator.validate(lab).valid());
-            assertFalse(lab.enabled());
-            assertFalse(lab.runtimeSelectable());
-            var enabled = new StorageDeliveryProfile(lab.id(), lab.status(), true, false,
-                    lab.provider(), lab.backend(), lab.accessMode(), lab.accessDescriptorType(),
-                    lab.capabilities(), lab.securityPolicy());
-            var violation = validator.validate(enabled);
-            assertFalse(violation.valid());
-            assertTrue(violation.errors().stream().anyMatch(e -> lab.id().equals(e.profileId())
-                    && e.code().equals("LAB_PROFILE_CANNOT_BE_RUNTIME_SELECTABLE")));
-        }
+        var lab = StorageDeliveryProfileCatalog.labRustFsS3SignedUrl();
+        assertTrue(validator.validate(lab).valid());
+        assertFalse(lab.enabled());
+        assertFalse(lab.runtimeSelectable());
+        var enabled = new StorageDeliveryProfile(lab.id(), lab.status(), true, false,
+                lab.provider(), lab.backend(), lab.accessMode(), lab.accessDescriptorType(),
+                lab.capabilities(), lab.securityPolicy());
+        var violation = validator.validate(enabled);
+        assertFalse(violation.valid());
+        assertTrue(violation.errors().stream().anyMatch(e -> lab.id().equals(e.profileId())
+                && e.code().equals("LAB_PROFILE_CANNOT_BE_RUNTIME_SELECTABLE")));
     }
 
     @Test
@@ -90,7 +88,7 @@ class StorageDeliveryProfileValidatorTest {
             StorageDeliveryProfileStatus.EXPERIMENTAL, true, false,
             StorageProviderType.LOCAL_FILESYSTEM, StorageBackendType.LOCAL_FS,
             StorageAccessMode.LOCAL_PATH, AccessDescriptorContractType.NOT_USER_FACING,
-            StorageDeliveryProfileCapabilities.internalStreamLab(),
+            new StorageDeliveryProfileCapabilities(true, true, false, true, false, false, false, false, true),
             new StorageDeliveryProfileSecurityPolicy(false, false, false, false, false, false, true)
         );
         var result = validator.validate(profile);

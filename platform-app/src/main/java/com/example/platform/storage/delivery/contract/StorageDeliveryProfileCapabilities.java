@@ -8,9 +8,6 @@ public record StorageDeliveryProfileCapabilities(
     public static StorageDeliveryProfileCapabilities signedUrlR2Preview() {
         return new StorageDeliveryProfileCapabilities(true, true, true, false, false, false, false, false, true);
     }
-    public static StorageDeliveryProfileCapabilities internalStreamLab() {
-        return new StorageDeliveryProfileCapabilities(true, true, false, true, false, false, false, false, true);
-    }
     public static StorageDeliveryProfileCapabilities noPublicAccess() {
         return new StorageDeliveryProfileCapabilities(true, true, false, false, false, false, false, false, false);
     }

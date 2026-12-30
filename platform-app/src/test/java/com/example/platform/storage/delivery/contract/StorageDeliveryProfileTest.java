@@ -15,7 +15,7 @@ class StorageDeliveryProfileTest {
     }
 
     @Test
-    void test8CanonicalProfileIds() {
+    void testStableProfileIds() {
         var ids = java.util.stream.Stream.of(StorageDeliveryProfileId.class.getFields())
                 .filter(f -> f.getType() == StorageDeliveryProfileId.class)
                 .map(f -> {
@@ -26,7 +26,7 @@ class StorageDeliveryProfileTest {
                     }
                 }).sorted().toList();
         assertEquals(java.util.List.of("customer-owned-s3-external-bucket", "export-bundle-r2",
-                "internal-cache-local", "lab-minio-s3-signed-url", "lab-opendal-fs-internal",
+                "internal-cache-local", "lab-minio-s3-signed-url",
                 "lab-rustfs-s3-signed-url", "preview-r2-signed-url", "private-render-artifacts-r2"), ids);
     }
 
