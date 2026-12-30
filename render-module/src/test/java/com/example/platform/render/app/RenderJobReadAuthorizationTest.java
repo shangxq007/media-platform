@@ -44,6 +44,8 @@ class RenderJobReadAuthorizationTest {
             return AuthorizationDecision.deny("JOB_DENIED", "test-policy", "Access denied");
         });
         assertThrows(AuthorizationDeniedException.class, () -> service.getByIdAndProject("tenant", "project", "job"));
+        assertThrows(AuthorizationDeniedException.class, () -> service.getResult("tenant", "project", "job"));
+        assertThrows(AuthorizationDeniedException.class, () -> service.getStatusHistory("tenant", "project", "job"));
         verifyNoInteractions(jobs);
         when(jobs.listByProjectAndTenant("project", "tenant")).thenReturn(List.of(new RenderJobResponse("job", "project", "snapshot", "profile", "FAILED")));
         assertEquals(List.of(), service.listByProject("tenant", "project"));
@@ -52,6 +54,7 @@ class RenderJobReadAuthorizationTest {
         context();
         when(projects.getProject("tenant", "project")).thenReturn(new ProjectResponse("project", "foreign", "Hidden", "", "ACTIVE", Instant.EPOCH));
         assertThrows(PlatformException.class, () -> service.listByProject("tenant", "project"));
+        assertThrows(PlatformException.class, () -> service.getResult("tenant", "project", "job"));
         verifyNoInteractions(jobs, authorization);
     }
 }

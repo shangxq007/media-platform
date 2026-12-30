@@ -160,9 +160,20 @@ class GraphRenderLifecycleIT {
             w.tx(() -> w.owner.complete(next, output));
             assertEquals("artifact-second", query.find(second).orElseThrow().value());
             assertEquals("artifact-final", query.find(first).orElseThrow().value());
-            var results = new com.example.platform.render.api.GraphRenderResultController(service, w.owner);
+            var results = new com.example.platform.render.api.GraphRenderResultController(service);
             var result = results.result("tenant-a", "project-a", "job-a");
             assertEquals("artifact-final", result.finalArtifactId());
+            assertEquals(start.attemptId(), result.attemptId());
+            assertEquals(start.generation(), result.generation());
+            assertNull(result.failureCode());
+            var lifecycle = new com.example.platform.config.render.RenderJobLifecycleController(service)
+                    .scopedLifecycle("tenant-a", "project-a", "job-a");
+            assertEquals("revision-1", lifecycle.timelineRevisionId());
+            assertEquals(result.finalArtifactId(), lifecycle.finalArtifactId());
+            assertTrue(results.history("tenant-a", "project-a", "job-a").stream()
+                    .anyMatch(item -> item.toStatus().equals("COMPLETED")));
+            verify(projects, never()).listProjects(any());
+            assertThrows(PlatformException.class, () -> results.history("tenant-a", "project-b", "job-a"));
             assertEquals("COMPLETED", result.status());
             assertEquals("artifact-second", results.result("tenant-a","project-a","job-a2").finalArtifactId());
             var job = service.getByIdAndProject("tenant-a","project-a","job-a");
@@ -246,13 +257,24 @@ class GraphRenderLifecycleIT {
     @Test void failureAndCancellationAreTerminalAndRejectLateSuccess() throws Exception {
         for(boolean cancelled:List.of(false,true))try(var w=new World()) {
             var e=w.begin();w.ready(e);w.tx(()->{w.owner.fail("tenant-a","job-a","plan-ref",PLAN,GRAPH,cancelled);return null;});
+            assertEquals(cancelled ? "GRAPH_CANCELLED" : "GRAPH_EXECUTION_FAILED",
+                    w.jobs.findResult("tenant-a", "project-a", "job-a").orElseThrow().failureCode());
             assertEquals(cancelled?"CANCELLED":"FAILED",w.state());int facts=w.count("infrastructure.outbox_events");
             assertThrows(IllegalArgumentException.class,()->w.tx(()->w.owner.complete(e,w.output())));
             w.tx(()->{w.owner.fail("tenant-a","job-a","plan-ref",PLAN,GRAPH,cancelled);return null;});assertEquals(facts,w.count("infrastructure.outbox_events"));assertEquals(0,w.count("entitlement.quota_usage_operation"));
         }
     }
     @Test void dispatchOrPreparationFailureLeavesVisibleFailedJobInsteadOfQueued() throws Exception {
-        try(var w=new World()) {w.tx(()->{w.owner.fail("tenant-a","job-a","plan-ref",PLAN,GRAPH,false);return null;});assertEquals("FAILED",w.state());assertEquals(0,w.count("entitlement.quota_usage_operation"));assertEquals(2,w.count("infrastructure.outbox_events"));}
+        try(var w=new World()) {w.tx(()->{w.owner.fail("tenant-a","job-a","plan-ref",PLAN,GRAPH,false);return null;});assertEquals("FAILED",w.state());assertEquals(0,w.count("entitlement.quota_usage_operation"));assertEquals(2,w.count("infrastructure.outbox_events"));
+            var beforeAttempt = w.jobs.findResult("tenant-a", "project-a", "job-a").orElseThrow();
+            assertEquals("GRAPH_EXECUTION_FAILED", beforeAttempt.failureCode());
+            assertNull(beforeAttempt.attemptId());
+            w.db.execute("update render.render_job set error_message='private-detail' where id='job-a'");
+            w.db.execute("update render.render_job_status_history set error_code='private-detail' where job_id='job-a'");
+            assertNull(w.jobs.findResult("tenant-a", "project-a", "job-a").orElseThrow().failureCode());
+            assertTrue(w.jobs.findResult("tenant-b", "project-a", "job-a").isEmpty());
+            assertTrue(w.jobs.findResult("tenant-a", "project-b", "job-a").isEmpty());
+        }
     }
     @Test void sourceFactsAreScopedIdempotentAndImmutable() throws Exception {
         try (var w = new World()) {

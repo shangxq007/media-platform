@@ -54,6 +54,7 @@ class RenderPreparationPostgresTest {
         final RenderBoundGraphService save;
         final RenderJobWorkflowStarter starter = mock(RenderJobWorkflowStarter.class);
         final RenderLifecycleEvents events;
+        final RenderJobService render;
         Scenario(String fault) throws Exception {
             var db=world.db;
             events=RenderTransactions.events(new OutboxEventService(db,3,mock(PostgresNotificationService.class),
@@ -68,9 +69,16 @@ class RenderPreparationPostgresTest {
                             throw new IllegalStateException(e.getCause());
                         } catch(ReflectiveOperationException e) { throw new IllegalStateException(e); }
                     }));
-            var render=new RenderJobService(world.jobs,events,
-                    new RenderJobStatusHistoryRepository(db),null,mock(ProjectReadQuery.class),
-                    mock(CanonicalActorResolver.class),mock(AuthorizationDecisionPort.class),
+            var projects = mock(ProjectReadQuery.class);
+            var actors = mock(CanonicalActorResolver.class);
+            var authorization = mock(AuthorizationDecisionPort.class, CALLS_REAL_METHODS);
+            when(projects.getProject(TENANT, PROJECT)).thenReturn(new com.example.platform.identity.api.dto.ProjectResponse(
+                    PROJECT, TENANT, "Project", "", "ACTIVE", Instant.EPOCH));
+            when(actors.resolveCurrentActor()).thenReturn(Optional.of(
+                    com.example.platform.shared.authorization.CanonicalActor.user("reader", TENANT, Set.of(), "test")));
+            when(authorization.decide(any())).thenReturn(com.example.platform.shared.authorization.AuthorizationDecision.allow("test"));
+            render=new RenderJobService(world.jobs,events,
+                    new RenderJobStatusHistoryRepository(db),null,projects,actors,authorization,
                     mock(RenderAcceptanceContextService.class)) {
                 @Override public RenderJobResponse createForGraphPreparation(String tenant,String project,
                         CreateRenderJobRequest request,RenderInitiator initiator) {
@@ -121,9 +129,22 @@ class RenderPreparationPostgresTest {
                             MediaTime.ofMillis(0),MediaTime.ofMillis(2000),FrameRate.of(30,1)),"preparation-test"));
         }
         org.jooq.Record job() { return world.db.fetchOne("select * from render.render_job where profile='preparation-test'"); }
+        void assertProjection(String job, String code) {
+            var result = new com.example.platform.render.api.GraphRenderResultController(render)
+                    .result(TENANT, PROJECT, job);
+            var state = new RenderJobLifecycleController(render).scopedLifecycle(TENANT, PROJECT, job);
+            assertEquals("FAILED", result.status());
+            assertEquals(result.status(), state.status());
+            assertEquals(code, result.failureCode());
+            assertEquals(code, state.failureCode());
+            assertNull(state.attemptId());
+            assertNull(result.generation());
+            assertNull(result.finalArtifactId());
+        }
         void assertFailed(String stage) {
             var job=job();assertNotNull(job);assertEquals("FAILED",job.get("status"));
             String code="GRAPH_PREPARATION_"+stage+"_FAILED";
+            assertProjection(job.get("id", String.class), code);
             assertEquals(code,job.get("error_message"));assertNull(job.get("graph_preparation_deadline"));
             assertEquals(1,world.db.fetchOne("select count(*) from render.render_job_status_history where job_id=? and to_status='FAILED' and error_code=?",job.get("id"),code).get(0,Integer.class));
             assertEquals(1,world.db.fetchOne("select count(*) from infrastructure.outbox_events where aggregate_id=? and event_type='render.job.failed'",job.get("id")).get(0,Integer.class));
@@ -164,6 +185,7 @@ class RenderPreparationPostgresTest {
             assertEquals(0,s.world.tx(recovery::compensate));
             assertEquals("FAILED",s.job().get("status"));
             assertEquals("GRAPH_PREPARATION_BINDING_TIMEOUT",s.job().get("error_message"));
+            s.assertProjection(job, "GRAPH_PREPARATION_BINDING_TIMEOUT");
             assertThrows(RuntimeException.class,()->s.save.save(plan));
             verifyNoInteractions(s.starter);assertEquals(0,s.world.count("render.render_graph_execution"));
         }

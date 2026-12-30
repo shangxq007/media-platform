@@ -7,6 +7,7 @@ import com.example.platform.render.api.GraphRenderLifecycle.PreparationStage;
 import com.example.platform.render.domain.RenderJobStatus;
 
 import com.example.platform.render.app.dto.RenderJobResponse;
+import com.example.platform.render.app.dto.RenderJobResult;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -17,6 +18,8 @@ import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.springframework.stereotype.Repository;
 import static com.example.platform.typedschema.jooq.generated.render.tables.RenderJob.RENDER_JOB;
+import static com.example.platform.typedschema.jooq.generated.render.tables.RenderGraphExecution.RENDER_GRAPH_EXECUTION;
+import static com.example.platform.typedschema.jooq.generated.render.tables.RenderJobStatusHistory.RENDER_JOB_STATUS_HISTORY;
 
 @Repository
 @org.springframework.modulith.NamedInterface("infrastructure")
@@ -74,6 +77,48 @@ public class RenderJobRepository {
                 .fetchOne();
         if (record == null) return Optional.empty();
         return Optional.of(mapToResponse(record));
+    }
+
+    /** Preparation can fail before an execution exists. Read the job and its matching attempt together. */
+    public Optional<RenderJobResult> findResult(String tenant, String project, String job) {
+        var execution = RENDER_GRAPH_EXECUTION;
+        var history = RENDER_JOB_STATUS_HISTORY;
+        // A graph can terminate before an attempt is created. Never guess among several old terminals.
+        org.jooq.Field<String> terminalCode = DSL.select(DSL.max(history.ERROR_CODE)).from(history)
+                .where(history.JOB_ID.eq(RENDER_JOB.ID), history.TO_STATUS.eq(RENDER_JOB.STATUS),
+                        history.TO_STATUS.in("FAILED", "CANCELLED"))
+                .having(DSL.count().eq(1)).asField("terminal_code");
+        return dsl.select(RENDER_JOB.ID, RENDER_JOB.PROJECT_ID, RENDER_JOB.TIMELINE_REVISION_ID,
+                        RENDER_JOB.STATUS, RENDER_JOB.ERROR_MESSAGE, execution.ATTEMPT_ID,
+                        execution.GENERATION, execution.FINAL_ARTIFACT_ID, execution.FAILURE_CODE, terminalCode)
+                .from(RENDER_JOB)
+                .leftJoin(execution).on(execution.JOB_ID.eq(RENDER_JOB.ID),
+                        execution.PROJECT_ID.eq(RENDER_JOB.PROJECT_ID), execution.TENANT_ID.eq(RENDER_JOB.TENANT_ID))
+                .where(scoped(tenant, job), RENDER_JOB.PROJECT_ID.eq(project))
+                .fetchOptional(row -> {
+                    String status = row.get(RENDER_JOB.STATUS);
+                    String attempt = row.get(execution.ATTEMPT_ID);
+                    return new RenderJobResult(row.get(RENDER_JOB.ID), row.get(RENDER_JOB.PROJECT_ID),
+                            row.get(RENDER_JOB.TIMELINE_REVISION_ID), status, attempt, row.get(execution.GENERATION),
+                            "COMPLETED".equals(status) ? row.get(execution.FINAL_ARTIFACT_ID) : null,
+                            publicFailure(status, attempt == null ? row.get(terminalCode) : row.get(execution.FAILURE_CODE),
+                                    attempt == null ? row.get(RENDER_JOB.ERROR_MESSAGE) : null));
+                });
+    }
+
+    private static String publicFailure(String status, String code, String message) {
+        if ("FAILED".equals(status) && message != null) {
+            for (var stage : PreparationStage.values()) {
+                String prefix = "GRAPH_PREPARATION_" + stage.name();
+                if (message.equals(prefix + "_FAILED") || message.equals(prefix + "_TIMEOUT")) return message;
+            }
+        }
+        if (code == null || !("FAILED".equals(status) || "CANCELLED".equals(status))) return null;
+        return switch (code) {
+            case "GRAPH_CANCELLED", "GRAPH_EXECUTION_FAILED",
+                 "CAPACITY_WAIT_EXPIRED", "NO_ELIGIBLE_EXECUTION_CAPACITY" -> code;
+            default -> null;
+        };
     }
 
     public List<RenderJobResponse> listByProjectAndTenant(String projectId, String tenantId) {

@@ -5,6 +5,7 @@ import com.example.platform.render.domain.RenderJobKey.*;
 
 import com.example.platform.render.app.dto.CreateRenderJobRequest;
 import com.example.platform.render.app.dto.RenderJobResponse;
+import com.example.platform.render.app.dto.RenderJobResult;
 import com.example.platform.render.app.dto.StatusHistoryResponse;
 import com.example.platform.render.api.port.RenderJobCancellationContinuation;
 import com.example.platform.render.domain.RenderJobStateMachine;
@@ -126,10 +127,20 @@ public class RenderJobService {
                 .filter(job -> authorization.decide(jobRead(actor, tenantId, job.projectId(), job.id())).allowed()).toList();
     }
 
-    public RenderJobResponse getByIdAndProject(String tenantId, String projectId, String jobId) {
+    private void requireJobRead(String tenantId, String projectId, String jobId) {
         CanonicalActor actor = requireReadActor(tenantId);
         requireProject(tenantId, projectId);
         authorization.requireAuthorized(jobRead(actor, tenantId, projectId, jobId));
+    }
+
+    public RenderJobResult getResult(String tenantId, String projectId, String jobId) {
+        requireJobRead(tenantId, projectId, jobId);
+        return renderJobRepository.findResult(tenantId, projectId, jobId)
+                .orElseThrow(() -> new PlatformException(CommonErrorCode.RESOURCE_NOT_FOUND, "Resource not found"));
+    }
+
+    public RenderJobResponse getByIdAndProject(String tenantId, String projectId, String jobId) {
+        requireJobRead(tenantId, projectId, jobId);
         return renderJobRepository.findByIdAndProjectAndTenant(jobId, projectId, tenantId)
                 .orElseThrow(() -> new PlatformException(CommonErrorCode.RESOURCE_NOT_FOUND, "Resource not found"));
     }
@@ -206,10 +217,9 @@ public class RenderJobService {
     }
 
 
-    public List<StatusHistoryResponse> getStatusHistory(String jobId, String tenantId) {
-        assertTenantAccess(tenantId);
-        getById(jobId);
-        return historyRepository.findByJobId(jobId);
+    public List<StatusHistoryResponse> getStatusHistory(String tenantId, String projectId, String jobId) {
+        var job = getByIdAndProject(tenantId, projectId, jobId);
+        return historyRepository.findByJobId(job.id());
     }
 
     private void assertTenantAccess(String tenantId) {
