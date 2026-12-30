@@ -1,6 +1,5 @@
 package com.example.platform.identity.app;
 
-import com.example.platform.identity.infrastructure.JooqRecords;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -23,31 +22,44 @@ public class ApiKeyRepository {
     }
 
     public ApiKeyRecord save(ApiKeyRecord record) {
-        dsl.insertInto(API_KEY)
+        insert(record, false);
+        return record;
+    }
+
+    void bootstrap(ApiKeyRecord configured) {
+        if (insert(configured, true) == 1) return;
+        var existing = findByHashedKey(configured.hashedKey());
+        if (existing.isEmpty() || !existing.get().tenantId().equals(configured.tenantId())
+                || !existing.get().principal().equals(configured.principal())) {
+            throw new IllegalStateException("Configured identity conflicts with a stored binding");
+        }
+        // Never reactivate a revoked binding or replace its observed timestamps on restart.
+    }
+
+    private int insert(ApiKeyRecord record, boolean configured) {
+        var row = dsl.insertInto(API_KEY)
                 .columns(API_KEY.ID, API_KEY.TENANT_ID, API_KEY.FINGERPRINT,
                         API_KEY.HASHED_KEY, API_KEY.PRINCIPAL, API_KEY.CREATED_AT,
                         API_KEY.LAST_USED_AT, API_KEY.REVOKED_AT)
                 .values(record.id(), record.tenantId(), record.fingerprint(),
                         record.hashedKey(), record.principal(), toLocal(record.createdAt()),
-                        toLocal(record.lastUsedAt()), toLocal(record.revokedAt()))
-                .execute();
-        return record;
+                        toLocal(record.lastUsedAt()), toLocal(record.revokedAt()));
+        return configured ? row.onConflict(API_KEY.HASHED_KEY).doNothing().execute() : row.execute();
     }
 
     public Optional<ApiKeyRecord> findByHashedKey(String hashedKey) {
         Record record = dsl.select()
                 .from(API_KEY)
-                .where(API_KEY.HASHED_KEY.eq(hashedKey))
+                .where(API_KEY.HASHED_KEY.eq(hashedKey).and(API_KEY.TENANT_ID.isNotNull()))
                 .fetchOne();
         return Optional.ofNullable(record).map(this::mapRecord);
     }
 
     public Optional<ApiKeyRecord> findByFingerprint(String fingerprint) {
-        Record record = dsl.select()
-                .from(API_KEY)
-                .where(API_KEY.FINGERPRINT.eq(fingerprint))
-                .fetchOne();
-        return Optional.ofNullable(record).map(this::mapRecord);
+        // The short display value is not unique. Ambiguity cannot identify a record.
+        var matches = dsl.selectFrom(API_KEY).where(API_KEY.FINGERPRINT.eq(fingerprint)).limit(2).fetch();
+        return matches.size() == 1 && matches.getFirst().getTenantId() != null
+                ? Optional.of(mapRecord(matches.getFirst())) : Optional.empty();
     }
 
     public List<ApiKeyRecord> findAll() {
@@ -59,16 +71,16 @@ public class ApiKeyRepository {
 
     public void updateLastUsedAt(String hashedKey, OffsetDateTime lastUsedAt) {
         dsl.update(API_KEY)
-                .set(API_KEY.LAST_USED_AT, lastUsedAt != null ? lastUsedAt.toLocalDateTime() : null)
-                .where(API_KEY.HASHED_KEY.eq(hashedKey))
+                .set(API_KEY.LAST_USED_AT, toLocal(lastUsedAt.toInstant()))
+                .where(API_KEY.HASHED_KEY.eq(hashedKey).and(API_KEY.REVOKED_AT.isNull()))
                 .execute();
     }
 
-    public void updateRevokedAt(String hashedKey, OffsetDateTime revokedAt) {
-        dsl.update(API_KEY)
-                .set(API_KEY.REVOKED_AT, revokedAt != null ? revokedAt.toLocalDateTime() : null)
-                .where(API_KEY.HASHED_KEY.eq(hashedKey))
-                .execute();
+    public boolean updateRevokedAt(String hashedKey, OffsetDateTime revokedAt) {
+        return dsl.update(API_KEY)
+                .set(API_KEY.REVOKED_AT, toLocal(revokedAt.toInstant()))
+                .where(API_KEY.HASHED_KEY.eq(hashedKey).and(API_KEY.REVOKED_AT.isNull()))
+                .execute() == 1;
     }
 
     private static LocalDateTime toLocal(Instant instant) {
@@ -76,17 +88,12 @@ public class ApiKeyRepository {
     }
 
     private ApiKeyRecord mapRecord(Record record) {
-        OffsetDateTime lastUsed = JooqRecords.offsetDateTime(record, "last_used_at");
-        OffsetDateTime revoked = JooqRecords.offsetDateTime(record, "revoked_at");
-        return new ApiKeyRecord(
-                JooqRecords.string(record, "id"),
-                JooqRecords.string(record, "tenant_id"),
-                JooqRecords.string(record, "fingerprint"),
-                JooqRecords.string(record, "hashed_key"),
-                JooqRecords.string(record, "principal"),
-                JooqRecords.offsetDateTime(record, "created_at").toInstant(),
-                lastUsed != null ? lastUsed.toInstant() : null,
-                revoked != null ? revoked.toInstant() : null
-        );
+        var lastUsed = record.get(API_KEY.LAST_USED_AT);
+        var revoked = record.get(API_KEY.REVOKED_AT);
+        return new ApiKeyRecord(record.get(API_KEY.ID), record.get(API_KEY.TENANT_ID),
+                record.get(API_KEY.FINGERPRINT), record.get(API_KEY.HASHED_KEY), record.get(API_KEY.PRINCIPAL),
+                record.get(API_KEY.CREATED_AT).toInstant(ZoneOffset.UTC),
+                lastUsed == null ? null : lastUsed.toInstant(ZoneOffset.UTC),
+                revoked == null ? null : revoked.toInstant(ZoneOffset.UTC));
     }
 }

@@ -6,45 +6,16 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
-import javax.sql.DataSource;
-import org.jooq.DSLContext;
-import org.jooq.SQLDialect;
-import org.jooq.impl.DSL;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
 
-import com.example.platform.shared.test.PostgresTestContainerSupport;
 
-class ApiKeyRepositoryTest extends PostgresTestContainerSupport {
+class ApiKeyRepositoryTest extends ApiKeyPostgresFixture {
 
-    private static DataSource dataSource;
-    private static DSLContext dsl;
     private ApiKeyRepository repository;
-
-    @BeforeAll
-    static void setUpDatabase() {
-        dataSource = createDataSource();
-        var jdbc = new JdbcTemplate(dataSource);
-
-        jdbc.execute("CREATE TABLE IF NOT EXISTS identity.api_key ("
-                + "id varchar(64) primary key,"
-                + "tenant_id varchar(64),"
-                + "fingerprint varchar(32) not null,"
-                + "hashed_key varchar(128) not null unique,"
-                + "principal varchar(255) not null,"
-                + "created_at timestamp not null,"
-                + "last_used_at timestamp,"
-                + "revoked_at timestamp"
-                + ")");
-
-        dsl = DSL.using(dataSource, SQLDialect.POSTGRES);
-    }
 
     @BeforeEach
     void setUp() {
-        dsl.execute("TRUNCATE TABLE identity.api_key CASCADE");
         repository = new ApiKeyRepository(dsl);
     }
 
@@ -86,26 +57,40 @@ class ApiKeyRepositoryTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void ambiguousShortFingerprintsDoNotIdentifyEitherBinding() {
+        for (String id : List.of("first", "second")) {
+            repository.save(new ApiKeyRecord(id, id, "same", id, id, Instant.EPOCH, null, null));
+            assertEquals(id, repository.findByHashedKey(id).orElseThrow().id());
+        }
+        assertTrue(repository.findByFingerprint("same").isEmpty());
+    }
+
+    @Test
     void updateLastUsedAtPersists() {
         repository.save(new ApiKeyRecord("ak_1", "t1", "fp1", "hash1", "p1", Instant.now(), null, null));
 
-        OffsetDateTime now = OffsetDateTime.now();
+        OffsetDateTime now = OffsetDateTime.parse("2025-12-31T23:50:10.123456-06:00");
         repository.updateLastUsedAt("hash1", now);
 
         Optional<ApiKeyRecord> found = repository.findByHashedKey("hash1");
         assertTrue(found.isPresent());
         assertNotNull(found.get().lastUsedAt());
+        assertEquals(now.toInstant(), found.get().lastUsedAt());
     }
 
     @Test
     void updateRevokedAtMarksAsRevoked() {
         repository.save(new ApiKeyRecord("ak_1", "t1", "fp1", "hash1", "p1", Instant.now(), null, null));
 
-        OffsetDateTime now = OffsetDateTime.now();
-        repository.updateRevokedAt("hash1", now);
+        OffsetDateTime now = OffsetDateTime.parse("2026-01-01T01:02:03.456789+08:00");
+        assertTrue(repository.updateRevokedAt("hash1", now));
+        assertFalse(repository.updateRevokedAt("hash1", now.plusDays(1)));
+        repository.updateLastUsedAt("hash1", now.plusDays(1));
 
         Optional<ApiKeyRecord> found = repository.findByHashedKey("hash1");
         assertTrue(found.isPresent());
         assertNotNull(found.get().revokedAt());
+        assertEquals(now.toInstant(), found.get().revokedAt());
+        assertNull(found.get().lastUsedAt());
     }
 }

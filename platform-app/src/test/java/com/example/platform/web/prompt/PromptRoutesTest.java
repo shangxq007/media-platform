@@ -23,10 +23,8 @@ class PromptRoutesTest {
     private org.springframework.test.web.servlet.MockMvc routes(PromptTemplateService service,
             PromptSafetyPolicyService policy, com.example.platform.prompt.PromptVersionAccess access) {
         var keys = mock(IdentityAccessService.class);
-        when(keys.principalOf("same")).thenReturn("member");
-        when(keys.tenantIdOf("same")).thenReturn("tenant");
-        when(keys.principalOf("different")).thenReturn("other");
-        when(keys.tenantIdOf("different")).thenReturn("tenant");
+        when(keys.matchingPrincipal("same", "tenant", "member")).thenReturn(Optional.of("member"));
+        when(keys.matchingPrincipal("different", "tenant", "member")).thenReturn(Optional.empty());
         return MockMvcBuilders.standaloneSetup(
                 new PromptController(service, policy, keys, mock(AuditPort.class), access),
                 com.example.platform.prompt.PromptRouteFixture.versionRoutes(service, policy, access)).build();

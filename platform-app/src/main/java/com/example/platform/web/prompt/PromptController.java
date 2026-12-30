@@ -160,8 +160,7 @@ public class PromptController {
 
     private void requireMatchingKey(HttpServletRequest request, CanonicalActor actor) {
         String key = request.getHeader("X-API-Key");
-        if (key == null || key.isBlank() || !actor.actorId().equals(identityAccessService.principalOf(key))
-                || !actor.tenantId().equals(identityAccessService.tenantIdOf(key))) {
+        if (identityAccessService.matchingPrincipal(key, actor.tenantId(), actor.actorId()).isEmpty()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Inconsistent prompt identity");
         }
     }

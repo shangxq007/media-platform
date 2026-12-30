@@ -1,0 +1,31 @@
+package com.example.platform.identity.app;
+
+import com.example.platform.shared.test.PostgresTestContainerSupport;
+import java.sql.Connection;
+import java.sql.SQLException;
+import org.jooq.DSLContext;
+import org.jooq.SQLDialect;
+import org.jooq.impl.DSL;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+
+/** Exercise the migrated identity schema without replacing tables or clearing other rows. */
+abstract class ApiKeyPostgresFixture extends PostgresTestContainerSupport {
+    private Connection connection;
+    DSLContext dsl;
+
+    @BeforeEach
+    void beginFixture() throws SQLException {
+        connection = openConnection();
+        connection.setAutoCommit(false);
+        dsl = DSL.using(connection, SQLDialect.POSTGRES);
+    }
+
+    @AfterEach
+    void rollbackFixture() throws SQLException {
+        if (connection == null) return;
+        try (var owned = connection) {
+            owned.rollback();
+        }
+    }
+}

@@ -25,10 +25,10 @@ public class IdentityAccessService {
     private void bootstrapFromProperties() {
         identityProperties.getApiKeys().forEach((plainKey, principal) -> {
             String hashedKey = hashApiKey(plainKey);
-            String fingerprint = fingerprint(plainKey);
+            String fingerprint = hashedKey.substring(0, 8);
             String id = "ak_" + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 12);
             ApiKeyRecord record = new ApiKeyRecord(id, "default-tenant", fingerprint, hashedKey, principal, Instant.now(), null, null);
-            apiKeyRepository.save(record);
+            apiKeyRepository.bootstrap(record);
         });
     }
 
@@ -68,51 +68,25 @@ public class IdentityAccessService {
         );
     }
 
+    java.util.Optional<ApiKeyRecord> activeKey(String apiKey) {
+        if (apiKey == null || apiKey.isBlank()) return java.util.Optional.empty();
+        return apiKeyRepository.findByHashedKey(hashApiKey(apiKey))
+                .filter(key -> !key.isRevoked() && !key.tenantId().isBlank() && !key.principal().isBlank());
+    }
+
     public boolean validateApiKey(String apiKey) {
-        if (apiKey == null) {
-            return false;
-        }
-        String hashedKey = hashApiKey(apiKey);
-        return apiKeyRepository.findByHashedKey(hashedKey)
-                .map(record -> !record.isRevoked())
-                .orElse(false);
+        return activeKey(apiKey).isPresent();
     }
 
     /** Validation is a read of one live key for the authenticated caller, never a login. */
     public java.util.Optional<String> matchingPrincipal(String apiKey, String tenantId, String actorId) {
-        if (apiKey == null || apiKey.isBlank() || tenantId == null || tenantId.isBlank()
-                || actorId == null || actorId.isBlank()) return java.util.Optional.empty();
-        return apiKeyRepository.findByHashedKey(hashApiKey(apiKey))
-                .filter(key -> !key.isRevoked() && tenantId.equals(key.tenantId()))
-                .map(ApiKeyRecord::principal)
-                .filter(actorId::equals);
+        if (tenantId == null || actorId == null) return java.util.Optional.empty();
+        return activeKey(apiKey).filter(key -> tenantId.equals(key.tenantId()))
+                .map(ApiKeyRecord::principal).filter(actorId::equals);
     }
 
     public String principalOf(String apiKey) {
-        if (apiKey == null) {
-            return null;
-        }
-        String hashedKey = hashApiKey(apiKey);
-        return apiKeyRepository.findByHashedKey(hashedKey)
-                .filter(record -> !record.isRevoked())
-                .map(ApiKeyRecord::principal)
-                .orElse(null);
-    }
-
-    /**
-     * Resolve the tenantId bound to the given API key.
-     *
-     * @return the tenantId, or {@code null} if the key is invalid or revoked
-     */
-    public String tenantIdOf(String apiKey) {
-        if (apiKey == null) {
-            return null;
-        }
-        String hashedKey = hashApiKey(apiKey);
-        return apiKeyRepository.findByHashedKey(hashedKey)
-                .filter(record -> !record.isRevoked())
-                .map(ApiKeyRecord::tenantId)
-                .orElse(null);
+        return activeKey(apiKey).map(ApiKeyRecord::principal).orElse(null);
     }
 
     public List<Map<String, String>> serviceAccounts() {
@@ -132,17 +106,7 @@ public class IdentityAccessService {
     }
 
     public boolean revoke(String apiKey) {
-        if (apiKey == null) {
-            return false;
-        }
-        String hashedKey = hashApiKey(apiKey);
-        return apiKeyRepository.findByHashedKey(hashedKey)
-                .filter(record -> !record.isRevoked())
-                .map(record -> {
-                    apiKeyRepository.updateRevokedAt(hashedKey, OffsetDateTime.now());
-                    return true;
-                })
-                .orElse(false);
+        return apiKey != null && apiKeyRepository.updateRevokedAt(hashApiKey(apiKey), OffsetDateTime.now());
     }
 
     public ApiKeyRecord findRecordByFingerprint(String fingerprint) {

@@ -1,6 +1,5 @@
 package com.example.platform.identity.app;
 
-import com.example.platform.shared.test.PostgresTestContainerSupport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -12,51 +11,16 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import javax.sql.DataSource;
-import org.jooq.DSLContext;
-import org.jooq.SQLDialect;
-import org.jooq.impl.DSL;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
 
-class IdentityAccessServiceTest extends PostgresTestContainerSupport {
-
-    private static DataSource dataSource;
-    private static DSLContext dsl;
+class IdentityAccessServiceTest extends ApiKeyPostgresFixture {
 
     private IdentityProperties properties;
     private IdentityAccessService service;
 
-    @BeforeAll
-    static void setUpDatabase() {
-        dataSource = createDataSource();
-        var jdbc = new JdbcTemplate(dataSource);
-
-        jdbc.execute("CREATE TABLE IF NOT EXISTS identity.api_key ("
-                + "id varchar(64) primary key,"
-                + "tenant_id varchar(64),"
-                + "fingerprint varchar(32) not null,"
-                + "hashed_key varchar(128) not null unique,"
-                + "principal varchar(255) not null,"
-                + "created_at timestamp not null,"
-                + "last_used_at timestamp,"
-                + "revoked_at timestamp"
-                + ")");
-
-        dsl = DSL.using(dataSource, SQLDialect.POSTGRES);
-    }
-
-    @AfterAll
-    static void tearDownDatabase() {
-        closeDataSource(dataSource);
-    }
-
     @BeforeEach
     void setUp() {
-        dsl.execute("TRUNCATE TABLE identity.api_key CASCADE");
 
         ApiKeyRepository apiKeyRepository = new ApiKeyRepository(dsl);
 
@@ -67,6 +31,21 @@ class IdentityAccessServiceTest extends PostgresTestContainerSupport {
         keys.put("test-key-beta", "principal-b");
         properties.setApiKeys(keys);
         service = new IdentityAccessService(properties, apiKeyRepository);
+    }
+
+    @Test
+    void restartingKeepsBindingsAndRevocationsAndRejectsConflictingConfiguration() {
+        var repository = new ApiKeyRepository(dsl);
+        assertTrue(service.revoke("test-key-alpha"));
+        var original = service.listRecords();
+        var restarted = new IdentityAccessService(properties, repository);
+        assertEquals(original, restarted.listRecords());
+        assertFalse(restarted.validateApiKey("test-key-alpha"));
+        assertEquals("principal-b", restarted.principalOf("test-key-beta"));
+        properties.setApiKeys(Map.of("test-key-beta", "other"));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> new IdentityAccessService(properties, repository));
+        assertEquals(original, restarted.listRecords());
     }
 
     @Test

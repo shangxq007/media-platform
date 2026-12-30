@@ -2,18 +2,13 @@ package com.example.platform.identity.app;
 
 import com.example.platform.identity.authorization.ApiKeyCanonicalActorResolver;
 import com.example.platform.shared.authorization.ActorType;
-import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.shared.web.TenantContext;
 import com.example.platform.observability.context.TraceKeys;
 import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.Executors;
-import javax.sql.DataSource;
-import org.jooq.SQLDialect;
-import org.jooq.impl.DSL;
 import org.junit.jupiter.api.*;
 import org.slf4j.MDC;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -21,25 +16,18 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Real database/key validation and actual filter/resolver; no mocked authentication success. */
-class ApiKeyAuthenticationContextTest extends PostgresTestContainerSupport {
-    static DataSource dataSource;
+class ApiKeyAuthenticationContextTest extends ApiKeyPostgresFixture {
     IdentityAccessService identity;
     ApiKeyAuthFilter filter;
     ApiKeyCanonicalActorResolver resolver = new ApiKeyCanonicalActorResolver();
     MockHttpServletRequest request;
     MockHttpServletResponse response;
 
-    @BeforeAll static void database() {
-        dataSource = createDataSource();
-        new JdbcTemplate(dataSource).execute("CREATE TABLE identity.api_key (id varchar(64) primary key, tenant_id varchar(64), fingerprint varchar(32), hashed_key varchar(128) unique, principal varchar(255), created_at timestamp, last_used_at timestamp, revoked_at timestamp)");
-    }
-    @AfterAll static void close() { closeDataSource(dataSource); }
     @BeforeEach void setup() {
-        new JdbcTemplate(dataSource).execute("TRUNCATE identity.api_key");
         var properties = new IdentityProperties();
         properties.setApiKeyAuthEnabled(true);
         properties.setApiKeys(Map.of());
-        identity = new IdentityAccessService(properties, new ApiKeyRepository(DSL.using(dataSource, SQLDialect.POSTGRES)));
+        identity = new IdentityAccessService(properties, new ApiKeyRepository(dsl));
         identity.storeRecord(new ApiKeyRecord("key-1", "tenant-a", identity.fingerprint("isolated-key"), identity.hashApiKey("isolated-key"), "principal-a", Instant.now(), null, null));
         filter = new ApiKeyAuthFilter(identity, properties);
         request = new MockHttpServletRequest("GET", "/api/identity/overview");
@@ -65,6 +53,51 @@ class ApiKeyAuthenticationContextTest extends PostgresTestContainerSupport {
         assertNull(TenantContext.get());
         assertNull(MDC.get(TraceKeys.PRINCIPAL));
     }
+    @Test void incompleteBindingsNeverReachApplication() throws Exception {
+        for (String update : java.util.List.of("update identity.api_key set principal=' ' where id='key-1'",
+                "update identity.api_key set tenant_id=' ' where id='key-1'")) {
+            assertEquals(1, dsl.execute(update));
+            var invalid = new MockHttpServletRequest("GET", "/api/identity/overview");
+            invalid.addHeader("X-API-Key", "isolated-key");
+            var refused = new MockHttpServletResponse();
+            filter.doFilter(invalid, refused, (a,b) -> fail("Unbound identity reached application"));
+            assertEquals(401, refused.getStatus());
+            assertNull(TenantContext.get());
+            assertEquals(1, dsl.execute("update identity.api_key set principal='principal-a', tenant_id='tenant-a' where id='key-1'"));
+        }
+        assertEquals(1, dsl.execute("update identity.api_key set tenant_id=null where id='key-1'"));
+        request.addHeader("X-API-Key", "isolated-key");
+        filter.doFilter(request, response, (a,b) -> fail("Unassigned key reached application"));
+        assertEquals(401, response.getStatus());
+    }
+
+    @Test void oneLiveObservationPerRequestAndRecheckAfterRevocation() throws Exception {
+        var reads = new java.util.concurrent.atomic.AtomicInteger();
+        var repository = new ApiKeyRepository(dsl) {
+            @Override public java.util.Optional<ApiKeyRecord> findByHashedKey(String key) {
+                reads.incrementAndGet();
+                return super.findByHashedKey(key);
+            }
+        };
+        var enabled = new IdentityProperties();
+        enabled.setApiKeyAuthEnabled(true);
+        enabled.setApiKeys(Map.of());
+        filter = new ApiKeyAuthFilter(new IdentityAccessService(enabled, repository), enabled);
+        request.addHeader("X-API-Key", "isolated-key");
+        filter.doFilter(request, response, (a,b) -> {
+            assertEquals("tenant-a", TenantContext.get());
+            assertEquals("principal-a", resolver.resolveCurrentActor().orElseThrow().actorId());
+            assertTrue(identity.revoke("isolated-key"));
+        });
+        assertEquals(1, reads.get());
+        response = new MockHttpServletResponse();
+        filter.doFilter(request, response, (a,b) -> fail("Revoked binding reused"));
+        assertEquals(401, response.getStatus());
+        assertEquals(2, reads.get());
+        assertNull(TenantContext.get());
+        assertTrue(resolver.resolveCurrentActor().isEmpty());
+    }
+
     @Test void diagnosticPrincipalAloneNeverAuthenticates() {
         MDC.put(TraceKeys.PRINCIPAL, "forged-admin");
         MDC.put(TraceKeys.TENANT_ID, "tenant-a");

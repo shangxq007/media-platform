@@ -57,9 +57,10 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
         String apiKey = request.getHeader(API_KEY_HEADER);
         request.removeAttribute(ApiKeyCanonicalActorResolver.AUTHENTICATED_ACTOR_ATTRIBUTE);
 
-        if (apiKey == null || apiKey.isBlank()) {
-            ProblemDetail pd = ProblemDetail.forStatusAndDetail(
-                    HttpStatus.UNAUTHORIZED, "Missing API key");
+        var binding = identityAccessService.activeKey(apiKey).orElse(null);
+        if (binding == null) {
+            ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED,
+                    apiKey == null || apiKey.isBlank() ? "Missing API key" : "Invalid or revoked API key");
             pd.setTitle(CommonErrorCode.AUTHENTICATION_REQUIRED.title());
             pd.setProperty("code", CommonErrorCode.AUTHENTICATION_REQUIRED.code());
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
@@ -71,40 +72,20 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
             return;
         }
 
-        if (!identityAccessService.validateApiKey(apiKey)) {
-            ProblemDetail pd = ProblemDetail.forStatusAndDetail(
-                    HttpStatus.UNAUTHORIZED, "Invalid or revoked API key");
-            pd.setTitle(CommonErrorCode.AUTHENTICATION_REQUIRED.title());
-            pd.setProperty("code", CommonErrorCode.AUTHENTICATION_REQUIRED.code());
-            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-            response.setContentType("application/problem+json");
-            response.getWriter().write(
-                    "{\"type\":\"about:blank\",\"title\":\"" + pd.getTitle()
-                            + "\",\"status\":401,\"detail\":\"" + pd.getDetail()
-                            + "\",\"code\":\"" + CommonErrorCode.AUTHENTICATION_REQUIRED.code() + "\"}");
-            return;
-        }
-
-        String tenantId = identityAccessService.tenantIdOf(apiKey);
-        String principal = identityAccessService.principalOf(apiKey);
         try {
-            if (principal != null && !principal.isBlank() && tenantId != null && !tenantId.isBlank()) {
-                request.setAttribute(ApiKeyCanonicalActorResolver.AUTHENTICATED_ACTOR_ATTRIBUTE,
-                        CanonicalActor.apiKey(principal, tenantId, Set.of(), "api-key"));
-            }
-            if (tenantId != null) {
-                TenantContext.set(tenantId);
-                MDC.put(TraceKeys.TENANT_ID, tenantId);
-            }
-            if (principal != null) {
-                MDC.put("principal", principal);
-            }
+            var principal = binding.principal();
+            var tenantId = binding.tenantId();
+            request.setAttribute(ApiKeyCanonicalActorResolver.AUTHENTICATED_ACTOR_ATTRIBUTE,
+                    CanonicalActor.apiKey(principal, tenantId, Set.of(), "api-key"));
+            TenantContext.set(tenantId);
+            MDC.put(TraceKeys.TENANT_ID, tenantId);
+            MDC.put(TraceKeys.PRINCIPAL, principal);
             filterChain.doFilter(request, response);
         } finally {
             request.removeAttribute(ApiKeyCanonicalActorResolver.AUTHENTICATED_ACTOR_ATTRIBUTE);
             TenantContext.clear();
             MDC.remove(TraceKeys.TENANT_ID);
-            MDC.remove("principal");
+            MDC.remove(TraceKeys.PRINCIPAL);
         }
     }
 }
