@@ -1,6 +1,6 @@
 # 架构与能力检索
 
-本页仅供定位。先核对当前委托和所选版本。
+按用户操作查找入口、判断和测试，请先看[十二组开发导航](docs/architecture/current/current-module-status.md)。本页补充跨组调用路径，使用前核对所选版本。
 
 ## 从哪里恢复工作
 
@@ -28,7 +28,7 @@ SourceBrowser 的 upload 和 selectSource 更新素材选择。语义查询另�
 
 [SourceInterestPanel.tsx](frontend/src/product/storyboard/SourceInterestPanel.tsx) · [oidc-transport.ts](frontend/src/api/oidc-transport.ts) · [versionless-api.ts](frontend/src/api/app/versionless-api.ts) · [SemanticSourceController.java](platform-app/src/main/java/com/example/platform/web/render/SemanticSourceController.java) · [McpCreativeProposals.java](platform-app/src/main/java/com/example/platform/web/media/McpCreativeProposals.java) · [SemanticSourceSearch.java](platform-app/src/main/java/com/example/platform/creative/SemanticSourceSearch.java) · [LocalSemanticQueryRunner.java](platform-app/src/main/java/com/example/platform/creative/LocalSemanticQueryRunner.java) · [query_semantic_index.py](scripts/workflows/analysis/query_semantic_index.py) · [SemanticSourceSearchTest.java](platform-app/src/test/java/com/example/platform/creative/SemanticSourceSearchTest.java)
 
-语音识别（ASR）从 [AssetEnrichmentService](render-module/src/main/java/com/example/platform/render/app/asset/AssetEnrichmentService.java) 的 enrichWith 追踪到 [WhisperProviderExtension](render-module/src/main/java/com/example/platform/render/infrastructure/asset/provider/WhisperProviderExtension.java) 的 execute 和 [WhisperAsrProvider](render-module/src/main/java/com/example/platform/render/infrastructure/asset/provider/WhisperAsrProvider.java) 的 transcribe。核对 OD-015、OD-022 和启用条件。检查同一来源版本、授权、绑定、实际调用、观察提交及读取，切勿把命中字幕当作转录证明。
+语音识别从 [AssetSemanticMetadataService](render-module/src/main/java/com/example/platform/render/app/asset/AssetSemanticMetadataService.java) 的 `evaluate` 查租户、项目、源摘要和待处理状态。[AssetEnrichmentService](render-module/src/main/java/com/example/platform/render/app/asset/AssetEnrichmentService.java) 的 `analyze` 选择能力并核对返回版本。未匹配时返回 `CAPABILITY_UNAVAILABLE`，见 [AssetEnrichmentServiceTest](render-module/src/test/java/com/example/platform/render/app/asset/AssetEnrichmentServiceTest.java) 的 `missingOrUnsupportedDoesNotComplete`。[WhisperProducer](render-module/src/main/java/com/example/platform/render/infrastructure/asset/provider/WhisperProducer.java) 的 `execute` 也返回不可用。核实 OD-015、OD-022 所需授权、实际执行和 `completeEnrichment` 的提交结果后，才能认定转录成功。
 
 ## 怎样定位已存对白
 
@@ -67,7 +67,7 @@ GenerationPanel 管候选状态。用 PicturePair 比较，在 ShotRenditionEdit
 
 ## 怎样复用身份和金额
 
-从会话解析主体，核验租户、工作区与项目。检查 topUpCredits 的单位与舍入，再核钱包币种和 Money 边界。
+先核验会话主体、租户和资源权限。查本人余额用 `getCredits` 的 `balanceMinor` 和币种，核对钱包流水用 `creditTransactions`。账单走 `billingHistory`，按租户、本人和可读工作区过滤后分页，入账成功不能证明支付完成。充值入口已退役，拒绝用例见 [MeBillingControllerTenantTest](platform-app/src/test/java/com/example/platform/web/MeBillingControllerTenantTest.java) 的 `retiredTopUpUpgradeAndPlaceholderInvoicesHaveNoHandlerOrWalletEffect`。
 
 [CanonicalActorResolver.java](identity-access-module/src/main/java/com/example/platform/identity/api/authorization/CanonicalActorResolver.java) · [ProjectScopeQueries.java](identity-access-module/src/main/java/com/example/platform/identity/api/project/ProjectScopeQueries.java) · [RbacAuthorizationDecisionPort.java](identity-access-module/src/main/java/com/example/platform/identity/app/RbacAuthorizationDecisionPort.java) · [TimelineProjectAuthorizationService.java](platform-app/src/main/java/com/example/platform/security/TimelineProjectAuthorizationService.java) · [MeBillingController.java](platform-app/src/main/java/com/example/platform/web/MeBillingController.java) · [CreditWalletService.java](billing-module/src/main/java/com/example/platform/billing/app/CreditWalletService.java) · [Money.java](shared-kernel/src/main/java/com/example/platform/shared/commercial/Money.java) · [MoneyTest.java](shared-kernel/src/test/java/com/example/platform/shared/commercial/MoneyTest.java)
 

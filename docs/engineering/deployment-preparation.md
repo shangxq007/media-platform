@@ -2,10 +2,7 @@
 
 ## Overview
 
-This document summarizes the current state of the media platform for production deployment, including feature flags, storage signing, security checks, and remaining blockers.
-
-**Last updated:** 2026-06-04
-**Current commit:** `140ba5a` (feat: stabilize prelaunch render export import pipeline)
+The June 4 checklist records the state at `140ba5a`. It grants no deployment authority. Check [current export behavior](../media-rendering/project-export.md) and the [migration baseline](../database/flyway-migration-baseline.md) before using any historical claim.
 
 ## 1. Feature Flags Checklist
 
@@ -17,21 +14,9 @@ This document summarizes the current state of the media platform for production 
 
 **Action required:** If runtime toggle is needed, add `ProjectFeatureFlag` entity and `FeatureFlagService` to `identity-access-module`. For v1, this is optional since taxonomy is additive and backward-compatible.
 
-## 2. Storage Signing Checklist
+## 2. Project export
 
-| Item | Status | Details |
-|------|--------|---------|
-| `BlobStorage.presignStorageUri()` | ✅ Implemented | `S3BlobStorageProvider` and `LocalFsStorageProvider` |
-| S3 credentials | ❌ Not configured in production | `SPRING_DATASOURCE_PASSWORD` and S3 creds are `REPLACE_ME` placeholders |
-| Signed URL TTL | ✅ 3600s default, 86400s max | Enforced in `S3AssetDownloadUrlPort` |
-| Signed URL in audit | ✅ Redacted | `ProjectExportService.recordExportAudit()` uses safe payload map |
-| Signed URL in response | ✅ Present | `ProjectExportAssetDto.downloadUrl` (not storageUri) |
-| Local storage root | ✅ `/data/platform` | Configured in `configmap.yaml` |
-
-**Production prerequisites:**
-1. Configure S3 credentials (access key, secret key, bucket name, endpoint)
-2. Set `APP_STORAGE_LOCAL_ROOT` to appropriate volume mount
-3. Ensure `BlobStorage` bean is properly configured for production environment
+JSON and ZIP provide metadata only. Neither includes media or download links. A storage backend capable of signing does not enable linked export. For a caller with project read access, check 501 for `linked_assets` and 400 for a requested lifetime above 86400 seconds. See the [archive and audit assertions](../../identity-access-module/src/test/java/com/example/platform/identity/api/ProjectExportControllerArchiveTest.java).
 
 ## 3. Egress Smoke Strict Gate
 
@@ -64,17 +49,7 @@ This document summarizes the current state of the media platform for production 
 
 ## 4. Database Migrations
 
-| Version | Description | Status | Conflict Check |
-|---------|-------------|--------|----------------|
-| V1 | Initial schema | ✅ Applied | N/A |
-| V2 | Backfill audit record categories | ✅ Applied | N/A |
-| V3 | Audit constraints | ✅ Applied | N/A |
-| V4 | Effect taxonomy fields | ✅ Applied | N/A |
-| V5 | Artifact size_bytes and checksum | ✅ Applied | ✅ No conflict |
-
-**Migration location:** `platform-app/src/main/resources/db/migration/V5__add_artifact_size_bytes_and_checksum.sql`
-
-**Production note:** V5 adds nullable columns (`size_bytes BIGINT NULL`, `checksum VARCHAR(128) NULL`). Existing rows will have NULL values. This is backward-compatible.
+Compare the installed history and catalog with the [supported migration paths](../database/flyway-migration-baseline.md) and [actual scripts](../../platform-app/src/main/resources/db/migration). The old V5 artifact migration label is obsolete. No deployed state is asserted here.
 
 ## 5. Runtime Dependencies
 
@@ -83,25 +58,21 @@ This document summarizes the current state of the media platform for production 
 | ffmpeg | Render pipeline | System package or container image | ✅ Verified |
 | ffprobe | Render validation | System package or container image | ✅ Verified |
 | PostgreSQL | All services | `postgresql.media-platform.svc.cluster.local` | ✅ Configured |
-| BlobStorage (S3/Local) | Export/Import | ConfigMap + Secret | ⚠️ Credentials needed |
+| BlobStorage (S3/Local) | Media storage | ConfigMap + Secret | ⚠️ Credentials needed |
 | Feature flags (optional) | Runtime toggles | Not implemented | ⚠️ Optional for v1 |
 | Audit service | Audit logging | `audit-compliance-module` | ✅ Included |
-| Artifact catalog | Asset management | `artifact-catalog-module` | ✅ Included |
+| Artifact catalog | Asset management | `artifact-module` | ✅ Included |
 
 ## 6. Security Checklist
 
 | Check | Status | Details |
 |-------|--------|---------|
-| Export metadata_only contains no URLs | ✅ | `buildMetadataOnlyExport()` returns empty asset list |
-| linked_assets export contains no storageUri | ✅ | `ProjectExportAssetDto.storageRef = null` |
-| Signed URL TTL finite | ✅ | Max 86400s enforced |
-| Signed URL not in audit | ✅ | Audit payload uses safe map without URLs |
+| Project export | Local | Only `metadata_only` succeeds. Verify archive entries, rejection before packaging and absence of download links in the audit payload. |
 | Import network access | Disabled | Preview checks URL eligibility. Download and registration are refused before project or storage changes. |
 | Archive validation | Local | Required entries, bounded reads, unique normalized paths and verification of supplied checksums |
 | Archive rollback | Local | Project creation and import metadata share one transaction. No blob cleanup or artifact tombstone is dispatched. |
 | Tenant isolation | Local | Authenticated tenant and explicit destination workspace with project creation permission |
 | StorageUri not in API response | ✅ | DTO excludes storageUri/storageRef |
-| Signed URL not in audit | ✅ | Audit uses `exportId`, `mode`, `tenantId`, `assetCount` only |
 
 ## 7. Remaining Blockers Before Production Promotion
 
@@ -129,7 +100,7 @@ This document summarizes the current state of the media platform for production 
 
 ## 8. Deployment Checklist
 
-- [ ] Replace production secrets in `gitops/production/secret.yaml`
+- [ ] Verify approved secret references without printing or committing their values
 - [ ] Configure S3/Local storage credentials
 - [ ] Replace `example.com` domains in `gitops/production/configmap-egress-proxy.yaml`
 - [ ] Enable smoke test in staging first
@@ -144,20 +115,18 @@ This document summarizes the current state of the media platform for production 
 
 ```bash
 # Backend
-cd platform
+# From repository root
 ./gradlew compileJava compileTestJava
-./gradlew :shared-kernel:test :identity-access-module:test :artifact-catalog-module:test :storage-module:test :audit-compliance-module:test :render-module:test
+./gradlew :shared-kernel:test :identity-access-module:test :artifact-module:test :storage-module:test :audit-compliance-module:test :render-module:test
 ./gradlew :platform-app:test --tests '*production*'
 
 # Frontend
-cd platform/frontend
-npm run typecheck
-npx vitest run
+(cd frontend && npm run typecheck && npx vitest run)
 
 # Readiness
 scripts/validate-production-readiness.sh gitops/production
 scripts/verify-egress-smoke-config.sh gitops/staging
-scripts/verify-egress-smoke-config.sh gitops/production --strict || true
+scripts/verify-egress-smoke-config.sh gitops/production --strict
 ```
 
 ## 10. Next Steps
@@ -165,4 +134,4 @@ scripts/verify-egress-smoke-config.sh gitops/production --strict || true
 1. **Immediate:** Replace production secrets and configure storage credentials
 2. **Staging first:** Deploy to staging, enable smoke test, validate
 3. **Production promotion:** After staging validation, promote to production
-4. **Future:** Implement zip packaging (P4-EXPORT-4), feature flags if needed
+4. Check the metadata ZIP and its refusal cases against the tested candidate.

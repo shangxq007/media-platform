@@ -1,6 +1,6 @@
 # Required Staging Inputs
 
-This document lists all environment-specific inputs required to deploy the media platform to staging.
+This historical staging checklist grants no deployment authority. Record only approved configuration references and non-sensitive outcomes. Keep credentials out of this file, command output and evidence.
 
 ## How to Use
 
@@ -16,7 +16,7 @@ This document lists all environment-specific inputs required to deploy the media
 |---|----------|----------|---------|---------|------------|
 | 1 | `APP_PUBLIC_DOMAIN` | ✅ Required | `staging.media-platform.example.com` | ingress.yaml, OAuth2 redirect URIs | `nslookup <domain>` resolves |
 | 2 | `OIDC_ISSUER_DOMAIN` | ✅ Required | `auth.staging.example.com` | OAuth2/OIDC configmap, security module | HTTPS accessible, JWKS endpoint reachable |
-| 3 | `STORAGE_PUBLIC_DOMAIN` | ⚠️ Required for linked_assets | `s3.staging.example.com` or `minio.staging.svc` | linked_assets export, signed URL generation | `curl -I https://<domain>` returns 200 or 403 |
+| 3 | `STORAGE_PUBLIC_DOMAIN` | No export requirement | — | Separate approved storage traffic only | Check the actual consumer |
 | 4 | `EGRESS_SMOKE_URL` | ⚠️ Required for smoke gate | `https://httpbin.staging.example.com/get` | verify-egress-smoke-config.sh | Host must be in allowed-domains.txt |
 | 5 | `STORAGE_PROVIDER` | ✅ Required | `s3` / `minio` / `local` | storage module auto-configuration | Must match available BlobStorage impl |
 | 6 | `S3_ENDPOINT` | ⚠️ Required if provider=s3/minio | `https://s3.amazonaws.com` | S3BlobStorageProvider | HTTPS accessible |
@@ -36,7 +36,7 @@ This document lists all environment-specific inputs required to deploy the media
 |---|----------|---------------|--------|
 | 1 | `APP_PUBLIC_DOMAIN` | **MISSING** | _Provide staging app domain_ |
 | 2 | `OIDC_ISSUER_DOMAIN` | **MISSING** | _Provide OIDC issuer domain_ |
-| 3 | `STORAGE_PUBLIC_DOMAIN` | **MISSING** | _Provide storage domain_ |
+| 3 | `STORAGE_PUBLIC_DOMAIN` | Not required by export | _Check separate storage needs_ |
 | 4 | `EGRESS_SMOKE_URL` | **MISSING** | _Provide smoke test URL_ |
 | 5 | `STORAGE_PROVIDER` | `local` (default) | _Confirm or change_ |
 | 6 | `S3_ENDPOINT` | N/A (local) | _Required if not local_ |
@@ -50,40 +50,9 @@ This document lists all environment-specific inputs required to deploy the media
 
 ---
 
-## Linked Assets Staging Strategy
+## Project export checks
 
-### Option A: Local Storage (Current Default)
-
-If `STORAGE_PROVIDER=local`:
-- `APP_STORAGE_LOCAL_ROOT=/data/platform`
-- `linked_assets` export will have empty `signedUrls`
-- Only `metadata_only` export is fully testable
-- No external signed URL generation needed
-
-**Limitation:** Cannot validate full linked_assets round-trip in staging.
-
-### Option B: S3/MinIO (Recommended for Full Validation)
-
-If `STORAGE_PROVIDER=s3` or `minio`:
-- Requires fields 3, 6-10 above
-- `BlobStorage.presignStorageUri()` generates signed URLs
-- Signed URLs must be externally reachable from test environment
-- Validates full export/import pipeline
-
-**Prerequisites:**
-1. S3/MinIO bucket created and accessible from cluster
-2. Kubernetes Secret with credentials created in `media-platform-staging` namespace
-3. `STORAGE_PUBLIC_DOMAIN` must match the endpoint used by tests
-
-### Decision Matrix
-
-| Scenario | Storage Provider | linked_assets Testable | Smoke Required |
-|----------|------------------|----------------------|----------------|
-| Quick staging validation | local | No (metadata only) | No |
-| Full e2e with file download | s3/minio | Yes | Yes |
-| Production-like staging | s3/minio | Yes | Yes |
-
----
+[Project export](../media-rendering/project-export.md) supports metadata only on every storage backend. Check JSON and ZIP without media or download links. Authorized requests for `linked_assets` return 501, or 400 when the requested lifetime exceeds 86400 seconds. Keep historical ZIP read checks separate. Do not provision credentials or open egress to exercise this rejection.
 
 ## Smoke Rollout Prerequisites
 
@@ -99,7 +68,7 @@ If `STORAGE_PROVIDER=s3` or `minio`:
 ### Smoke Validation Command
 
 ```bash
-cd platform
+# From repository root
 scripts/verify-egress-smoke-config.sh gitops/staging
 ```
 
@@ -150,17 +119,7 @@ curl -I https://<OIDC_ISSUER_DOMAIN>/.well-known/openid-configuration
 
 ### 3. STORAGE_PUBLIC_DOMAIN
 
-**Used in:** `gitops/staging/configmap-egress-proxy.yaml` (allowed-domains.txt)
-```yaml
-data:
-  allowed-domains.txt: |
-    .<STORAGE_PUBLIC_DOMAIN>
-```
-
-**Validation:**
-```bash
-curl -I https://<STORAGE_PUBLIC_DOMAIN>
-```
+A project export requires no additional storage domain or proxy rule. Check other storage consumers independently.
 
 ### 4. EGRESS_SMOKE_URL
 
@@ -190,25 +149,11 @@ data:
   S3_BUCKET: "<S3_BUCKET>"
 ```
 
-**Secrets referenced:**
-```bash
-kubectl get secret <S3_ACCESS_KEY_SECRET_NAME> -n media-platform-staging
-```
+Verify the configured secret reference through the authorized process.
 
 ### 11-13. Secrets
 
-**Used in:** `gitops/staging/secret.yaml`
-```yaml
-stringData:
-  SPRING_DATASOURCE_PASSWORD: "<REPLACE>"
-  APP_JWT_SECRET: "<REPLACE>"
-```
-
-**Validation:**
-```bash
-kubectl get secret app-secrets -n media-platform-staging -o yaml
-# Verify no REPLACE_ME values remain
-```
+Confirm the authorized configuration references and the presence of required keys through the existing secret manager. Record only pass or fail. Never export a Secret or print its contents.
 
 ---
 
@@ -220,7 +165,7 @@ Please provide the following:
 
 - [ ] **Staging app domain** (e.g., `staging.media-platform.example.com`)
 - [ ] **Staging OIDC domain** (e.g., `auth.staging.example.com`)
-- [ ] **Staging storage domain** (e.g., `s3.staging.example.com` or MinIO endpoint)
+- [ ] Verify the storage domain only if required by a separate consumer
 
 ### Storage Decision
 
@@ -229,9 +174,7 @@ Please provide the following:
   - [ ] Endpoint URL
   - [ ] Region
   - [ ] Bucket name
-  - [ ] Access key ID (do NOT email — use secure channel)
-  - [ ] Secret access key (do NOT email — use secure channel)
-  - [ ] Secret name in Kubernetes
+  - [ ] Verify approved access and secret key references without copying values
 
 ### Smoke Test
 
@@ -240,25 +183,22 @@ Please provide the following:
 
 ### Secrets
 
-- [ ] **Database password** (staging PostgreSQL)
-- [ ] **JWT secret** (min 256 bits)
-- [ ] **Remote worker API key**
-- [ ] Confirm all REPLACE_ME values in secret.yaml are replaced
+- [ ] Check approved database, JWT and remote worker secret references without retrieving their contents.
 
 ### Verification Commands (After Applying)
 
 ```bash
 # Compile
-cd platform && ./gradlew compileJava compileTestJava
+./gradlew compileJava compileTestJava
 
 # Backend tests
-./gradlew :shared-kernel:test :identity-access-module:test :artifact-catalog-module:test :storage-module:test :render-module:test
+./gradlew :shared-kernel:test :identity-access-module:test :artifact-module:test :storage-module:test :render-module:test
 
 # Frontend (must run from frontend/ directory)
-cd platform/frontend && npm run typecheck && npx vitest run
+(cd frontend && npm run typecheck && npx vitest run)
 
 # Readiness
-cd platform && bash scripts/validate-production-readiness.sh gitops/production
+bash scripts/validate-production-readiness.sh gitops/production
 
 # Staging egress (after applying staging config)
 bash scripts/verify-egress-smoke-config.sh gitops/staging
@@ -272,8 +212,8 @@ bash scripts/verify-egress-smoke-config.sh gitops/staging
 |----------|---------------|
 | **Critical** | `APP_PUBLIC_DOMAIN`, `OIDC_ISSUER_DOMAIN` |
 | **Required for smoke** | `EGRESS_SMOKE_URL` |
-| **Required for linked_assets** | `STORAGE_PUBLIC_DOMAIN`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_SECRET_NAME`, `S3_SECRET_KEY_SECRET_NAME` |
-| **Required for secrets** | All REPLACE_ME values in `secret.yaml` |
+| **Storage** | Check endpoint, bucket, region and approved references against the actual backend |
+| **Secrets** | Verify required references and key presence |
 
 ---
 
@@ -283,7 +223,7 @@ Once all required inputs are collected:
 
 1. Update `gitops/staging/configmap.yaml` with real values
 2. Update `gitops/staging/configmap-egress-proxy.yaml` with real domains
-3. Update `gitops/staging/secret.yaml` with real secrets (via secure channel)
+3. Verify external secret references through the authorized process
 4. Update `gitops/staging/ingress.yaml` with real domain
 5. Run `scripts/verify-egress-smoke-config.sh gitops/staging`
 6. Deploy to staging namespace
@@ -296,6 +236,6 @@ Once all required inputs are collected:
 
 - **Never commit real secrets to git**
 - Use Sealed Secrets, External Secrets Operator, or manual secret creation
-- Signed URL TTL: default 3600s, max 86400s
+- Project export does not issue signed URLs
 - All external domains must be in allowed-domains.txt
 - Smoke test should NOT affect pod readiness (INCLUDE_IN_READINESS=false)
