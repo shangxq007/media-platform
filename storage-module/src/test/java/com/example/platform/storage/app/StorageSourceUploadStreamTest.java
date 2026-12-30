@@ -109,12 +109,20 @@ class StorageSourceUploadStreamTest {
             return Optional.of(new StorageObjectIssuance.IssuanceResult(owner, objectId, p, receipt));
         });
         when(references.save(any())).thenAnswer(call -> call.getArgument(0, StorageReference.class));
-        var storage = new StorageOutputService(new LocalFsStorageProvider(root.toString()),
+        var backend = spy(new LocalFsStorageProvider(root.toString()));
+        var storage = new StorageOutputService(backend,
                 recovery, receipts, references, root.toString(),
                 new OutputStorageProperties(), new StorageS3Properties());
         byte[] bytes = "source-content".getBytes(java.nio.charset.StandardCharsets.UTF_8);
         var written = storage.writeSource(owner, key, new ByteArrayInputStream(bytes), bytes.length, "video/mp4");
         assertEquals(bytes.length, written.issuance().placement().committedLength());
+        var replay = storage.writeSource(owner, key, new ByteArrayInputStream(bytes), bytes.length, "video/mp4");
+        assertEquals(written.issuance().placement(), replay.issuance().placement());
+        byte[] conflict = bytes.clone();
+        conflict[0] ^= 1;
+        assertThrows(IllegalStateException.class, () -> storage.writeSource(owner, key,
+                new ByteArrayInputStream(conflict), conflict.length, "video/mp4"));
+        verify(backend, times(1)).put(any());
         var replica = written.issuance().placement().replicaId();
         assertThrows(IllegalStateException.class, () -> storage.withVerifiedSource(owner, key,
                 path -> fail("unavailable placement must not reach the reader")));

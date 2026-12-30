@@ -122,9 +122,15 @@ public class LocalFsStorageProvider implements BlobStorage {
     public Optional<InputStream> open(String bucket, String objectKey) {
         try {
             Path p = resolveSafePath(bucket, objectKey);
-            return Files.isRegularFile(p) ? Optional.of(Files.newInputStream(p)) : Optional.empty();
-        } catch (IOException unavailable) {
+            var attributes = Files.readAttributes(p, java.nio.file.attribute.BasicFileAttributes.class,
+                    java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            if (attributes.isDirectory()) return Optional.empty();
+            if (!attributes.isRegularFile()) throw new IllegalStateException("Unsupported local object");
+            return Optional.of(Files.newInputStream(p, java.nio.file.LinkOption.NOFOLLOW_LINKS));
+        } catch (java.nio.file.NoSuchFileException missing) {
             return Optional.empty();
+        } catch (IOException failure) {
+            throw new IllegalStateException("Local object unavailable", failure);
         }
     }
 

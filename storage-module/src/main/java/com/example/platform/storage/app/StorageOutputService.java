@@ -76,16 +76,15 @@ public class StorageOutputService implements StorageOutputPort, StoragePlacement
             String key=(namespaceClass == NamespaceClass.SOURCE ? "sources/" : "outputs/")
                     +intent.objectId().value()+"/output";
             StorageObjectRef location=new StorageObjectRef(backend.code(),bucket,key);
-            if (intent.state()==StorageWriteIntent.State.PENDING_PROVIDER) {
+            // A reply may have been lost after the object was written. Check that exact key first.
+            var existing = backend.open(bucket, key);
+            if (existing.isEmpty() && intent.state()==StorageWriteIntent.State.PENDING_PROVIDER) {
                 StorageObjectRef written=backend.put(bytes == null
                         ? PutObjectCommand.fromPath(bucket,key,source,command.contentType())
                         : new PutObjectCommand(bucket,key,bytes,command.contentType()));
                 if (!location.equals(written)) throw new IllegalStateException("backend placement differs from requested output");
             }
-            byte[] actual=bytes == null ? null : backend.get(bucket,key).orElseThrow(()->new IllegalStateException("written output is unavailable"));
-            long actualLength=actual == null ? verifiedLength(bucket,key,digest,length) : actual.length;
-            if (actual != null && (actualLength!=length || !digest.matches(digest(actual))))
-                throw new IllegalStateException("written output length/digest mismatch");
+            long actualLength = verifiedLength(existing.isPresent() ? existing : backend.open(bucket, key), digest, length);
             var namespace=new StorageNamespace(command.owner().tenantId(),command.owner().projectId(),
                     namespaceClass,RegionPolicy.SINGLE_REGION,DataClassification.INTERNAL);
             var placement=new BackendPlacementResult(new StorageReplicaId("rep-"+intent.objectId().value()),
@@ -178,8 +177,8 @@ public class StorageOutputService implements StorageOutputPort, StoragePlacement
         }
     }
 
-    private long verifiedLength(String bucket,String key,ContentDigest expected,long length) throws IOException {
-        try (InputStream input=backend.open(bucket,key)
+    private long verifiedLength(java.util.Optional<InputStream> content, ContentDigest expected, long length) throws IOException {
+        try (InputStream input=content
                 .orElseThrow(()->new IllegalStateException("written output is unavailable"))) {
             MessageDigest md=sha256();
             byte[] buffer=new byte[8192];long total=0;int count;
