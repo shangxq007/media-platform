@@ -7,9 +7,6 @@ platform:
   preview:
     enabled: true
 
-  adaptive-engine:
-    enabled: false
-
   ai:
     enabled: false
 

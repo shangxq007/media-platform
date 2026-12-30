@@ -1,13 +1,11 @@
 package com.example.platform.render.infrastructure.productization.api;
 
-import com.example.platform.render.infrastructure.productization.adaptive.AdaptiveEngine;
 import com.example.platform.identity.api.workspace.WorkspaceCommands;
 import com.example.platform.identity.api.workspace.WorkspaceQueries;
 import com.example.platform.identity.api.workspace.WorkspaceResponse;
 import com.example.platform.identity.api.workspace.WorkspaceMemberResponse;
 import com.example.platform.identity.api.authorization.CanonicalActorResolver;
 import com.example.platform.shared.web.*;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -24,15 +22,12 @@ public class ProductizationApi {
     private final WorkspaceCommands workspaceCommands;
     private final WorkspaceQueries workspaceQueries;
     private final CanonicalActorResolver actors;
-    private final ObjectProvider<AdaptiveEngine> adaptiveEngineProvider;
 
     public ProductizationApi(
-            WorkspaceCommands workspaceCommands, WorkspaceQueries workspaceQueries, CanonicalActorResolver actors,
-            ObjectProvider<AdaptiveEngine> adaptiveEngineProvider) {
+            WorkspaceCommands workspaceCommands, WorkspaceQueries workspaceQueries, CanonicalActorResolver actors) {
         this.workspaceCommands = workspaceCommands;
         this.workspaceQueries = workspaceQueries;
         this.actors = actors;
-        this.adaptiveEngineProvider = adaptiveEngineProvider;
     }
 
     // ─── Workspace Endpoints ───────────────────────────────────────────────────
@@ -82,18 +77,6 @@ public class ProductizationApi {
         var problem = org.springframework.http.ProblemDetail.forStatusAndDetail(HttpStatus.GONE,
                 "Product Workspace sharing/session metadata was retired; use canonical Project access. No Workspace-to-Project identity mapping is implied.");
         return ResponseEntity.status(HttpStatus.GONE).body(problem);
-    }
-
-    // ─── AI Optimization Endpoints ─────────────────────────────────────────────
-
-    @PostMapping("/optimization/analyze")
-    public ResponseEntity<AdaptiveEngine.OptimizationReport> analyzeOptimizations(
-            @RequestBody List<AdaptiveEngine.ExecutionTrace> traces) {
-        AdaptiveEngine engine = adaptiveEngineProvider.getIfAvailable();
-        if (engine == null) {
-            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
-        }
-        return ResponseEntity.ok(engine.analyzeExecutionPatterns(traces));
     }
 
     // ─── Request/Response Types ────────────────────────────────────────────────

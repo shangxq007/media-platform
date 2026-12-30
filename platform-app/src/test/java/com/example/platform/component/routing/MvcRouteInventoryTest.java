@@ -35,6 +35,10 @@ class MvcRouteInventoryTest extends PostgresTestContainerSupport {
                 .filter(path -> path.contains("/caption-template/")).toList(),
                 "The retired caption submission and lookup routes must remain absent");
 
+        assertEquals(List.of(), handlerMethods.keySet().stream().flatMap(info -> info.getPatternValues().stream())
+                .filter(path -> path.startsWith("/api/product/optimization/")).toList(),
+                "Product workspace operations do not accept optimization traces");
+
         // AR-W2-PTEH / public-api-contract.tsv: the W2 V1 public surface exposes
         // exactly nine frozen routes under /api/tenants/{tenantId}/workflow-definitions.
         // Counted as the nine handler methods on UserWorkflowDefinitionController — the

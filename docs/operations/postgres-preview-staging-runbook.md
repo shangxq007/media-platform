@@ -170,7 +170,7 @@ The following features are automatically disabled in preview mode:
 | Spring AI | Not in runtime classpath | Excluded |
 | Novu Provider | `app.notification.novu.enabled: false` | Disabled |
 | Vault | `app.secrets.vault.enabled: false` | Disabled |
-| Adaptive Engine | `platform.adaptive-engine.enabled: false` | Disabled |
+| Execution trace optimization | Retired from `/api/product/optimization/analyze` | No provider selection or pricing decisions through this route |
 
 ## Troubleshooting
 

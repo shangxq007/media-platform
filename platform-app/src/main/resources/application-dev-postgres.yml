@@ -45,8 +45,6 @@ render:
 platform:
   preview:
     enabled: true
-  adaptive-engine:
-    enabled: false
   worker:
     enabled: false
   ai:
