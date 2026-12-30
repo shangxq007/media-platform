@@ -10,7 +10,7 @@ public class PlatformRuntimeProperties {
 
     /**
      * When true (default in prod profile), startup fails if dev-oriented defaults are active
-     * (H2, disabled security, stub AI, noop payment, in-memory commerce authority).
+     * (H2, disabled security, stub AI).
      */
     private boolean productionChecksEnabled = false;
 

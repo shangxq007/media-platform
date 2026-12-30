@@ -1,7 +1,0 @@
-# Hyperswitch HTTP checkout (no official SDK). Activate with SPRING_PROFILES_ACTIVE=hyperswitch
-platform:
-  payment:
-    hyperswitch:
-      enabled: ${HYPERSWITCH_ENABLED:false}
-      api-key: ${HYPERSWITCH_API_KEY:}
-      base-url: ${HYPERSWITCH_BASE_URL:https://sandbox.hyperswitch.io}

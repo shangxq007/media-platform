@@ -43,10 +43,6 @@ platform:
     enabled: false
   worker-queue:
     enabled: false
-  payment:
-    enabled: false
-  commerce:
-    enabled: false
   social-publish:
     enabled: false
   sandbox:

@@ -302,7 +302,7 @@ if __name__ == '__main__':
      if a.gradle:
       root=a.gradle.resolve().parents[1];args+=['--ro-bind',str(root),'/gradle'];gradle='/gradle/bin/gradle'
      init=R/'03-build/external-build.gradle';init.write_text('''gradle.projectsEvaluated { rootProject.tasks.register("exportValidationClasspath") { doLast {
-     def modules=[":platform-app",":render-module",":user-analytics-module",":artifact-module",":media-module",":worker-fabric-module",":billing-module",":entitlement-module",":workflow-module",":outbox-event-module",":audit-compliance-module",":commerce-module",":composition-module",":identity-access-module",":notification-module",":payment-module",":prompt-module",":timeline-module"]
+     def modules=[":platform-app",":render-module",":user-analytics-module",":artifact-module",":media-module",":worker-fabric-module",":billing-module",":entitlement-module",":workflow-module",":outbox-event-module",":audit-compliance-module",":composition-module",":identity-access-module",":notification-module",":prompt-module",":timeline-module"]
      def testFiles=modules.collectMany { name -> rootProject.project(name).extensions.getByType(org.gradle.api.tasks.SourceSetContainer).test.runtimeClasspath.files.toList() }
      // Export only the resolved test dependencies needed inside the restricted runtime.
      testFiles = testFiles.collect { jar ->

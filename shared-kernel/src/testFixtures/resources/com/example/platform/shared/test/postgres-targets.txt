@@ -111,7 +111,6 @@ local com.example.platform.billing.app.UsageMeteringAuthorityPostgresTest
 local com.example.platform.billing.infrastructure.ProviderCostObservationCorrelationTest
 local com.example.platform.billing.infrastructure.ProviderCostObservationJdbcRepositoryTest
 local com.example.platform.billing.usage.CostObservationEmissionServiceTest
-local com.example.platform.commerce.app.ProductCatalogAuthorityPostgresTest
 local com.example.platform.component.authentication.EnabledAdminSecurityTest
 local com.example.platform.component.authentication.RealHttpSecurityBoundaryTest
 local com.example.platform.component.billing.UsageIngestionTransactionTest
@@ -157,8 +156,6 @@ local com.example.platform.notification.app.NotificationTemplateServiceTest
 local com.example.platform.notification.app.SpringNotificationEventPublisherTest
 local com.example.platform.notification.infrastructure.LocalNotificationProviderTest
 local com.example.platform.operation.application.OperationPlanConcurrencyIT
-local com.example.platform.payment.CommercePaymentPortIntegrationTest
-local com.example.platform.payment.app.PaymentTransactionAuthorityPostgresTest
 local com.example.platform.preview.PreviewBootTest
 local com.example.platform.prompt.infrastructure.PromptJdbcRepositoryTest
 local com.example.platform.render.app.RenderJobStatusHistoryRepositoryTest

@@ -8,8 +8,6 @@ import static org.mockito.Mockito.when;
 
 import com.example.platform.app.AppCorsProperties;
 import com.example.platform.billing.infrastructure.SubscriptionJdbcRepository;
-import com.example.platform.commerce.infrastructure.CheckoutSessionRepository;
-import com.example.platform.commerce.infrastructure.CommerceCartRepository;
 import com.example.platform.policy.featureflag.FeatureFlagJdbcStore;
 import com.example.platform.security.JwtProperties;
 import com.example.platform.production.PlatformRuntimeProperties;
@@ -29,7 +27,7 @@ class ProductionSafetyValidatorTest {
         PlatformRuntimeProperties props = new PlatformRuntimeProperties();
         props.setProductionChecksEnabled(false);
         var validator = new ProductionSafetyValidator(
-                env, props, jwtProps(), corsProps(), emptyProvider(), emptyProvider(), emptyProvider(), emptyProvider());
+                env, props, jwtProps(), corsProps(), emptyProvider(), emptyProvider());
         assertDoesNotThrow(() -> validator.validateProductionReadiness());
     }
 
@@ -45,7 +43,7 @@ class ProductionSafetyValidatorTest {
         PlatformRuntimeProperties props = new PlatformRuntimeProperties();
         props.setProductionChecksEnabled(true);
         var validator = new ProductionSafetyValidator(
-                env, props, jwtProps(), corsProps(), emptyProvider(), emptyProvider(), emptyProvider(), emptyProvider());
+                env, props, jwtProps(), corsProps(), emptyProvider(), emptyProvider());
         assertThrows(IllegalStateException.class, () -> validator.validateProductionReadiness());
     }
 
@@ -57,19 +55,10 @@ class ProductionSafetyValidatorTest {
                 .withProperty("app.security.oauth2.enabled", "true")
                 .withProperty("spring.flyway.enabled", "true")
                 .withProperty("spring.datasource.url", "jdbc:postgresql://localhost:5432/mp")
-                .withProperty("platform.payment.stripe.enabled", "true")
-                .withProperty("platform.payment.stripe.webhook-secret", "whsec_test")
-                .withProperty("platform.payment.webhook.allow-unsigned", "false")
                 .withProperty("app.ai.default-provider", "openAiChatProvider");
         PlatformRuntimeProperties props = new PlatformRuntimeProperties();
         props.setProductionChecksEnabled(true);
 
-        @SuppressWarnings("unchecked")
-        ObjectProvider<CheckoutSessionRepository> checkout = mock(ObjectProvider.class);
-        when(checkout.getIfAvailable()).thenReturn(mock(CheckoutSessionRepository.class));
-        @SuppressWarnings("unchecked")
-        ObjectProvider<CommerceCartRepository> carts = mock(ObjectProvider.class);
-        when(carts.getIfAvailable()).thenReturn(mock(CommerceCartRepository.class));
         @SuppressWarnings("unchecked")
         ObjectProvider<SubscriptionJdbcRepository> subs = mock(ObjectProvider.class);
         when(subs.getIfAvailable()).thenReturn(mock(SubscriptionJdbcRepository.class));
@@ -78,7 +67,7 @@ class ProductionSafetyValidatorTest {
         when(flags.getIfAvailable()).thenReturn(mock(FeatureFlagJdbcStore.class));
 
         var validator = new ProductionSafetyValidator(
-                env, props, jwtProps(), corsProps(), checkout, carts, subs, flags);
+                env, props, jwtProps(), corsProps(), subs, flags);
         assertDoesNotThrow(() -> validator.validateProductionReadiness());
     }
 
@@ -90,20 +79,11 @@ class ProductionSafetyValidatorTest {
                 .withProperty("app.security.oauth2.enabled", "true")
                 .withProperty("spring.flyway.enabled", "true")
                 .withProperty("spring.datasource.url", "jdbc:postgresql://localhost:5432/mp")
-                .withProperty("platform.payment.stripe.enabled", "true")
-                .withProperty("platform.payment.stripe.webhook-secret", "whsec_test")
-                .withProperty("platform.payment.webhook.allow-unsigned", "false")
                 .withProperty("app.ai.default-provider", "openAiChatProvider");
         PlatformRuntimeProperties props = new PlatformRuntimeProperties();
         props.setProductionChecksEnabled(true);
         JwtProperties insecure = new JwtProperties("", 3600000);
 
-        @SuppressWarnings("unchecked")
-        ObjectProvider<CheckoutSessionRepository> checkout = mock(ObjectProvider.class);
-        when(checkout.getIfAvailable()).thenReturn(mock(CheckoutSessionRepository.class));
-        @SuppressWarnings("unchecked")
-        ObjectProvider<CommerceCartRepository> carts = mock(ObjectProvider.class);
-        when(carts.getIfAvailable()).thenReturn(mock(CommerceCartRepository.class));
         @SuppressWarnings("unchecked")
         ObjectProvider<SubscriptionJdbcRepository> subs = mock(ObjectProvider.class);
         when(subs.getIfAvailable()).thenReturn(mock(SubscriptionJdbcRepository.class));
@@ -112,7 +92,7 @@ class ProductionSafetyValidatorTest {
         when(flags.getIfAvailable()).thenReturn(mock(FeatureFlagJdbcStore.class));
 
         var validator = new ProductionSafetyValidator(
-                env, props, insecure, corsProps(), checkout, carts, subs, flags);
+                env, props, insecure, corsProps(), subs, flags);
         assertThrows(IllegalStateException.class, () -> validator.validateProductionReadiness());
     }
 
@@ -125,21 +105,12 @@ class ProductionSafetyValidatorTest {
                 .withProperty("app.security.oauth2.enabled", "false")
                 .withProperty("spring.flyway.enabled", "true")
                 .withProperty("spring.datasource.url", "jdbc:postgresql://localhost:5432/mp")
-                .withProperty("platform.payment.stripe.enabled", "true")
-                .withProperty("platform.payment.stripe.webhook-secret", "whsec_test")
-                .withProperty("platform.payment.webhook.allow-unsigned", "false")
                 .withProperty("app.ai.default-provider", "openAiChatProvider");
         PlatformRuntimeProperties props = new PlatformRuntimeProperties();
         props.setProductionChecksEnabled(true);
         // dev-default placeholder — usesInsecureDefault() returns true
         JwtProperties devDefault = new JwtProperties(JwtProperties.INSECURE_DEV_DEFAULT, 3600000);
 
-        @SuppressWarnings("unchecked")
-        ObjectProvider<CheckoutSessionRepository> checkout = mock(ObjectProvider.class);
-        when(checkout.getIfAvailable()).thenReturn(mock(CheckoutSessionRepository.class));
-        @SuppressWarnings("unchecked")
-        ObjectProvider<CommerceCartRepository> carts = mock(ObjectProvider.class);
-        when(carts.getIfAvailable()).thenReturn(mock(CommerceCartRepository.class));
         @SuppressWarnings("unchecked")
         ObjectProvider<SubscriptionJdbcRepository> subs = mock(ObjectProvider.class);
         when(subs.getIfAvailable()).thenReturn(mock(SubscriptionJdbcRepository.class));
@@ -148,7 +119,7 @@ class ProductionSafetyValidatorTest {
         when(flags.getIfAvailable()).thenReturn(mock(FeatureFlagJdbcStore.class));
 
         var validator = new ProductionSafetyValidator(
-                env, props, devDefault, corsProps(), checkout, carts, subs, flags);
+                env, props, devDefault, corsProps(), subs, flags);
         IllegalStateException ex = assertThrows(
                 IllegalStateException.class, () -> validator.validateProductionReadiness());
         assertTrue(ex.getMessage().contains("APP_JWT_SECRET"),

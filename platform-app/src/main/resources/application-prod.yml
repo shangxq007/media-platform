@@ -26,14 +26,6 @@ platform:
   runtime:
     production-checks-enabled: true
     modulith-violation-budget: 0
-  payment:
-    webhook:
-      allow-unsigned: false
-    stripe:
-      enabled: ${PLATFORM_PAYMENT_STRIPE_ENABLED:true}
-      webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
-    hyperswitch:
-      enabled: ${PLATFORM_PAYMENT_HYPERSWITCH_ENABLED:false}
   lifecycle:
     shutdown:
       outbox-drain-enabled: true

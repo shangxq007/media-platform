@@ -12,15 +12,6 @@ app:
   ai:
     default-provider: stubChatProvider
 
-platform:
-  payment:
-    webhook:
-      allow-unsigned: true
-    stripe:
-      enabled: false
-    hyperswitch:
-      enabled: false
-
 render:
   execution:
     mode: local

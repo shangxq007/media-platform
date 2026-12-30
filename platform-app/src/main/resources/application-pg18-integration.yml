@@ -21,11 +21,6 @@ app:
         enabled: false
 platform:
   environment: integration
-  payment:
-    stripe:
-      enabled: false
-    hyperswitch:
-      enabled: false
 spring:
   h2:
     console:

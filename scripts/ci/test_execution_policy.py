@@ -116,7 +116,7 @@ ORIGINAL_CANDIDATE_PROFILE_KEYS = frozenset({
     (":extension-module", "test"),
     (":identity-access-module", "test"), (":media-execution-plan-module", "test"),
     (":operation-module", "test"), (":outbox-event-module", "test"),
-    (":payment-module", "test"), (":shared-kernel", "test"), (":social-publish-module", "test"),
+    (":shared-kernel", "test"), (":social-publish-module", "test"),
     (":timeline-module", "test"), (":user-analytics-module", "test"),
     (":worker-fabric-module", "test"),
 })

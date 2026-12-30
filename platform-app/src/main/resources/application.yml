@@ -73,7 +73,6 @@ management:
     distribution:
       percentiles-histogram:
         http.server.requests: true
-        commerce.checkout.duration: true
         ai.provider.processing.time: true
         outbox.dispatch.time: true
     tags:
@@ -288,17 +287,6 @@ platform:
     shutdown:
       outbox-drain-enabled: true
       outbox-drain-batch: 50
-
-  payment:
-    webhook:
-      allow-unsigned: ${PAYMENT_WEBHOOK_ALLOW_UNSIGNED:false}
-    stripe:
-      enabled: ${STRIPE_ENABLED:false}
-      secret-key: ${STRIPE_SECRET_KEY:}
-      webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
-    hyperswitch:
-      enabled: ${HYPERSWITCH_ENABLED:false}
-      webhook-secret: ${HYPERSWITCH_WEBHOOK_SECRET:}
 
   filter:
     rate-limit:

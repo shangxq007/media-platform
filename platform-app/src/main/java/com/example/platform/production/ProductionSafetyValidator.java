@@ -2,8 +2,6 @@ package com.example.platform.production;
 
 import com.example.platform.app.AppCorsProperties;
 import com.example.platform.billing.infrastructure.SubscriptionJdbcRepository;
-import com.example.platform.commerce.infrastructure.CheckoutSessionRepository;
-import com.example.platform.commerce.infrastructure.CommerceCartRepository;
 import com.example.platform.policy.featureflag.FeatureFlagJdbcStore;
 import com.example.platform.security.JwtProperties;
 import com.example.platform.production.PlatformRuntimeProperties;
@@ -25,8 +23,6 @@ public class ProductionSafetyValidator {
     private final PlatformRuntimeProperties runtimeProperties;
     private final JwtProperties jwtProperties;
     private final AppCorsProperties corsProperties;
-    private final org.springframework.beans.factory.ObjectProvider<CheckoutSessionRepository> checkoutSessions;
-    private final org.springframework.beans.factory.ObjectProvider<CommerceCartRepository> commerceCarts;
     private final org.springframework.beans.factory.ObjectProvider<SubscriptionJdbcRepository> subscriptionStore;
     private final org.springframework.beans.factory.ObjectProvider<FeatureFlagJdbcStore> featureFlagStore;
 
@@ -35,16 +31,12 @@ public class ProductionSafetyValidator {
             PlatformRuntimeProperties runtimeProperties,
             JwtProperties jwtProperties,
             AppCorsProperties corsProperties,
-            @Qualifier("checkoutSessionRepository") org.springframework.beans.factory.ObjectProvider<CheckoutSessionRepository> checkoutSessions,
-            @Qualifier("commerceCartRepository") org.springframework.beans.factory.ObjectProvider<CommerceCartRepository> commerceCarts,
             @Qualifier("subscriptionJdbcRepository") org.springframework.beans.factory.ObjectProvider<SubscriptionJdbcRepository> subscriptionStore,
             @Qualifier("featureFlagJdbcStore") org.springframework.beans.factory.ObjectProvider<FeatureFlagJdbcStore> featureFlagStore) {
         this.environment = environment;
         this.runtimeProperties = runtimeProperties;
         this.jwtProperties = jwtProperties;
         this.corsProperties = corsProperties;
-        this.checkoutSessions = checkoutSessions;
-        this.commerceCarts = commerceCarts;
         this.subscriptionStore = subscriptionStore;
         this.featureFlagStore = featureFlagStore;
     }
@@ -74,9 +66,6 @@ public class ProductionSafetyValidator {
         if (corsProperties.hasWildcardOriginWithCredentials()) {
             errors.add("app.security.cors must not use wildcard origins when allow-credentials is true");
         }
-        if (getBool("platform.payment.webhook.allow-unsigned", false)) {
-            errors.add("platform.payment.webhook.allow-unsigned must be false in production");
-        }
         if (!getBool("spring.flyway.enabled", false)) {
             errors.add("spring.flyway.enabled must be true");
         }
@@ -84,24 +73,6 @@ public class ProductionSafetyValidator {
         String dsUrl = environment.getProperty("spring.datasource.url", "");
         if (dsUrl.isBlank() || dsUrl.toLowerCase().contains(":h2:")) {
             errors.add("spring.datasource.url must be PostgreSQL (H2 is dev-only)");
-        }
-
-        boolean stripe = getBool("platform.payment.stripe.enabled", false);
-        boolean hyperswitch = getBool("platform.payment.hyperswitch.enabled", false);
-        if (!stripe && !hyperswitch) {
-            errors.add("enable platform.payment.stripe.enabled or platform.payment.hyperswitch.enabled");
-        }
-        if (stripe) {
-            String webhookSecret = environment.getProperty("platform.payment.stripe.webhook-secret", "");
-            if (webhookSecret == null || webhookSecret.isBlank()) {
-                errors.add("platform.payment.stripe.webhook-secret required when Stripe is enabled");
-            }
-        }
-        if (hyperswitch) {
-            String hsWebhookSecret = environment.getProperty("platform.payment.hyperswitch.webhook-secret", "");
-            if (hsWebhookSecret == null || hsWebhookSecret.isBlank()) {
-                errors.add("platform.payment.hyperswitch.webhook-secret required when Hyperswitch is enabled");
-            }
         }
 
         String aiProvider = environment.getProperty("app.ai.default-provider", "stubChatProvider");
@@ -113,12 +84,6 @@ public class ProductionSafetyValidator {
             errors.add("FeatureFlagJdbcStore bean required (feature flags must persist to database)");
         }
 
-        if (checkoutSessions.getIfAvailable() == null) {
-            errors.add("CheckoutSessionRepository required (commerce checkout must use JDBC, not memory-only)");
-        }
-        if (commerceCarts.getIfAvailable() == null) {
-            errors.add("CommerceCartRepository required (commerce carts must persist to database)");
-        }
         if (subscriptionStore.getIfAvailable() == null) {
             errors.add("SubscriptionJdbcRepository required (billing subscriptions must use JDBC authority)");
         }

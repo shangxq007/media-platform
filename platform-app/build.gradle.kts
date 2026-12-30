@@ -44,8 +44,6 @@ dependencies {
     implementation(project(":outbox-event-module"))
     implementation(project(":audit-compliance-module"))
     implementation(project(":identity-access-module"))
-    implementation(project(":commerce-module"))
-    implementation(project(":payment-module"))
     implementation(project(":billing-module"))
     implementation(project(":entitlement-module"))
     implementation(project(":policy-governance-module"))

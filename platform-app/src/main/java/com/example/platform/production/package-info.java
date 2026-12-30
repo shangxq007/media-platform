@@ -3,7 +3,6 @@
             "shared",
             "security",
             "app",
-            "commerce :: infrastructure",
             "billing :: infrastructure",
             "policy :: feature-flags"
         })

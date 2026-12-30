@@ -257,11 +257,14 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
         Assertions.assertEquals(200, httpGet(billing + ordinaryMemberId, member).statusCode());
         for (String path : java.util.List.of("/api/commerce/events/recent/", "/api/commerce/revenue/",
                 "/api/commerce/sessions/active-count/")) {
-            Assertions.assertEquals(403, httpGet(path + "tenant-1", member).statusCode(), path);
-            Assertions.assertEquals(403, httpGet(path + "other-tenant", admin).statusCode(), path);
-            Assertions.assertEquals(200, httpGet(path + "tenant-1", admin).statusCode(), path);
+            Assertions.assertEquals(404, httpGet(path + "tenant-1", member).statusCode(), path);
+            Assertions.assertEquals(404, httpGet(path + "other-tenant", admin).statusCode(), path);
+            Assertions.assertEquals(404, httpGet(path + "tenant-1", admin).statusCode(), path);
         }
 
+        for (String actor : java.util.List.of(member, admin)) {
+            Assertions.assertEquals(404, httpPost("/api/commerce/checkout-sessions/withdrawn/cancel", actor, null).statusCode());
+        }
         String tiers = "select tenant_id,tier,updated_at from entitlement.tenant_entitlement_tier order by tenant_id";
         var before = db.queryForList(tiers);
         for (String actor : java.util.List.of(member, admin)) {
@@ -272,36 +275,6 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
             Assertions.assertEquals(404, httpPost("/api/entitlements/policies/refresh", actor, null).statusCode());
         }
         Assertions.assertEquals(before, db.queryForList(tiers));
-    }
-
-    @Test
-    void onlyTheRecordedMemberCanCancelTheirPendingCheckout(
-            @Autowired org.springframework.jdbc.core.JdbcTemplate db) throws Exception {
-        String id = "cancel-by-member";
-        String path = "/api/commerce/checkout-sessions/" + id + "/cancel";
-        String member = jwtHelper.createToken("test-user", "tenant-1", java.util.List.of("ADMIN"));
-        String other = jwtHelper.createToken("tenant-admin", "tenant-1", java.util.List.of("MEMBER"));
-        db.update("""
-                insert into commerce.checkout_session
-                    (id,checkout_session_code,tenant_id,user_id,product_id,canonical_product_code,offering_id,
-                     offering_version,commercial_price_ref,commercial_price_version,amount_minor_snapshot,
-                     currency_code_snapshot,session_status,created_at)
-                values (?,?,'tenant-1',?,'seed-product-pro','pro_monthly','seed-offer-pro',1,'price-pro',1,9999,'USD','PENDING',now())
-                """, id, id, ordinaryMemberId);
-        String count = "select count(*) from commerce.purchase_order where checkout_session_id=?";
-        String status = "select session_status from commerce.checkout_session where id=?";
-        Assertions.assertEquals(401, httpPost(path, null, null).statusCode());
-        Assertions.assertEquals(403, httpPost(path, other, "{\"userId\":\"" + ordinaryMemberId + "\"}").statusCode());
-        Assertions.assertEquals("PENDING", db.queryForObject(status, String.class, id));
-        Assertions.assertEquals(0, db.queryForObject(count, Integer.class, id));
-        var result = httpPost(path, member, null);
-        Assertions.assertEquals(200, result.statusCode());
-        Assertions.assertEquals("CANCELLED", db.queryForObject(status, String.class, id));
-        Assertions.assertEquals(403, httpPost(path, other, null).statusCode());
-        var replay = httpPost(path, member, null);
-        Assertions.assertEquals(200, replay.statusCode());
-        Assertions.assertEquals(result.body(), replay.body());
-        Assertions.assertEquals(1, db.queryForObject(count, Integer.class, id));
     }
 
     @Test

@@ -23,8 +23,6 @@ include(
     "audit-compliance-module",
     "audit-contract-module",
     "identity-access-module",
-    "commerce-module",
-    "payment-module",
     "billing-module",
     "usage-contract-module",
     "entitlement-module",

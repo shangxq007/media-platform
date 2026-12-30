@@ -30,8 +30,6 @@
             "delivery :: app",
             "social :: app",
             "policy :: feature-flags",
-            "commerce :: app",
-            "commerce :: domain",
             "app :: ai",
             "security",
             "workflow",
