@@ -17,7 +17,12 @@ public class InMemoryUserSegmentRepository implements UserSegmentRepository {
 
     @Override
     public UserSegment save(UserSegment segment) {
-        segments.put(segment.segmentId(), segment);
+        segments.compute(segment.segmentId(), (id, current) -> {
+            if (current != null && !current.tenantId().equals(segment.tenantId())) {
+                throw new IllegalStateException("Segment ID already assigned");
+            }
+            return segment;
+        });
         return segment;
     }
 

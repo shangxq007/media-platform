@@ -13,18 +13,20 @@ import java.util.stream.Collectors;
 @org.springframework.context.annotation.Profile("(dev | test) & !prod")
 public class InMemoryUserProfileRepository implements UserProfileRepository {
 
-    private final Map<String, UserProfile> profiles = new ConcurrentHashMap<>();
+    private record Key(String tenant, String user) {}
+
+    private final Map<Key, UserProfile> profiles = new ConcurrentHashMap<>();
 
     @Override
     public UserProfile save(UserProfile profile) {
-        String key = profile.tenantId() + ":" + profile.userId();
+        var key = new Key(profile.tenantId(), profile.userId());
         profiles.put(key, profile);
         return profile;
     }
 
     @Override
     public Optional<UserProfile> findByTenantIdAndUserId(String tenantId, String userId) {
-        String key = tenantId + ":" + userId;
+        var key = new Key(tenantId, userId);
         return Optional.ofNullable(profiles.get(key));
     }
 

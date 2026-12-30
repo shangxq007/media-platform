@@ -63,11 +63,13 @@ public class UserProfileService {
             }
         }
 
+        var existing = profileRepository.findByTenantIdAndUserId(tenantId, userId);
         UserProfile profile = new UserProfile(
-                ("prof_" + java.util.UUID.randomUUID().toString().replace("-", "")),
+                existing.map(UserProfile::profileId)
+                        .orElseGet(() -> "prof_" + java.util.UUID.randomUUID().toString().replace("-", "")),
                 tenantId,
                 userId,
-                null,
+                existing.map(UserProfile::displayName).orElse(null),
                 languages,
                 featureCounts,
                 actionCounts,

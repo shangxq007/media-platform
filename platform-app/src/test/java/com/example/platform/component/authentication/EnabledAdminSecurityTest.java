@@ -24,6 +24,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 @ActiveProfiles({"test", "preview"})
 @TestPropertySource(properties = {
     "app.security.enabled=true",
+    "app.analytics.enabled=true",
+    "app.analytics.scheduler.enabled=false",
+    "app.analytics.scheduler.tenants=other-tenant",
     "app.security.oauth2.enabled=true",
     "app.security.jwt.secret-key=test-only-insecure-key-replace-in-production-min-256-bits!!",
     "app.security.dev-auth-endpoint=true",
@@ -625,6 +628,65 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
         Assertions.assertEquals(before, db.queryForObject(sql, Integer.class));
         Assertions.assertEquals(0, db.queryForObject("select count(*) from policy.audit_records "
                 + "where action like 'ADMIN_%LITELLM_KEY' and payload like '%private-marker%'", Integer.class));
+    }
+
+    @Test
+    void manualAnalyticsUsesMembershipAndIgnoresSchedulerTargets(
+            @Autowired org.springframework.jdbc.core.JdbcTemplate db) throws Exception {
+        String root = "/api/analytics";
+        String member = jwtHelper.nonAdminToken();
+        String local = jwtHelper.createToken("tenant-admin", "tenant-1", java.util.List.of("ADMIN"));
+        String admin = jwtHelper.adminToken();
+        String events = root + "/events";
+        String profile = root + "/internal/rebuild-profiles";
+        String segments = root + "/internal/rebuild-segments";
+        String status = root + "/internal/scheduler-status";
+        var members = java.util.List.of(member, local);
+        db.update("""
+                insert into analytics.user_profile(profile_id,tenant_id,user_id,total_actions)
+                values ('own-profile','tenant-1',?,0),('foreign-profile','other-tenant',?,23)
+                """, ordinaryMemberId, ordinaryMemberId);
+        var foreign = db.queryForMap("select * from analytics.user_profile where profile_id='foreign-profile'");
+        Assertions.assertEquals(401, httpPost(profile, null, null).statusCode());
+        for (String token : members) {
+            Assertions.assertEquals(403, httpPost(profile, token, null).statusCode());
+            Assertions.assertEquals(403, httpPost(segments, token, null).statusCode());
+            Assertions.assertEquals(403, httpGet(status, token).statusCode());
+            Assertions.assertEquals(403, httpGet(events, token).statusCode());
+            Assertions.assertEquals(403, httpGet(root + "/profiles/" + adminMemberId, token).statusCode());
+        }
+        Assertions.assertEquals(403, httpPost(segments + "?tenantId=other-tenant", admin, null).statusCode());
+        Assertions.assertEquals(403, httpPost(profile + "?tenantId=other-tenant", admin, null).statusCode());
+        String body = "{\"eventType\":\"use\",\"action\":\"edit\",\"userId\":\"%s\"}";
+        Assertions.assertEquals(403, httpPost(events, member, body.formatted(adminMemberId)).statusCode());
+        Assertions.assertEquals(0, db.queryForObject("select count(*) from analytics.user_behavior_event", Integer.class));
+        Assertions.assertEquals(0, db.queryForObject("select count(*) from analytics.user_segment", Integer.class));
+        Assertions.assertEquals(200, httpPost(events, member, body.formatted(ordinaryMemberId)).statusCode());
+        Assertions.assertEquals(200, httpGet(status, admin).statusCode());
+        Assertions.assertEquals(200, httpPost(profile, admin, null).statusCode());
+        Assertions.assertEquals(1, db.queryForObject(
+                "select total_actions from analytics.user_profile where profile_id='own-profile'", Integer.class));
+        Assertions.assertEquals(200, httpGet(root + "/profiles/" + ordinaryMemberId, member).statusCode());
+        Assertions.assertEquals(200, httpPost(segments, admin, null).statusCode());
+        Assertions.assertEquals(6, db.queryForObject(
+                "select count(*) from analytics.user_segment where tenant_id='tenant-1'", Integer.class));
+        Assertions.assertEquals(0, db.queryForObject(
+                "select count(*) from analytics.user_segment where tenant_id='other-tenant'", Integer.class));
+        db.update("""
+                insert into analytics.user_profile(profile_id,tenant_id,user_id)
+                values ('parse-failure','tenant-1',?)
+                """, adminMemberId);
+        db.update("""
+                insert into analytics.user_behavior_event(event_id,tenant_id,user_id,event_type,metadata_json)
+                values ('unreadable','tenant-1',?,'use','{')
+                """, adminMemberId);
+        var partial = httpPost(profile, admin, null);
+        Assertions.assertEquals(500, partial.statusCode());
+        Assertions.assertFalse(partial.body().contains("completed"));
+        Assertions.assertEquals(0, db.queryForObject(
+                "select total_actions from analytics.user_profile where profile_id='parse-failure'", Integer.class));
+        Assertions.assertEquals(foreign, db.queryForMap(
+                "select * from analytics.user_profile where profile_id='foreign-profile'"));
     }
 
     @Test

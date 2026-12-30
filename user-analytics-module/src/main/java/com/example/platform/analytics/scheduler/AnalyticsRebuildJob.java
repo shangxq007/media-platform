@@ -3,7 +3,6 @@ package com.example.platform.analytics.scheduler;
 import com.example.platform.analytics.app.UserProfileService;
 import com.example.platform.analytics.app.UserSegmentService;
 import com.example.platform.analytics.domain.UserProfile;
-import com.example.platform.analytics.domain.UserSegment;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -14,6 +13,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.function.ToIntFunction;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -43,160 +43,99 @@ public class AnalyticsRebuildJob {
         this.profileService = profileService;
         this.segmentService = segmentService;
         this.profileRebuildCounter = Counter.builder("analytics.scheduler.profiles.rebuilt")
-                .description("Number of user profiles rebuilt by scheduler")
+                .description("Number of user profiles rebuilt manually or by scheduler")
                 .register(meterRegistry);
         this.segmentRebuildCounter = Counter.builder("analytics.scheduler.segments.rebuilt")
-                .description("Number of user segments rebuilt by scheduler")
+                .description("Number of user segments rebuilt manually or by scheduler")
                 .register(meterRegistry);
         this.profileRebuildTimer = Timer.builder("analytics.scheduler.profiles.rebuild.time")
-                .description("Time to rebuild all profiles")
+                .description("Time to rebuild tenant profiles")
                 .register(meterRegistry);
         this.segmentRebuildTimer = Timer.builder("analytics.scheduler.segments.rebuild.time")
-                .description("Time to rebuild all segments")
+                .description("Time to rebuild tenant segments")
                 .register(meterRegistry);
     }
 
-    void scheduledProfileRebuild() {
-        String jobKey = "analytics-profile-rebuild";
-        if (!shouldRun(jobKey)) {
-            log.debug("Skipping profile rebuild — already run recently");
-            return;
-        }
-        log.info("Starting scheduled user profile rebuild");
-        Timer.Sample sample = Timer.start();
-        try {
-            List<String> tenants = resolveTargetTenants();
-            int totalCount = 0;
-            for (String tenantId : tenants) {
-                try {
-                    List<UserProfile> profiles = profileService.listProfilesByTenant(tenantId, 10000);
-                    int count = 0;
-                    for (UserProfile p : profiles) {
-                        try {
-                            profileService.aggregateProfile(p.tenantId(), p.userId());
-                            count++;
-                        } catch (Exception e) {
-                            log.warn("Failed to rebuild profile for user {}: {}", p.userId(), e.getMessage());
-                        }
-                    }
-                    totalCount += count;
-                    log.debug("Rebuilt {} profiles for tenant {}", count, tenantId);
-                } catch (Exception e) {
-                    log.warn("Failed to rebuild profiles for tenant {}: {}", tenantId, e.getMessage());
-                }
-            }
-            profileRebuildCounter.increment(totalCount);
-            lastRunTimes.put(jobKey, Instant.now());
-            log.info("Completed profile rebuild: {} profiles across {} tenants", totalCount, tenants.size());
-        } finally {
-            sample.stop(profileRebuildTimer);
-        }
+    synchronized void scheduledProfileRebuild() {
+        String key = "analytics-profile-rebuild";
+        if (!shouldRun(key)) return;
+        rebuildAllProfiles();
+        lastRunTimes.put(key, Instant.now());
     }
 
-    void scheduledSegmentRebuild() {
-        String jobKey = "analytics-segment-rebuild";
-        if (!shouldRun(jobKey)) {
-            log.debug("Skipping segment rebuild — already run recently");
-            return;
-        }
-        log.info("Starting scheduled user segment rebuild");
-        Timer.Sample sample = Timer.start();
-        try {
-            int count = computeDefaultSegments();
-            segmentRebuildCounter.increment(count);
-            lastRunTimes.put(jobKey, Instant.now());
-            log.info("Completed segment rebuild: {} segments", count);
-        } finally {
-            sample.stop(segmentRebuildTimer);
-        }
+    synchronized void scheduledSegmentRebuild() {
+        String key = "analytics-segment-rebuild";
+        if (!shouldRun(key)) return;
+        rebuildAllSegments();
+        lastRunTimes.put(key, Instant.now());
     }
 
-    public int rebuildAllProfiles() {
-        log.info("Starting manual profile rebuild");
-        Timer.Sample sample = Timer.start();
-        try {
-            List<String> tenants = resolveTargetTenants();
-            int totalCount = 0;
-            for (String tenantId : tenants) {
-                try {
-                    List<UserProfile> profiles = profileService.listProfilesByTenant(tenantId, 10000);
-                    int count = 0;
-                    for (UserProfile p : profiles) {
-                        try {
-                            profileService.aggregateProfile(p.tenantId(), p.userId());
-                            count++;
-                            profileRebuildCounter.increment();
-                        } catch (Exception e) {
-                            log.warn("Failed to rebuild profile for user {}: {}", p.userId(), e.getMessage());
-                        }
-                    }
-                    totalCount += count;
-                } catch (Exception e) {
-                    log.warn("Failed to rebuild profiles for tenant {}: {}", tenantId, e.getMessage());
-                }
-            }
-            log.info("Manual profile rebuild complete: {} profiles across {} tenants", totalCount, tenants.size());
-            return totalCount;
-        } finally {
-            sample.stop(profileRebuildTimer);
-        }
+    // Only scheduling resolves a set of tenants. HTTP always supplies one verified tenant.
+    int rebuildAllProfiles() {
+        return scheduled(this::rebuildProfiles);
     }
 
-    public int rebuildAllSegments() {
-        log.info("Starting manual segment rebuild");
-        Timer.Sample sample = Timer.start();
-        try {
-            int count = computeDefaultSegments();
-            log.info("Manual segment rebuild complete: {} segments", count);
-            return count;
-        } finally {
-            sample.stop(segmentRebuildTimer);
-        }
+    int rebuildAllSegments() {
+        return scheduled(this::rebuildSegments);
     }
 
-    public int computeDefaultSegments() {
-        List<String> tenants = resolveTargetTenants();
+    private int scheduled(ToIntFunction<String> operation) {
+        List<String> tenants = configuredTenants == null || configuredTenants.isBlank()
+                ? profileService.listAllTenantIds()
+                : java.util.Arrays.stream(configuredTenants.split(",", -1)).map(String::strip).toList();
         int total = 0;
-        for (String tenantId : tenants) {
-            segmentService.computeNewUsersSegment(tenantId, 7);
-            total++;
-            segmentService.computeActiveUsersSegment(tenantId, 30);
-            total++;
-            segmentService.computePowerUsersSegment(tenantId, 100);
-            total++;
-            segmentService.computeAtRiskUsersSegment(tenantId, 30);
-            total++;
-            segmentService.computeDormantUsersSegment(tenantId, 60);
-            total++;
-            segmentService.computeFailedRenderUsersSegment(tenantId, 3);
-            total++;
+        int failed = 0;
+        for (String tenant : new java.util.LinkedHashSet<>(tenants)) {
+            try {
+                total += operation.applyAsInt(tenant);
+            } catch (RuntimeException failure) {
+                log.warn("Analytics rebuild failed ({})", failure.getClass().getSimpleName());
+                failed++;
+            }
         }
-        log.info("Computed default segments for {} tenants: {} total segments", tenants.size(), total);
-        segmentRebuildCounter.increment(total);
+        if (failed != 0) throw new IllegalStateException("Incomplete scheduled analytics rebuild");
         return total;
     }
 
-    /**
-     * Resolve target tenants from configuration or database.
-     * If app.analytics.scheduler.tenants is configured, use that list.
-     * Otherwise, query all distinct tenant IDs from the profile service.
-     */
-    private List<String> resolveTargetTenants() {
-        if (configuredTenants != null && !configuredTenants.isBlank()) {
-            return List.of(configuredTenants.split(","));
-        }
-        // Fallback: query all tenants from DB
+    public int rebuildProfiles(String tenant) {
+        if (tenant == null || tenant.isBlank()) throw new IllegalArgumentException("Missing tenant");
+        Timer.Sample sample = Timer.start();
         try {
-            List<String> allTenants = profileService.listAllTenantIds();
-            if (allTenants != null && !allTenants.isEmpty()) {
-                return allTenants;
+            List<UserProfile> profiles = profileService.listProfilesByTenant(tenant, 10001);
+            if (profiles.size() > 10000) throw new IllegalStateException("Incomplete profile selection");
+            int rebuilt = 0;
+            for (UserProfile profile : profiles) {
+                if (!tenant.equals(profile.tenantId())) throw new IllegalStateException("Profile scope mismatch");
+                try {
+                    profileService.aggregateProfile(tenant, profile.userId());
+                    profileRebuildCounter.increment();
+                    rebuilt++;
+                } catch (RuntimeException failure) {
+                    log.warn("Profile rebuild failed ({})", failure.getClass().getSimpleName());
+                }
             }
-        } catch (Exception e) {
-            log.warn("Failed to query tenant list from DB: {}", e.getMessage());
+            if (rebuilt != profiles.size()) throw new IllegalStateException("Incomplete profile rebuild");
+            return rebuilt;
+        } finally {
+            sample.stop(profileRebuildTimer);
         }
-        // If no tenants found, return empty list — do not default to "tenant-1"
-        log.warn("No target tenants resolved for analytics rebuild");
-        return List.of();
+    }
+
+    public int rebuildSegments(String tenant) {
+        if (tenant == null || tenant.isBlank()) throw new IllegalArgumentException("Missing tenant");
+        Timer.Sample sample = Timer.start();
+        try {
+            segmentService.computeNewUsersSegment(tenant, 7);
+            segmentService.computeActiveUsersSegment(tenant, 30);
+            segmentService.computePowerUsersSegment(tenant, 100);
+            segmentService.computeAtRiskUsersSegment(tenant, 30);
+            segmentService.computeDormantUsersSegment(tenant, 60);
+            segmentService.computeFailedRenderUsersSegment(tenant, 3);
+            segmentRebuildCounter.increment(6);
+            return 6;
+        } finally {
+            sample.stop(segmentRebuildTimer);
+        }
     }
 
     private boolean shouldRun(String jobKey) {

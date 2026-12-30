@@ -22,18 +22,19 @@ class AnalyticsCompositionPostgresTest extends PostgresTestContainerSupport {
     static JdbcTemplate jdbc;
     @EnableScheduling static class Scheduling {}
     @BeforeAll static void migrate() {
-        String schema = isolatedSchemaName();
         Flyway.configure().dataSource(jdbcUrl(), username(), password()).schemas("public").defaultSchema("public")
                 .locations("classpath:db/migration").load().migrate();
-        jdbc = new JdbcTemplate(new DriverManagerDataSource(jdbcUrl() + (jdbcUrl().contains("?") ? "&" : "?")
-                + "currentSchema=" + schema, username(), password()));
+        jdbc = new JdbcTemplate(new DriverManagerDataSource(jdbcUrl(), username(), password()));
+        assertThat(jdbc.queryForObject("SELECT to_regclass('analytics.user_profile') IS NOT NULL", Boolean.class)).isTrue();
     }
     @BeforeEach void clean() {
-        for (String table : new String[]{"user_behavior_event", "user_profile", "user_segment", "user_habits"}) jdbc.update("DELETE FROM " + table);
+        for (String table : new String[]{"user_behavior_event", "user_profile", "user_segment", "user_habits"}) jdbc.update("DELETE FROM analytics." + table + " WHERE tenant_id = ?", "tenant");
     }
     ApplicationContextRunner runner() {
         return new ApplicationContextRunner().withUserConfiguration(AnalyticsConfiguration.class, Scheduling.class)
                 .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
+                .withBean(com.example.platform.identity.api.authorization.CanonicalActorResolver.class,
+                        () -> java.util.Optional::empty)
                 .withBean(TaskScheduler.class, () -> mock(TaskScheduler.class));
     }
     ApplicationContextRunner persistent() {
@@ -90,10 +91,35 @@ class AnalyticsCompositionPostgresTest extends PostgresTestContainerSupport {
         persistent().withPropertyValues("app.analytics.persistence=unknown").run(c -> assertThat(c).hasFailed());
         persistent().withBean("competingProfile", UserProfileRepository.class, InMemoryUserProfileRepository::new,
                 definition -> definition.setPrimary(true)).run(c -> assertThat(c).hasFailed());
-        var broken = new JdbcTemplate(new DriverManagerDataSource(jdbcUrl() + (jdbcUrl().contains("?") ? "&" : "?")
+        // An unrelated search_path cannot hide V2's explicitly qualified analytics tables.
+        var alternate = new JdbcTemplate(new DriverManagerDataSource(jdbcUrl() + (jdbcUrl().contains("?") ? "&" : "?")
                 + "currentSchema=missing_analytics_schema", username(), password()));
-        runner().withPropertyValues("app.analytics.enabled=true").withBean(JdbcTemplate.class, () -> broken)
-                .run(c -> assertThat(c).hasFailed());
+        runner().withPropertyValues("app.analytics.enabled=true").withBean(JdbcTemplate.class, () -> alternate)
+                .run(c -> assertThat(c).hasNotFailed());
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+        tx.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            jdbc.execute("ALTER TABLE analytics.user_segment RENAME TO unavailable_user_segment");
+            persistent().run(c -> {
+                assertThat(c).hasFailed();
+                assertThat(c.getStartupFailure()).hasRootCauseInstanceOf(java.sql.SQLException.class);
+            });
+        });
+        persistent().run(c -> assertThat(c).hasNotFailed().hasSingleBean(JdbcUserSegmentRepository.class));
+    }
+    @Test void segmentIdentityCannotBeReassignedAcrossTenants() {
+        persistent().run(c -> {
+            var repo = c.getBean(UserSegmentRepository.class);
+            var before = new com.example.platform.analytics.domain.UserSegment("one", "tenant", "active",
+                    "description", Map.of(), java.util.List.of("member"), 1, java.time.Instant.EPOCH);
+            repo.save(before);
+            var stored = repo.findByTenantIdAndSegmentId("tenant", "one").orElseThrow();
+            var conflict = new com.example.platform.analytics.domain.UserSegment("one", "other", "foreign",
+                    "other", Map.of(), java.util.List.of(), 0, java.time.Instant.EPOCH);
+            assertThatThrownBy(() -> repo.save(conflict)).isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
+            assertThat(repo.findByTenantIdAndSegmentId("tenant", "one")).contains(stored);
+            assertThat(repo.findByTenantIdAndSegmentId("other", "one")).isEmpty();
+        });
     }
     @Test void persistenceFailureRollsBackAndRecoveryKeepsSameBackend() {
         persistent().withPropertyValues("app.analytics.scheduler.enabled=false").run(c -> {

@@ -34,7 +34,7 @@ public class JdbcUserSegmentRepository implements UserSegmentRepository {
                 UPDATE analytics.user_segment SET
                 name = ?, description = ?, criteria_json = ?, user_ids_json = ?,
                 user_count = ?, computed_at = ?
-                WHERE segment_id = ?
+                WHERE segment_id = ? AND tenant_id = ?
                 """,
                 segment.name(),
                 segment.description(),
@@ -42,7 +42,7 @@ public class JdbcUserSegmentRepository implements UserSegmentRepository {
                 AnalyticsPersistenceJson.toJson(segment.userIds()),
                 segment.userCount(),
                 Timestamp.from(segment.computedAt()),
-                segment.segmentId());
+                segment.segmentId(), segment.tenantId());
         if (updated == 0) {
             jdbc.update("""
                     INSERT INTO analytics.user_segment

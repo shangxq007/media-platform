@@ -12,7 +12,10 @@ import java.util.List;
 /** Owner composition, with one explicit persistence backend for every analytics path. */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(prefix = "app.analytics", name = "enabled", havingValue = "true")
-@ComponentScan("com.example.platform.analytics")
+// The application assembles NLQ separately, with its own identity, audit and policy ports.
+@ComponentScan(basePackageClasses = {com.example.platform.analytics.api.AnalyticsController.class,
+        com.example.platform.analytics.app.UserProfileService.class, UserProfileRepository.class,
+        com.example.platform.analytics.scheduler.AnalyticsSchedule.class})
 public class AnalyticsConfiguration {
     @Bean
     SmartInitializingSingleton analyticsPersistenceValidation(ApplicationContext context, Environment environment) {
