@@ -18,6 +18,7 @@ RUN_ID = json.loads((R / '07-runtime/run.json').read_text())['id']
 W = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(W / 'scripts/testinfra'))
 from local_runtime import sandbox_prefix
+from render_delivery import completed_render, download
 
 SCENARIO = 'operation-batch'
 WIDTH, HEIGHT, FRAME_RATE = 320, 240, 24
@@ -57,7 +58,7 @@ ctx = json.loads((R / '07-runtime/local-context.json').read_text())
 base = json.loads((R / '07-runtime/podman-base.json').read_text())
 podenv = json.loads((R / '03-build/podman/environment.json').read_text())
 owned = json.loads(subprocess.check_output(base + ['container', 'inspect', ctx['container_id']], env=podenv))[0]
-assert owned['Config']['Labels']['media-platform.f8-run'] == RUN_ID
+assert owned['Id'] == ctx['container_id'] and owned['Config']['Labels']['media-platform.f8-run'] == RUN_ID
 
 
 def psql(sql, timeout=120):
@@ -323,29 +324,9 @@ if process.returncode:
     raise SystemExit(process.returncode)
 out = json.loads((app / 'batch-http.stdout').read_text().strip().splitlines()[-1])
 job = out['renderJobId']
-deadline = time.monotonic() + 300
-status = None
-while time.monotonic() < deadline:
-    status = psql(f"select status from render.render_job where id='{job}';")
-    if status in ('COMPLETED', 'FAILED', 'CANCELLED'):
-        break
-    time.sleep(2)
-assert status == 'COMPLETED', ('render job did not complete', status, job)
-facts = json.loads(psql(f"""
-select json_build_object(
- 'job',(select row_to_json(x) from (select id,status,timeline_snapshot_id,profile,graph_preparation_stage from render.render_job where id='{job}') x),
- 'graph_execution',(select row_to_json(g) from (select plan_ref,plan_digest,graph_digest,attempt_id,generation,final_task_id,final_artifact_id,failure_code from render.render_graph_execution where job_id='{job}') g),
- 'artifacts',(select json_agg(json_build_object('id',id,'kind',artifact_kind,'state',state,'digest',content_digest,'bytes',byte_length)) from artifacts.artifact where render_job_id='{job}'))
-"""))
-raw_graphs = facts['graph_execution']
-if isinstance(raw_graphs, str):
-    raw_graphs = json.loads(raw_graphs)
-graphs = raw_graphs if isinstance(raw_graphs, list) else ([raw_graphs] if raw_graphs else [])
-assert graphs, 'no render graph execution row'
-final_artifact = graphs[0].get('final_artifact_id') if isinstance(graphs[0], dict) else None
-if not final_artifact:
-    final_artifact = psql(f"select id from artifacts.artifact where render_job_id='{job}' and artifact_kind='RENDER_MASTER' limit 1;") or None
-assert final_artifact, 'render graph execution has no final Artifact'
+revision = out['revisionId']
+facts, master = completed_render(psql, job, revision, 300)
+final_artifact = master['id']
 
 revision_facts = json.loads(psql(f"""
 select json_build_object(
@@ -371,42 +352,7 @@ assert command['domain'] == 'OPERATION_BATCH' and command['resultStatus'] == 'AP
 assert command['planDigest'] == out['batchDigest'] and command['resultRevisionId'] == out['revisionId'], command
 assert command['id'] == 'batch-add-move-trim-1', command
 
-delivery_client = app / 'batch-delivery.py'
-delivery_client.write_text('''import hashlib,json,pathlib,time,urllib.request,urllib.error,sys
-r=pathlib.Path(sys.argv[1]);token=(r/'token').read_text();job=sys.argv[2];artifact=sys.argv[3]
-base='http://127.0.0.1:18080/api/projects/project-fr-e2e/deliveries'
-def call(method,path,data=None,key=None):
- headers={'Authorization':'Bearer '+token}
- if data is not None:headers['Content-Type']='application/json'
- if key:headers['Idempotency-Key']=key
- request=urllib.request.Request(base+path,data=json.dumps(data).encode() if data is not None else None,headers=headers,method=method)
- try:
-  with urllib.request.urlopen(request,timeout=120) as response:return response.status,response.read(),dict(response.headers)
- except urllib.error.HTTPError as response:return response.code,response.read(),dict(response.headers)
-deadline=time.monotonic()+60
-while True:
- accepted,body,_=call('POST','',{'sourceRenderJobId':job,'artifactId':artifact},'batch-delivery')
- if accepted==201:break
- if accepted not in (403,409) or time.monotonic()>deadline:raise AssertionError((accepted,body[:400]))
- time.sleep(2)
-delivery=json.loads(body)['deliveryId']
-deadline=time.monotonic()+60
-while True:
- fetched,view,_=call('GET','/'+delivery);assert fetched==200,(fetched,view[:400])
- if json.loads(view)['status']=='READY':break
- if time.monotonic()>deadline:raise AssertionError(('delivery not ready',view[:400]))
- time.sleep(1)
-status,content,headers=call('GET','/'+delivery+'/result');assert status==200,status
-(r/'batch-delivery.mp4').write_bytes(content)
-result=dict(delivery=delivery,status=json.loads(view)['status'],artifactId=json.loads(view)['artifactId'],
- sha256=hashlib.sha256(content).hexdigest(),bytes=len(content),downloadHttp=status)
-(r/'batch-delivery.json').write_text(json.dumps(result,indent=2));print(json.dumps(result))
-''')
-subprocess.run(prefix + ['/usr/bin/python3', '-B', str(delivery_client), str(app), job, final_artifact],
-               env=env, check=True, timeout=240)
-delivery = json.loads((app / 'batch-delivery.json').read_text())
-assert delivery['status'] == 'READY' and delivery['downloadHttp'] == 200, delivery
-downloaded = app / 'batch-delivery.mp4'
+delivery, downloaded = download(prefix, env, app, 'batch-delivery', job, revision, master)
 probe = json.loads(subprocess.check_output(['/usr/bin/ffprobe', '-v', 'error', '-count_frames', '-show_entries',
     'format=format_name,duration:stream=codec_type,codec_name,width,height,avg_frame_rate,nb_read_frames,pix_fmt',
     '-of', 'json', str(downloaded)], env=env))
@@ -440,7 +386,7 @@ batch_e2e = {'result': 'PASS', 'run': json.loads((R / '07-runtime/run.json').rea
              'revisionId': out['revisionId'], 'initRevisionId': out['initRevisionId'],
              'snapshotDigest': out['contentHash'], 'batchDigest': out['batchDigest'],
              'revisionFacts': revision_facts, 'renderJobId': job, 'job': facts['job'],
-             'graphExecution': graphs, 'artifacts': facts['artifacts'], 'finalArtifactId': final_artifact,
+             'graphExecution': [facts['graph_execution']], 'artifacts': facts['artifacts'], 'finalArtifactId': final_artifact,
              'delivery': delivery, 'media': media,
              'durationSeconds': media['durationSeconds'],
              'sampleChecks': [{'time': 0.4, 'dominant': 'red'}, {'time': 1.6, 'dominant': 'red'},

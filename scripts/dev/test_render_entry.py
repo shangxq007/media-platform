@@ -173,5 +173,83 @@ class PgDecisionTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(FileNotFoundError):
             self.suite['verified_cases'](Path(tmp))
 
+class RenderDeliveryTest(unittest.TestCase):
+    def setUp(self):
+        import hashlib
+        import runpy
+        self.module = runpy.run_path(str(ENTRY.parent/'_local_validation/render_delivery.py'))
+        self.job = 'rj_' + 'a'*32
+        self.body = b'private test bytes'
+        self.master = dict(id='master', state='AVAILABLE', kind='RENDER_MASTER', bytes=len(self.body),
+                           digest=hashlib.sha256(self.body).hexdigest())
+        self.facts = dict(job=dict(id=self.job, status='COMPLETED', timeline_revision_id='rev'),
+                          graph_execution=dict(final_artifact_id='master', failure_code=None),
+                          artifacts=[dict(kind='DERIVED_MEDIA'), self.master])
+
+    def completed(self):
+        import json
+        replies = iter(['COMPLETED', json.dumps(self.facts)])
+        return self.module['completed_render'](lambda sql: next(replies), self.job, 'rev', 1)
+
+    def test_master_requires_graph_reference(self):
+        self.assertEqual((self.facts, self.master), self.completed())
+        for invalid in [None, [], [self.facts['graph_execution']], dict(final_artifact_id=None)]:
+            self.facts['graph_execution'] = invalid
+            with self.assertRaisesRegex(AssertionError, 'missing graph result'):
+                self.completed()
+
+    def test_only_available_unique_master_on_the_pinned_revision(self):
+        from unittest.mock import patch
+        for record, updates in [(self.master, dict(id='other')), (self.master, dict(state='QUARANTINED')),
+                                (self.facts['job'], dict(timeline_revision_id='other')),
+                                (self.facts['graph_execution'], dict(failure_code='FAILED')),
+                                (self.facts, dict(artifacts=[self.master, self.master]))]:
+            with patch.dict(record, updates), self.assertRaises(AssertionError):
+                self.completed()
+
+    def test_private_receipt_and_bytes_remain_bound(self):
+        import contextlib
+        import io
+        import json
+        from unittest.mock import patch
+        view = dict(deliveryId='dlv_' + 'a'*32, projectId='project-fr-e2e', sourceRenderJobId=self.job,
+                    timelineRevisionId='rev', artifactId=self.master['id'], status='READY')
+
+        def reply(status, data):
+            stream = io.BytesIO(data)
+            stream.status = status
+            return stream
+
+        def launch(argv, **kwargs):
+            self.assertEqual(['sandbox', '/usr/bin/python3', '-IB'], argv[:3])
+            self.module['fetch'](*argv[-4:])
+
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), \
+                patch('subprocess.run', side_effect=launch), patch('urllib.request.urlopen') as http:
+            root = Path.cwd()
+            Path('binding.json').write_text(json.dumps(dict(scratch=tmp, network_namespace='fixture')))
+            with self.assertRaisesRegex(RuntimeError, 'binding required'):
+                self.module['fetch']('split-delivery', self.job, 'rev', self.master['id'])
+            http.assert_not_called()
+            Path('token').write_text('fixture')
+            created = json.dumps(view).encode()
+            with patch('os.readlink', return_value='fixture'):
+                for key, (video, receipt) in self.module['OUTPUTS'].items():
+                    http.side_effect = [reply(201, created), reply(200, created), reply(200, self.body)]
+                    result, path = self.module['download'](['sandbox'], {}, root, key, self.job, 'rev', self.master)
+                    self.assertEqual(root/video, path)
+                    self.assertEqual(self.body, path.read_bytes())
+                    self.assertEqual(result, json.loads((root/receipt).read_text()))
+                    self.assertEqual(key, http.call_args_list[-3].args[0].get_header('Idempotency-key'))
+                for field in ('artifactId', 'timelineRevisionId', 'sourceRenderJobId', 'deliveryId', 'projectId'):
+                    http.side_effect = [reply(201, created), reply(200, json.dumps(view | {field: 'other'}).encode())]
+                    with self.assertRaises(AssertionError):
+                        self.module['fetch'](key, self.job, 'rev', self.master['id'])
+                for data in (b'x'*len(self.body), self.body[:-1]):
+                    http.side_effect = [reply(201, created), reply(200, created), reply(200, data)]
+                    with self.assertRaises(AssertionError):
+                        self.module['download'](['sandbox'], {}, root, key, self.job, 'rev', self.master)
+
+
 if __name__=='__main__':
     unittest.main()
