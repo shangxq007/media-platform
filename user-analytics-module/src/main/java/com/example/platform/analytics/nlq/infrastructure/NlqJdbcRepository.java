@@ -31,48 +31,51 @@ public class NlqJdbcRepository {
         this.jdbc = jdbc;
     }
 
-    public void saveReport(ReportDefinition report) {
-        int updated = jdbc.update("""
+    public ReportDefinition insertReport(ReportDefinition report) {
+        return jdbc.queryForObject("""
+                INSERT INTO analytics.nlq_report_definition
+                (report_id, tenant_id, workspace_id, name, description, widgets_json, query_definitions_json,
+                 created_by, visibility, schedule_json, created_at, updated_at, archived)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *
+                """, this::mapReport, report.reportId(), report.tenantId(), report.workspaceId(), report.name(),
+                report.description(), NlqPersistenceJson.toJson(report.widgets()),
+                NlqPersistenceJson.toJson(report.queryDefinitions()), report.createdBy(), report.visibility(),
+                report.schedule() == null ? null : NlqPersistenceJson.toJson(report.schedule()),
+                Timestamp.from(report.createdAt()), Timestamp.from(report.updatedAt()), report.archived());
+    }
+
+    public java.util.Optional<ReportDefinition> findReport(String tenant, String id) {
+        return jdbc.query("""
+                SELECT * FROM analytics.nlq_report_definition WHERE tenant_id = ? AND report_id = ?
+                """, this::mapReport, tenant, id).stream().findFirst();
+    }
+
+    public List<ReportDefinition> activeReports(String tenant) {
+        return jdbc.query("""
+                SELECT * FROM analytics.nlq_report_definition
+                WHERE tenant_id = ? AND NOT archived ORDER BY updated_at DESC, report_id
+                """, this::mapReport, tenant);
+    }
+
+    /** Only the exact version checked for author and workspace access may be changed. */
+    public java.util.Optional<ReportDefinition> revise(ReportDefinition current, String name,
+            String description, List<ReportWidget> widgets, List<String> queries, String visibility,
+            ReportSchedule schedule, boolean archive) {
+        return jdbc.query("""
                 UPDATE analytics.nlq_report_definition SET
-                tenant_id = ?, workspace_id = ?, name = ?, description = ?,
-                widgets_json = ?, query_definitions_json = ?, created_by = ?,
-                visibility = ?, schedule_json = ?, updated_at = ?, archived = ?
-                WHERE report_id = ?
-                """,
-                report.tenantId(),
-                report.workspaceId(),
-                report.name(),
-                report.description(),
-                NlqPersistenceJson.toJson(report.widgets()),
-                NlqPersistenceJson.toJson(report.queryDefinitions()),
-                report.createdBy(),
-                report.visibility(),
-                report.schedule() != null ? NlqPersistenceJson.toJson(report.schedule()) : null,
-                Timestamp.from(report.updatedAt()),
-                report.archived(),
-                report.reportId());
-        if (updated == 0) {
-            jdbc.update("""
-                    INSERT INTO analytics.nlq_report_definition
-                    (report_id, tenant_id, workspace_id, name, description, widgets_json,
-                     query_definitions_json, created_by, visibility, schedule_json,
-                     created_at, updated_at, archived)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    report.reportId(),
-                    report.tenantId(),
-                    report.workspaceId(),
-                    report.name(),
-                    report.description(),
-                    NlqPersistenceJson.toJson(report.widgets()),
-                    NlqPersistenceJson.toJson(report.queryDefinitions()),
-                    report.createdBy(),
-                    report.visibility(),
-                    report.schedule() != null ? NlqPersistenceJson.toJson(report.schedule()) : null,
-                    Timestamp.from(report.createdAt()),
-                    Timestamp.from(report.updatedAt()),
-                    report.archived());
-        }
+                  name = COALESCE(?, name), description = COALESCE(?, description),
+                  widgets_json = COALESCE(?, widgets_json), query_definitions_json = COALESCE(?, query_definitions_json),
+                  visibility = COALESCE(?, visibility), schedule_json = COALESCE(?, schedule_json),
+                  archived = ?, updated_at = greatest(clock_timestamp()::timestamp, updated_at + interval '1 microsecond')
+                WHERE report_id = ? AND tenant_id = ? AND created_by = ?
+                  AND workspace_id IS NOT DISTINCT FROM ? AND updated_at = ? AND NOT archived
+                RETURNING *
+                """, this::mapReport, name, description,
+                widgets == null ? null : NlqPersistenceJson.toJson(widgets),
+                queries == null ? null : NlqPersistenceJson.toJson(queries), visibility,
+                schedule == null ? null : NlqPersistenceJson.toJson(schedule), archive,
+                current.reportId(), current.tenantId(), current.createdBy(), current.workspaceId(),
+                Timestamp.from(current.updatedAt())).stream().findFirst();
     }
 
     public void saveQueryHistory(QueryHistoryRecord record) {
@@ -110,10 +113,6 @@ public class NlqJdbcRepository {
                 execution.durationMs(),
                 execution.errorCode(),
                 Timestamp.from(execution.createdAt()));
-    }
-
-    public List<ReportDefinition> loadAllReports() {
-        return jdbc.query("SELECT * FROM analytics.nlq_report_definition ORDER BY updated_at DESC", this::mapReport);
     }
 
     public List<QueryHistoryRecord> loadAllQueryHistory() {

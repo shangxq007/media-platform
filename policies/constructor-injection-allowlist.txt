@@ -63,9 +63,6 @@ workflow-module.TemporalWorkerStartupVerifier.workerFactory|OPTIONAL_CONSTRUCTOR
 billing-module.CreditWalletService|MULTI_CONSTRUCTOR_SELECTOR|Has no-arg + @Autowired constructors; @Autowired selects DI constructor
 billing-module.SubscriptionBillingService|MULTI_CONSTRUCTOR_SELECTOR|Has no-arg + @Autowired constructors; @Autowired selects DI constructor
 entitlement-module.AccessDecisionService|MULTI_CONSTRUCTOR_SELECTOR|Has 2 constructors; @Autowired selects DI constructor
-user-analytics-module.QueryHistoryService|MULTI_CONSTRUCTOR_SELECTOR|Has no-arg + @Autowired constructors; @Autowired selects DI constructor
-user-analytics-module.ReportDefinitionService|MULTI_CONSTRUCTOR_SELECTOR|Has 2 constructors; @Autowired selects DI constructor
-user-analytics-module.ReportExecutionService|MULTI_CONSTRUCTOR_SELECTOR|Has 2 constructors; @Autowired selects DI constructor
 prompt-module.PromptTemplateService|MULTI_CONSTRUCTOR_SELECTOR|Has 2 constructors; @Autowired selects DI constructor
 render-module.PlanBasedTimelineRevisionRenderService|MULTI_CONSTRUCTOR_SELECTOR|Has 2 constructors; @Autowired selects DI constructor
 render-module.RenderOutputRegistrationService|MULTI_CONSTRUCTOR_SELECTOR|Has 2 constructors (public ObjectProvider + private legacy); @Autowired selects DI constructor

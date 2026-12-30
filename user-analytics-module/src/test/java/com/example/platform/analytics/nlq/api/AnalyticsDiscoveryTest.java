@@ -3,6 +3,8 @@ package com.example.platform.analytics.nlq.api;
 import com.example.platform.analytics.nlq.api.dto.ReportCreateRequest;
 import com.example.platform.analytics.nlq.api.dto.ReportUpdateRequest;
 import com.example.platform.analytics.nlq.app.QueryAuditService;
+import com.example.platform.analytics.nlq.app.ReportExecutionService;
+import com.example.platform.analytics.nlq.domain.ReportExecution;
 import com.example.platform.analytics.nlq.app.QueryCatalogService;
 import com.example.platform.analytics.nlq.app.ReportDefinitionService;
 import com.example.platform.analytics.nlq.domain.ReportDefinition;
@@ -53,7 +55,7 @@ class AnalyticsDiscoveryTest {
         var own = report("a");
         var peer = report("b");
         when(reports.listByTenant("t")).thenReturn(List.of(own, peer));
-        when(reports.getById("b")).thenReturn(Optional.of(peer));
+        when(reports.getById("t", "b")).thenReturn(Optional.of(peer));
         assertEquals(1, api.listReports(null, null, null).get("total"));
         assertThrows(PlatformException.class, () -> api.getReport("b"));
     }
@@ -74,11 +76,11 @@ class AnalyticsDiscoveryTest {
     @Test void privateReportWriteMustRespectTheSameObjectVisibilityAsDetail() {
         var reports = mock(ReportDefinitionService.class);
         var api = new ReportController(reports, null, null, actors, null);
-        when(reports.getById("b")).thenReturn(Optional.of(report("b")));
+        when(reports.getById("t", "b")).thenReturn(Optional.of(report("b")));
         var edit = new ReportUpdateRequest("changed", null, null, null, null, null);
         assertThrows(PlatformException.class, () -> api.updateReport("b", edit));
         assertThrows(PlatformException.class, () -> api.archiveReport("b"));
-        verify(reports, times(2)).getById("b");
+        verify(reports, times(2)).getById("t", "b");
         verifyNoMoreInteractions(reports);
     }
 
@@ -89,7 +91,7 @@ class AnalyticsDiscoveryTest {
         var row = new ReportDefinition("r", "t", "w2", "View", "", List.of(), List.of(), "b",
                 "WORKSPACE", null, Instant.EPOCH, Instant.EPOCH, false);
         when(reports.listByTenant("t")).thenReturn(List.of(row));
-        when(reports.getById("r")).thenReturn(Optional.of(row));
+        when(reports.getById("t", "r")).thenReturn(Optional.of(row));
         var other = new WorkspaceResponse("w", "t", "Other", "", "plan", "ACTIVE", Instant.EPOCH, Instant.EPOCH);
         var own = new WorkspaceResponse("w2", "t", "Own", "", "plan", "ACTIVE", Instant.EPOCH, Instant.EPOCH);
         when(workspaces.listWorkspacesForUser("a")).thenReturn(List.of(other, own));
@@ -106,5 +108,32 @@ class AnalyticsDiscoveryTest {
     private ReportDefinition report(String id) {
         return new ReportDefinition(id, "t", "w", "Test", "", List.of(), List.of(), id,
                 "PRIVATE", null, Instant.EPOCH, Instant.EPOCH, false);
+    }
+
+    @Test void executionRequiresCurrentScopeAndUsesTheSameAuthorizedDefinition() {
+        var reports = mock(ReportDefinitionService.class);
+        var runs = mock(ReportExecutionService.class);
+        var workspaces = mock(WorkspaceQueries.class);
+        var api = new ReportController(reports, runs, null, actors, workspaces);
+        var row = new ReportDefinition("r", "t", "w", "View", "", List.of(), List.of(), "b",
+                "WORKSPACE", null, Instant.EPOCH, Instant.EPOCH, false);
+        var workspace = new WorkspaceResponse("w", "t", "Own", "", "plan", "ACTIVE", Instant.EPOCH, Instant.EPOCH);
+        when(reports.getById("t", "r")).thenReturn(Optional.of(row));
+        when(workspaces.listWorkspacesForUser("a")).thenReturn(List.of(workspace));
+        when(workspaces.getWorkspace("w")).thenReturn(workspace);
+        when(runs.execute(same(row), eq("a"))).thenReturn(
+                new ReportExecution("job", "r", "SUCCESS", 0, 0, null, Instant.EPOCH));
+        assertEquals("job", api.executeReport("r", null, null, null, false).get("executionId"));
+        verify(reports).getById("t", "r");
+        verify(runs).execute(same(row), eq("a"));
+        assertThrows(PlatformException.class, () -> api.executeReport("r", "a", "t", "other", false));
+        assertThrows(PlatformException.class, () -> api.executeReport("r", "a", "t", "w", true));
+        assertThrows(PlatformException.class, () -> api.executeReport("r", "b", null, null, false));
+        assertThrows(PlatformException.class, () -> api.executeReport("r", null, "other", null, false));
+        when(workspaces.listWorkspacesForUser("a")).thenReturn(List.of());
+        assertThrows(PlatformException.class, () -> api.executeReport("r", null, null, null, false));
+        when(reports.getById("t", "b")).thenReturn(Optional.of(report("b")));
+        assertThrows(PlatformException.class, () -> api.executeReport("b", null, null, null, false));
+        verifyNoMoreInteractions(runs);
     }
 }

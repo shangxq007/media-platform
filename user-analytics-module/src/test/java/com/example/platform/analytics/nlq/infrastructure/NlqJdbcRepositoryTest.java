@@ -1,6 +1,14 @@
 package com.example.platform.analytics.nlq.infrastructure;
 
 import com.example.platform.analytics.nlq.domain.QueryHistoryRecord;
+import com.example.platform.analytics.nlq.api.ReportController;
+import com.example.platform.analytics.nlq.app.*;
+import com.example.platform.shared.authorization.CanonicalActor;
+import com.example.platform.shared.web.PlatformException;
+import com.example.platform.shared.web.TenantContext;
+import java.util.Optional;
+import java.util.Set;
+import static org.mockito.Mockito.*;
 import com.example.platform.analytics.nlq.domain.ReportDefinition;
 import com.example.platform.analytics.nlq.domain.ReportExecution;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
@@ -22,62 +30,12 @@ class NlqJdbcRepositoryTest extends PostgresTestContainerSupport {
     @BeforeAll
     static void setUpDatabase() {
         dataSource = createDataSource();
-        var jdbc = new JdbcTemplate(dataSource);
-
-        jdbc.execute("""
-            CREATE TABLE IF NOT EXISTS analytics.nlq_report_definition (
-                report_id varchar(64) primary key,
-                tenant_id varchar(64),
-                workspace_id varchar(64),
-                name varchar(255) not null,
-                description text,
-                widgets_json text,
-                query_definitions_json text,
-                created_by varchar(128),
-                visibility varchar(32) not null,
-                schedule_json text,
-                created_at timestamp not null,
-                updated_at timestamp not null,
-                archived boolean not null default false
-            )
-        """);
-        jdbc.execute("""
-            CREATE TABLE IF NOT EXISTS analytics.nlq_query_history (
-                query_id varchar(64) primary key,
-                user_id varchar(128) not null,
-                tenant_id varchar(64),
-                workspace_id varchar(64),
-                question_redacted text,
-                sql_hash varchar(64),
-                datasets_json text,
-                row_count int not null,
-                duration_ms bigint not null,
-                risk_level varchar(32),
-                status varchar(32) not null,
-                error_code varchar(64),
-                created_at timestamp not null
-            )
-        """);
-        jdbc.execute("""
-            CREATE TABLE IF NOT EXISTS analytics.nlq_report_execution (
-                execution_id varchar(64) primary key,
-                report_id varchar(64) not null,
-                status varchar(32) not null,
-                row_count int not null,
-                duration_ms bigint not null,
-                error_code varchar(64),
-                created_at timestamp not null
-            )
-        """);
+        // Use the migrated schema in the isolated PG18 target. No local replacement DDL.
     }
 
     @BeforeEach
     void setUp() {
         var jdbc = new JdbcTemplate(dataSource);
-        jdbc.execute("TRUNCATE TABLE analytics.nlq_report_execution CASCADE");
-        jdbc.execute("TRUNCATE TABLE analytics.nlq_query_history CASCADE");
-        jdbc.execute("TRUNCATE TABLE analytics.nlq_report_definition CASCADE");
-
         repository = new NlqJdbcRepository(jdbc);
     }
 
@@ -87,7 +45,7 @@ class NlqJdbcRepositoryTest extends PostgresTestContainerSupport {
         ReportDefinition report = new ReportDefinition(
                 "rpt-1", "t1", "ws1", "Usage Report", "desc",
                 List.of(), List.of("SELECT 1"), "user-1", "PRIVATE", null, now, now, false);
-        repository.saveReport(report);
+        repository.insertReport(report);
 
         QueryHistoryRecord history = new QueryHistoryRecord(
                 "qry-1", "user-1", "t1", "ws1", "how many?", "hash1",
@@ -96,10 +54,59 @@ class NlqJdbcRepositoryTest extends PostgresTestContainerSupport {
 
         ReportExecution execution = new ReportExecution(
                 "rpx-1", "rpt-1", "SUCCESS", 1, 10L, null, now);
+        int previousExecutions = repository.loadAllReportExecutions().size();
         repository.saveReportExecution(execution);
+        assertEquals(previousExecutions + 1, repository.loadAllReportExecutions().size());
 
-        assertEquals(1, repository.loadAllReports().size());
+        assertEquals(1, repository.activeReports("t1").size());
         assertEquals(1, repository.loadAllQueryHistory().size());
-        assertEquals(1, repository.loadAllReportExecutions().size());
+        assertEquals(1, repository.loadAllReportExecutions().stream()
+                .filter(item -> item.executionId().equals("rpx-1")).count());
+        assertEquals(List.of("SELECT 1"), repository.findReport("t1", "rpt-1").orElseThrow().queryDefinitions());
+        assertTrue(repository.findReport("other", "rpt-1").isEmpty());
+        assertEquals("qry-1", repository.loadAllQueryHistory().getFirst().queryId());
+    }
+
+    @Test
+    void reportAccessUsesCommittedDefinitionsAndRejectsStaleChanges() {
+        var audit = mock(QueryAuditService.class);
+        var reports = new ReportDefinitionService(audit, repository);
+        var other = new ReportDefinitionService(audit, new NlqJdbcRepository(new JdbcTemplate(dataSource)));
+        var stored = reports.create("tenant", null, "Initial", null, List.of(), List.of(), "author", null, null);
+        assertEquals("PRIVATE", stored.visibility());
+        assertTrue(other.getById("peer", stored.reportId()).isEmpty());
+        var current = other.getById("tenant", stored.reportId()).orElseThrow();
+        var revised = reports.update(stored, "Revised", null, null, null, null, null).orElseThrow();
+        assertTrue(other.update(current, "Stale", null, null, null, "TENANT", null).isEmpty());
+        assertFalse(other.archive(current));
+        assertEquals(revised, other.getById("tenant", stored.reportId()).orElseThrow());
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () ->
+                reports.update(revised, "x".repeat(256), null, null, null, null, null));
+        assertEquals(revised, reports.getById("tenant", stored.reportId()).orElseThrow());
+
+        var queries = mock(QueryExecutionService.class);
+        var runs = new ReportExecutionService(queries, new SqlSafetyValidator(), new SqlScopeInjector(), audit, repository);
+        var actor = new java.util.concurrent.atomic.AtomicReference<>("peer");
+        var api = new ReportController(other, runs, null,
+                () -> Optional.of(CanonicalActor.user(actor.get(), TenantContext.get(), Set.of(), "test")), null);
+        int before = repository.loadAllReportExecutions().size();
+        try {
+            TenantContext.set("tenant");
+            assertThrows(PlatformException.class, () -> api.executeReport(stored.reportId(), null, null, null, false));
+            actor.set("author");
+            TenantContext.set("foreign");
+            assertThrows(PlatformException.class, () -> api.executeReport(stored.reportId(), null, null, null, false));
+            assertEquals(before, repository.loadAllReportExecutions().size());
+            TenantContext.set("tenant");
+            assertEquals("SUCCESS", api.executeReport(stored.reportId(), null, null, null, false).get("status"));
+            verify(audit).auditReportExecuted(eq("author"), eq("tenant"), eq(stored.reportId()), anyLong());
+            assertTrue(reports.archive(revised));
+            assertTrue(other.listByTenant("tenant").isEmpty());
+            assertEquals("ARCHIVED", api.executeReport(stored.reportId(), null, null, null, false).get("status"));
+            assertEquals(before + 2, repository.loadAllReportExecutions().size());
+            verifyNoInteractions(queries);
+        } finally {
+            TenantContext.clear();
+        }
     }
 }

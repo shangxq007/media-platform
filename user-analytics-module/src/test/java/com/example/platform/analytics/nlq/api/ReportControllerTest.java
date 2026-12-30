@@ -50,17 +50,17 @@ class ReportControllerTest {
     @Test
     void membershipOrAdminLabelDoesNotAuthorizeEitherWrite() {
         for (String mode : List.of("TENANT", "WORKSPACE", "PRIVATE", "unknown")) {
-            when(reports.getById("r")).thenReturn(Optional.of(row("other", mode)));
+            when(reports.getById("t", "r")).thenReturn(Optional.of(row("other", mode)));
             assertThrows(PlatformException.class, () -> controller.updateReport("r", edit));
             assertThrows(PlatformException.class, () -> controller.archiveReport("r"));
         }
-        verify(reports, times(8)).getById("r");
+        verify(reports, times(8)).getById("t", "r");
         verifyNoMoreInteractions(reports);
     }
 
     @Test
     void currentMembershipRequiredEvenAfterAuthorRead() {
-        when(reports.getById("r")).thenReturn(Optional.of(row("member", "WORKSPACE")));
+        when(reports.getById("t", "r")).thenReturn(Optional.of(row("member", "WORKSPACE")));
         controller.getReport("r");
         when(workspaces.listWorkspacesForUser("member")).thenReturn(List.of());
         assertThrows(PlatformException.class, () -> controller.archiveReport("r"));

@@ -140,27 +140,28 @@ public class ReportController {
     public Map<String, Object> getReport(@PathVariable String reportId) {
         log.info("ReportController: get reportId={}", reportId);
 
-        return toResponse(visibleReport(reportId));
+        return toResponse(visibleReport(reportId, reportActor()));
     }
 
-    private ReportDefinition visibleReport(String reportId) {
+    private ReportDefinition visibleReport(String reportId, String actor) {
         String tenant = resolveTenantId(null);
-        String actor = reportActor();
-        return reportDefinitionService.getById(reportId)
+        return reportDefinitionService.getById(tenant, reportId)
             .filter(item -> tenant.equals(item.tenantId()))
             .filter(visibility(actor))
             .orElseThrow(() -> new PlatformException(
                     com.example.platform.shared.web.CommonErrorCode.RESOURCE_NOT_FOUND, "Report not found"));
     }
 
-    private void requireEditableReport(String reportId) {
-        ReportDefinition current = visibleReport(reportId);
+    private ReportDefinition requireEditableReport(String reportId) {
+        String actor = reportActor();
+        ReportDefinition current = visibleReport(reportId, actor);
         requireWorkspace(current.tenantId(), current.workspaceId());
         // No independent report-specific edit or archive grant exists in the current policy.
         // Visibility, workspace membership and administrative labels are not write authority.
-        if (!reportActor().equals(current.createdBy())) {
+        if (!actor.equals(current.createdBy())) {
             throw new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Report modification denied");
         }
+        return current;
     }
 
     private static void validateVisibility(String visibility) {
@@ -175,10 +176,10 @@ public class ReportController {
             @RequestBody ReportUpdateRequest request) {
         log.info("ReportController: update reportId={}", reportId);
 
-        requireEditableReport(reportId);
+        var current = requireEditableReport(reportId);
         validateVisibility(request.visibility());
         ReportDefinition updated = reportDefinitionService.update(
-            reportId, request.name(), request.description(),
+            current, request.name(), request.description(),
             request.widgets(), request.queryDefinitions(),
             request.visibility(), request.schedule())
             .orElseThrow(() -> new PlatformException(CommonErrorCode.RESOURCE_NOT_FOUND, "Report not found"));
@@ -191,17 +192,17 @@ public class ReportController {
             @RequestParam(required = false) String tenantId,
             @RequestParam(required = false) String workspaceId,
             @RequestParam(defaultValue = "false") boolean isAdmin) {
-        log.info("ReportController: execute reportId={}", reportId);
-
-        String effectiveTenant;
-        if (tenantId != null && !tenantId.isBlank()) {
-            effectiveTenant = resolveTenantId(tenantId);
-        } else {
-            effectiveTenant = resolveTenantId(null);
+        String actor = reportActor();
+        String tenant = resolveTenantId(null);
+        if (isAdmin || (userId != null && !actor.equals(userId)) || (tenantId != null && !tenant.equals(tenantId))) {
+            throw new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Invalid report attribution");
         }
-
-        ReportExecution execution = reportExecutionService.execute(
-            reportId, userId, effectiveTenant, workspaceId, isAdmin);
+        ReportDefinition report = visibleReport(reportId, actor);
+        if (workspaceId != null && !workspaceId.equals(report.workspaceId())) {
+            throw new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Report scope unavailable");
+        }
+        requireWorkspace(tenant, report.workspaceId());
+        ReportExecution execution = reportExecutionService.execute(report, actor);
 
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("executionId", execution.executionId());
@@ -218,8 +219,8 @@ public class ReportController {
     public Map<String, Object> archiveReport(@PathVariable String reportId) {
         log.info("ReportController: archive reportId={}", reportId);
 
-        requireEditableReport(reportId);
-        boolean archived = reportDefinitionService.archive(reportId);
+        var current = requireEditableReport(reportId);
+        boolean archived = reportDefinitionService.archive(current);
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("reportId", reportId);
         response.put("archived", archived);
