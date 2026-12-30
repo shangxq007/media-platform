@@ -5,7 +5,6 @@
             "timeline :: app", "artifact :: contract",
             "artifact :: app",
             "identity :: authorization",
-            "media :: identity",
             "media :: stream",
             "observability :: context",
             "shared :: identity",

@@ -24,7 +24,7 @@
             "extension",
             "extension :: contracts",
             "extension :: domain",
-            "media", "media :: assets", "media :: identity", "media :: model",
+            "media", "media :: assets",
             "audio",
             "operation :: invocation",
             "operation :: batch",

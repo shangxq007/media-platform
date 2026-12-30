@@ -13,8 +13,6 @@
             "fonttext :: security",
             "fonttext :: typography",
             "identity :: authorization",
-            "media :: identity",
-            "media :: model",
             "media :: stream",
             "outbox :: app",
             "outbox :: events",
