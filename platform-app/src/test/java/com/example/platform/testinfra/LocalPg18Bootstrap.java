@@ -11,6 +11,9 @@ public final class LocalPg18Bootstrap {
         if (com.example.platform.component.workspace.WorkspaceScopeUpgrade.appliesTo(selected)) {
             com.example.platform.component.workspace.WorkspaceScopeUpgrade.upgrade(provider, selected);
         }
+        if (com.example.platform.marketplace.MarketplaceMigrationTest.class.getName().equals(selected)) {
+            com.example.platform.marketplace.MarketplaceMigrationTest.upgrade(provider);
+        }
         if (com.example.platform.social.SocialOwnershipMigrationPostgresTest.class.getName().equals(selected)) {
             com.example.platform.social.SocialOwnershipMigrationPostgresTest.upgrade(provider);
         }
