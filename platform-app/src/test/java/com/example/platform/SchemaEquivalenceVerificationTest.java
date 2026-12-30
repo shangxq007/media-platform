@@ -1,101 +1,45 @@
 package com.example.platform;
 
 import com.example.platform.shared.test.PostgresTestContainerSupport;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.*;
 
-import java.io.IOException;
-import java.nio.file.*;
 import java.sql.*;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Canonical schema verification for consolidated V1.
- *
- * <p>Verifies that the single consolidated V1 migration:
- * - Deploys successfully
- * - Contains all required tables
- * - Has correct column definitions for key tables
- * - Maintains referential integrity
- * - Preserves canonical data semantics
- *
- * <p>This test replaces the legacy V1-V4 comparison since the canonical
- * schema is now the single consolidated V1.
- *
- * <p>PTEH-V1: this test no longer provisions its own physical PostgreSQL container.
- * It runs against the shared execution-owned runtime ({@link PostgresTestContainerSupport#POSTGRES},
- * postgres:15-alpine) inside a UNIQUE logical SCHEMA obtained via
- * {@link PostgresTestContainerSupport#isolatedSchemaName()}. Both the Flyway migration
- * and every JDBC metadata / information_schema query are scoped to that isolated schema,
- * so Flyway state never leaks between test classes — no second container, no manual reset.
- */
+/** Flyway starts in public on the selector's disposable PG18 database. V2 moves the domain tables. */
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static boolean deployed;
 
-    /** Unique logical schema for this class inside the shared runtime. */
-    private static final String SCHEMA = isolatedSchemaName();
-
-    private static boolean deployed = false;
-
-    @Test
-    @Order(1)
-    @DisplayName("V1: single consolidated migration deploys successfully")
-    void v1_deploys() {
-        // Create the isolated schema explicitly (Flyway must NOT do it, otherwise the
-        // schema creation is itself recorded as a version-less migration entry and
-        // inflates info.all()).
-        try (Connection conn = createDataSource().getConnection();
-             Statement stmt = conn.createStatement()) {
-            stmt.execute("CREATE SCHEMA IF NOT EXISTS \"" + SCHEMA + "\"");
-        } catch (SQLException e) {
-            fail("Failed to create isolated schema: " + e.getMessage());
-        }
-
-        Flyway flyway = Flyway.configure()
+    private static Flyway migrations() {
+        return Flyway.configure()
                 .dataSource(jdbcUrl(), username(), password())
                 .locations("classpath:db/migration")
                 .schemas("public")
                 .defaultSchema("public")
                 .load();
-        var result = flyway.migrate();
-        assertTrue(result.migrationsExecuted >= 1, "At least one migration should execute");
+    }
 
-        var info = flyway.info();
-        // GCR-2 (GREENFIELD_DATABASE_HAS_ONE_CONSOLIDATED_CANONICAL_FLYWAY_V1_V1):
-        // former V2-V7 incremental migrations are consolidated into canonical V1
-        // (timeline_revision_ref, apply_command, timeline_revision_parent,
-        // project_revision_counter, source_visual_description_snapshot, ownership
-        // FKs/UNIQUEs, immutable snapshot trigger). ONE pre-release migration.
-        assertEquals(14, info.all().length, "exact canonical migration inventory");
-        assertEquals("V5__creative_recipe_library.sql", info.all()[4].getScript());
-        assertEquals("V6__creative_proposals.sql", info.all()[5].getScript());
-        assertEquals("V7__native_worker_administration.sql", info.all()[6].getScript());
-        assertEquals("V8__storyboard_versions.sql", info.all()[7].getScript());
-        assertEquals("V9__creative_asset_versions.sql", info.all()[8].getScript());
-        assertEquals("V10__durable_shot_generation_attempts.sql", info.all()[9].getScript());
-        assertEquals("V11__generation_contact_proof.sql", info.all()[10].getScript());
-        assertEquals("V12__bounded_read_sharing.sql", info.all()[11].getScript());
-        assertEquals("V13__sharing_outcomes.sql", info.all()[12].getScript());
-        assertEquals("V14__event_scope.sql", info.all()[13].getScript());
-        assertEquals("14", info.all()[13].getVersion().getVersion());
-        assertEquals("V4__versioned_revision_shot_labels.sql", info.all()[3].getScript());
-        assertEquals("V3__revision_shot_labels.sql", info.all()[2].getScript());
-        assertEquals("V2__domain_schemas.sql", info.all()[1].getScript());
-        assertEquals("1", info.all()[0].getVersion().getVersion());
-        assertEquals("V1__baseline.sql", info.all()[0].getScript());
+    @Test
+    @Order(1)
+    @DisplayName("Deploy the canonical migrations on a fresh database")
+    void v1_deploys() {
+        Flyway flyway = migrations();
+        assertEquals(0, flyway.info().applied().length, "database already migrated");
+        var result = flyway.migrate();
+        assertEquals(CanonicalMigrationInventory.SCRIPTS.size(), result.migrationsExecuted);
+        flyway.validate();
+        CanonicalMigrationInventory.assertApplied(flyway.info().applied());
         deployed = true;
     }
 
     @Test
     @Order(2)
-    @DisplayName("V1: all required tables present")
+    @DisplayName("Migrated schema: all required tables present")
     void allRequiredTablesPresent() throws Exception {
         assertTrue(deployed);
 
@@ -190,7 +134,7 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
 
     @Test
     @Order(3)
-    @DisplayName("V1: notification_preference canonical model")
+    @DisplayName("Migrated schema: notification_preference canonical model")
     void notification_preference_model() throws Exception {
         assertTrue(deployed);
 
@@ -232,7 +176,7 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
 
     @Test
     @Order(4)
-    @DisplayName("V1: notification_channel_binding canonical model")
+    @DisplayName("Migrated schema: notification_channel_binding canonical model")
     void notification_channel_binding_model() throws Exception {
         assertTrue(deployed);
 
@@ -254,7 +198,7 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
 
     @Test
     @Order(5)
-    @DisplayName("V1: render_job_lifecycle_events canonical model")
+    @DisplayName("Migrated schema: render_job_lifecycle_events canonical model")
     void render_job_lifecycle_events_model() throws Exception {
         assertTrue(deployed);
 
@@ -287,7 +231,7 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
 
     @Test
     @Order(6)
-    @DisplayName("V1: ingest_preflight_safe_report_records canonical model")
+    @DisplayName("Migrated schema: ingest_preflight_safe_report_records canonical model")
     void ingest_preflight_safe_report_records_model() throws Exception {
         assertTrue(deployed);
 
@@ -322,7 +266,7 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
 
     @Test
     @Order(7)
-    @DisplayName("V1: render_job immutable attempt preserved")
+    @DisplayName("Migrated schema: render_job immutable attempt preserved")
     void render_job_immutable() throws Exception {
         assertTrue(deployed);
 
@@ -349,18 +293,57 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
 
     @Test
     @Order(8)
-    @DisplayName("V1: referential integrity")
+    @DisplayName("Migrated schema: referential integrity")
     void referentialIntegrity() throws Exception {
         assertTrue(deployed);
 
-        // Verify foreign keys are valid (no orphaned references)
-        // This is implicitly tested by Flyway validation during migration
-        assertTrue(true, "All foreign keys valid (Flyway validated)");
+        String sql = """
+                select n.nspname || '.' || child.relname || '.' || c.conname,
+                       string_agg(a.attname, ',' order by k.pos),
+                       pn.nspname || '.' || parent.relname,
+                       string_agg(b.attname, ',' order by k.pos),
+                       c.confdeltype, c.convalidated,
+                       exists (select from pg_trigger t where t.tgconstraint = c.oid
+                               and t.tgenabled not in ('O', 'A'))
+                from pg_constraint c
+                join pg_class child on child.oid = c.conrelid
+                join pg_namespace n on n.oid = child.relnamespace
+                join pg_class parent on parent.oid = c.confrelid
+                join pg_namespace pn on pn.oid = parent.relnamespace
+                cross join lateral unnest(c.conkey, c.confkey) with ordinality k(src, dst, pos)
+                join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.src
+                join pg_attribute b on b.attrelid = c.confrelid and b.attnum = k.dst
+                where c.contype = 'f' and n.nspname not in ('pg_catalog', 'information_schema')
+                group by c.oid, n.nspname, child.relname, pn.nspname, parent.relname
+                """;
+        record ForeignKey(String columns, String parent, String referencedColumns, String onDelete) {}
+        var keys = new HashMap<String, ForeignKey>();
+        try (var connection = openConnection();
+             var statement = connection.createStatement();
+             var rows = statement.executeQuery(sql)) {
+            while (rows.next()) {
+                String name = rows.getString(1);
+                assertTrue(rows.getBoolean(6), "Unvalidated foreign key " + name);
+                assertFalse(rows.getBoolean(7), "Inactive foreign key trigger " + name);
+                keys.put(name, new ForeignKey(rows.getString(2), rows.getString(3),
+                        rows.getString(4), rows.getString(5)));
+            }
+        }
+        // pg_constraint.confdeltype 'r' means RESTRICT.
+        assertEquals(new ForeignKey("tenant_id", "identity.tenant", "id", "r"),
+                keys.get("identity.project.fk_project_tenant"));
+        assertEquals(new ForeignKey("project_id", "identity.project", "id", "r"),
+                keys.get("render.render_job.fk_render_job_project"));
+        assertEquals(new ForeignKey("tenant_id,project_id", "identity.project", "tenant_id,id", "r"),
+                keys.get("timeline.timeline_revision.fk_timeline_revision_project"));
+        assertEquals(new ForeignKey("object_id,replica_id", "storage.storage_object_placement",
+                        "object_id,replica_id", "r"),
+                keys.get("storage.storage_placement_receipt.fk_storage_placement_receipt_placement"));
     }
 
     @Test
     @Order(9)
-    @DisplayName("V1: durable catalog seeds and immutable checkout snapshots")
+    @DisplayName("Migrated schema: durable catalog seeds and immutable checkout snapshots")
     void durableCatalogSeedsAndSnapshots() throws Exception {
         assertTrue(deployed);
         for (String table : List.of("checkout_session", "purchase_order", "commerce_cart_line")) {
@@ -370,7 +353,7 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
                 assertNotNull(columns.get(column), table + "." + column + " required");
             }
         }
-        try (Connection conn = createDataSource().getConnection(); Statement statement = conn.createStatement()) {
+        try (Connection conn = openConnection(); Statement statement = conn.createStatement()) {
             assertEquals(9, count(statement, "commerce.commerce_product"));
             assertEquals(9, count(statement, "commerce.commercial_offering"));
             assertEquals(9, count(statement, "billing.pricing_rule"));
@@ -380,33 +363,9 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
 
     @Test
     @Order(10)
-    @DisplayName("Canonical V1, domain V2, and revision shot labels V3 are active")
+    @DisplayName("Every migration on the classpath is applied in order")
     void exactMigrationInventory() {
-        Flyway flyway = Flyway.configure()
-                .dataSource(jdbcUrl(), username(), password())
-                .locations("classpath:db/migration")
-                .schemas("public")
-                .defaultSchema("public")
-                .load();
-        var info = flyway.info();
-        // GCR-2 (GREENFIELD_DATABASE_HAS_ONE_CONSOLIDATED_CANONICAL_FLYWAY_V1_V1):
-        // exactly one canonical V1 migration; no incremental V2..V7.
-        assertEquals(14, info.all().length, "exact canonical migration inventory");
-        assertEquals("V5__creative_recipe_library.sql", info.all()[4].getScript());
-        assertEquals("V6__creative_proposals.sql", info.all()[5].getScript());
-        assertEquals("V7__native_worker_administration.sql", info.all()[6].getScript());
-        assertEquals("V8__storyboard_versions.sql", info.all()[7].getScript());
-        assertEquals("V9__creative_asset_versions.sql", info.all()[8].getScript());
-        assertEquals("V10__durable_shot_generation_attempts.sql", info.all()[9].getScript());
-        assertEquals("V11__generation_contact_proof.sql", info.all()[10].getScript());
-        assertEquals("V12__bounded_read_sharing.sql", info.all()[11].getScript());
-        assertEquals("V13__sharing_outcomes.sql", info.all()[12].getScript());
-        assertEquals("V14__event_scope.sql", info.all()[13].getScript());
-        assertEquals("14", info.all()[13].getVersion().getVersion());
-        assertEquals("V4__versioned_revision_shot_labels.sql", info.all()[3].getScript());
-        assertEquals("V3__revision_shot_labels.sql", info.all()[2].getScript());
-        assertEquals("2", info.all()[1].getVersion().getVersion());
-        assertEquals("1", info.all()[0].getVersion().getVersion());
+        CanonicalMigrationInventory.assertApplied(migrations().info().all());
     }
 
     @Test
@@ -414,7 +373,7 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
     void generationLeaseAndCancellationAfterRoleConvergence() throws Exception {
         String tenant = "generation-test", project = "generation-project";
         String digest = "a".repeat(64), profile = "b".repeat(64), domain = "c".repeat(64);
-        try (var connection = createDataSource().getConnection();
+        try (var connection = openConnection();
              var roles = DatabaseMigration.class.getResourceAsStream("/db/roles/runtime.sql");
              var statement = connection.createStatement()) {
             connection.setAutoCommit(false);
@@ -452,8 +411,6 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
         }
     }
 
-    // === Helper methods (all scoped to the isolated schema) ===
-
     private static String namespace(Connection conn, String table) throws SQLException {
         try (PreparedStatement stmt = conn.prepareStatement(
                 "select schemaname from pg_catalog.pg_tables where tablename=? and schemaname not like 'pg_%'")) {
@@ -469,7 +426,7 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
 
     private static Set<String> getTables() throws SQLException {
         Set<String> tables = new TreeSet<>();
-        try (Connection conn = createDataSource().getConnection()) {
+        try (Connection conn = openConnection()) {
             ResultSet rs = conn.getMetaData().getTables(null, null, null, new String[]{"TABLE"});
             while (rs.next()) tables.add(rs.getString("TABLE_NAME").toLowerCase());
         }
@@ -480,7 +437,7 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
 
     private static Map<String, ColumnInfo> getTableColumns(String tableName) throws SQLException {
         Map<String, ColumnInfo> result = new TreeMap<>();
-        try (Connection conn = createDataSource().getConnection()) {
+        try (Connection conn = openConnection()) {
             ResultSet rs = conn.getMetaData().getColumns(null, namespace(conn, tableName), tableName, null);
             while (rs.next()) {
                 String col = rs.getString("COLUMN_NAME").toLowerCase();
@@ -495,7 +452,7 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
 
     private static List<String> getPrimaryKeys(String tableName) throws SQLException {
         List<String> result = new ArrayList<>();
-        try (Connection conn = createDataSource().getConnection()) {
+        try (Connection conn = openConnection()) {
             ResultSet rs = conn.getMetaData().getPrimaryKeys(null, namespace(conn, tableName), tableName);
             while (rs.next()) result.add(rs.getString("COLUMN_NAME").toLowerCase());
         }
@@ -505,28 +462,12 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
 
     private static Set<String> getIndexNames(String tableName) throws SQLException {
         Set<String> result = new TreeSet<>();
-        try (Connection conn = createDataSource().getConnection()) {
+        try (Connection conn = openConnection()) {
             DatabaseMetaData meta = conn.getMetaData();
             ResultSet rs = meta.getIndexInfo(null, namespace(conn, tableName), tableName, false, false);
             while (rs.next()) {
                 String indexName = rs.getString("INDEX_NAME");
                 if (indexName != null) result.add(indexName.toLowerCase());
-            }
-        }
-        return result;
-    }
-
-    private static Set<String> getIndexes(String tableName) throws SQLException {
-        Set<String> result = new TreeSet<>();
-        try (Connection conn = createDataSource().getConnection()) {
-            DatabaseMetaData meta = conn.getMetaData();
-            ResultSet rs = meta.getIndexInfo(null, namespace(conn, tableName), tableName, false, false);
-            while (rs.next()) {
-                String indexName = rs.getString("INDEX_NAME");
-                String col = rs.getString("COLUMN_NAME");
-                if (indexName != null && col != null) {
-                    result.add(indexName.toLowerCase() + "(" + col.toLowerCase() + ")");
-                }
             }
         }
         return result;
@@ -539,7 +480,7 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
      */
     private static Set<String> getUniqueConstraints() throws SQLException {
         Set<String> result = new TreeSet<>();
-        try (Connection conn = createDataSource().getConnection();
+        try (Connection conn = openConnection();
              PreparedStatement ps = conn.prepareStatement(
                 "SELECT tc.table_name, string_agg(kcu.column_name, ',' ORDER BY kcu.ordinal_position) " +
                 "FROM information_schema.table_constraints tc " +
@@ -554,11 +495,11 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
     }
 
     /**
-     * Check constraints, scoped to the isolated schema's namespace (not 'public').
+     * Check constraints, scoped to the application schemas.
      */
     private static Set<String> getCheckConstraints() throws SQLException {
         Set<String> result = new TreeSet<>();
-        try (Connection conn = createDataSource().getConnection();
+        try (Connection conn = openConnection();
              PreparedStatement ps = conn.prepareStatement(
                 "SELECT c.relname, pg_get_constraintdef(pc.oid) FROM pg_constraint pc " +
                 "JOIN pg_class c ON pc.conrelid = c.oid " +
