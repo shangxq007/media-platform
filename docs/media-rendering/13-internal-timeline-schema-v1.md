@@ -1,7 +1,7 @@
 # Internal Timeline Schema 1.0 — 服务端 NLE 主模型
 
-> **Status:** 现行规范（首版上线，仅 Schema 1.0）  
-> **真源原则:** Internal Timeline JSON = 渲染 / 缓存 / AI / MCP / 多租户唯一真源；OTIO = 交换层；Render Plan = 执行 DAG  
+> 本文记录早期 1.0 交换模型。当前已保存修订由 TimelineDocument 及其版本化读取逻辑管理。增量渲染比较已绑定的计算任务。实际入口见[开发导航](../architecture/current/current-module-status.md)。下文旧工具名和示例仅供历史对照。
+
 > **关联:** [12-server-nle-standards-and-architecture.md](./12-server-nle-standards-and-architecture.md), [examples/timeline-v1-full-sample.json](./examples/timeline-v1-full-sample.json)
 
 ---
@@ -597,8 +597,8 @@ REST：`POST .../timeline/ai-edit`；提交渲染时 `aiEditInstruction` + `base
 | `patch_timeline` | write | JSON Patch + 校验 |
 | `import_otio` | write | OTIO → **Internal Timeline 1.0 JSON**（`timelineJson`） |
 | `export_otio` | read | 1.0 → OTIO 交换 |
-| `import_edl` / `import_fcpxml` | write | 交换格式 → **1.0 JSON** |
-| `import_aaf` / `aaf_conversion_status` | write/read | AAF manifest → **1.0 JSON**（`timelineJson`） |
+| EDL、FCPXML 导入 | 已退役 | 不接受旧交换输入 |
+| AAF 转换和状态查询 | 已退役 | 不生成占位结果 |
 | `import_srt` | write | SRT → **1.0 JSON**（含 `subtitleTracks` / `styles` / `layers`） |
 | `export_webvtt` | read | **1.0 或遗留 OTIO** → WebVTT |
 | `package_dash` | write | L7 打包 |

@@ -51,6 +51,15 @@ public class C1CrrMergeAuthorityCompositionTest extends PostgresTestContainerSup
     }
 
     @Test
+    void applicationDoesNotRegisterTheRetiredConversionQueueOrPoller() {
+        for (String bean : java.util.List.of("aafConversionService", "aafConversionWorkerProcessor")) {
+            org.junit.jupiter.api.Assertions.assertFalse(applicationContext.containsBean(bean));
+        }
+        org.junit.jupiter.api.Assertions.assertNull(applicationContext.getEnvironment().getProperty("render.aaf.converter-command"));
+        org.junit.jupiter.api.Assertions.assertNull(applicationContext.getEnvironment().getProperty("render.aaf.worker-enabled"));
+    }
+
+    @Test
     void contextLoadsWithCorrectedMergePath() {
         assertNotNull(applicationContext);
         assertTrue(applicationContext.containsBean("timelineMergeEngine"),

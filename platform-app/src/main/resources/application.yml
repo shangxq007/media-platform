@@ -243,12 +243,6 @@ render:
     interval: PT5M
     startup-enabled: true
     skip-on-temporal: true
-  aaf:
-    converter-enabled: true
-    worker-enabled: true
-    poll-interval-ms: 3000
-    queue-max-depth: 32
-    converter-command: ""
 storage:
   s3:
     enabled: ${STORAGE_S3_ENABLED:false}

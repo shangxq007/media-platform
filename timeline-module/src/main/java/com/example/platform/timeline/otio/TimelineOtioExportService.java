@@ -25,24 +25,21 @@ public final class TimelineOtioExportService {
 
     /** Export the exact persisted snapshot for one revision without mutating anything. */
     public String export(String tenantId, String projectId, String revisionId) {
-        Objects.requireNonNull(tenantId, "tenantId");
-        Objects.requireNonNull(projectId, "projectId");
-        Objects.requireNonNull(revisionId, "revisionId");
-        TimelineRevisionQueries.RevisionSnapshotPayload payload = revisions
-                .getRevisionSnapshotPayload(projectId, tenantId, revisionId)
+        return exportIfPresent(tenantId, projectId, revisionId)
                 .orElseThrow(() -> new OtioExportException(
                         OtioExportException.Code.INVALID_TIMELINE,
                         "canonical timeline revision not found: " + revisionId));
-        TimelineDocument document = TimelineDocumentJsonSerializer.deserialize(payload.canonicalTimelineJson());
-        return exporter.export(document, new OtioExportIdentity(
-                tenantId, projectId, revisionId, payload.schemaVersion()));
     }
 
-    /** Read-only lookup variant; absent revisions are reported by the caller. */
+    /** Export the same snapshot that established existence. */
     public Optional<String> exportIfPresent(String tenantId, String projectId, String revisionId) {
-        if (revisions.getRevisionSnapshotPayload(projectId, tenantId, revisionId).isEmpty()) {
-            return Optional.empty();
-        }
-        return Optional.of(export(tenantId, projectId, revisionId));
+        Objects.requireNonNull(tenantId, "tenantId");
+        Objects.requireNonNull(projectId, "projectId");
+        Objects.requireNonNull(revisionId, "revisionId");
+        return revisions.getRevisionSnapshotPayload(projectId, tenantId, revisionId).map(payload -> {
+            TimelineDocument document = TimelineDocumentJsonSerializer.deserialize(payload.canonicalTimelineJson());
+            return exporter.export(document, new OtioExportIdentity(
+                    tenantId, projectId, revisionId, payload.schemaVersion()));
+        });
     }
 }

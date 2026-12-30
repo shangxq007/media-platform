@@ -43,6 +43,24 @@ class TimelinePatchServiceTest {
         assertFalse(result.success());
     }
 
+    @Test
+    void unsupportedExchangeInputCannotProduceAnEditOrAPlaceholder() {
+        for (String input : List.of("AAF-PLACEHOLDER", "{\"slots\":[{\"duration\":4}]}",
+                "<fcpxml/>", "TITLE: EDIT")) {
+            var result = patchService.applyPatch(input, List.of());
+            assertFalse(result.success());
+            assertNull(result.timelineJson());
+            assertTrue(result.appliedOps().isEmpty());
+            assertFalse(result.errors().toString().contains("import_"));
+        }
+        for (String name : List.of("app.aaf.AafConversionService", "app.aaf.AafConversionWorkerProcessor",
+                "domain.standards.AafTimelineAdapter", "domain.standards.EdlTimelineAdapter",
+                "domain.standards.FcpXmlTimelineAdapter")) {
+            assertThrows(ClassNotFoundException.class, () -> Class.forName(
+                    "com.example.platform.render." + name, false, getClass().getClassLoader()));
+        }
+    }
+
     private String loadSample() throws Exception {
         Path path = FixturePath.docsFixture("media-rendering/examples/timeline-v1-full-sample.json");
         return Files.readString(path);

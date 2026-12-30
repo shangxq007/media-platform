@@ -1,17 +1,12 @@
-# 增量渲染与 Internal Timeline 1.0
+# 增量渲染与历史交换格式
 
-> **最后更新:** 2026-05-20  
-> **规范全文:** [docs/media-rendering/13-internal-timeline-schema-v1.md](../media-rendering/13-internal-timeline-schema-v1.md)
+当前流程从已保存的 TimelineDocument 修订开始。`render.submit_incremental` 按项目和修订提交，`IncrementalExecutionImpact.analyze` 比较实际绑定任务及其依赖。复用中间产物还需校验项目、权限、状态和内容摘要。每个新作业拥有自己的最终输出。
 
----
+通过 `timeline.export_otio` 导出指定修订。遇到无法表达的编辑内容时会拒绝导出。AAF、EDL、FCPXML 导入和 AAF 转换队列已退役。排查步骤见[开发导航](../architecture/current/current-module-status.md)。
 
-## 概述
+## 历史说明
 
-平台以 **Internal Timeline Schema 1.0** 为真源（`schemaVersion: "1.0"`），通过语义 Diff + DAG 增量计划复用未变更的渲染产物。对外交换格式（OTIO / EDL / FCPXML / AAF / SRT）导入后统一输出 1.0 JSON。
-
-**不提供** v2/v3 多版本迁移；`revision` 仅为文档修订号，与 `schemaVersion` 无关。
-
----
+以下内容保留早期 [Internal Timeline 1.0 设计](../media-rendering/13-internal-timeline-schema-v1.md) 中的接口、示例与配置，供阅读旧记录时参考。当前部署请使用上面的入口。
 
 ## 增量渲染流程
 

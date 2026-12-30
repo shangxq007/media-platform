@@ -72,6 +72,15 @@ class McpMediaToolsControllerTest {
     @Test void authenticatedTenantMismatchCannotEvenDiscoverTools() {
         TenantContext.set("foreign");assertThrows(org.springframework.web.server.ResponseStatusException.class,()->rpc("tools/list",Map.of()));verifyNoInteractions(submissions,operations,access);
     }
+    @Test void retiredInterchangeToolsCannotQueueWorkOrReportConversionSuccess() {
+        var tools = rpc("tools/list", Map.of()).at("/result/tools");
+        for (String name : List.of("import_aaf", "aaf_conversion_status", "import_fcpxml", "import_edl", "import_otio")) {
+            tools.forEach(tool -> assertNotEquals(name, tool.path("name").asText()));
+            assertEquals(-32602, rpc("tools/call", Map.of("name", name, "arguments", Map.of()))
+                    .at("/error/code").asInt());
+        }
+        verifyNoInteractions(submissions, operations, access);
+    }
     @Test void noAuthenticatedActorCannotUseTheStatelessEndpoint() {
         when(actors.resolveCurrentActor()).thenReturn(Optional.empty());assertThrows(org.springframework.web.server.ResponseStatusException.class,()->rpc("initialize",Map.of()));
     }

@@ -2,6 +2,8 @@
 
 > **Flyway governance note:** Any V10+ migration references below describe target design work, not applied platform migrations. The current executable inventory is V1–V9; see [the canonical Flyway policy](../database/flyway-migration-baseline.md).
 
+> 本文保留早期设计和历史示例。当前剪辑以 TimelineDocument 修订为准。通过已授权的项目和修订调用 `timeline.export_otio` 导出 OTIO。AAF、EDL、FCPXML 导入及二进制转换队列已退役。现有入口见[开发导航](../architecture/current/current-module-status.md)。
+
 > **Module:** `render-module`, `platform-app`, MCP  
 > **Last Updated:** 2026-05-20  
 > **Related:** [10-server-nle-layered-architecture.md](./10-server-nle-layered-architecture.md), [01-render-pipeline.md](./01-render-pipeline.md), ADR-012
@@ -990,7 +992,7 @@ MVP →  beta（OTIO 往返测试、监控 SLO）→  GA（DRM/KMS、多区域 W
 | P1 | OTIO Gap/Transition/Marker/Effect | ✅ `OpenTimelineioAdapter` 增强 |
 | P1 | 字幕 SRT/WebVTT | ✅ `SrtSubtitleAdapter` / `WebVttSubtitleAdapter` |
 | P1 | `TimelineValidationService` | ✅ |
-| P2 | FCPXML/EDL adapter | ✅ skeleton |
+| P2 | FCPXML/EDL adapter | 已退役 |
 | P2 | MCP tools 扩展 | ✅ `McpMediaToolsController` |
 | P2 | `RenderPlanBridgeService` | ✅ 桥接 domain `RenderPlan` |
 | P3 | v2 `TimelineExtensionsReader` | ✅ metadata + JSON 根字段 |
@@ -999,7 +1001,7 @@ MVP →  beta（OTIO 往返测试、监控 SLO）→  GA（DRM/KMS、多区域 W
 | P3 | `pipeline_plan_json` 持久化 | ✅ Flyway V11 + `PipelinePlanPersistenceService` |
 | P3 | `TimelinePatchService` | ✅ replace/add/remove |
 | P3 | Color/HDR pipeline | ✅ probe + `platform.color.*` metadata |
-| P3 | AAF adapter | ✅ JSON/XML manifest + 二进制占位 |
+| P3 | AAF adapter | 已退役 |
 | P3 | `patch_timeline` MCP | ✅ |
 | P3 | DAG 外渲染并行 | ✅ `parallel-external` wave |
 | P3 | Orchestrator tier | ✅ `EntitlementPort.getTier` |
@@ -1009,7 +1011,7 @@ MVP →  beta（OTIO 往返测试、监控 SLO）→  GA（DRM/KMS、多区域 W
 | P4 | MCP `probe_timeline_clips` | ✅ |
 | P4 | 外渲染 `dependsOn` | ✅ `ExternalRenderNode.params.dependsOn` |
 | P4 | DAG wave 依赖分批并行 | ✅ ready-batch + `ConcurrentHashMap` |
-| P4 | AAF Worker 队列 | ✅ `AafConversionService` + `aaf_conversion_status` |
+| P4 | AAF Worker 队列 | 已退役，未保留轮询或转换状态接口 |
 | L3 | Remotion Worker | 按已验证的实现、绑定和运行条件判定，不能直接提交执行脚本 |
 | L3 | Shotstack | ✅ 云 API Provider |
 | L4 | Blender Worker | ✅ `blender -b` + blendUri + 队列 |

@@ -149,7 +149,7 @@ GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "timeline-module/src/main/java/com/example/platform/timeline/api/revision/TimelineSnapshotView.java": "befa0d4fb1ff0d98ac64bfa1fa65d9de73f11be4d41784fb420a26670b0289f7",
     "timeline-module/src/main/java/com/example/platform/timeline/app/HeadUpdatePort.java": "97a4ef46cb8c7aaf87d421ee40f1bf638d53573f40e2ea3a7e1873c49641f911",
     "timeline-module/src/main/java/com/example/platform/timeline/app/HistoricalRevisionRestoreVerifier.java": "4e1db04235d1c5226723cd988f7de2fd1a4d40d44224e4912ae70e97aac5c4a9",
-    "timeline-module/src/main/java/com/example/platform/timeline/app/InternalTimelineValidationService.java": "976808886528e0a738af40cab164f10279cf44eb927b43b4abdfaef132997b1d",
+    "timeline-module/src/main/java/com/example/platform/timeline/app/InternalTimelineValidationService.java": "05aca962cd9191038c05a7ae1c6a88d6bcd5b9ff414fa39d3004bf3157a54152",
     "timeline-module/src/main/java/com/example/platform/timeline/app/ProjectRevisionNumberAllocator.java": "6a73b6fcf036dee4436e8a252b46217fe2bc9edc30f962e20cbe8b2e5397ddc8",
     "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineArtifactPinExtractor.java": "c9145480210ab02f3c1c142f662819239db5bed87dd4e61bd7c11e94286295bf",
     "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineArtifactPinValidator.java": "e250c3bd8e2476f8d8b5794c386d4dde6431d613081e6f69df6fe83863668059",

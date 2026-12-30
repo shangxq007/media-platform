@@ -81,7 +81,7 @@
 
 - 多区域存储与 Render Worker autoscaling
 - 租户级 **AI routing** 数据库驱动
-- OTIO / FCPXML / AAF 交换深化
+- 保留指定修订的 OTIO 导出。AAF、EDL 和 FCPXML 导入已退役。
 - NLQ 生产化
 
 ---

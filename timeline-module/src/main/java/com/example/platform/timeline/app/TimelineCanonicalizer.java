@@ -16,7 +16,7 @@ public class TimelineCanonicalizer implements TimelineCanonicalization {
         JsonNode root = InternalTimelineJson.parse(timelineJson);
         if (!InternalTimelineJson.isInternalTimeline(root)) {
             throw new IllegalArgumentException(
-                    "Expected Internal Timeline schemaVersion 1.0 with composition; use import_otio for exchange formats");
+                    "Expected Internal Timeline schemaVersion 1.0 with composition");
         }
         ObjectNode objectRoot = (ObjectNode) root.deepCopy();
         InternalTimelineJson.sortKeyedEntityMaps(objectRoot);

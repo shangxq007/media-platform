@@ -79,8 +79,7 @@ public class InternalTimelineValidationService implements TimelineValidation {
             JsonNode root = InternalTimelineJson.parse(timelineJson);
             if (!InternalTimelineJson.isInternalTimeline(root)) {
                 return InternalTimelineValidationResult.invalid(List.of(
-                        "Internal Timeline 1.0 required: schemaVersion 1.x and composition block. "
-                                + "Use POST import_otio / import_edl to convert exchange formats."));
+                        "Internal Timeline 1.0 required: schemaVersion 1.x and composition block."));
             }
             TimelineCandidate candidate = InternalTimelineCandidateAdapter.map("validation", timelineJson);
             TimelineValidationResult validation = TimelineCanonicalValidator.validate(candidate);

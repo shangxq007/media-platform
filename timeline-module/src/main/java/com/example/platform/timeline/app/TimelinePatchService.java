@@ -36,8 +36,7 @@ public class TimelinePatchService implements TimelinePatches {
             }
             if (!InternalTimelineJson.isInternalTimeline(root)) {
                 return PatchResult.failed(List.of(
-                        "Internal Timeline 1.0 required (schemaVersion 1.0 + composition). "
-                                + "Use import_otio / import_edl to convert exchange formats."));
+                        "Internal Timeline 1.0 required (schemaVersion 1.0 + composition)."));
             }
             ObjectNode doc = (ObjectNode) root;
             List<String> applied = new ArrayList<>();
