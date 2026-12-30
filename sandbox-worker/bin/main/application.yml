@@ -12,8 +12,7 @@ sandbox:
     max-execution-seconds: 5
     max-output-bytes: 1048576
     max-code-bytes: 65536
-    timeout-buffer-ms: 500
-    languages:
+    allowed-languages:
       - python
       - py
 

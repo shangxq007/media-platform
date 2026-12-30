@@ -2,6 +2,7 @@ package com.example.platform.sandbox.worker.app;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.example.platform.sandbox.worker.config.SandboxWorkerConfig;
 import com.example.platform.sandbox.worker.config.SandboxWorkerProperties;
 import com.example.platform.sandbox.BoundedCapture;
 import com.example.platform.sandbox.SandboxCleanupObservation;
@@ -20,6 +21,8 @@ import java.util.OptionalInt;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 class SandboxExecutionServiceTest {
 
@@ -28,7 +31,7 @@ class SandboxExecutionServiceTest {
     @BeforeEach
     void setUp() {
         SandboxWorkerProperties props = new SandboxWorkerProperties(
-                5, 1024 * 1024, 65536, 500, java.util.List.of("python", "py"));
+                5, 1024 * 1024, 65536, List.of("python", "py"));
         executionService = new SandboxExecutionService(props,
                 (command, workspace, workingDirectory, readOnlyInputs, exactEnvironment,
                         timeout, captureBytes, cancellation) -> fakeExecution(
@@ -106,10 +109,46 @@ class SandboxExecutionServiceTest {
         assertEquals(1024 * 1024, result.stdout().getBytes(StandardCharsets.UTF_8).length);
     }
 
+    private final ApplicationContextRunner worker = new ApplicationContextRunner()
+            .withInitializer(new ConfigDataApplicationContextInitializer())
+            .withUserConfiguration(SandboxWorkerConfig.class);
+
+    @Test
+    void workerResourceBindsTheLanguageList() {
+        worker.run(context -> {
+            var env = context.getEnvironment();
+            assertEquals("sandbox-worker", env.getProperty("spring.application.name"));
+            assertEquals("python", env.getProperty("sandbox.worker.allowed-languages[0]"));
+            assertEquals("py", env.getProperty("sandbox.worker.allowed-languages[1]"));
+            assertEquals(List.of("python", "py"), context.getBean(SandboxWorkerProperties.class).allowedLanguages());
+        });
+    }
+
+    @Test
+    void restrictedAndEmptyListsDenyRequestsBeforeProcessCreation() {
+        worker.withPropertyValues("sandbox.worker.allowed-languages=python").run(context -> {
+            var properties = context.getBean(SandboxWorkerProperties.class);
+            assertEquals(List.of("python"), properties.allowedLanguages());
+            assertDenied(properties, "PY");
+        });
+        worker.withPropertyValues("sandbox.worker.allowed-languages=").run(context -> {
+            var properties = context.getBean(SandboxWorkerProperties.class);
+            assertTrue(properties.allowedLanguages().isEmpty());
+            assertDenied(properties, "python");
+            assertDenied(properties, "py");
+        });
+    }
+
+    private static void assertDenied(SandboxWorkerProperties properties, String language) {
+        var service = new SandboxExecutionService(properties, (cmd, ws, dir, ro, env, timeout, cap, cancel) ->
+                fail("Denied input must never reach a process"));
+        assertEquals(SandboxExecutionResult.Status.DENIED, service.execute(language, "pass", 500).status());
+    }
+
     @Test
     void allowListCannotInventAnInterpreterOrChangeAfterBinding() {
         var input = new java.util.ArrayList<>(List.of("python", "other"));
-        var props = new SandboxWorkerProperties(3, 64, 4, 500, input);
+        var props = new SandboxWorkerProperties(3, 64, 4, input);
         input.add("py");
         var service = new SandboxExecutionService(props, (cmd, ws, dir, ro, env, timeout, cap, cancel) ->
                 fail("Denied input must never reach a process"));
@@ -120,7 +159,7 @@ class SandboxExecutionServiceTest {
 
     @Test
     void failedProcessReportsStderrTruncationAndActualElapsedTime() {
-        var props = new SandboxWorkerProperties(3, 4, 64, 500, List.of("python"));
+        var props = new SandboxWorkerProperties(3, 4, 64, List.of("python"));
         var workspace = new java.util.concurrent.atomic.AtomicReference<Path>();
         var service = new SandboxExecutionService(props, (cmd, ws, dir, ro, env, timeout, cap, cancel) -> {
             workspace.set(ws);
@@ -146,7 +185,7 @@ class SandboxExecutionServiceTest {
 
     @Test
     void unconfirmedCleanupRejectsSuccessAndPreservesTheInput() throws Exception {
-        var props = new SandboxWorkerProperties(3, 64, 64, 500, List.of("python"));
+        var props = new SandboxWorkerProperties(3, 64, 64, List.of("python"));
         var staged = new java.util.concurrent.atomic.AtomicReference<Path>();
         var service = new SandboxExecutionService(props, (cmd, ws, dir, ro, env, timeout, cap, cancel) -> {
             staged.set(Path.of(cmd.get(1)));

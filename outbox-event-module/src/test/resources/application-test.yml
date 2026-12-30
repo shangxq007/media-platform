@@ -1,4 +1,0 @@
-spring:
-  # DataSource + Flyway are injected by the hermetic test runtime
-  # (PostgresTestContainerSupport); the pre-provisioned fixed-port test
-  # database is no longer referenced.

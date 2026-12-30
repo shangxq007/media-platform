@@ -12,7 +12,6 @@ public record SandboxWorkerProperties(
     int maxExecutionSeconds,
     int maxOutputBytes,
     int maxCodeBytes,
-    long timeoutBufferMs,
     List<String> allowedLanguages
 ) {
     public SandboxWorkerProperties {
@@ -20,11 +19,7 @@ public record SandboxWorkerProperties(
         if (maxExecutionSeconds > 120) maxExecutionSeconds = 120;
         if (maxOutputBytes <= 0) maxOutputBytes = 1024 * 1024;
         if (maxCodeBytes <= 0) maxCodeBytes = 65536;
-        if (timeoutBufferMs <= 0) timeoutBufferMs = 500;
-        if (allowedLanguages == null || allowedLanguages.isEmpty()) {
-            allowedLanguages = List.of("python", "py");
-        } else {
-            allowedLanguages = List.copyOf(allowedLanguages);
-        }
+        // An explicit empty allow-list must deny all requests.
+        allowedLanguages = allowedLanguages == null ? List.of("python", "py") : List.copyOf(allowedLanguages);
     }
 }
