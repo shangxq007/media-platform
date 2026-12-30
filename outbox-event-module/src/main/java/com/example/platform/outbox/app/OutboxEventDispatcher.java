@@ -135,8 +135,7 @@ public class OutboxEventDispatcher implements AutoCloseable {
 
     public int processBatch(int limit) {
         int processed = 0;
-        for (Map<String, Object> row : service.pendingForDispatch(limit)) {
-            String outboxId = String.valueOf(row.get("id"));
+        for (String outboxId : service.pendingForDispatch(limit)) {
             try {
                 if (processOnce(outboxId)) processed++;
             } catch (Exception ex) {

@@ -142,39 +142,25 @@ public class OutboxEventService {
                 .fetchMaps();
     }
 
-    /**
-     * Returns events eligible for dispatch: PENDING with no future backoff,
-     * or FAILED with next_attempt_at <= now and retry_count < max_retries.
-     */
-    public List<Map<String, Object>> pendingForDispatch(int limit) {
-        LocalDateTime now = LocalDateTime.now();
-        return dsl.select(
-                        OUTBOX_EVENTS.ID,
-                        OUTBOX_EVENTS.AGGREGATE_TYPE,
-                        OUTBOX_EVENTS.AGGREGATE_ID,
-                        OUTBOX_EVENTS.EVENT_TYPE,
-                        OUTBOX_EVENTS.EVENT_VERSION,
-                        OUTBOX_EVENTS.PAYLOAD,
-                        OUTBOX_EVENTS.RETRY_COUNT,
-                        OUTBOX_EVENTS.MAX_RETRIES,
-                        OUTBOX_EVENTS.IDEMPOTENCY_KEY,
-                        OUTBOX_EVENTS.CREATED_AT
-                )
+    private org.jooq.Condition dispatchable(LocalDateTime now) {
+        var pending = OUTBOX_EVENTS.STATUS.eq(STATUS_PENDING)
+                .and(OUTBOX_EVENTS.NEXT_ATTEMPT_AT.isNull().or(OUTBOX_EVENTS.NEXT_ATTEMPT_AT.le(now)));
+        return pending.or(retryable(now)).and(dispatchScope());
+    }
+
+    private static org.jooq.Condition retryable(LocalDateTime now) {
+        return OUTBOX_EVENTS.STATUS.eq(STATUS_FAILED).and(OUTBOX_EVENTS.NEXT_ATTEMPT_AT.le(now))
+                .and(OUTBOX_EVENTS.RETRY_COUNT.lt(OUTBOX_EVENTS.MAX_RETRIES));
+    }
+
+    /** Only the current lease holder may load a payload for dispatch. */
+    public List<String> pendingForDispatch(int limit) {
+        return dsl.select(OUTBOX_EVENTS.ID)
                 .from(OUTBOX_EVENTS)
-                .where(
-                        OUTBOX_EVENTS.STATUS.eq(STATUS_PENDING)
-                                .and(OUTBOX_EVENTS.NEXT_ATTEMPT_AT.isNull()
-                                        .or(OUTBOX_EVENTS.NEXT_ATTEMPT_AT.le(now)))
-                                .or(
-                                        OUTBOX_EVENTS.STATUS.eq(STATUS_FAILED)
-                                                .and(OUTBOX_EVENTS.NEXT_ATTEMPT_AT.le(now))
-                                                .and(OUTBOX_EVENTS.RETRY_COUNT.lt(OUTBOX_EVENTS.MAX_RETRIES))
-                                )
-                )
-                .and(dispatchScope())
-                .orderBy(OUTBOX_EVENTS.CREATED_AT.asc())
+                .where(dispatchable(LocalDateTime.now()))
+                .orderBy(OUTBOX_EVENTS.CREATED_AT.asc(), OUTBOX_EVENTS.ID.asc())
                 .limit(limit)
-                .fetchMaps();
+                .fetch(OUTBOX_EVENTS.ID);
     }
 
     /**
@@ -269,14 +255,10 @@ public class OutboxEventService {
     public java.util.Optional<OutboxClaim> claimForProcessing(String outboxId,String processorId) {
         if(processorId==null || processorId.isBlank())throw new IllegalArgumentException("processor required");
         claimLeaseMillis();
-        var now=LocalDateTime.now();String token=java.util.UUID.randomUUID().toString();
-        var eligible=OUTBOX_EVENTS.STATUS.eq(STATUS_PENDING)
-                .and(OUTBOX_EVENTS.NEXT_ATTEMPT_AT.isNull().or(OUTBOX_EVENTS.NEXT_ATTEMPT_AT.le(now)))
-                .or(OUTBOX_EVENTS.STATUS.eq(STATUS_FAILED).and(OUTBOX_EVENTS.NEXT_ATTEMPT_AT.le(now))
-                        .and(OUTBOX_EVENTS.RETRY_COUNT.lt(OUTBOX_EVENTS.MAX_RETRIES)));
+        String token=java.util.UUID.randomUUID().toString();
         int changed=dsl.update(OUTBOX_EVENTS).set(OUTBOX_EVENTS.STATUS,STATUS_PROCESSING)
                 .set(OUTBOX_EVENTS.LOCKED_AT,Instant.now()).set(OUTBOX_EVENTS.LOCKED_BY,token)
-                .where(OUTBOX_EVENTS.ID.eq(outboxId)).and(eligible).and(dispatchScope()).execute();
+                .where(OUTBOX_EVENTS.ID.eq(outboxId)).and(dispatchable(LocalDateTime.now())).execute();
         return changed==1?java.util.Optional.of(new OutboxClaim(outboxId,token)):java.util.Optional.empty();
     }
     @Transactional
@@ -318,7 +300,7 @@ public class OutboxEventService {
         if(limit<1 || limit>1000)throw new IllegalArgumentException("recovery limit must be 1..1000");
         Instant cutoff=Instant.now().minusMillis(claimLeaseMillis());int recovered=0;
         var rows=dsl.select(OUTBOX_EVENTS.ID,OUTBOX_EVENTS.LOCKED_BY,OUTBOX_EVENTS.LOCKED_AT).from(OUTBOX_EVENTS)
-                .where(OUTBOX_EVENTS.STATUS.eq(STATUS_PROCESSING))
+                .where(OUTBOX_EVENTS.STATUS.eq(STATUS_PROCESSING)).and(dispatchScope())
                 .and(OUTBOX_EVENTS.LOCKED_AT.le(cutoff).or(OUTBOX_EVENTS.LOCKED_AT.isNull()).or(OUTBOX_EVENTS.LOCKED_BY.isNull()))
                 .orderBy(OUTBOX_EVENTS.LOCKED_AT.asc()).limit(limit).forUpdate().skipLocked().fetch();
         for(var row:rows) {
@@ -334,8 +316,7 @@ public class OutboxEventService {
         return dsl.update(OUTBOX_EVENTS).set(OUTBOX_EVENTS.STATUS,STATUS_PENDING)
                 .set(OUTBOX_EVENTS.NEXT_ATTEMPT_AT,(LocalDateTime)null)
                 .set(OUTBOX_EVENTS.LOCKED_AT,(Instant)null).set(OUTBOX_EVENTS.LOCKED_BY,(String)null)
-                .where(OUTBOX_EVENTS.STATUS.eq(STATUS_FAILED)).and(OUTBOX_EVENTS.NEXT_ATTEMPT_AT.le(LocalDateTime.now()))
-                .and(OUTBOX_EVENTS.RETRY_COUNT.lt(OUTBOX_EVENTS.MAX_RETRIES)).execute();
+                .where(retryable(LocalDateTime.now())).and(dispatchScope()).execute();
     }
     /** Explicit administrative action, separate from a claimant's fenced quarantine. */
     @Transactional

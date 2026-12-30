@@ -38,7 +38,7 @@ class OutboxEventDispatcherTest {
 
     @Test
     void processBatchReturnsZeroWhenNoPendingEvents() {
-        List<Map<String, Object>> empty = List.of();
+        List<String> empty = List.of();
         when(service.pendingForDispatch(100)).thenReturn(empty);
 
         int processed = dispatcher.processBatch(100);
@@ -104,9 +104,7 @@ class OutboxEventDispatcherTest {
 
     @Test
     void processBatchRespectsLimit() {
-        when(service.pendingForDispatch(1)).thenReturn(List.of(
-                Map.of("id", "obx_l1", "event_type", "unknown.event.type", "event_version", 1, "aggregate_type", "fixture_job", "aggregate_id", "rj-1", "payload", "{}")
-        ));
+        when(service.pendingForDispatch(1)).thenReturn(List.of("obx_l1"));
         when(service.claimForProcessing(eq("obx_l1"), anyString())).thenReturn(java.util.Optional.of(claim("obx_l1")));
         when(service.readClaimedEvent(claim("obx_l1"))).thenReturn(Map.of(
                 "id", "obx_l1",
@@ -126,15 +124,15 @@ class OutboxEventDispatcherTest {
         when(service.readClaimedEvent(claim("obx_m1"))).thenReturn(OutboxTestEvents.row("obx_m1"));
         when(service.claimForProcessing(eq("obx_m2"), anyString())).thenReturn(java.util.Optional.empty());
 
-        when(service.pendingForDispatch(100)).thenReturn(List.of(
-                Map.of("id", "obx_m1"),
-                Map.of("id", "obx_m2")
-        ));
+        when(service.pendingForDispatch(100)).thenReturn(List.of("obx_m1", "obx_m2"));
 
         int processed = dispatcher.processBatch(100);
 
         assertEquals(1, processed);
         verify(service, times(1)).markProcessed(eq(claim("obx_m1")));
+        verify(service, times(1)).readClaimedEvent(any(OutboxClaim.class));
+        verify(service, never()).readEvent(anyString());
+        verify(publisher, times(1)).publishEvent(any(Object.class));
     }
 
     @Test
@@ -147,10 +145,7 @@ class OutboxEventDispatcherTest {
     @Test
     void retryDueEventsResetsAndProcesses() {
         when(service.resetDueFailedEvents()).thenReturn(2);
-        when(service.pendingForDispatch(100)).thenReturn(List.of(
-                Map.of("id", "obx_r1"),
-                Map.of("id", "obx_r2")
-        ));
+        when(service.pendingForDispatch(100)).thenReturn(List.of("obx_r1", "obx_r2"));
         when(service.claimForProcessing(eq("obx_r1"), anyString())).thenReturn(java.util.Optional.of(claim("obx_r1")));
         when(service.readClaimedEvent(claim("obx_r1"))).thenReturn(OutboxTestEvents.row("obx_r1"));
         when(service.claimForProcessing(eq("obx_r2"), anyString())).thenReturn(java.util.Optional.empty());

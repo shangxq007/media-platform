@@ -55,7 +55,7 @@ class OutboxEventServiceTest extends PostgresTestContainerSupport {
         dsl.execute("update infrastructure.outbox_events set event_type=? where id=?", "other.domain.start", other);
         String local = service.append(OutboxTestEvents.order("local", "two", null));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "localCatalogOnly", true);
-        assertEquals(List.of(local), service.pendingForDispatch(1).stream().map(row -> row.get("id")).toList());
+        assertEquals(List.of(local), service.pendingForDispatch(1));
         org.junit.jupiter.api.Assertions.assertTrue(service.claimForProcessing(other, "partial").isEmpty());
         assertEquals("PENDING", service.readEvent(other).get("status"));
     }
@@ -215,21 +215,54 @@ class OutboxEventServiceTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void partialCatalogRetriesAndRecoversOnlyItsOwnEventVersions() {
+        String other = service.append(OutboxTestEvents.order("other", "one", null));
+        String local = service.append(OutboxTestEvents.order("local", "two", null));
+        String spent = service.append(OutboxTestEvents.order("spent", "three", null));
+        dsl.execute("update infrastructure.outbox_events set event_version=event_version+1 where id=?", other);
+        dsl.execute("update infrastructure.outbox_events set status='FAILED', next_attempt_at=?, retry_count=1 where id in (?,?,?)",
+                java.time.LocalDateTime.now().minusMinutes(5), other, local, spent);
+        dsl.execute("update infrastructure.outbox_events set retry_count=max_retries where id=?", spent);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "localCatalogOnly", true);
+        assertEquals(List.of(local), service.pendingForDispatch(10));
+        assertTrue(service.claimForProcessing(other, "worker").isEmpty());
+        assertTrue(service.claimForProcessing(spent, "worker").isEmpty());
+        assertEquals(1, service.resetDueFailedEvents());
+        assertEquals("FAILED", service.readEvent(other).get("status"));
+        assertEquals("FAILED", service.readEvent(spent).get("status"));
+        assertEquals("PENDING", service.readEvent(local).get("status"));
+
+        for (String id : List.of(other, local)) {
+            dsl.execute("update infrastructure.outbox_events set status='PROCESSING', locked_by=?, locked_at=? where id=?",
+                    "previous-" + id, OffsetDateTime.now().minusDays(id.equals(other) ? 2 : 1), id);
+        }
+        String inspect = "select * from infrastructure.outbox_events where id=?";
+        var before = dsl.fetchOne(inspect, other).intoMap();
+        assertEquals(1, service.recoverExpiredClaims(1));
+        assertEquals("FAILED", service.readEvent(local).get("status"));
+        assertEquals(before, dsl.fetchOne(inspect, other).intoMap());
+        assertEquals(0, service.recoverExpiredClaims(1));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "localCatalogOnly", false);
+        assertEquals(1, service.recoverExpiredClaims(1));
+        assertEquals("FAILED", service.readEvent(other).get("status"));
+    }
+
+    @Test
     void pendingForDispatchExcludesFutureNextAttempt() {
         String id = service.append(OutboxTestEvents.order("ord-1", "value", null));
 
         fail(id, "TEST", "test error");
 
-        List<Map<String, Object>> pending = service.pendingForDispatch(100);
-        assertTrue(pending.stream().noneMatch(r -> id.equals(String.valueOf(r.get("id")))));
+        List<String> pending = service.pendingForDispatch(100);
+        assertTrue(pending.stream().noneMatch(id::equals));
     }
 
     @Test
     void pendingForDispatchIncludesNullNextAttempt() {
         String id = service.append(OutboxTestEvents.order("ord-1", "value", null));
 
-        List<Map<String, Object>> pending = service.pendingForDispatch(100);
-        assertTrue(pending.stream().anyMatch(r -> id.equals(String.valueOf(r.get("id")))));
+        List<String> pending = service.pendingForDispatch(100);
+        assertTrue(pending.stream().anyMatch(id::equals));
     }
 
     @Test
