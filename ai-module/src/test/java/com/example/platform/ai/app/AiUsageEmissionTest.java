@@ -73,16 +73,16 @@ class AiUsageEmissionTest {
 
     @Test
     void generateScript_doesNotInventProviderCost() {
-        ObservedRuntimeUsageEmissionPort port = record -> record;
-        AiGatewayService service = new AiGatewayService(router, providers, port);
-
+        var records = new java.util.ArrayList<ObservedRuntimeUsage>();
+        var service = new AiGatewayService(router, providers, usage -> {
+            records.add(usage);
+            return usage;
+        });
         service.generateScript("1234567890123456", "default", TENANT);
-
-        // The emission path only ever constructs a ObservedRuntimeUsage; it never fabricates a
-        // ProviderCostObservation. We assert this by construction: the captured type is a
-        // ObservedRuntimeUsage and the canonical factory has no cost-bearing fields. No cost observation
-        // type is imported or referenced by the emission code path.
-        ObservedRuntimeUsage record = capture(service, "1234567890123456");
+        assertEquals(1, records.size());
+        ObservedRuntimeUsage record = records.getFirst();
+        assertEquals(UsageProvenance.ESTIMATED, record.provenance());
+        assertEquals(UsageDimension.TOKEN_INPUT, record.dimension());
         assertEquals("testProvider", record.providerRef().providerId());
     }
 
@@ -137,13 +137,5 @@ class AiUsageEmissionTest {
 
         assertNull(captured.get(), "no-tenant overload must not emit");
         assertEquals("response", result.scriptContent());
-    }
-
-    private ObservedRuntimeUsage capture(AiGatewayService service, String prompt) {
-        AtomicReference<ObservedRuntimeUsage> ref = new AtomicReference<>();
-        // Reconstruct with a capturing port to read the emitted record.
-        ObservedRuntimeUsageEmissionPort port = record -> { ref.set(record); return record; };
-        new AiGatewayService(router, providers, port).generateScript(prompt, "default", TENANT);
-        return ref.get();
     }
 }

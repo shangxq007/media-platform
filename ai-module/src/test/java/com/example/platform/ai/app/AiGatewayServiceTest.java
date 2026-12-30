@@ -1,10 +1,12 @@
 package com.example.platform.ai.app;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.example.platform.ai.api.AiCapabilityUnavailable;
 import com.example.platform.ai.domain.ChatProvider;
 import com.example.platform.ai.domain.ChatRequest;
 import com.example.platform.ai.domain.ChatResult;
@@ -47,7 +49,7 @@ class AiGatewayServiceTest {
         Map<String, ChatProvider> providers = new HashMap<>();
         AiGatewayService svc = new AiGatewayService(router, providers, null);
 
-        assertThrows(IllegalStateException.class, () -> svc.chat("cap", "prompt"));
+        assertFalse(assertThrows(AiCapabilityUnavailable.class, () -> svc.chat("cap", "prompt")).outcomeUnknown());
     }
 
     @Test
@@ -59,7 +61,7 @@ class AiGatewayServiceTest {
         });
         AiGatewayService svc = new AiGatewayService(router, providers, null);
 
-        assertThrows(RuntimeException.class, () -> svc.chat("cap", "prompt"));
+        assertTrue(assertThrows(AiCapabilityUnavailable.class, () -> svc.chat("cap", "prompt")).outcomeUnknown());
     }
 
     @Test
@@ -78,5 +80,6 @@ class AiGatewayServiceTest {
         assertNotNull(captured[0]);
         assertEquals("myCapability", captured[0].capability());
         assertEquals("myPrompt", captured[0].prompt());
+        assertEquals("test-model", captured[0].model());
     }
 }

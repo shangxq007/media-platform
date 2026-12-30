@@ -44,7 +44,7 @@ public class AiGatewayService implements AiGatewayPort {
 
     @Override
     public ChatResult chat(String capability, String prompt) {
-        return invokeRouted(capability, prompt, false);
+        return invokeRouted(capability, prompt);
     }
 
     /**
@@ -64,12 +64,8 @@ public class AiGatewayService implements AiGatewayPort {
      * @param tenantId the emitting tenant, or {@code null} if no tenant context is available
      */
     public AiScriptResult generateScript(String prompt, String profile, String tenantId) {
-        log.info("AiGatewayService: generating script for profile={}", profile);
-        long start = System.currentTimeMillis();
-        ChatResult result = invokeRouted("script-generation", prompt, true);
-        long elapsed = System.currentTimeMillis() - start;
+        ChatResult result = invokeRouted("script-generation", prompt);
         int tokensUsed = prompt.length() / 4 + result.content().length() / 4;
-        log.info("AiGatewayService: script generated in {}ms, tokensUsed={}", elapsed, tokensUsed);
         emitUsage(tenantId, tokensUsed, result);
         return new AiScriptResult(result.content(), result.model(), tokensUsed, Instant.now());
     }
@@ -115,12 +111,11 @@ public class AiGatewayService implements AiGatewayPort {
                     "ai-" + operationId + "-1");
             emissionPort.emit(record);
         } catch (Exception e) {
-            log.warn("AiGatewayService: usage emission failed, suppressing to preserve generateScript behavior: {}",
-                    e.getMessage());
+            log.warn("Script usage emission failed ({})", e.getClass().getSimpleName());
         }
     }
 
-    private ChatResult invokeRouted(String capability, String prompt, boolean allowFallbackAfterCall) {
+    private ChatResult invokeRouted(String capability, String prompt) {
         RoutePlan plan = router.routePlan(capability);
         for (RouteTarget target : plan.targets()) {
             // Old configuration profiles can still name the former simulation bean.
@@ -128,11 +123,13 @@ public class AiGatewayService implements AiGatewayPort {
             ChatProvider provider = providers.get(target.providerId());
             if (provider == null) continue;
             try {
-                return provider.chat(new ChatRequest(capability, prompt, target.model()));
+                ChatResult result = provider.chat(new ChatRequest(capability, prompt, target.model()));
+                if (result == null || result.content() == null) throw new IllegalStateException("Missing reply");
+                return result;
             } catch (RuntimeException ex) {
-                log.warn("AI route failed for capability={} ({})", capability, ex.getClass().getSimpleName());
+                log.warn("AI dispatch outcome unknown ({})", ex.getClass().getSimpleName());
                 // The provider SPI cannot certify non-acceptance after dispatch.
-                if (!allowFallbackAfterCall) throw new AiCapabilityUnavailable(true);
+                throw new AiCapabilityUnavailable(true);
             }
         }
         throw new AiCapabilityUnavailable();

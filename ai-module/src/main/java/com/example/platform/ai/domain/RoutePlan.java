@@ -3,7 +3,7 @@ package com.example.platform.ai.domain;
 import java.util.List;
 
 /**
- * Ordered provider attempts for a capability (primary + fallbacks).
+ * Ordered candidates. Only unavailable targets may be skipped before dispatch.
  */
 public record RoutePlan(List<RouteTarget> targets) {
 
@@ -11,6 +11,7 @@ public record RoutePlan(List<RouteTarget> targets) {
         if (targets == null || targets.isEmpty()) {
             throw new IllegalArgumentException("targets must not be empty");
         }
+        targets = List.copyOf(targets);
     }
 
     public RouteTarget primary() {

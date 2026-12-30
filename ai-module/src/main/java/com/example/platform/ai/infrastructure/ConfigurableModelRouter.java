@@ -22,11 +22,9 @@ public class ConfigurableModelRouter implements ModelRouter {
         if (routing != null && routing.getPrimary() != null && routing.getPrimary().getProvider() != null) {
             List<RouteTarget> targets = new ArrayList<>();
             targets.add(toTarget(routing.getPrimary()));
-            if (routing.getFallback() != null) {
-                for (AiRoutingProperties.RouteEndpoint endpoint : routing.getFallback()) {
-                    if (endpoint != null && endpoint.getProvider() != null) {
-                        targets.add(toTarget(endpoint));
-                    }
+            for (AiRoutingProperties.RouteEndpoint endpoint : routing.getFallback()) {
+                if (endpoint != null && endpoint.getProvider() != null) {
+                    targets.add(toTarget(endpoint));
                 }
             }
             return new RoutePlan(targets);
