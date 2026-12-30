@@ -1,5 +1,6 @@
 package com.example.platform.commerce.app;
 
+import com.example.platform.commerce.api.checkout.CheckoutOrderPort.Settlement;
 import com.example.platform.shared.commercial.Money;
 import com.example.platform.shared.commercial.PrincipalRef;
 import com.example.platform.shared.commercial.PrincipalType;
@@ -42,10 +43,10 @@ class CheckoutOrchestratorTest {
 
     @Test void cannotSubstituteTheActorOrRepriceAnOutstandingObligation() {
         pending(null);
-        assertThrows(IllegalStateException.class, () -> service.confirmCheckout("session", PAYER, null, PRICE));
+        assertThrows(IllegalStateException.class, () -> service.confirmCheckout(new Settlement("session", PAYER, null, PRICE)));
         pending("owner");
         doReturn(CatalogTestFixtures.offering("basic_monthly")).when(catalog).requireHistorical(any(), anyString(), anyLong());
-        assertThrows(IllegalStateException.class, () -> service.confirmCheckout("session", PAYER, null, PRICE));
+        assertThrows(IllegalStateException.class, () -> service.confirmCheckout(new Settlement("session", PAYER, null, PRICE)));
         verifyNoInteractions(fulfillment);
         verify(sessions, never()).closePending(anyString(), anyString());
         verify(orders, never()).save(any(), any(), any(), any(), any(), anyLong(), any(), any(), any(), anyLong(), any(), anyLong());
@@ -58,11 +59,11 @@ class CheckoutOrchestratorTest {
                 PrincipalRef.tenantScoped("tenant-1", PrincipalType.ORGANIZATION, "owner"),
                 PrincipalRef.tenantScoped("tenant-2", PrincipalType.USER, "owner"),
                 new PrincipalRef("tenant-1", PrincipalType.USER, "owner", "workspace", null))) {
-            assertThrows(IllegalStateException.class, () -> service.confirmCheckout("session", wrong, null, PRICE));
+            assertThrows(IllegalStateException.class, () -> service.confirmCheckout(new Settlement("session", wrong, null, PRICE)));
         }
-        assertThrows(IllegalStateException.class, () -> service.confirmCheckout("session", PAYER, "other", PRICE));
+        assertThrows(IllegalStateException.class, () -> service.confirmCheckout(new Settlement("session", PAYER, "other", PRICE)));
         for (var amount : java.util.List.of(new Money(9999, "EUR"), new Money(9998, "USD"), new Money(0, "USD"))) {
-            assertThrows(IllegalStateException.class, () -> service.confirmCheckout("session", PAYER, null, amount));
+            assertThrows(IllegalStateException.class, () -> service.confirmCheckout(new Settlement("session", PAYER, null, amount)));
         }
         verifyNoInteractions(fulfillment, carts);
         verify(sessions, never()).closePending(anyString(), anyString());
@@ -74,10 +75,10 @@ class CheckoutOrchestratorTest {
         when(carts.resolveLines("cart", "owner")).thenReturn(java.util.List.of(
                 new CanonicalProduct(CatalogTestFixtures.offering("pro_monthly"), 1),
                 new CanonicalProduct(CatalogTestFixtures.offering("credit_pack_50"), 1)));
-        assertThrows(IllegalStateException.class, () -> service.confirmCheckout("session", PAYER, "cart", PRICE));
+        assertThrows(IllegalStateException.class, () -> service.confirmCheckout(new Settlement("session", PAYER, "cart", PRICE)));
         verifyNoInteractions(fulfillment);
         verify(sessions, never()).closePending(anyString(), anyString());
-        var order = service.confirmCheckout("session", PAYER, "cart", new Money(14999, "USD"));
+        var order = service.confirmCheckout(new Settlement("session", PAYER, "cart", new Money(14999, "USD")));
         assertEquals(14999, order.amountMinorSnapshot());
         verify(fulfillment).fulfill(argThat(c -> order.orderId().equals(c.orderId())
                 && c.products().size() == 2 && c.products().getLast().offering().creditQuantityMinor() == 5000));
@@ -85,7 +86,7 @@ class CheckoutOrchestratorTest {
 
     @Test void confirmCheckoutCreatesOrderWithCorrectValue() {
         pending("owner");
-        var event = service.confirmCheckout("session", PAYER, null, PRICE);
+        var event = service.confirmCheckout(new Settlement("session", PAYER, null, PRICE));
         assertNotNull(event.orderId());
         assertEquals("CONFIRMED", event.orderStatus());
         assertEquals("tenant-1", event.tenantId());

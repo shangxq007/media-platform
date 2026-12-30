@@ -53,14 +53,15 @@ public class CheckoutOrchestrator implements CheckoutOrderPort {
 
     @Override
     @Transactional
-    public PurchaseOrderCreatedEvent confirmCheckout(String sessionId, PrincipalRef payer,
-                                                       String cartId, Money captured) {
+    public PurchaseOrderCreatedEvent confirmCheckout(Settlement payment) {
+        String sessionId = payment.sessionId();
+        Money captured = payment.captured();
         Timer.Sample sample = Timer.start();
         try {
             var session = lockSession(sessionId);
             if (session.userId() == null || session.userId().isBlank()
-                    || !PrincipalRef.tenantScoped(session.tenantId(), PrincipalType.USER, session.userId()).equals(payer)
-                    || !java.util.Objects.equals(session.cartId(), cartId)
+                    || !PrincipalRef.tenantScoped(session.tenantId(), PrincipalType.USER, session.userId()).equals(payment.payer())
+                    || !java.util.Objects.equals(session.cartId(), payment.cartId())
                     || captured == null || captured.amountMinor() <= 0
                     || !session.amountSnapshot().currency().equals(captured.currency())) {
                 throw new IllegalStateException("Payment does not match checkout scope");

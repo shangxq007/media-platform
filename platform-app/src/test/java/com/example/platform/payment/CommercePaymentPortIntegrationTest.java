@@ -1,5 +1,6 @@
 package com.example.platform.payment;
 
+import com.example.platform.commerce.api.checkout.CheckoutOrderPort.Settlement;
 import com.example.platform.commerce.api.checkout.CheckoutOrderPort;
 import com.example.platform.commerce.app.CheckoutOrchestrator;
 import com.example.platform.commerce.app.PurchaseFulfillmentPort;
@@ -220,23 +221,24 @@ class CommercePaymentPortIntegrationTest extends PostgresTestContainerSupport {
         assertEquals(0, checkout.getActiveSessionsCount(tenant));
         var payer = PrincipalRef.tenantScoped(tenant, PrincipalType.USER, "persisted-actor");
         var captured = new Money(9999, "USD");
-        var prior = orders.confirmCheckout(sessionId, payer, null, captured);
+        var payment = new Settlement(sessionId, payer, null, captured);
+        var prior = orders.confirmCheckout(payment);
         assertThrows(IllegalStateException.class, () -> orders.confirmCheckout(
-                sessionId, payer, null, new Money(9998, "USD")));
+                new Settlement(sessionId, payer, null, new Money(9998, "USD"))));
         assertEquals("CONFIRMED", prior.orderStatus());
         assertEquals(9999, prior.orderValueMinor());
         assertEquals("USD", prior.currencyCodeSnapshot());
         assertEquals("seed-offer-pro", prior.offeringId());
         assertEquals(1, prior.offeringVersion());
         assertEquals("price-pro", prior.commercialPriceReference().key());
-        assertEquals(prior, orders.confirmCheckout(sessionId, payer, null, captured));
+        assertEquals(prior, orders.confirmCheckout(payment));
         assertFulfillment(tenant, 1);
         assertEquals(java.util.List.of(prior), checkout.getRecentEvents(tenant, 10));
         assertEquals(9999, checkout.getTotalRevenueForTenant(tenant));
         assertThrows(IllegalStateException.class, () -> checkout.cancelCheckout(sessionId));
         verifyNoInteractions(fulfillment);
         TenantContext.set("foreign");
-        assertThrows(IllegalArgumentException.class, () -> orders.confirmCheckout(sessionId, payer, null, captured));
+        assertThrows(IllegalArgumentException.class, () -> orders.confirmCheckout(payment));
         verifyNoInteractions(fulfillment);
     }
 
@@ -266,14 +268,14 @@ class CommercePaymentPortIntegrationTest extends PostgresTestContainerSupport {
         var payer = PrincipalRef.tenantScoped(tenant, PrincipalType.USER, "owner");
         var captured = new Money(9999, "USD");
         String missing=pending(tenant, null);
-        assertThrows(IllegalStateException.class, () -> orders.confirmCheckout(missing, payer, null, captured));
+        assertThrows(IllegalStateException.class, () -> orders.confirmCheckout(new Settlement(missing, payer, null, captured)));
         assertEquals(0,jdbc.queryForObject("select count(*) from commerce.purchase_order where checkout_session_id=?",Integer.class,missing));
         String cancelled=pending(tenant,"owner");
         var receipt=checkout.cancelCheckout(cancelled);
         assertEquals(receipt, checkout.cancelCheckout(cancelled));
         assertEquals(0,receipt.orderValueMinor());
         assertEquals(0,checkout.getTotalRevenueForTenant(tenant));
-        assertThrows(IllegalStateException.class, () -> orders.confirmCheckout(cancelled, payer, null, captured));
+        assertThrows(IllegalStateException.class, () -> orders.confirmCheckout(new Settlement(cancelled, payer, null, captured)));
         assertEquals(1,checkout.getActiveSessionsCount(tenant));
         assertEquals(1,checkout.getRecentEvents(tenant,10).size());
         verifyNoInteractions(fulfillment);

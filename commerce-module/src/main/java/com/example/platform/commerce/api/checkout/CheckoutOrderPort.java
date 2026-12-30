@@ -8,6 +8,8 @@ import com.example.platform.commerce.domain.PurchaseOrderCreatedEvent;
  * The owner resolves the persisted checkout principal; a consumer cannot override it.
  */
 public interface CheckoutOrderPort {
-    PurchaseOrderCreatedEvent confirmCheckout(String checkoutSessionId, PrincipalRef payer,
-                                               String cartId, Money captured);
+    /** Evidence to match against the locked checkout. Only the persisted session determines the owner. */
+    record Settlement(String sessionId, PrincipalRef payer, String cartId, Money captured) {}
+
+    PurchaseOrderCreatedEvent confirmCheckout(Settlement payment);
 }

@@ -34,8 +34,8 @@ public class PaymentSettledCheckoutProjectionHandler implements PaymentSettlemen
             // This scope comes from the claimed Payment outbox row, not HTTP actor/scope hints.
             // Commerce resolves the principal from its persisted checkout, never from the event.
             TenantContext.set(event.payer().tenantId());
-            checkoutOrchestrator.confirmCheckout(event.checkoutSessionId(), event.payer(),
-                    event.cartId(), event.captured());
+            checkoutOrchestrator.confirmCheckout(new CheckoutOrderPort.Settlement(
+                    event.checkoutSessionId(), event.payer(), event.cartId(), event.captured()));
         } finally {
             if (previousTenant == null) TenantContext.clear();
             else TenantContext.set(previousTenant);

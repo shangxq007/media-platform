@@ -1,5 +1,6 @@
 package com.example.platform.commerce.api;
 
+import com.example.platform.commerce.api.checkout.CheckoutOrderPort.Settlement;
 import com.example.platform.commerce.app.CheckoutOrchestrator;
 import com.example.platform.shared.web.PlatformException;
 import com.example.platform.shared.web.TenantContext;
@@ -37,7 +38,10 @@ class CatalogReadScopeTest {
             for (var method : type.getDeclaredMethods()) {
                 assertFalse(List.of("listProducts", "listCatalogProducts", "createSession", "createCheckoutSession",
                         "createCart", "addLine", "removeLine").contains(method.getName()));
-                assertFalse(method.getName().equals("confirmCheckout") && method.getParameterCount() != 1);
+                if (method.getName().equals("confirmCheckout")) {
+                    assertSame(CheckoutOrchestrator.class, type);
+                    assertArrayEquals(new Class<?>[]{Settlement.class}, method.getParameterTypes());
+                }
             }
         }
     }
