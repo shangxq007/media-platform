@@ -58,26 +58,8 @@ class EventConsumerClosureAssemblyTest extends PostgresTestContainerSupport {
     }
 
     @Test void obsoleteAssetEventsCannotScheduleWork() {
-        var before = jdbc.queryForObject("select count(*) from execution.platform_job", Long.class);
-        try (var dispatcher = new com.example.platform.outbox.app.OutboxEventDispatcher(
-                context.getBean(com.example.platform.outbox.app.OutboxEventService.class),
-                context, router, 3, context.getBean(io.micrometer.core.instrument.MeterRegistry.class))) {
-            for (String name : List.of("asset.published", "asset.archived", "asset.approved", "asset.submitted.review")) {
-                var rejected = assertThrows(OutboxEventRouter.InvalidEvent.class,
-                        () -> router.decode(name, 1, "ASSET", "asset", "{}"), name);
-                assertEquals("UNSUPPORTED_EVENT_VERSION", rejected.code(), name);
-                String id = "legacy_" + java.util.UUID.randomUUID();
-                jdbc.update("""
-                        insert into infrastructure.outbox_events
-                          (id,aggregate_type,aggregate_id,event_type,event_version,payload,status,retry_count,max_retries,created_at)
-                        values (?,'ASSET','asset',?,1,'{}','PENDING',0,3,now())
-                        """, id, name);
-                assertFalse(dispatcher.processOnce(id), name);
-                assertEquals("DEAD_LETTER", jdbc.queryForObject(
-                        "select status from infrastructure.outbox_events where id=?", String.class, id), name);
-            }
-        }
-        assertEquals(before, jdbc.queryForObject("select count(*) from execution.platform_job", Long.class));
+        assertDeadLetters("ASSET", "asset",
+                List.of("asset.published", "asset.archived", "asset.approved", "asset.submitted.review"));
         for (String type : List.of("AssetPublishedEvent", "AssetApprovedEvent",
                 "AssetArchivedEvent", "AssetSubmittedForReviewEvent")) {
             assertThrows(ClassNotFoundException.class,
@@ -85,13 +67,50 @@ class EventConsumerClosureAssemblyTest extends PostgresTestContainerSupport {
         }
     }
 
+    @Test void retiredDeliveryJobsCannotScheduleWork() {
+        assertDeadLetters("delivery_job", "historical-job", List.of("delivery.completed", "delivery.failed"));
+        for (String type : List.of("DeliveryCompletedEvent", "DeliveryFailedEvent", "DeliveryOutboxEvents")) {
+            assertThrows(ClassNotFoundException.class,
+                    () -> Class.forName("com.example.platform.delivery.api.event." + type));
+        }
+    }
+
+    private void assertDeadLetters(String aggregate, String aggregateId, List<String> names) {
+        var before = jdbc.queryForObject("select count(*) from execution.platform_job", Long.class);
+        try (var dispatcher = new com.example.platform.outbox.app.OutboxEventDispatcher(
+                context.getBean(com.example.platform.outbox.app.OutboxEventService.class),
+                context, router, 3, context.getBean(io.micrometer.core.instrument.MeterRegistry.class))) {
+            for (String name : names) {
+                assertTrue(catalogs.stream().flatMap(c -> c.types().stream())
+                        .noneMatch(t -> t.name().equals(name)), name);
+                var rejected = assertThrows(OutboxEventRouter.InvalidEvent.class,
+                        () -> router.decode(name, 1, aggregate, aggregateId, "{}"), name);
+                assertEquals("UNSUPPORTED_EVENT_VERSION", rejected.code(), name);
+                String id = "legacy_" + java.util.UUID.randomUUID();
+                jdbc.update("""
+                        insert into infrastructure.outbox_events
+                          (id,aggregate_type,aggregate_id,event_type,event_version,payload,status,retry_count,max_retries,created_at)
+                        values (?,?,?,?,1,'{}','PENDING',0,3,now())
+                        """, id, aggregate, aggregateId, name);
+                assertFalse(dispatcher.processOnce(id), name);
+                assertEquals("DEAD_LETTER", jdbc.queryForObject(
+                        """
+                        select status from infrastructure.outbox_events
+                        where id=? and aggregate_type=? and aggregate_id=? and event_type=? and event_version=1
+                        """, String.class, id, aggregate, aggregateId, name), name);
+            }
+        }
+        assertEquals(before, jdbc.queryForObject("select count(*) from execution.platform_job", Long.class));
+    }
+
     @Test void transferredContractsAreRegisteredOnlyByTheirDefiningDomains() {
         assertOwner("audit.usage.anomaly.detected", "com.example.platform.audit.");
         assertOwner("artifact.created", "com.example.platform.artifact.");
-        assertOwner("delivery.completed", "com.example.platform.delivery.");
-        assertOwner("delivery.failed", "com.example.platform.delivery.");
-        assertOwner("timeline.review.created", "com.example.platform.timeline.");
-        assertOwner("timeline.review.approved", "com.example.platform.timeline.");
+        for (String review : List.of("created", "approved", "rejected", "changes_requested", "comment.added", "thread.resolved")) {
+            assertOwner("timeline.review." + review, "com.example.platform.timeline.");
+        }
+        assertOwner("timeline.merged", "com.example.platform.timeline.");
+        assertOwner("timeline.restored", "com.example.platform.timeline.");
         assertOwner("timeline.revision.created", "com.example.platform.timeline.");
     }
 
