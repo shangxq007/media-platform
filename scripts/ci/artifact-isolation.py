@@ -99,7 +99,9 @@ sys.path.insert(0, str(source / "scripts/dev/_local_validation"))
 sys.path.insert(0, str(source / "scripts/testinfra"))
 from controlled_launch import birth
 from local_runtime import sandbox_prefix
-from postgres_suite import run_postgres_suite
+from postgres_suite import require_suite_closed, run_postgres_suite
+
+suite_started = False
 
 try:
     if len(sys.argv) == 6:
@@ -297,6 +299,7 @@ try:
         input="CREATE ROLE mp_combined NOLOGIN; CREATE ROLE mp_worker NOLOGIN; CREATE ROLE mp_readonly NOLOGIN; CREATE ROLE mp_api NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;",
     )
     try:
+        suite_started = True
         passed = run_postgres_suite(root, source, binding, admin, env, command, [target])
     except RuntimeError:
         # Preserve the rejection. Report only controller fields and fixed
@@ -334,6 +337,10 @@ try:
     ):
         raise RuntimeError("Incomplete Artifact isolation suite")
 finally:
+    # Even a failed test may be cleaned up after proven exit. An interrupted
+    # suite must retain its database, container, volume and control inputs.
+    if suite_started:
+        require_suite_closed(root)
     if cid:
         if owned(cid)["State"]["Running"]:
             command("stop", B + ["stop", "--time=30", cid])

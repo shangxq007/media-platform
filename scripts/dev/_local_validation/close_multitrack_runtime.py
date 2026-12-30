@@ -18,6 +18,8 @@ def close(base, env, root, run, volume, clients, command):
     def podman(name, *args):
         return command(name, base + list(args), environment=env)
     try:
+        from postgres_suite import require_suite_closed
+        require_suite_closed(root)
         if clients is not None:
             app = Path((root / '07-runtime/current-apps.txt').read_text().strip())
             proof = json.loads((app / 'complete.json').read_text())
@@ -60,7 +62,7 @@ def close(base, env, root, run, volume, clients, command):
         assert report['remaining_volumes'] == []
         report['result'] = 'PASS'
     except Exception as failure:
-        report['error'] = str(failure)
+        report['error'] = type(failure).__name__
         raise
     finally:
         (root / 'cleanup.json').write_text(json.dumps(report, indent=2))

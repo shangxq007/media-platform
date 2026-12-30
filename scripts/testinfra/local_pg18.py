@@ -69,6 +69,9 @@ def execute(binding_file,password_file,classpath_file,output):
     finally:
         result.update(executor_closed=job.close(),trace=trace,real_database=True,
                       deployment='DEPLOYMENT_ISOLATION_NOT_VERIFIED')
+        if result['executor_closed'] is not True:
+            result.update(state='QUARANTINED')
+            result.setdefault('error_type','ExecutorNotClosed')
         # Do not persist any stream containing the synthetic credential.
         if password in job.output or password in job.stderr_output:
             result.update(state='QUARANTINED',error_type='SecretInStream')
@@ -79,4 +82,8 @@ def execute(binding_file,password_file,classpath_file,output):
         result.update(candidate_sha256=hashlib.sha256(source_before).hexdigest(),source_unchanged=source_before==source_after)
         if source_before!=source_after:result.update(state='QUARANTINED',error_type='SourceChanged')
         (root/'result.json').write_text(json.dumps(result,indent=2)+'\n')
-    return 0 if result.get('executor_closed') is True and result.get('proof',{}).get('exit_code')==0 and result['state']=='COMPLETE' else 1
+    proof=result.get('proof')
+    if (result['state']!='COMPLETE' or result['executor_closed'] is not True
+            or not isinstance(proof,dict) or type(proof.get('exit_code')) is not int):
+        return 1
+    return 0 if proof['exit_code']==0 else 1

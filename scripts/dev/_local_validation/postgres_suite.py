@@ -84,8 +84,10 @@ def plan(source, selection=None, mode=None, impact=None):
 
 def verified_cases(out, slot=None, target=None):
     evidence = json.loads((out / 'result.json').read_text())
-    proof = evidence.get('proof', {})
+    proof = evidence.get('proof')
     if (evidence.get('state') != 'COMPLETE' or evidence.get('executor_closed') is not True
+            or not isinstance(proof, dict) or proof.get('authority') != 'linux-subreaper-waitpid'
+            or proof.get('kernel_wait') != 'ECHILD' or type(proof.get('exit_code')) is not int
             or proof.get('complete') is not True or proof.get('admission_closed') is not True
             or not evidence.get('identity') or proof.get('job_identity') != evidence['identity']):
         raise RuntimeError('PostgreSQL suite executor identity or completion uncertain')
@@ -131,6 +133,15 @@ def confirm_closed(command, admin, podenv, attempt, database, role):
         if i < 5:
             time.sleep(0.2)
     raise RuntimeError('PostgreSQL attempt still in use')
+
+
+def require_suite_closed(root):
+    """A suite receipt is written only after all started jobs and database sessions have ended."""
+    receipt = root / '04-tests/pg18/result.json'
+    if not receipt.is_file() or receipt.is_symlink():
+        raise RuntimeError('PG18 suite completion unknown, retain resources')
+    if json.loads(receipt.read_text()).get('executor_closed') is not True:
+        raise RuntimeError('PG18 suite executor not closed, retain resources')
 
 
 def run_postgres_suite(root, source, binding, admin, podenv, command, selection=None, mode=None, impact=None):

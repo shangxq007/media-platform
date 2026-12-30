@@ -26,6 +26,33 @@ class LocalAdmission(unittest.TestCase):
                 secret.assert_not_called()
             self.assertFalse(output.exists())
 
+    def test_missing_completion_is_failure_even_when_observer_closes(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            binding=dict(container_id='a'*64, network_namespace='net:[fixture]',
+                         source=str(root), runtime_dirs=[], ca=str(root/'ca'), run='local', attempt='a1')
+            cp=root/'cp'
+            cp.write_text(str(root))
+            secret=root/'secret'
+            secret.write_text('synthetic-only')
+            secret.chmod(0o600)
+            job=Mock(output='',stderr_output='')
+            job.start.return_value='child'
+            job.observe.return_value=dict(reachable=True,complete=True,wait_result='ECHILD')
+            job.confirm_complete.return_value=None
+            job.close.return_value=True
+            out=root/'result'
+            with patch.multiple(local_pg18, protected_json=lambda _:binding, sandbox_prefix=lambda _:[],
+                                ProcessJob=lambda *_:job, tree_digest=lambda _: 'fixture'), \
+                    patch('cli.manifest',return_value=b'fixture'):
+                self.assertEqual(1,local_pg18.execute(root/'binding',secret,cp,out))
+            job.close.assert_called_once_with()
+            result=json.loads((out/'result.json').read_text())
+            self.assertTrue(result['executor_closed'])
+            self.assertEqual('QUARANTINED',result['state'])
+            self.assertIsNone(result['proof'])
+
     def test_secret_input_requires_private_regular_file(self):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);p=root/'secret';p.write_text('synthetic');p.chmod(0o644)

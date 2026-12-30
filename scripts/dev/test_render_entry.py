@@ -169,6 +169,63 @@ class PgDecisionTest(unittest.TestCase):
                 self.assertIsNone(result['passed'])
                 self.assertEqual(result['targets'], [])
 
+    def test_pg_job_requires_kernel_completion_before_fencing(self):
+        import json
+        proof = dict(complete=True, job_identity='child', admission_closed=True,
+                     kernel_wait='ECHILD', authority='linux-subreaper-waitpid', exit_code=0)
+        with tempfile.TemporaryDirectory() as tmp:
+            for update in (None, dict(authority='observer'), dict(job_identity='other'),
+                           dict(kernel_wait='timeout'), dict(exit_code=False)):
+                result = dict(state='COMPLETE', executor_closed=True, identity='child',
+                              proof=proof | update if update else None)
+                (Path(tmp)/'result.json').write_text(json.dumps(result))
+                with self.assertRaisesRegex(RuntimeError, 'completion uncertain'):
+                    self.suite['verified_cases'](Path(tmp))
+
+    def test_cleanup_requires_closed_suite_even_on_failure(self):
+        import json
+        import runpy
+        from unittest.mock import patch
+        folder = ENTRY.parent/'_local_validation'
+        close = runpy.run_path(str(folder/'close_multitrack_runtime.py'))['close']
+        with tempfile.TemporaryDirectory() as tmp, patch.object(sys, 'path', [str(folder), *sys.path]):
+            root = Path(tmp)
+            result = root/'04-tests/pg18/result.json'
+            result.parent.mkdir(parents=True)
+            commands = []
+
+            def command(name, *args, **kwargs):
+                commands.append(name)
+                return ''
+
+            for closed in (None, False, 1):
+                if closed is not None:
+                    result.write_text(json.dumps(dict(executor_closed=closed)))
+                with self.assertRaisesRegex(RuntimeError, 'retain resources'):
+                    close([], {}, root, 'owned', 'volume', None, command)
+                self.assertEqual([], commands)
+                self.assertEqual('BLOCKED', json.loads((root/'cleanup.json').read_text())['result'])
+            result.write_text(json.dumps(dict(executor_closed=True, passed=False)))
+            close([], {}, root, 'owned', 'volume', None, command)
+            self.assertIn('multitrack-container-inventory', commands)
+            self.assertEqual('PASS', json.loads((root/'cleanup.json').read_text())['result'])
+            self.assertFalse(json.loads(result.read_text())['passed'])
+
+    def test_unsettled_session_prevents_suite_receipt(self):
+        from unittest.mock import patch
+        execute = self.suite['run_postgres_suite']
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'04-tests').mkdir()
+            (root/'07-runtime/private-correction').mkdir(parents=True)
+            with patch.dict(execute.__globals__, plan=lambda *_: ('targeted', [(0, 'sample')]),
+                            verified_cases=lambda *_: ['ok']), patch('time.sleep'):
+                with self.assertRaisesRegex(RuntimeError, 'still in use'):
+                    execute(root, ROOT, {}, [], {}, lambda *args, **kwargs: '1')
+            with self.assertRaisesRegex(RuntimeError, 'completion unknown'):
+                self.suite['require_suite_closed'](root)
+            self.assertTrue((root/'07-runtime/private-correction/mp_test_pgsuite_s0-password').exists())
+
     def test_missing_receipt_blocks(self):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(FileNotFoundError):
             self.suite['verified_cases'](Path(tmp))
