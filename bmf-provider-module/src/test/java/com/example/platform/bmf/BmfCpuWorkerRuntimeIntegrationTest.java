@@ -348,17 +348,33 @@ class BmfCpuWorkerRuntimeIntegrationTest {
     }
 
     @Test
+    void encodeHonorsMinimumSquareRasterAndOneFrameExtent() throws Exception {
+        Path runtime = configuredRuntime();
+        var raster = new RenderRaster(16, 16);
+        assertThat(BmfCpuProvider.STATIC_COMPATIBILITY.mediaLowering().supportsRaster(raster)).isTrue();
+        var plan = new BmfCpuTranscodePlan(TASK_ID, BmfCpuProvider.BINDING, BmfOperation.ENCODE,
+                INPUT_ID, OUTPUT_ID, Optional.empty(), List.of(), Optional.of(MediaTime.ofMillis(1000)),
+                Optional.of(FrameRate.of(1, 1)), raster);
+        var input = materialized(Path.of(System.getenv("BMF_TEST_SOURCE")));
+        Path encoded = executeVideo(runtime, "square", plan, List.of(input), Duration.ofSeconds(30));
+        assertDecodedFrames(encoded, raster, 1);
+    }
+
+    private void assertDecodedFrames(Path encoded, RenderRaster raster, int count) throws Exception {
+        Path hashes = temp.resolve(encoded.getFileName() + ".frames");
+        runFfmpeg(List.of("-xerror", "-c:v", "h264", "-i", encoded.toString(), "-an", "-fps_mode", "passthrough",
+                "-f", "framehash", hashes.toString()), temp.resolve(encoded.getFileName() + ".log"),
+                Path.of(System.getProperty("bmf.test.scoringRuntime")).resolve("ffmpeg"));
+        var lines = Files.readAllLines(hashes);
+        assertThat(lines).contains("#dimensions 0: " + raster.width() + "x" + raster.height());
+        assertThat(lines.stream().filter(line -> !line.startsWith("#")).toList()).hasSize(count);
+    }
+
+    @Test
     void repeated_materialized_source_keeps_each_input_and_sandbox_runtime_addressable() throws Exception {
         Path runtime = configuredRuntime();
         Path source = Files.copy(Path.of(System.getenv("BMF_TEST_SOURCE")), temp.resolve("a-shared.mp4"));
         Path followingSource = Files.copy(source, temp.resolve("z-following.mp4"));
-        Path python = runtime.resolve("host-bundle/usr/bin/python3.9");
-        var launcher = BubblewrapSandboxCapabilityDetector.detect().launcher().orElseThrow();
-        var workspace = BmfSandboxWorkspace.under(temp.resolve("shared-workspace"));
-        var resolver = new BmfSandboxExecutionPolicyResolver(python, runtime, workspace,
-                Duration.ofSeconds(30), 2_000_000, launcher.capabilities());
-        var executor = new SandboxRuntimeCommandExecutor(launcher, resolver, SandboxCancellation.never(),
-                workspace.outputStagingRoot());
         var repeated = new ExecutionInputId("same-source-second-clip");
         var following = new ExecutionInputId("following-source-clip");
         var midpoint = MediaTime.ofMillis(2000);
@@ -370,16 +386,17 @@ class BmfCpuWorkerRuntimeIntegrationTest {
                         new BmfCpuTranscodePlan.TimedInput(repeated, midpoint, thirdStart),
                         new BmfCpuTranscodePlan.TimedInput(following, thirdStart, end)),
                 Optional.of(end), Optional.of(FrameRate.of(24, 1)), RenderRaster.DEFAULT);
-        var command = new BmfCpuRuntimeAdapter(python).adapt(plan, context("repeated-source"));
         var first = materialized(source);
         var second = new MaterializedExecutionInput(repeated, first.artifactPin(), first.materializedArtifact());
         var third = new MaterializedExecutionInput(following, first.artifactPin(),
                 new MaterializedArtifact(first.artifactPin(), followingSource, Files.size(followingSource)));
-        try (var output = executor.execute(command, List.of(first, second, third))) {
-            var bytes = output.content().readAllBytes();
-            assertThat(bytes.length).isGreaterThan(1000);
-            assertThat(new String(bytes, 4, 4, java.nio.charset.StandardCharsets.US_ASCII)).isEqualTo("ftyp");
+        Path encoded = executeVideo(runtime, "repeated-source", plan, List.of(first, second, third), Duration.ofSeconds(30));
+        assertThat(Files.size(encoded)).isGreaterThan(1000);
+        try (var stream = Files.newInputStream(encoded)) {
+            stream.skipNBytes(4);
+            assertThat(new String(stream.readNBytes(4), java.nio.charset.StandardCharsets.US_ASCII)).isEqualTo("ftyp");
         }
+        assertDecodedFrames(encoded, RenderRaster.DEFAULT, 6 * 24);
     }
 
     @Test
@@ -557,22 +574,27 @@ class BmfCpuWorkerRuntimeIntegrationTest {
         return renderVideo(runtime, source, tag, input);
     }
 
-    private byte[] renderVideo(Path runtime, Path source, String tag, BmfCpuTranscodePlan.TimedInput input) throws Exception {
+    private Path executeVideo(Path runtime, String tag, BmfCpuTranscodePlan plan,
+                              List<MaterializedExecutionInput> inputs, Duration timeout) throws Exception {
         Path python = runtime.resolve("host-bundle/usr/bin/python3.9");
         var launcher = BubblewrapSandboxCapabilityDetector.detect().launcher().orElseThrow();
         var workspace = BmfSandboxWorkspace.under(temp.resolve(tag + "-workspace"));
         var resolver = new BmfSandboxExecutionPolicyResolver(python, runtime, workspace,
-                Duration.ofSeconds(45), 2_000_000, launcher.capabilities());
+                timeout, 2_000_000, launcher.capabilities());
         var executor = new SandboxRuntimeCommandExecutor(launcher, resolver, SandboxCancellation.never(),
                 workspace.outputStagingRoot());
+        Path encoded = temp.resolve(tag + ".mp4");
+        try (var output = executor.execute(new BmfCpuRuntimeAdapter(python).adapt(plan, context(tag)), inputs)) {
+            Files.copy(output.content(), encoded);
+        }
+        return encoded;
+    }
+
+    private byte[] renderVideo(Path runtime, Path source, String tag, BmfCpuTranscodePlan.TimedInput input) throws Exception {
         var plan = new BmfCpuTranscodePlan(TASK_ID, BmfCpuProvider.BINDING, BmfOperation.MULTITRACK_COMPOSITE,
                 INPUT_ID, OUTPUT_ID, Optional.empty(), List.of(input), Optional.of(MediaTime.parse("3/1")),
                 Optional.of(FrameRate.of(24, 1)), new RenderRaster(320, 240), List.of());
-        Path encoded = temp.resolve(tag + ".mp4");
-        try (var output = executor.execute(new BmfCpuRuntimeAdapter(python).adapt(plan, context(tag)),
-                List.of(materialized(source)))) {
-            Files.copy(output.content(), encoded);
-        }
+        Path encoded = executeVideo(runtime, tag, plan, List.of(materialized(source)), Duration.ofSeconds(45));
         Path decoded = temp.resolve(tag + ".gray");
         runFfmpeg(List.of("-i", encoded.toString(), "-f", "rawvideo", "-pix_fmt", "gray", decoded.toString()),
                 temp.resolve(tag + "-decode.log"));
