@@ -130,9 +130,7 @@ curl http://localhost:8080/actuator/health
 | 模块 | 用途 | 关键特性 |
 |------|------|----------|
 | `billing-module` | 成本管理 | 计量、预算、预留、对账 |
-| `quota-billing-module` | 配额管理 | 桶、阈值事件 |
 | `entitlement-module` | 访问控制 | 功能检查、层级策略 |
-| `commerce-module` | 商务 | 结账、收入、采购订单 |
 | `audit-compliance-module` | 审计与合规 | 审计跟踪、异常检测、用户体验保护 |
 | `policy-governance-module` | 策略管理 | 功能标志、策略评估 |
 | `compatibility-migration-module` | 模式迁移 | 9 个模式族 |
@@ -259,8 +257,6 @@ media-platform/
 ├── observability-module/    # 健康监控、断路器
 ├── user-analytics-module/   # 行为分析
 ├── scheduler-module/        # 任务调度
-├── commerce-module/         # 商务（存根支付）
-├── payment-module/          # 支付网关（存根）
 ├── compatibility-migration-module/ # 模式迁移
 ├── identity-access-module/  # API 密钥、用户、租户
 ├── config-module/           # 配置管理

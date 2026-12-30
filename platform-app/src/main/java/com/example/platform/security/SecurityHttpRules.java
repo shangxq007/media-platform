@@ -40,7 +40,6 @@ public final class SecurityHttpRules {
         auth.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers("/swagger-ui/**", "/v3/api-docs/**", "/swagger-ui.html").permitAll()
                 .requestMatchers("/actuator/**").permitAll()
-                .requestMatchers("/api/webhooks/**").permitAll()
                 .requestMatchers("/metrics/summary").authenticated()
                 .requestMatchers("/api/mcp/**").authenticated();
 
@@ -52,9 +51,7 @@ public final class SecurityHttpRules {
         }
 
         auth.requestMatchers("/api/admin/**").hasAuthority("ROLE_ADMIN")
-                .requestMatchers("/api/billing/usage", "/api/navigation/preview",
-                        "/api/commerce/events/recent/*", "/api/commerce/revenue/*",
-                        "/api/commerce/sessions/active-count/*").hasAuthority("ROLE_ADMIN")
+                .requestMatchers("/api/billing/usage", "/api/navigation/preview").hasAuthority("ROLE_ADMIN")
                 .requestMatchers("/dev/tenants/*/projects/*/ingest/preflight/safe-reports/**").authenticated()
                 .requestMatchers("/api/**").authenticated()
                 .anyRequest().permitAll();

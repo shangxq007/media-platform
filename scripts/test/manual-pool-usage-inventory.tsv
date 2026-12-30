@@ -12,11 +12,6 @@ artifact-catalog-module/src/test/java/com/example/platform/artifact/app/Artifact
 artifact-catalog-module/src/test/java/com/example/platform/artifact/app/ArtifactLifecycleServiceTest.java	ArtifactLifecycleServiceTest	SIMPLE	single DSL, lifecycle repository calls; no nested transaction
 audit-compliance-module/src/test/java/com/example/platform/audit/app/AuditCategoryBackfillTest.java	AuditCategoryBackfillTest	SIMPLE	single DSL backfill; no concurrent tx
 audit-compliance-module/src/test/java/com/example/platform/audit/app/AuditServiceTest.java	AuditServiceTest	SIMPLE	single DSL audit writes; no nested transaction
-billing-module/src/test/java/com/example/platform/billing/app/BillingCycleServiceTest.java	BillingCycleServiceTest	SIMPLE	single DSL; billing cycle repository; no concurrent tx
-billing-module/src/test/java/com/example/platform/billing/app/BillingLedgerServiceTest.java	BillingLedgerServiceTest	SIMPLE	single DSL ledger repository; no nested tx
-billing-module/src/test/java/com/example/platform/billing/app/CreditWalletServiceTest.java	CreditWalletServiceTest	SIMPLE	single DSL wallet repository; no nested tx
-billing-module/src/test/java/com/example/platform/billing/app/SubscriptionBillingServiceTest.java	SubscriptionBillingServiceTest	SIMPLE	single DSL subscription repository; no nested tx
-billing-module/src/test/java/com/example/platform/billing/infrastructure/CreditWalletJdbcRepositoryTest.java	CreditWalletJdbcRepositoryTest	SIMPLE	single DSL JDBC repository; no nested tx
 platform-app/src/test/java/com/example/platform/datasource/DslContextRegistryTest.java	DslContextRegistryTest	SIMPLE	single DSL registry test; no concurrent tx
 delivery-module/src/test/java/com/example/platform/delivery/app/DeliveryDestinationUriIndexServiceTest.java	DeliveryDestinationUriIndexServiceTest	SIMPLE	single DSL; no nested tx
 delivery-module/src/test/java/com/example/platform/delivery/app/DeliveryStorageUriReferenceContributorTest.java	DeliveryStorageUriReferenceContributorTest	SIMPLE	single DSL; no nested tx

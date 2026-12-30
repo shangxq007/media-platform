@@ -250,6 +250,9 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
             @Autowired org.springframework.jdbc.core.JdbcTemplate db) throws Exception {
         String member = jwtHelper.createToken("test-user", "tenant-1", java.util.List.of("ADMIN"));
         String admin = jwtHelper.createToken("tenant-admin", "tenant-1", java.util.List.of("MEMBER"));
+        String callback = "/api/webhooks/payments/withdrawn";
+        Assertions.assertEquals(401, httpPost(callback, null, null).statusCode());
+        Assertions.assertEquals(404, httpPost(callback, admin, null).statusCode());
         String billing = "/api/billing/subjects/";
         Assertions.assertEquals(401, httpGet(billing + ordinaryMemberId, null).statusCode());
         Assertions.assertEquals(404, httpGet(billing + adminMemberId, member).statusCode());

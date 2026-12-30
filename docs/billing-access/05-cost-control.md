@@ -1,72 +1,10 @@
 # Cost Control
 
 > **Module:** `billing-module`
-> **Last Updated:** 2026-05-19
 
 ## Overview
 
-The cost control system provides metering, budgeting, cost estimation, cost reservations, and credit wallet management for render operations.
-
-## Implementation Status
-
-| Component | Status |
-|-----------|--------|
-| `CostEstimationService` | ✅ Implemented |
-| `BudgetGuardService` | ✅ Implemented |
-| `CostReservationService` | ✅ Implemented |
-| `CreditWalletService` | ✅ Implemented |
-| `UsageMeteringService` | ✅ Implemented |
-| `BillingDecisionService` | ✅ Implemented |
-| `BillingDecisionService` integrated into `AccessDecisionService` | 🔴 Not wired |
-| `BudgetGuardService` integrated into `EntitlementPolicyService` | ⚠️ Wired via optional `BudgetGuardPort` |
-
-## Architecture
-
-```mermaid
-graph TB
-    subgraph Estimation["Cost Estimation"]
-        CES["CostEstimationService"]
-        PCP["ProviderCostProfiles<br/>6 providers configured"]
-        PBS["Preset Base Costs"]
-    end
-
-    subgraph Budget["Budget Control"]
-        BGS["BudgetGuardService"]
-        TCB["TenantCostBudget<br/>hard + soft limits"]
-        CUA["CostUsageAccumulator"]
-    end
-
-    subgraph Wallet["Credit Wallet"]
-        CWS["CreditWalletService"]
-        CW["CreditWallet"]
-        CT["CreditTransaction<br/>CREDIT/DEBIT/RESERVE/FINALIZE/RELEASE"]
-        RES["Reservations"]
-    end
-
-    subgraph Metering["Usage Metering"]
-        UMS["UsageMeteringService"]
-        UM["UsageMeter"]
-        UR["UsageRecord"]
-    end
-
-    subgraph Decision["Billing Decision"]
-        BDS["BillingDecisionService"]
-        BC["BillingContext"]
-        BD["BillingDecision<br/>APPROVED/DENIED/PENDING"]
-    end
-
-    CES --> PCP
-    CES --> PBS
-    BGS --> TCB
-    BGS --> CUA
-    CWS --> CW
-    CWS --> CT
-    CWS --> RES
-    UMS --> UM
-    UMS --> UR
-    BDS --> BC
-    BDS --> BD
-```
+Check entitlement and quota at admission. Trace operational estimates, budget checks and reservations in the billing module. A cost estimate does not grant access. See the [usage model](07-billing-models.md) for the observation and reconciliation paths.
 
 ## Cost Estimation
 
@@ -112,11 +50,7 @@ Budget states:
 
 ## Cost Reservation
 
-A wallet hold is a durable `RESERVE` command. A matching `FINALIZE` deducts no more than the reserved amount. A matching `RELEASE` closes the hold without charging. The available amount excludes active holds.
-
-## Credit Wallet
-
-See [wallet commands, ownership and replay](../credit-wallet.md#wallet-lifecycle) for the current command and transaction owners. Inspect the [member endpoints](../credit-wallet.md#overview) using the authenticated tenant and user. Check [quota separately](../credit-wallet.md#distinguishing-quota-from-wallet-charges) before attributing a debit to a render.
+[CostReservationService](../../billing-module/src/main/java/com/example/platform/billing/app/CostReservationService.java) indexes reservations by render job ID. Trace creation, finalization with actual cost and release using the same job. The service stores its index in memory. Verify durable quota receipts at [QuotaUsageAuthority](../../entitlement-module/src/main/java/com/example/platform/entitlement/app/QuotaUsageAuthority.java) before deciding how to recover interrupted work.
 
 ## Usage Metering
 
@@ -124,25 +58,6 @@ The `UsageMeteringService` records usage with idempotency support:
 - Duplicate `idempotencyKey` → returns existing record (no double-counting)
 - Per-tenant and per-meter queries
 - Active meter registry
-
-## Billing Decision
-
-The `BillingDecisionService` produces billing decisions:
-
-```java
-public record BillingDecision(
-    String decisionId,
-    String action,
-    String tenantId,
-    String userId,
-    String pricingModel,
-    long estimatedAmountMinor,
-    String currencyCode,
-    boolean useCredits,
-    Map<String, Object> details,
-    String status           // APPROVED | DENIED | PENDING
-) {}
-```
 
 ## Anomaly Detection Rules
 
@@ -165,13 +80,3 @@ public record BillingDecision(
 | HIGH | Warn + require confirmation |
 | MEDIUM | Log warning |
 | LOW | Log info |
-
-## Error Codes
-
-| Code | HTTP | Description |
-|------|------|-------------|
-| `BILLING-403-001` | 403 | Budget limit exceeded |
-| `BILLING-403-002` | 403 | Insufficient credit balance |
-| `BILLING-404-001` | 404 | Wallet not found |
-| `BILLING-409-001` | 409 | Duplicate transaction (idempotency key) |
-| `BILLING-422-001` | 422 | Invalid billing request |
