@@ -6,10 +6,7 @@ import com.example.platform.render.domain.caption.*;
 import com.example.platform.render.domain.product.*;
 import com.example.platform.render.infrastructure.product.ProductDependencyRepository;
 import com.example.platform.render.infrastructure.product.ProductRepository;
-import com.example.platform.render.testsupport.TimelineCoreSmokeFixture;
 import org.junit.jupiter.api.*;
-import org.junit.jupiter.api.io.TempDir;
-import java.nio.file.Path;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -21,7 +18,6 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class CaptionTemplateRenderDeliveryContractTest {
 
-    @TempDir Path tempDir;
     private ProductRuntimeService productRuntime;
     private CaptionTemplateResultLookupService lookupService;
 
@@ -116,7 +112,7 @@ class CaptionTemplateRenderDeliveryContractTest {
 
         CaptionTemplateRenderResultLookupResponse response = lookupService.lookup(productId);
 
-        String str = response.toString();
+        String str = checkedResponse(response, productId);
         assertFalse(str.contains("bucket"));
         assertFalse(str.contains("objectKey"));
         assertFalse(str.contains("rootPath"));
@@ -131,7 +127,7 @@ class CaptionTemplateRenderDeliveryContractTest {
 
         CaptionTemplateRenderResultLookupResponse response = lookupService.lookup(productId);
 
-        String str = response.toString();
+        String str = checkedResponse(response, productId);
         assertFalse(str.contains("providerName"));
         assertFalse(str.contains("backendName"));
     }
@@ -143,18 +139,25 @@ class CaptionTemplateRenderDeliveryContractTest {
 
         CaptionTemplateRenderResultLookupResponse response = lookupService.lookup(productId);
 
-        String str = response.toString();
+        String str = checkedResponse(response, productId);
         assertFalse(str.contains("renderCorrelationId"));
         assertFalse(str.contains("renderExecutionPlanId"));
         assertFalse(str.contains("artifactGraphId"));
     }
 
-    // --- Helpers ---
+    private static String checkedResponse(CaptionTemplateRenderResultLookupResponse response, String productId) {
+        var json = tools.jackson.databind.json.JsonMapper.builder().build().valueToTree(response);
+        assertEquals(productId, json.get("outputProductId").stringValue());
+        assertEquals(Set.of("outputProductId", "status", "ready", "productType", "downloadAvailable",
+                "previewAvailable", "deliveryMode", "message"), json.propertyNames());
+        assertFalse(json.toString().contains("provider-a"));
+        assertFalse(json.toString().contains("stor-1"));
+        return response + " " + json;
+    }
 
     private String registerProduct(ProductType type, ProductStatus status) {
         String productId = ("prod_" + java.util.UUID.randomUUID().toString().replace("-", ""));
-        Product product = new Product(productId, TimelineCoreSmokeFixture.TENANT_ID,
-                TimelineCoreSmokeFixture.PROJECT_ID, "asset-1",
+        Product product = new Product(productId, "ten_smoke_001", "prj_smoke_001", "asset-1",
                 type, RepresentationKind.MEDIA_FILE,
                 "provider-a", "provider-a", "rev-1",
                 ProductStatus.REGISTERED, "stor-1",

@@ -46,7 +46,7 @@ dependencies {
     testImplementation("org.assertj:assertj-core:3.26.3")
     testImplementation("org.mockito:mockito-core:5.14.2")
     testImplementation("org.slf4j:slf4j-simple")
-    testImplementation(testFixtures(project(":render-module")))
+    testImplementation(project(":render-module"))
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 

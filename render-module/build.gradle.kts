@@ -36,7 +36,6 @@ dependencies {
     api("com.fasterxml.jackson.datatype:jackson-datatype-jsr310")
     compileOnly("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
-    testImplementation("software.amazon.awssdk:s3:2.29.45")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
