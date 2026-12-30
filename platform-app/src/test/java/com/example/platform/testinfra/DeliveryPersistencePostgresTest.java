@@ -4,11 +4,9 @@ import com.example.platform.delivery.app.DeliveryPersistenceAssertions;
 import com.example.platform.artifact.app.ArtifactOutputReference;
 import com.example.platform.artifact.app.ArtifactPinFixture;
 import com.example.platform.artifact.app.ArtifactScope;
-import com.example.platform.artifact.infrastructure.ArtifactRepository;
 import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.shared.test.TestDatabaseConnectionProvider;
 import com.example.platform.shared.web.PlatformException;
-import java.time.Instant;
 import org.jooq.SQLDialect;
 import org.jooq.exception.DataAccessException;
 import org.jooq.impl.DSL;
@@ -35,12 +33,7 @@ class DeliveryPersistencePostgresTest {
             assertEquals("REFERENCED_BY_DELIVERY", check.references().getFirst().get("reason"));
             assertFalse(lifecycle.replicaDeleteCheck(TENANT, PROJECT, ID, "replica").deletable());
             assertThrows(PlatformException.class, () -> lifecycle.tombstone(TENANT, PROJECT, ID));
-            var repo = new ArtifactRepository(w.db);
-            assertFalse(repo.hasDeliveryReference("tenant-b", PROJECT, ID));
-            assertFalse(repo.hasDeliveryReference(TENANT, "project-b", ID));
-            assertFalse(repo.markDeleting(TENANT, PROJECT, ID, Instant.now()));
-            assertFalse(repo.deleteReplica(TENANT, ID, "replica"));
-            assertEquals(1, repo.countReplicas(TENANT, ID));
+            ArtifactPinFixture.assertDeliveryProtectsReplica(w.db, OUTPUT, "tenant-b", "project-b", "replica");
             assertEquals(1, w.count("publication.delivery"));
             assertEquals("AVAILABLE", w.db.fetchValue("select state from artifacts.artifact where id=?", ID));
         }
@@ -53,19 +46,18 @@ class DeliveryPersistencePostgresTest {
             var query = ArtifactPinFixture.application(w.db);
             var second = DSL.using(other, SQLDialect.POSTGRES);
             second.execute("set lock_timeout = '500ms'");
-            var repo = new ArtifactRepository(second);
             assertThrows(IllegalStateException.class, () -> query.lockAvailableOutput(OUTPUT));
             w.tx(() -> {
                 assertTrue(query.lockAvailableOutput(OUTPUT));
                 var locked = assertThrows(DataAccessException.class,
-                        () -> repo.markDeleting(TENANT, PROJECT, ID, Instant.now()));
+                        () -> ArtifactPinFixture.markDeleting(second, OUTPUT));
                 assertEquals("55P03", locked.sqlState());
                 DeliveryPersistenceAssertions.accept(w.db);
                 return null;
             });
-            assertFalse(repo.markDeleting(TENANT, PROJECT, ID, Instant.now()));
+            assertFalse(ArtifactPinFixture.markDeleting(second, OUTPUT));
             other.setTransactionIsolation(java.sql.Connection.TRANSACTION_REPEATABLE_READ);
-            assertThrows(IllegalStateException.class, () -> repo.markDeleting(TENANT, PROJECT, ID, Instant.now()));
+            assertThrows(IllegalStateException.class, () -> ArtifactPinFixture.markDeleting(second, OUTPUT));
             assertEquals(1, w.count("publication.delivery"));
         }
     }
@@ -83,7 +75,7 @@ class DeliveryPersistencePostgresTest {
                 throw new IllegalStateException("rollback before publication");
             }));
             assertEquals("rollback before publication", interrupted.getMessage());
-            assertTrue(new ArtifactRepository(w.db).markDeleting(TENANT, PROJECT, ID, Instant.now()));
+            assertTrue(ArtifactPinFixture.markDeleting(w.db, OUTPUT));
             assertFalse(w.tx(() -> query.lockAvailableOutput(OUTPUT)));
             assertEquals(0, w.count("publication.delivery"));
         }

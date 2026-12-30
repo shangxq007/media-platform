@@ -8,6 +8,7 @@
             "runtime", "runtime :: mediatask",
             "artifact :: domain", "audio :: mix", "config", "config :: interoperability",
             "execution :: binding", "execution :: compatibility", "execution :: domain",
+            "execution :: composition", "extension :: domain",
             "execution :: provider", "execution :: planning", "execution :: taskgraph",
             "identity :: authorization", "persistence :: binding", "providerplugin",
             "render :: app", "render :: renderplan",

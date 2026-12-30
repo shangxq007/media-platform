@@ -7,7 +7,7 @@
             "entitlement :: app",
             "entitlement :: domain"
         ,
-            "typedschema :: jooq-tables"
+            "typedschema :: jooq-tables", "typedschema :: records"
         ,
             "shared :: web"
         })

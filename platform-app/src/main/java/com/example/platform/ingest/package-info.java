@@ -1,7 +1,7 @@
 @org.springframework.modulith.ApplicationModule(
         displayName = "Ingest",
         allowedDependencies = {
-            "testsupport",
+            "testsupport", "shared :: postgres",
             // Translate scope denial without provider detail.
             "identity :: authorization", "identity :: projects", "shared :: web",
             "typedschema :: records"

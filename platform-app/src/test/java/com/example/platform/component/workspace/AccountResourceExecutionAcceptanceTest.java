@@ -15,7 +15,6 @@ import com.example.platform.storage.api.StorageOwnershipScope;
 import com.example.platform.storage.api.StorageSourceUploadPort;
 
 import com.example.platform.identity.app.*;
-import com.example.platform.identity.api.dto.*;
 import com.example.platform.identity.domain.*;
 import com.example.platform.identity.infrastructure.RoleRepository;
 import com.example.platform.shared.authorization.*;
@@ -474,14 +473,8 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
     }
 
     private HttpResponse<String> uploadShell(String actor, String workspace, String sourceId) throws Exception {
-        String schema = "project-export-v1";
-        var project = new ProjectExportProjectDto(sourceId, tenantB, "Archive", "", null, null, "ACTIVE");
-        var render = new ProjectExportRenderDto(schema,
-                Map.of("operations", List.of(Map.of("effectKey", "video.blur", "signed_url", "private-marker"))),
-                Map.of("width", 1920, "storageUri", "private-marker"), null);
-        var source = new ProjectExportResponse(schema, "export-probe", "metadata_only", Instant.now(), null,
-                project, null, new ProjectExportTimelineDto(schema, List.of(), 0), render, null, null, null);
-        byte[] archive = context.getBean(ProjectExportZipPackagingService.class).packageMetadataOnly(source);
+        byte[] archive = ProjectReadMvcFixture.sourceArchive(
+                context.getBean(ProjectExportZipPackagingService.class), sourceId, tenantB);
         String boundary = "zip-" + UUID.randomUUID();
         var body = HttpRequest.BodyPublishers.concat(
                 HttpRequest.BodyPublishers.ofString("--" + boundary
