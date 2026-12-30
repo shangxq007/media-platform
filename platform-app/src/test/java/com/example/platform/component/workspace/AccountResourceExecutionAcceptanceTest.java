@@ -435,4 +435,63 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
         assertEquals(403,callScope(tenant,creator,"POST","/api/identity/tenants/"+tenant+"/project-imports",body).statusCode());
         assertEquals(before,count("select count(*) from identity.project where tenant_id=?",tenant));
     }
+
+    @Test void archiveImportChecksCreationAndCommitsOnlyScrubbedMetadata() throws Exception {
+        var response = uploadShell(creator, wsA, "archived-source");
+        String id = readId(response, "targetProjectId");
+        assertEquals(wsA, jdbc.queryForObject("select workspace_id from identity.project where tenant_id=? and id=?",
+                String.class, tenant, id));
+        var metadata = context.getBean(ProjectImportMetadataRepository.class)
+                .findByProjectId(id, tenant).orElseThrow();
+        assertEquals("archived-source", metadata.sourceProjectId());
+        assertEquals(1920, json.readTree(metadata.spatialPlanJson()).path("width").asInt());
+        assertEquals("video.blur", json.readTree(metadata.renderPlanJson()).at("/operations/0/effectKey").asText());
+        assertFalse((metadata.spatialPlanJson() + metadata.renderPlanJson() + response.body()).contains("private-marker"));
+        assertEquals(1, count("select count(*) from policy.audit_records where action='PROJECT_IMPORT_SHELL' "
+                + "and event_tenant=? and resource_id=? and payload not like '%private-marker%'", tenant, id));
+
+        long before = count("select count(*) from identity.project where tenant_id=?", tenant);
+        assertEquals(400, uploadShell(creator, null, "missing").statusCode());
+        assertEquals(403, uploadShell(creator, wsB, "foreign").statusCode());
+        assertEquals(403, uploadShell(member, wsA, "no-create").statusCode());
+        assertEquals(204, call("DELETE", path(wsA) + "/members/" + member, null, creator).statusCode());
+        assertEquals(403, uploadShell(member, wsA, "revoked").statusCode());
+        // V1 source_project_id is varchar(64). This fails after project insertion.
+        var failure = uploadShell(creator, wsA, "x".repeat(65));
+        assertEquals(500, failure.statusCode());
+        assertFalse(failure.body().contains("private-marker"));
+        assertEquals(before, count("select count(*) from identity.project where tenant_id=?", tenant));
+        assertEquals(1, count("select count(*) from identity.project_import_metadata where tenant_id=?", tenant));
+        assertEquals(1, count("select count(*) from policy.audit_records where action='PROJECT_IMPORT_SHELL' and event_tenant=?", tenant));
+    }
+
+    private HttpResponse<String> uploadShell(String actor, String workspace, String sourceId) throws Exception {
+        var parts = Map.of(
+                "manifest.json", Map.of("schemaVersion", "project-export-v1", "exportMode", "metadata_only"),
+                "project.json", Map.of("projectId", sourceId, "tenantId", tenantB, "name", "Archive"),
+                "assets.json", Map.of("assets", List.of()),
+                "render/render-plan.json", Map.of(
+                        "renderPlan", Map.of("operations", List.of(Map.of("effectKey", "video.blur", "signed_url", "private-marker"))),
+                        "spatialPlan", Map.of("width", 1920, "storageUri", "private-marker")));
+        var archive = new java.io.ByteArrayOutputStream();
+        try (var zip = new java.util.zip.ZipOutputStream(archive)) {
+            for (var part : parts.entrySet()) {
+                zip.putNextEntry(new java.util.zip.ZipEntry("project-export-v1/" + part.getKey()));
+                zip.write(json.writeValueAsBytes(part.getValue()));
+                zip.closeEntry();
+            }
+        }
+        String boundary = "zip-" + UUID.randomUUID();
+        var body = HttpRequest.BodyPublishers.concat(
+                HttpRequest.BodyPublishers.ofString("--" + boundary
+                        + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"export.zip\"\r\nContent-Type: application/zip\r\n\r\n"),
+                HttpRequest.BodyPublishers.ofByteArray(archive.toByteArray()),
+                HttpRequest.BodyPublishers.ofString("\r\n--" + boundary + "--\r\n"));
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/identity/tenants/"
+                        + tenant + "/project-imports/archive" + (workspace == null ? "" : "?workspaceId=" + workspace)))
+                .header("Authorization", "Bearer " + token(actor, tenant))
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .POST(body).build();
+        return http.send(request, HttpResponse.BodyHandlers.ofString());
+    }
 }

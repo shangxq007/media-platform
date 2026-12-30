@@ -65,7 +65,7 @@ class ProjectImportExecuteServiceMetadataTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then
         assertNotNull(result);
@@ -85,7 +85,7 @@ class ProjectImportExecuteServiceMetadataTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then
         assertNotNull(result);
@@ -106,7 +106,7 @@ class ProjectImportExecuteServiceMetadataTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then
         assertNotNull(result);
@@ -127,7 +127,7 @@ class ProjectImportExecuteServiceMetadataTest {
         });
 
         // When
-        service.executeShellImport("tenant-1", null, exportPackage);
+        service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then
         ArgumentCaptor<ProjectImportMetadataRepository.MetadataRecord> captor =
@@ -148,7 +148,7 @@ class ProjectImportExecuteServiceMetadataTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then
         assertNotNull(result);
@@ -166,7 +166,7 @@ class ProjectImportExecuteServiceMetadataTest {
 
         // When/Then
         assertThrows(RuntimeException.class, () ->
-                service.executeShellImport("tenant-1", null, exportPackage));
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage));
 
         // Verify rollback was attempted
         verify(projectRepository).deleteById("prj-123");
@@ -182,7 +182,7 @@ class ProjectImportExecuteServiceMetadataTest {
 
         // When/Then
         assertThrows(RuntimeException.class, () ->
-                service.executeShellImport("tenant-1", null, exportPackage));
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage));
 
         // Then - no artifact registration attempted (service doesn't have artifact dependency)
         // This test verifies the service doesn't interact with artifact catalog
@@ -201,7 +201,7 @@ class ProjectImportExecuteServiceMetadataTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then - verify import succeeded
         assertNotNull(result);
@@ -222,7 +222,7 @@ class ProjectImportExecuteServiceMetadataTest {
         doNothing().when(metadataRepository).save(any());
 
         // When
-        service.executeShellImport("tenant-1", null, exportPackage);
+        service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then - verify metadata was saved
         verify(metadataRepository).save(any(ProjectImportMetadataRepository.MetadataRecord.class));
@@ -241,7 +241,7 @@ class ProjectImportExecuteServiceMetadataTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then
         assertNotNull(result.metadata());
@@ -263,7 +263,7 @@ class ProjectImportExecuteServiceMetadataTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then
         assertNotNull(result);
@@ -287,7 +287,7 @@ class ProjectImportExecuteServiceMetadataTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then
         assertNotNull(result);

@@ -2,8 +2,6 @@ package com.example.platform.identity.app;
 
 import com.example.platform.identity.api.dto.*;
 import com.example.platform.auditcontract.api.AuditPort;
-import com.example.platform.storage.contract.ChecksumFormat;
-import com.example.platform.identity.security.SafeDownloadUrlValidator;
 import com.example.platform.shared.web.TenantContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -82,12 +80,13 @@ public class ProjectImportExecuteService {
      * This follows the existing audit pattern where audit is best-effort.
      *
      * @param tenantId      target tenant
+     * @param workspaceId   explicit destination checked by the project owner
      * @param importName    optional project name override
      * @param exportPackage parsed export package from zip
      * @return import execution result with project shell and asset mapping skeleton
      */
     @Transactional
-    public ImportExecuteResult executeShellImport(String tenantId, String importName,
+    public ImportExecuteResult executeShellImport(String tenantId, String workspaceId, String importName,
                                                     ProjectExportPackageDto exportPackage) {
         assertTenantAccess(tenantId);
 
@@ -102,21 +101,20 @@ public class ProjectImportExecuteService {
             // Create project shell
             String projectName = determineProjectName(importName, exportPackage);
             String projectDesc = exportPackage.project() != null ? exportPackage.project().description() : "";
-            CreateProjectRequest createReq = new CreateProjectRequest(projectName, safeDescription(projectDesc));
+            CreateProjectRequest createReq = new CreateProjectRequest(projectName, safeDescription(projectDesc), workspaceId);
             ProjectResponse created = tenantProjectService.createProject(tenantId, createReq);
             projectId = created.id();
 
-            log.info("Created project shell: tenant={} projectId={} name={}", tenantId, projectId, projectName);
+            log.info("Created project shell: tenant={} projectId={}", tenantId, projectId);
 
             // Build asset mapping skeleton (all assets need upload)
             List<ImportPreviewIssueDto> warnings = new ArrayList<>();
             List<ProjectImportAssetMappingDto> assetMappings = new ArrayList<>();
-            int totalAssets = 0;
 
             List<ProjectExportAssetDto> assets = exportPackage.assets() != null
                     && exportPackage.assets().assets() != null
                     ? exportPackage.assets().assets() : List.of();
-            totalAssets = assets.size();
+            int totalAssets = assets.size();
 
             for (ProjectExportAssetDto asset : assets) {
                 assetMappings.add(new ProjectImportAssetMappingDto(
@@ -137,10 +135,9 @@ public class ProjectImportExecuteService {
             if (exportPackage.render() != null && exportPackage.render().renderPlan() != null) {
                 List<Map<String, Object>> ops = (List<Map<String, Object>>) exportPackage.render()
                         .renderPlan().getOrDefault("operations", List.of());
-                Set<String> knownEffects = getKnownEffectKeys();
                 for (Map<String, Object> op : ops) {
                     String effectKey = (String) op.get("effectKey");
-                    if (effectKey != null && !knownEffects.contains(effectKey)) {
+                    if (effectKey != null && !ProjectImportPreviewService.KNOWN_EFFECT_KEYS.contains(effectKey)) {
                         warnings.add(new ImportPreviewIssueDto("UNSUPPORTED_EFFECT", "warning",
                                 "Effect '" + effectKey + "' is not in the known taxonomy",
                                 "This effect may not be available in the target environment."));
@@ -152,48 +149,15 @@ public class ProjectImportExecuteService {
             ProjectImportAssetSummaryDto assetSummary = new ProjectImportAssetSummaryDto(
                     totalAssets, 0, totalAssets, 0, 0);
 
-            // Persist metadata (within same transaction)
-            boolean timelinePersisted = false;
-            boolean renderPlanPersisted = false;
-            boolean spatialPlanPersisted = false;
-            boolean effectMetadataPersisted = false;
-            String timelineRevisionId = null;
-
+            ImportMetadataSummaryDto metadata;
             try {
-                // Scrub and save timeline JSON
-                String timelineJson = metadataScrubber.scrub(
-                        exportPackage.timeline() != null ? toJson(exportPackage.timeline()) : null);
-                if (timelineJson != null) {
-                    timelinePersisted = true;
-                }
-
-                // Scrub and save render plan JSON
-                String renderPlanJson = metadataScrubber.scrub(
-                        exportPackage.render() != null && exportPackage.render().renderPlan() != null
-                                ? exportPackage.render().renderPlan().toString() : null);
-                if (renderPlanJson != null) {
-                    renderPlanPersisted = true;
-                }
-
-                // Scrub and save spatial plan JSON
-                String spatialPlanJson = metadataScrubber.scrub(
-                        exportPackage.render() != null && exportPackage.render().spatialPlan() != null
-                                ? exportPackage.render().spatialPlan().toString() : null);
-                if (spatialPlanJson != null) {
-                    spatialPlanPersisted = true;
-                }
-
-                // Scrub and save effect metadata (if available in zip)
-                String effectTaxonomyJson = null;
-                String appliedEffectsJson = null;
-                // Note: effect taxonomy and applied effects are not currently parsed by ProjectExportZipReader
-                // They would require additional parsing logic to extract from effects/effect-taxonomy.json
-                // and effects/applied-effects.json entries
-                if (effectTaxonomyJson != null || appliedEffectsJson != null) {
-                    effectMetadataPersisted = true;
-                }
-
-                // Build asset mapping JSON
+                var render = exportPackage.render();
+                String timelineJson = scrubJson(exportPackage.timeline());
+                String renderPlanJson = scrubJson(render == null ? null : render.renderPlan());
+                String spatialPlanJson = scrubJson(render == null ? null : render.spatialPlan());
+                // The archive reader has no separate taxonomy or applied-effects input.
+                metadata = new ImportMetadataSummaryDto(timelineJson != null, renderPlanJson != null,
+                        spatialPlanJson != null, false);
                 String assetMappingJson = buildAssetMappingJson(assetMappings);
 
                 // Save import metadata record
@@ -211,36 +175,19 @@ public class ProjectImportExecuteService {
                                 renderPlanJson,
                                 spatialPlanJson,
                                 null, // exportProfilesJson - not implemented yet
-                                effectTaxonomyJson,
-                                appliedEffectsJson,
+                                null, null, // effect taxonomy and applied effects
                                 assetMappingJson,
                                 java.time.Instant.now()
                         );
                 metadataRepository.save(metadataRecord);
 
-                log.info("Persisted import metadata: importId={} timeline={} render={} spatial={} effects={}",
-                        importId, timelinePersisted, renderPlanPersisted, spatialPlanPersisted, effectMetadataPersisted);
-
             } catch (Exception metadataEx) {
-                log.error("Failed to persist import metadata, rolling back", metadataEx);
                 throw new RuntimeException("Metadata persistence failed", metadataEx);
             }
 
-            // Record audit (best-effort: failure does not fail the import)
-            try {
-                recordImportAudit(importId, tenantId, projectId, sourceProjectId,
-                        exportPackage.schemaVersion(), totalAssets, warnings.size(),
-                        timelinePersisted, renderPlanPersisted, spatialPlanPersisted, effectMetadataPersisted);
-            } catch (Exception auditEx) {
-                log.warn("Audit recording failed but import succeeded: {}", auditEx.getMessage());
-            }
-
-            return new ImportExecuteResult(
-                    importId, projectId, MODE_SHELL_ONLY,
-                    assetSummary, assetMappings, warnings,
-                    new ImportMetadataSummaryDto(timelinePersisted, renderPlanPersisted,
-                            spatialPlanPersisted, effectMetadataPersisted)
-            );
+            recordImportAudit(importId, tenantId, projectId, sourceProjectId, totalAssets, warnings.size(), metadata);
+            return new ImportExecuteResult(importId, projectId, MODE_SHELL_ONLY,
+                    assetSummary, assetMappings, warnings, metadata);
 
         } catch (Exception e) {
             // Rollback: delete the project shell if it was created
@@ -287,113 +234,46 @@ public class ProjectImportExecuteService {
         }
     }
 
-    private Set<String> getKnownEffectKeys() {
-        return Set.of(
-                "video.fade_in", "video.fade_out", "video.cross_dissolve",
-                "video.dissolve", "video.wipe", "video.slide", "video.zoom",
-                "video.blur", "video.sharpen", "video.vignette",
-                "video.natron_vignette", "video.chromatic",
-                "video.natron_color_grade", "video.brightness", "video.contrast",
-                "video.grayscale", "video.sepia", "video.particle_overlay",
-                "video.overlay", "video.pip", "video.watermark",
-                "text.subtitle_burn_in", "text.overlay",
-                "audio.volume",
-                "video.dash_drm", "video.shotstack_template",
-                "video.remotion_template", "video.blender_scene"
-        );
+    private String buildAssetMappingJson(List<ProjectImportAssetMappingDto> assets)
+            throws com.fasterxml.jackson.core.JsonProcessingException {
+        Map<String, String> mapping = new LinkedHashMap<>();
+        for (var asset : assets) {
+            mapping.put(asset.sourceAssetId(), asset.status());
+        }
+        return MAPPER.writeValueAsString(mapping);
     }
 
-    private String buildAssetMappingJson(List<ProjectImportAssetMappingDto> assetMappings) {
+    private String scrubJson(Object value) throws com.fasterxml.jackson.core.JsonProcessingException {
+        return value == null ? null : metadataScrubber.scrub(MAPPER.writeValueAsString(value));
+    }
+
+    private void recordImportAudit(String importId, String tenantId, String projectId, String sourceProjectId,
+                                   int assetCount, int warningsCount, ImportMetadataSummaryDto metadata) {
+        if (auditPort == null) return;
+        // Only fixed fields and validated identifiers cross the audit boundary.
+        String source = sourceProjectId != null && sourceProjectId.matches("[A-Za-z0-9_.-]{1,64}")
+                ? sourceProjectId : "";
         try {
-            Map<String, String> mapping = new LinkedHashMap<>();
-            for (ProjectImportAssetMappingDto m : assetMappings) {
-                mapping.put(m.sourceAssetId(), m.status());
-            }
-            return MAPPER.writeValueAsString(mapping);
-        } catch (Exception e) {
-            log.warn("Failed to build asset mapping JSON", e);
-            return null;
-        }
-    }
-
-    private String toJson(Object obj) {
-        if (obj == null) return null;
-        try {
-            return MAPPER.writeValueAsString(obj);
-        } catch (Exception e) {
-            log.warn("Failed to serialize to JSON", e);
-            return null;
-        }
-    }
-
-    private void recordImportAudit(String importId, String tenantId, String projectId,
-                                    String sourceProjectId, String schemaVersion,
-                                    int assetCount, int warningsCount,
-                                    boolean timelinePersisted, boolean renderPlanPersisted,
-                                    boolean spatialPlanPersisted, boolean effectMetadataPersisted) {
-        if (auditPort == null) {
-            return;
-        }
-        try {
-            Map<String, Object> auditPayload = new LinkedHashMap<>();
-            auditPayload.put("importId", importId);
-            auditPayload.put("mode", MODE_SHELL_ONLY);
-            auditPayload.put("tenantId", tenantId);
-            auditPayload.put("sourceProjectId", sourceProjectId != null ? sourceProjectId : "");
-            auditPayload.put("schemaVersion", schemaVersion != null ? schemaVersion : "");
-            auditPayload.put("assetCount", assetCount);
-            auditPayload.put("needsUploadCount", assetCount);
-            auditPayload.put("warningsCount", warningsCount);
-            auditPayload.put("status", "SUCCEEDED");
-            auditPayload.put("rollbackAttempted", false);
-            auditPayload.put("rollbackSucceeded", false);
-
-            // Explicit redaction verification: ensure no sensitive fields are present
-            verifyAuditRedaction(auditPayload);
-
-            auditPort.record("TENANT", "PROJECT_IMPORT_SHELL", "PROJECT_IMPORT",
-                    "project", projectId, auditPayload);
-        } catch (Exception e) {
-            log.warn("Failed to record import shell audit: {}", e.getMessage());
-        }
-    }
-
-    /**
-     * Verifies that audit payload does not contain sensitive information.
-     * Throws IllegalStateException if any forbidden key is found.
-     */
-    private void verifyAuditRedaction(Map<String, Object> auditPayload) {
-        Set<String> forbiddenKeys = Set.of(
-                "downloadUrl", "signedUrl", "storageUri", "storageRef",
-                "bucket", "key", "zipBytes", "signedUrl", "url"
-        );
-        for (String key : auditPayload.keySet()) {
-            String lowerKey = key.toLowerCase();
-            for (String forbidden : forbiddenKeys) {
-                if (lowerKey.contains(forbidden.toLowerCase())) {
-                    throw new IllegalStateException(
-                            "Audit payload contains forbidden key: " + key);
-                }
-            }
+            auditPort.record("TENANT", "PROJECT_IMPORT_SHELL", "PROJECT_IMPORT", "project", projectId, Map.ofEntries(
+                    Map.entry("importId", importId), Map.entry("mode", MODE_SHELL_ONLY),
+                    Map.entry("tenantId", tenantId), Map.entry("sourceProjectId", source),
+                    Map.entry("schemaVersion", SUPPORTED_SCHEMA_VERSION), Map.entry("status", "SUCCEEDED"),
+                    Map.entry("assetCount", assetCount), Map.entry("needsUploadCount", assetCount),
+                    Map.entry("warningsCount", warningsCount), Map.entry("metadataPersisted", true),
+                    Map.entry("timelinePresent", metadata.timelinePersisted()),
+                    Map.entry("renderPlanPresent", metadata.renderPlanPersisted()),
+                    Map.entry("spatialPlanPresent", metadata.spatialPlanPersisted()),
+                    Map.entry("effectMetadataPresent", metadata.effectMetadataPersisted()),
+                    Map.entry("rollbackAttempted", false), Map.entry("rollbackSucceeded", false)));
+        } catch (RuntimeException e) {
+            log.warn("Failed to record import shell audit for {}", importId);
         }
     }
 
     private void assertTenantAccess(String tenantId) {
         String currentTenant = TenantContext.get();
-        if (currentTenant != null && !currentTenant.equals(tenantId)) {
+        if (currentTenant == null || currentTenant.isBlank() || !currentTenant.equals(tenantId)) {
             throw new IllegalArgumentException("Resource not found for tenant: " + tenantId);
         }
     }
-
-    /**
-     * Asset mapping DTO for import response.
-     */
-    public record ImportPreviewAssetMappingDto(
-            String sourceAssetId,
-            String targetAssetId,
-            String status,
-            String filename,
-            String type,
-            Long sizeBytes
-    ) {}
 }

@@ -83,10 +83,10 @@ class ProjectImportExecuteControllerTest {
                 createSampleExportPackage(), List.of(), List.of(), true);
 
         when(zipReader.readArchive(any(), anyLong())).thenReturn(readResult);
-        when(importExecuteService.executeShellImport(eq("tenant-1"), any(), any())).thenReturn(result);
+        when(importExecuteService.executeShellImport(eq("tenant-1"), eq("workspace-1"), any(), any())).thenReturn(result);
 
         // When
-        ResponseEntity<?> response = controller.importFromArchive("tenant-1", file, null, "shell_only");
+        ResponseEntity<?> response = controller.importFromArchive("tenant-1", "workspace-1", file, null, "shell_only");
 
         // Then
         assertEquals(200, response.getStatusCode().value());
@@ -115,15 +115,15 @@ class ProjectImportExecuteControllerTest {
                 createSampleExportPackage(), List.of(), List.of(), true);
 
         when(zipReader.readArchive(any(), anyLong())).thenReturn(readResult);
-        when(importExecuteService.executeShellImport(eq("tenant-1"), eq("My Custom Name"), any()))
+        when(importExecuteService.executeShellImport(eq("tenant-1"), eq("workspace-1"), eq("My Custom Name"), any()))
                 .thenReturn(result);
 
         // When
-        ResponseEntity<?> response = controller.importFromArchive("tenant-1", file, "My Custom Name", "shell_only");
+        ResponseEntity<?> response = controller.importFromArchive("tenant-1", "workspace-1", file, "My Custom Name", "shell_only");
 
         // Then
         assertEquals(200, response.getStatusCode().value());
-        verify(importExecuteService).executeShellImport("tenant-1", "My Custom Name", readResult.exportPackage());
+        verify(importExecuteService).executeShellImport("tenant-1", "workspace-1", "My Custom Name", readResult.exportPackage());
     }
 
     @Test
@@ -140,15 +140,15 @@ class ProjectImportExecuteControllerTest {
                 createSampleExportPackage(), List.of(), List.of(), true);
 
         when(zipReader.readArchive(any(), anyLong())).thenReturn(readResult);
-        when(importExecuteService.executeShellImport(eq("tenant-1"), any(), any())).thenReturn(result);
+        when(importExecuteService.executeShellImport(eq("tenant-1"), eq("workspace-1"), any(), any())).thenReturn(result);
 
         // When
-        ResponseEntity<?> response = controller.importFromArchive("tenant-1", file, null, "shell_only");
+        ResponseEntity<?> response = controller.importFromArchive("tenant-1", "workspace-1", file, null, "shell_only");
 
         // Then
         assertEquals(200, response.getStatusCode().value());
         // Verify that executeShellImport is called with path tenantId, not source tenantId
-        verify(importExecuteService).executeShellImport(eq("tenant-1"), any(), any());
+        verify(importExecuteService).executeShellImport(eq("tenant-1"), eq("workspace-1"), any(), any());
     }
 
     @Test
@@ -171,10 +171,10 @@ class ProjectImportExecuteControllerTest {
                 createSampleExportPackage(), List.of(), List.of(), true);
 
         when(zipReader.readArchive(any(), anyLong())).thenReturn(readResult);
-        when(importExecuteService.executeShellImport(any(), any(), any())).thenReturn(result);
+        when(importExecuteService.executeShellImport(any(), any(), any(), any())).thenReturn(result);
 
         // When
-        ResponseEntity<?> response = controller.importFromArchive("tenant-1", file, null, "shell_only");
+        ResponseEntity<?> response = controller.importFromArchive("tenant-1", "workspace-1", file, null, "shell_only");
 
         // Then
         ProjectImportExecuteResponse body = (ProjectImportExecuteResponse) response.getBody();
@@ -207,10 +207,10 @@ class ProjectImportExecuteControllerTest {
                 createSampleExportPackage(), List.of(), List.of(), true);
 
         when(zipReader.readArchive(any(), anyLong())).thenReturn(readResult);
-        when(importExecuteService.executeShellImport(any(), any(), any())).thenReturn(result);
+        when(importExecuteService.executeShellImport(any(), any(), any(), any())).thenReturn(result);
 
         // When
-        ResponseEntity<?> response = controller.importFromArchive("tenant-1", file, null, "shell_only");
+        ResponseEntity<?> response = controller.importFromArchive("tenant-1", "workspace-1", file, null, "shell_only");
 
         // Then
         ProjectImportExecuteResponse body = (ProjectImportExecuteResponse) response.getBody();
@@ -236,10 +236,10 @@ class ProjectImportExecuteControllerTest {
                 createSampleExportPackage(), List.of(), List.of(), true);
 
         when(zipReader.readArchive(any(), anyLong())).thenReturn(readResult);
-        when(importExecuteService.executeShellImport(any(), any(), any())).thenReturn(result);
+        when(importExecuteService.executeShellImport(any(), any(), any(), any())).thenReturn(result);
 
         // When
-        ResponseEntity<?> response = controller.importFromArchive("tenant-1", file, null, "shell_only");
+        ResponseEntity<?> response = controller.importFromArchive("tenant-1", "workspace-1", file, null, "shell_only");
 
         // Then
         ProjectImportExecuteResponse body = (ProjectImportExecuteResponse) response.getBody();
@@ -263,10 +263,10 @@ class ProjectImportExecuteControllerTest {
                 createSampleExportPackage(), List.of(), List.of(), true);
 
         when(zipReader.readArchive(any(), anyLong())).thenReturn(readResult);
-        when(importExecuteService.executeShellImport(any(), any(), any())).thenReturn(result);
+        when(importExecuteService.executeShellImport(any(), any(), any(), any())).thenReturn(result);
 
         // When
-        ResponseEntity<?> response = controller.importFromArchive("tenant-1", file, null, "shell_only");
+        ResponseEntity<?> response = controller.importFromArchive("tenant-1", "workspace-1", file, null, "shell_only");
 
         // Then - verify response doesn't contain storage references
         ProjectImportExecuteResponse body = (ProjectImportExecuteResponse) response.getBody();
@@ -289,10 +289,10 @@ class ProjectImportExecuteControllerTest {
                 createSampleExportPackage(), List.of(), List.of(), true);
 
         when(zipReader.readArchive(any(), anyLong())).thenReturn(readResult);
-        when(importExecuteService.executeShellImport(any(), any(), any())).thenReturn(result);
+        when(importExecuteService.executeShellImport(any(), any(), any(), any())).thenReturn(result);
 
         // When
-        ResponseEntity<?> response = controller.importFromArchive("tenant-1", file, null, "shell_only");
+        ResponseEntity<?> response = controller.importFromArchive("tenant-1", "workspace-1", file, null, "shell_only");
 
         // Then
         ProjectImportExecuteResponse body = (ProjectImportExecuteResponse) response.getBody();
@@ -311,7 +311,7 @@ class ProjectImportExecuteControllerTest {
         when(zipReader.readArchive(any(), anyLong())).thenReturn(readResult);
 
         // When
-        ResponseEntity<?> response = controller.importFromArchive("tenant-1", file, null, "shell_only");
+        ResponseEntity<?> response = controller.importFromArchive("tenant-1", "workspace-1", file, null, "shell_only");
 
         // Then
         assertEquals(400, response.getStatusCode().value());
@@ -329,7 +329,7 @@ class ProjectImportExecuteControllerTest {
         when(zipReader.readArchive(any(), anyLong())).thenReturn(readResult);
 
         // When
-        ResponseEntity<?> response = controller.importFromArchive("tenant-1", file, null, "shell_only");
+        ResponseEntity<?> response = controller.importFromArchive("tenant-1", "workspace-1", file, null, "shell_only");
 
         // Then
         assertEquals(400, response.getStatusCode().value());
@@ -347,7 +347,7 @@ class ProjectImportExecuteControllerTest {
         when(zipReader.readArchive(any(), anyLong())).thenReturn(readResult);
 
         // When
-        ResponseEntity<?> response = controller.importFromArchive("tenant-1", file, null, "shell_only");
+        ResponseEntity<?> response = controller.importFromArchive("tenant-1", "workspace-1", file, null, "shell_only");
 
         // Then
         assertEquals(400, response.getStatusCode().value());
@@ -363,11 +363,11 @@ class ProjectImportExecuteControllerTest {
                 createSampleExportPackage(), List.of(), List.of(), true);
 
         when(zipReader.readArchive(any(), anyLong())).thenReturn(readResult);
-        when(importExecuteService.executeShellImport(any(), any(), any()))
+        when(importExecuteService.executeShellImport(any(), any(), any(), any()))
                 .thenThrow(new IllegalArgumentException("Schema version mismatch"));
 
         // When
-        ResponseEntity<?> response = controller.importFromArchive("tenant-1", file, null, "shell_only");
+        ResponseEntity<?> response = controller.importFromArchive("tenant-1", "workspace-1", file, null, "shell_only");
 
         // Then
         assertEquals(400, response.getStatusCode().value());
@@ -389,10 +389,10 @@ class ProjectImportExecuteControllerTest {
                 createSampleExportPackage(), List.of(), List.of(), true);
 
         when(zipReader.readArchive(any(), anyLong())).thenReturn(readResult);
-        when(importExecuteService.executeShellImport(any(), any(), any())).thenReturn(result);
+        when(importExecuteService.executeShellImport(any(), any(), any(), any())).thenReturn(result);
 
         // When
-        ResponseEntity<?> response = controller.importFromArchive("tenant-1", file, null, "shell_only");
+        ResponseEntity<?> response = controller.importFromArchive("tenant-1", "workspace-1", file, null, "shell_only");
 
         // Then - verify response doesn't contain sensitive data
         ProjectImportExecuteResponse body = (ProjectImportExecuteResponse) response.getBody();
@@ -415,10 +415,10 @@ class ProjectImportExecuteControllerTest {
                 createSampleExportPackage(), List.of(), List.of(), true);
 
         when(zipReader.readArchive(any(), anyLong())).thenReturn(readResult);
-        when(importExecuteService.executeShellImport(any(), any(), any())).thenReturn(result);
+        when(importExecuteService.executeShellImport(any(), any(), any(), any())).thenReturn(result);
 
         // When
-        ResponseEntity<?> response = controller.importFromArchive("tenant-1", file, null, "shell_only");
+        ResponseEntity<?> response = controller.importFromArchive("tenant-1", "workspace-1", file, null, "shell_only");
 
         // Then
         ProjectImportExecuteResponse body = (ProjectImportExecuteResponse) response.getBody();
@@ -445,10 +445,10 @@ class ProjectImportExecuteControllerTest {
                 createSampleExportPackage(), List.of(), List.of(), true);
 
         when(zipReader.readArchive(any(), anyLong())).thenReturn(readResult);
-        when(importExecuteService.executeShellImport(any(), any(), any())).thenReturn(result);
+        when(importExecuteService.executeShellImport(any(), any(), any(), any())).thenReturn(result);
 
         // When
-        ResponseEntity<?> response = controller.importFromArchive("tenant-1", file, null, "shell_only");
+        ResponseEntity<?> response = controller.importFromArchive("tenant-1", "workspace-1", file, null, "shell_only");
 
         // Then
         ProjectImportExecuteResponse body = (ProjectImportExecuteResponse) response.getBody();
@@ -466,11 +466,11 @@ class ProjectImportExecuteControllerTest {
                 createSampleExportPackage(), List.of(), List.of(), true);
 
         when(zipReader.readArchive(any(), anyLong())).thenReturn(readResult);
-        when(importExecuteService.executeShellImport(eq("tenant-1"), any(), any()))
+        when(importExecuteService.executeShellImport(eq("tenant-1"), eq("workspace-1"), any(), any()))
                 .thenThrow(new IllegalArgumentException("Resource not found for tenant: tenant-1"));
 
         // When
-        ResponseEntity<?> response = controller.importFromArchive("tenant-1", file, null, "shell_only");
+        ResponseEntity<?> response = controller.importFromArchive("tenant-1", "workspace-1", file, null, "shell_only");
 
         // Then
         assertEquals(400, response.getStatusCode().value());
@@ -490,21 +490,21 @@ class ProjectImportExecuteControllerTest {
                 createSampleExportPackage(), List.of(), List.of(), true);
 
         when(zipReader.readArchive(any(), anyLong())).thenReturn(readResult);
-        when(importExecuteService.executeShellImport(eq("tenant-1"), any(), any())).thenReturn(result);
+        when(importExecuteService.executeShellImport(eq("tenant-1"), eq("workspace-1"), any(), any())).thenReturn(result);
 
         // When
-        ResponseEntity<?> response = controller.importFromArchive("tenant-1", file, null, "shell_only");
+        ResponseEntity<?> response = controller.importFromArchive("tenant-1", "workspace-1", file, null, "shell_only");
 
         // Then
         assertEquals(200, response.getStatusCode().value());
         // Verify that the service is called with path tenantId, not source
-        verify(importExecuteService).executeShellImport(eq("tenant-1"), any(), any());
+        verify(importExecuteService).executeShellImport(eq("tenant-1"), eq("workspace-1"), any(), any());
     }
 
     @Test
     void importArchiveShellShouldRejectMissingFile() {
         // When
-        ResponseEntity<?> response = controller.importFromArchive("tenant-1", null, null, "shell_only");
+        ResponseEntity<?> response = controller.importFromArchive("tenant-1", "workspace-1", null, null, "shell_only");
 
         // Then
         assertEquals(400, response.getStatusCode().value());
@@ -518,7 +518,7 @@ class ProjectImportExecuteControllerTest {
         MultipartFile file = new MockMultipartFile("file", new byte[0]);
 
         // When
-        ResponseEntity<?> response = controller.importFromArchive("tenant-1", file, null, "shell_only");
+        ResponseEntity<?> response = controller.importFromArchive("tenant-1", "workspace-1", file, null, "shell_only");
 
         // Then
         assertEquals(400, response.getStatusCode().value());
@@ -532,7 +532,7 @@ class ProjectImportExecuteControllerTest {
         MultipartFile file = createValidZipFile();
 
         // When
-        ResponseEntity<?> response = controller.importFromArchive("tenant-1", file, null, "full_import");
+        ResponseEntity<?> response = controller.importFromArchive("tenant-1", "workspace-1", file, null, "full_import");
 
         // Then
         assertEquals(501, response.getStatusCode().value());

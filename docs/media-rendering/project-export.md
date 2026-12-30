@@ -574,7 +574,7 @@ checksums/sha256sums.txt, README.md
 
 ### Endpoint
 
-**POST** `/api/v1/identity/tenants/{tenantId}/project-imports/archive`
+**POST** `/api/identity/tenants/{tenantId}/project-imports/archive`
 
 Creates a project shell from a `project-export-v1.zip` archive with metadata persistence.
 
@@ -585,6 +585,7 @@ Creates a project shell from a `project-export-v1.zip` archive with metadata per
 | Parameter | Required | Description |
 |-----------|----------|-------------|
 | `file` | ✅ | project-export-v1.zip file |
+| `workspaceId` | ✅ | Destination in the authenticated tenant. Requires membership and project creation permission. Source identifiers grant no rights. |
 | `importName` | ❌ | Override project name |
 | `mode` | ❌ | Import mode (default: `shell_only`) |
 

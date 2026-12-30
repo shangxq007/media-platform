@@ -72,7 +72,7 @@ class ProjectImportExecuteServiceHardeningTest {
 
         // When/Then
         assertThrows(RuntimeException.class, () ->
-                service.executeShellImport("tenant-1", null, badPackage));
+                service.executeShellImport("tenant-1", "workspace-1", null, badPackage));
 
         // Verify rollback was attempted
         verify(projectRepository).deleteById("prj-123");
@@ -87,7 +87,7 @@ class ProjectImportExecuteServiceHardeningTest {
 
         // When/Then
         assertThrows(IllegalArgumentException.class, () ->
-                service.executeShellImport("tenant-1", null, exportPackage));
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage));
 
         // Verify no rollback was attempted (project was never created)
         verify(projectRepository, never()).deleteById(any());
@@ -97,18 +97,22 @@ class ProjectImportExecuteServiceHardeningTest {
 
     @Test
     void shouldRecordAuditWithoutSensitiveFields() {
-        // Given
-        ProjectExportPackageDto exportPackage = createSampleExportPackage();
+        var exportPackage = new ProjectExportPackageDto("project-export-v1", "metadata_only", null,
+                new ProjectExportProjectDto("https://test.invalid/private", "src", "name", "", null, null, "ACTIVE"),
+                null, null, null);
         when(tenantProjectService.createProject(eq("tenant-1"), any()))
                 .thenReturn(new ProjectResponse("prj-123", "tenant-1", "Test", "", "ACTIVE", null));
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then - verify import succeeded
         assertNotNull(result);
         assertEquals("prj-123", result.targetProjectId());
+        verify(auditPort).record(eq("TENANT"), eq("PROJECT_IMPORT_SHELL"), eq("PROJECT_IMPORT"),
+                eq("project"), eq("prj-123"), argThat(payload -> "".equals(payload.get("sourceProjectId"))
+                        && !payload.toString().contains("test.invalid")));
     }
 
     @Test
@@ -122,11 +126,13 @@ class ProjectImportExecuteServiceHardeningTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then - import should succeed despite audit failure
         assertNotNull(result);
         assertEquals("prj-123", result.targetProjectId());
+        verify(auditPort).record(any(), eq("PROJECT_IMPORT_SHELL"), any(), any(), any(), any());
+        verifyNoInteractions(projectRepository);
     }
 
     // ─── Security tests ───
@@ -140,7 +146,7 @@ class ProjectImportExecuteServiceHardeningTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then
         assertNotNull(result);
@@ -162,7 +168,7 @@ class ProjectImportExecuteServiceHardeningTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then - project created in tenant-1, not malicious-tenant
         assertNotNull(result);
@@ -180,7 +186,7 @@ class ProjectImportExecuteServiceHardeningTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then
         assertNotNull(result);
@@ -197,7 +203,7 @@ class ProjectImportExecuteServiceHardeningTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then - no fallback filter mentioned in warnings
         assertNotNull(result);
@@ -214,7 +220,7 @@ class ProjectImportExecuteServiceHardeningTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then - import succeeds despite unsupported effects
         assertNotNull(result);

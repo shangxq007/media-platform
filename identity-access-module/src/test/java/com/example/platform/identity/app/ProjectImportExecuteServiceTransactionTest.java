@@ -13,7 +13,7 @@ class ProjectImportExecuteServiceTransactionTest {
     void executeShellImportShouldBeTransactional() throws NoSuchMethodException {
         // Given
         Method method = ProjectImportExecuteService.class.getMethod(
-                "executeShellImport", String.class, String.class,
+                "executeShellImport", String.class, String.class, String.class,
                 com.example.platform.identity.api.dto.ProjectExportPackageDto.class);
 
         // When
@@ -42,7 +42,7 @@ class ProjectImportExecuteServiceTransactionTest {
         if (classAnnotation == null) {
             try {
                 Method method = ProjectImportExecuteService.class.getMethod(
-                        "executeShellImport", String.class, String.class,
+                        "executeShellImport", String.class, String.class, String.class,
                         com.example.platform.identity.api.dto.ProjectExportPackageDto.class);
                 assertNotNull(method.getAnnotation(Transactional.class),
                         "@Transactional must be on class or executeShellImport method");

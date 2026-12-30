@@ -3,7 +3,6 @@ package com.example.platform.identity.api;
 import com.example.platform.identity.api.dto.*;
 import com.example.platform.identity.app.ProjectExportZipReader;
 import com.example.platform.identity.app.ProjectImportExecuteService;
-import com.example.platform.identity.app.ProjectImportPreviewService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
@@ -59,6 +58,7 @@ public class ProjectImportExecuteController {
                  consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<?> importFromArchive(
             @PathVariable String tenantId,
+            @RequestParam("workspaceId") String workspaceId,
             @RequestParam("file") MultipartFile file,
             @RequestParam(value = "importName", required = false) String importName,
             @RequestParam(value = "mode", required = false, defaultValue = "shell_only") String mode) {
@@ -104,7 +104,7 @@ public class ProjectImportExecuteController {
 
             // Execute shell import
             ProjectImportExecuteService.ImportExecuteResult result =
-                    importExecuteService.executeShellImport(tenantId, importName, readResult.exportPackage());
+                    importExecuteService.executeShellImport(tenantId, workspaceId, importName, readResult.exportPackage());
 
             // Build response
             ProjectImportExecuteResponse response = buildResponse(result, readResult.warnings());
@@ -117,6 +117,9 @@ public class ProjectImportExecuteController {
                     "error", "read_failed",
                     "message", "Failed to read zip archive."
             ));
+        } catch (com.example.platform.shared.web.PlatformException
+                 | com.example.platform.identity.api.authorization.AuthorizationDeniedException e) {
+            throw e;
         } catch (IllegalArgumentException e) {
             log.warn("Import validation failed: {}", e.getMessage());
             return ResponseEntity.badRequest().body(Map.of(

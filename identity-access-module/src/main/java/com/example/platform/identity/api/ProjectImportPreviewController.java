@@ -117,16 +117,6 @@ public class ProjectImportPreviewController {
             // Delegate to existing import preview service
             ProjectImportPreviewResponse response = previewService.previewImport(tenantId, previewRequest);
 
-            // Merge zip validation warnings into preview response
-            List<String> allWarnings = new java.util.ArrayList<>();
-            allWarnings.addAll(readResult.warnings());
-            if (response.warnings() != null) {
-                for (ImportPreviewIssueDto w : response.warnings()) {
-                    allWarnings.add(w.message());
-                }
-            }
-
-            // Rebuild response with merged warnings if needed
             if (!readResult.warnings().isEmpty()) {
                 List<ImportPreviewIssueDto> mergedWarnings = new java.util.ArrayList<>();
                 for (String w : readResult.warnings()) {

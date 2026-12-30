@@ -62,7 +62,7 @@ class ProjectImportExecuteServiceTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then
         assertNotNull(result);
@@ -80,7 +80,7 @@ class ProjectImportExecuteServiceTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", "Custom Name", exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", "Custom Name", exportPackage);
 
         // Then
         assertNotNull(result);
@@ -97,7 +97,7 @@ class ProjectImportExecuteServiceTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then
         assertNotNull(result);
@@ -114,7 +114,7 @@ class ProjectImportExecuteServiceTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then
         assertNotNull(result);
@@ -136,7 +136,7 @@ class ProjectImportExecuteServiceTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then
         assertNotNull(result);
@@ -154,7 +154,7 @@ class ProjectImportExecuteServiceTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then
         assertNotNull(result);
@@ -172,7 +172,7 @@ class ProjectImportExecuteServiceTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then
         assertNotNull(result);
@@ -188,7 +188,7 @@ class ProjectImportExecuteServiceTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then
         assertNotNull(result);
@@ -206,7 +206,7 @@ class ProjectImportExecuteServiceTest {
 
         // When/Then
         assertThrows(IllegalArgumentException.class, () ->
-                service.executeShellImport("tenant-1", null, exportPackage));
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage));
     }
 
     @Test
@@ -218,7 +218,7 @@ class ProjectImportExecuteServiceTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then
         assertNotNull(result);
@@ -234,7 +234,15 @@ class ProjectImportExecuteServiceTest {
 
         // When/Then
         assertThrows(IllegalArgumentException.class, () ->
-                service.executeShellImport("tenant-1", null, exportPackage));
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage));
+    }
+
+    @Test
+    void missingTenantCannotReachCreationOrAudit() {
+        TenantContext.clear();
+        assertThrows(IllegalArgumentException.class, () ->
+                service.executeShellImport("tenant-1", "workspace-1", null, createSampleExportPackage()));
+        verifyNoInteractions(tenantProjectService, metadataRepository, auditPort);
     }
 
     @Test
@@ -246,7 +254,7 @@ class ProjectImportExecuteServiceTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then
         assertNotNull(result);
@@ -262,11 +270,16 @@ class ProjectImportExecuteServiceTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then
         assertNotNull(result);
         assertEquals("prj-123", result.targetProjectId());
+        verify(tenantProjectService).createProject(eq("tenant-1"), argThat(req -> "workspace-1".equals(req.workspaceId())));
+        verify(auditPort).record(eq("TENANT"), eq("PROJECT_IMPORT_SHELL"), eq("PROJECT_IMPORT"),
+                eq("project"), eq("prj-123"), argThat(payload -> result.importId().equals(payload.get("importId"))
+                        && Integer.valueOf(2).equals(payload.get("assetCount"))
+                        && Boolean.TRUE.equals(payload.get("metadataPersisted"))));
     }
 
     @Test
@@ -278,11 +291,13 @@ class ProjectImportExecuteServiceTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then
         assertNotNull(result);
         assertEquals("prj-123", result.targetProjectId());
+        verify(auditPort).record(any(), eq("PROJECT_IMPORT_SHELL"), any(), any(), any(),
+                argThat(payload -> !payload.toString().contains("://") && !payload.containsKey("signedUrl")));
     }
 
     @Test
@@ -294,11 +309,13 @@ class ProjectImportExecuteServiceTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then
         assertNotNull(result);
         assertEquals("prj-123", result.targetProjectId());
+        verify(auditPort).record(any(), eq("PROJECT_IMPORT_SHELL"), any(), any(), any(),
+                argThat(payload -> !payload.containsKey("storageUri") && !payload.containsKey("storageRef")));
     }
 
     @Test
@@ -310,9 +327,9 @@ class ProjectImportExecuteServiceTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result1 =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
         ProjectImportExecuteService.ImportExecuteResult result2 =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then
         assertNotEquals(result1.importId(), result2.importId());
@@ -331,7 +348,7 @@ class ProjectImportExecuteServiceTest {
 
         // When
         ProjectImportExecuteService.ImportExecuteResult result =
-                service.executeShellImport("tenant-1", null, exportPackage);
+                service.executeShellImport("tenant-1", "workspace-1", null, exportPackage);
 
         // Then
         assertNotNull(result);

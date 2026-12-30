@@ -29,7 +29,7 @@ public class ProjectImportPreviewService {
     );
 
     // Known effect keys from Effect Taxonomy v1
-    private static final Set<String> KNOWN_EFFECT_KEYS = Set.of(
+    static final Set<String> KNOWN_EFFECT_KEYS = Set.of(
             "video.fade_in", "video.fade_out", "video.cross_dissolve",
             "video.dissolve", "video.wipe", "video.slide", "video.zoom",
             "video.blur", "video.sharpen", "video.vignette",
