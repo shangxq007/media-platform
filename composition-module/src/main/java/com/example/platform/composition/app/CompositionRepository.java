@@ -1,6 +1,6 @@
 package com.example.platform.composition.app;
 
-import com.example.platform.composition.domain.CompositionModels.*;
+import com.example.platform.composition.domain.CompositionModels.ValidationResult;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -13,11 +13,10 @@ import java.util.*;
 @Repository
 public class CompositionRepository {
     public enum Kind {
-        WORKFLOW("composition.composition_template_workflow_draft", "workflow_id", TemplateWorkflow.class),
-        APPLICATION("composition.composition_application_draft", "application_id", Application.class);
+        WORKFLOW("composition.composition_template_workflow_draft", "workflow_id"),
+        APPLICATION("composition.composition_application_draft", "application_id");
         final String table, idColumn;
-        final Class<?> type;
-        Kind(String table, String idColumn, Class<?> type) { this.table=table; this.idColumn=idColumn; this.type=type; }
+        Kind(String table, String idColumn) { this.table=table; this.idColumn=idColumn; }
     }
     private final JdbcTemplate db;
     private final TransactionTemplate transactions;
@@ -54,9 +53,15 @@ public class CompositionRepository {
     public void publish(Kind kind,String tenant,String workspace,String id,String version,long expected,Object value) {
         access.require(tenant,workspace);
         transactions.executeWithoutResult(tx->{
-            int changed=db.update("UPDATE "+kind.table+" SET lifecycle='PUBLISHED',definition=?::jsonb,revision=revision+1,updated_at=now() WHERE tenant_id=? AND workspace_id=? AND "+kind.idColumn+"=? AND version=? AND revision=? AND lifecycle='DRAFT'",write(value),tenant,workspace,id,version,expected);
-            if(changed!=1) throw new CompositionService.OptimisticConcurrencyException();
-            db.update("INSERT INTO composition.composition_version (tenant_id,workspace_id,kind,composition_id,version,definition) VALUES (?,?,?,?,?,?::jsonb)",tenant,workspace,kind.name(),id,version,write(value));
+            String definition = write(value);
+            int changed = db.update("UPDATE " + kind.table + " SET lifecycle='PUBLISHED',definition=?::jsonb,"
+                    + "revision=revision+1,updated_at=now() WHERE tenant_id=? AND workspace_id=? AND "
+                    + kind.idColumn + "=? AND version=? AND revision=? AND lifecycle='DRAFT'",
+                    definition, tenant, workspace, id, version, expected);
+            if (changed != 1) throw new CompositionService.OptimisticConcurrencyException();
+            db.update("INSERT INTO composition.composition_version "
+                    + "(tenant_id,workspace_id,kind,composition_id,version,definition) VALUES (?,?,?,?,?,?::jsonb)",
+                    tenant, workspace, kind.name(), id, version, definition);
         });
     }
 
@@ -66,11 +71,17 @@ public class CompositionRepository {
     }
 
     public void newVersion(Kind kind,String tenant,String workspace,String id,String version,long expected,Object value) {
-        access.require(tenant,workspace);
-        transactions.executeWithoutResult(tx->{
-            if(version(kind,tenant,workspace,id,version,Map.class).isPresent()) throw new CompositionService.OptimisticConcurrencyException();
-            int changed=db.update("UPDATE "+kind.table+" SET version=?,definition=?::jsonb,lifecycle='DRAFT',revision=revision+1,updated_at=now() WHERE tenant_id=? AND workspace_id=? AND "+kind.idColumn+"=? AND revision=? AND lifecycle='PUBLISHED' AND version<>?",version,write(value),tenant,workspace,id,expected,version);
-            if(changed!=1) throw new CompositionService.OptimisticConcurrencyException();
+        transactions.executeWithoutResult(tx -> {
+            access.require(tenant, workspace);
+            int changed = db.update("UPDATE " + kind.table + " draft SET version=?,definition=?::jsonb,"
+                    + "lifecycle='DRAFT',revision=revision+1,updated_at=now() "
+                    + "WHERE tenant_id=? AND workspace_id=? AND " + kind.idColumn + "=? "
+                    + "AND revision=? AND lifecycle='PUBLISHED' AND version<>? "
+                    + "AND NOT EXISTS (SELECT FROM composition.composition_version v "
+                    + "WHERE v.tenant_id=draft.tenant_id AND v.workspace_id=draft.workspace_id "
+                    + "AND v.kind=? AND v.composition_id=draft." + kind.idColumn + " AND v.version=?)",
+                    version, write(value), tenant, workspace, id, expected, version, kind.name(), version);
+            if (changed != 1) throw new CompositionService.OptimisticConcurrencyException();
         });
     }
 
