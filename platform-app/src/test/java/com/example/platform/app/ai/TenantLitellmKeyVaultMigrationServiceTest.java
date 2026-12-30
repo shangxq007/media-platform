@@ -26,6 +26,7 @@ class TenantLitellmKeyVaultMigrationServiceTest extends PostgresTestContainerSup
 
     private TenantLitellmKeyVaultMigrationService migrationService;
     private TenantLitellmKeyCredentialService credentialService;
+    private SecretResolver secretResolver;
     private DSLContext dsl;
     private JdbcTemplate jdbc;
 
@@ -65,7 +66,7 @@ class TenantLitellmKeyVaultMigrationServiceTest extends PostgresTestContainerSup
                 .values("ten-inline", "sk-inline", null, "alias", true, now, now)
                 .execute();
 
-        SecretResolver secretResolver = mock(SecretResolver.class);
+        secretResolver = mock(SecretResolver.class);
         when(secretResolver.storeCredentialMap(eq("ai-litellm"), eq("tenants/ten-inline/litellm"), any()))
                 .thenReturn("vault:secret/data/platform/ai-litellm/tenants/ten-inline/litellm");
 
@@ -81,10 +82,24 @@ class TenantLitellmKeyVaultMigrationServiceTest extends PostgresTestContainerSup
     }
 
     @Test
+    void migrationFailureWithUnknownOutcomeDoesNotExposeDetailsOrEraseSource() {
+        org.mockito.Mockito.doThrow(new IllegalStateException("private-marker")).when(secretResolver)
+                .storeCredentialMap(eq("ai-litellm"), eq("tenants/ten-inline/litellm"), any());
+        var report = migrationService.migrateInlineKeysToVault(false);
+        assertEquals(0, report.migratedCount());
+        assertEquals(1, report.failedCount());
+        assertEquals(java.util.List.of("ten-inline:migration-unconfirmed"), report.failed());
+        assertEquals(1, jdbc.queryForObject("select count(*) from infrastructure.tenant_litellm_virtual_key "
+                + "where tenant_id='ten-inline' and virtual_key is not null and vault_ref is null", Integer.class));
+        verify(secretResolver).storeCredentialMap(eq("ai-litellm"), eq("tenants/ten-inline/litellm"), any());
+    }
+
+    @Test
     void dryRunDoesNotWriteVault() {
         var report = migrationService.migrateInlineKeysToVault(true);
         assertEquals(1, report.migratedCount());
         assertEquals("ten-inline", report.migratedTenantIds().get(0));
+        org.mockito.Mockito.verifyNoInteractions(secretResolver);
     }
 
     @Test
@@ -92,6 +107,8 @@ class TenantLitellmKeyVaultMigrationServiceTest extends PostgresTestContainerSup
         var report = migrationService.migrateInlineKeysToVault(false);
         assertEquals(1, report.migratedCount());
         assertEquals(0, report.failedCount());
+        assertEquals(1, jdbc.queryForObject("select count(*) from infrastructure.tenant_litellm_virtual_key "
+                + "where tenant_id='ten-inline' and virtual_key is null and vault_ref is not null", Integer.class));
     }
 
     @Test

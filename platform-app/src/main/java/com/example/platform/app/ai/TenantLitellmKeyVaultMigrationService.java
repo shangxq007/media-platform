@@ -38,7 +38,7 @@ public class TenantLitellmKeyVaultMigrationService {
         List<String> skipped = new ArrayList<>();
         List<String> failed = new ArrayList<>();
 
-        for (TenantLitellmKeyRepository.TenantLitellmKeyRecord record : repository.findAllInlineKeys()) {
+        for (TenantLitellmKeyRepository.TenantLitellmKeyRecord record : repository.findForMigration()) {
             String tenantId = record.tenantId();
             if (record.vaultRef() != null && !record.vaultRef().isBlank()) {
                 skipped.add(tenantId + ":already-vault");
@@ -61,8 +61,8 @@ public class TenantLitellmKeyVaultMigrationService {
                 }
                 migrated.add(tenantId);
             } catch (Exception e) {
-                log.warn("LiteLLM key migration failed for {}: {}", tenantId, e.getMessage());
-                failed.add(tenantId + ":" + e.getMessage());
+                log.warn("Tenant key migration outcome unknown for {}", tenantId);
+                failed.add(tenantId + ":migration-unconfirmed");
             }
         }
 

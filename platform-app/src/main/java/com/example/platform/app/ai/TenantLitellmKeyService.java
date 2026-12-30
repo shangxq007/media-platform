@@ -83,7 +83,7 @@ public class TenantLitellmKeyService {
     private TenantLitellmKeyView toView(TenantLitellmKeyRepository.TenantLitellmKeyRecord r) {
         boolean vaultStored = r.vaultRef() != null && !r.vaultRef().isBlank();
         String masked = vaultStored
-                ? maskVaultRef(r.vaultRef())
+                ? "****"
                 : maskKey(r.virtualKey());
         String storageBackend = vaultStored ? "vault" : "inline";
         return new TenantLitellmKeyView(
@@ -96,24 +96,15 @@ public class TenantLitellmKeyService {
     }
 
     static String maskKey(String key) {
-        if (key == null || key.length() < 8) {
+        if (key == null || key.length() <= 8) {
             return "****";
         }
         return key.substring(0, 4) + "..." + key.substring(key.length() - 4);
     }
 
-    static String maskVaultRef(String vaultRef) {
-        if (vaultRef == null || vaultRef.isBlank()) {
-            return "****";
-        }
-        int slash = vaultRef.lastIndexOf('/');
-        if (slash >= 0 && slash < vaultRef.length() - 1) {
-            return "vault:.../" + vaultRef.substring(slash + 1);
-        }
-        return vaultRef.length() > 24 ? vaultRef.substring(0, 12) + "..." : vaultRef;
+    public record ResolvedLitellmKey(String apiKey, String source, boolean tenantScoped) {
+        @Override public String toString() { return "ResolvedLitellmKey[REDACTED]"; }
     }
-
-    public record ResolvedLitellmKey(String apiKey, String source, boolean tenantScoped) {}
 
     public record TenantLitellmKeyView(
             String tenantId,

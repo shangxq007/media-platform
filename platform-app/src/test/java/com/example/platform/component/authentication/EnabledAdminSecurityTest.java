@@ -541,6 +541,34 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
     // ========== Non-admin access ==========
 
     @Test
+    void tenantKeyAndPlatformOperationsUseDifferentPersistedGrants(
+            @Autowired org.springframework.jdbc.core.JdbcTemplate db) throws Exception {
+        String local = jwtHelper.createToken("tenant-admin", "tenant-1", java.util.List.of("MEMBER"));
+        String platform = jwtHelper.adminToken();
+        String scope = "/api/admin/tenants/tenant-1/ai/litellm-key";
+        String foreign = "/api/admin/tenants/other-tenant/ai/litellm-key";
+        String sql = "select count(*) from infrastructure.tenant_litellm_virtual_key";
+        int before = db.queryForObject(sql, Integer.class);
+        Assertions.assertEquals(200, httpGet(scope, local).statusCode());
+        Assertions.assertEquals(403, httpGet(scope, jwtHelper.nonAdminToken()).statusCode());
+        for (String caller : java.util.List.of(local, platform)) {
+            Assertions.assertEquals(403, httpGet(foreign, caller).statusCode());
+            var response = httpPut(foreign, caller, "{\"virtualKey\":\"private-marker\"}");
+            Assertions.assertEquals(403, response.statusCode());
+            Assertions.assertFalse(response.body().contains("private-marker"));
+            var delete = HttpRequest.newBuilder(URI.create(baseUrl + foreign))
+                    .header("Authorization", "Bearer " + caller).DELETE().build();
+            Assertions.assertEquals(403, client.send(delete, HttpResponse.BodyHandlers.ofString()).statusCode());
+        }
+        Assertions.assertEquals(403, httpGet("/api/admin/platform/readiness", local).statusCode());
+        Assertions.assertEquals(403, httpPost("/api/admin/platform/migrate/litellm-keys-to-vault", local, "{}").statusCode());
+        Assertions.assertEquals(200, httpGet("/api/admin/platform/readiness", platform).statusCode());
+        Assertions.assertEquals(before, db.queryForObject(sql, Integer.class));
+        Assertions.assertEquals(0, db.queryForObject("select count(*) from policy.audit_records "
+                + "where action like 'ADMIN_%LITELLM_KEY' and payload like '%private-marker%'", Integer.class));
+    }
+
+    @Test
     void nonAdmin_reads_rejectedByAuthorization() throws Exception {
         String nonAdmin = jwtHelper.nonAdminToken();
         String[] adminPaths = {

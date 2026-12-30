@@ -96,10 +96,16 @@ class TenantLitellmKeyServiceTest extends PostgresTestContainerSupport {
         TenantLitellmKeyService.ResolvedLitellmKey resolved = vaultService.resolveForTenant("tenant-v");
         assertEquals("sk-from-vault", resolved.apiKey());
         assertEquals("tenant-virtual-key-vault", resolved.source());
+        var view = vaultService.getView("tenant-v").orElseThrow();
+        assertEquals("vault", view.storageBackend());
+        assertEquals("****", view.maskedVirtualKey());
     }
 
     @Test
     void masksKeyForView() {
+        assertEquals("****", TenantLitellmKeyService.maskKey("12345678"));
+        assertFalse(new TenantLitellmKeyService.ResolvedLitellmKey("private-marker", "source", true)
+                .toString().contains("private-marker"));
         assertEquals("sk-1...-xyz", TenantLitellmKeyService.maskKey("sk-12345-xyz"));
     }
 

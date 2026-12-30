@@ -18,8 +18,12 @@ class TenantAiAdminControllerTest {
     private TenantLitellmKeyService keyService;
     private TenantAiAdminController controller;
 
+    @org.junit.jupiter.api.AfterEach
+    void clear() { com.example.platform.shared.web.TenantContext.clear(); }
+
     @BeforeEach
     void setUp() {
+        com.example.platform.shared.web.TenantContext.set("tenant-a");
         keyService = mock(TenantLitellmKeyService.class);
         AdminAuditHelper auditHelper = new AdminAuditHelper(mock(AdminAuditPublisher.class));
         controller = new TenantAiAdminController(keyService, auditHelper);
@@ -28,6 +32,7 @@ class TenantAiAdminControllerTest {
     @Test
     void getLitellmKey_oauth2AdminRole_succeeds() {
         MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute("jwt.tenantId", "tenant-a");
         request.addUserRole("ADMIN");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -42,6 +47,7 @@ class TenantAiAdminControllerTest {
     @Test
     void getLitellmKey_legacyJwtAdminRole_succeeds() {
         MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute("jwt.tenantId", "tenant-a");
         request.setAttribute("jwt.roles", java.util.List.of("ADMIN"));
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -56,6 +62,7 @@ class TenantAiAdminControllerTest {
     @Test
     void getLitellmKey_nonAdmin_returns403() {
         MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute("jwt.tenantId", "tenant-a");
         request.addUserRole("USER");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -68,6 +75,7 @@ class TenantAiAdminControllerTest {
     @Test
     void getLitellmKey_noRole_returns403() {
         MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute("jwt.tenantId", "tenant-a");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         assertThrows(AccessDeniedException.class,
@@ -78,6 +86,7 @@ class TenantAiAdminControllerTest {
     @Test
     void upsertLitellmKey_adminCanSetKey() {
         MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute("jwt.tenantId", "tenant-a");
         request.addUserRole("ADMIN");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -93,6 +102,7 @@ class TenantAiAdminControllerTest {
     @Test
     void upsertLitellmKey_nonAdmin_returns403() {
         MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute("jwt.tenantId", "tenant-a");
         request.addUserRole("EDITOR");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -107,6 +117,7 @@ class TenantAiAdminControllerTest {
     @Test
     void deleteLitellmKey_adminCanDelete() {
         MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute("jwt.tenantId", "tenant-a");
         request.addUserRole("ADMIN");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -121,6 +132,7 @@ class TenantAiAdminControllerTest {
     @Test
     void deleteLitellmKey_nonAdmin_returns403() {
         MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute("jwt.tenantId", "tenant-a");
         request.addUserRole("USER");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -131,9 +143,30 @@ class TenantAiAdminControllerTest {
     }
 
     @Test
+    void rejectsAdminOutsideVerifiedMembershipBeforeKeyAccess() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addUserRole("ADMIN");
+        request.setAttribute("jwt.roles", java.util.List.of("ADMIN"));
+        request.setAttribute("jwt.tenantId", "tenant-a");
+        request.setAttribute("identity.platformAdministrator", true);
+        var response = new MockHttpServletResponse();
+        var body = new UpsertLitellmKeyRequest("private-marker", null, true);
+        assertFalse(body.toString().contains("private-marker"));
+        assertThrows(AccessDeniedException.class, () -> controller.getLitellmKey("tenant-b", request, response));
+        assertThrows(AccessDeniedException.class, () -> controller.upsertLitellmKey("tenant-b", body, request, response));
+        assertThrows(AccessDeniedException.class, () -> controller.deleteLitellmKey("tenant-b", request, response));
+        request.setAttribute("jwt.tenantId", "tenant-b");
+        assertThrows(AccessDeniedException.class, () -> controller.getLitellmKey("tenant-a", request, response));
+        com.example.platform.shared.web.TenantContext.clear();
+        assertThrows(AccessDeniedException.class, () -> controller.deleteLitellmKey("tenant-b", request, response));
+        verifyNoInteractions(keyService);
+    }
+
+    @Test
     void crossTenantAiKeyManagement_requiresAdmin() {
         // tenant-a user should NOT be able to manage tenant-b's AI keys
         MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute("jwt.tenantId", "tenant-a");
         request.addUserRole("USER");
         MockHttpServletResponse response = new MockHttpServletResponse();
 

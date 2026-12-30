@@ -5,6 +5,7 @@ import com.example.platform.app.ai.TenantLitellmKeyVaultMigrationService;
 import com.example.platform.storage.api.StorageReadiness;
 import com.example.platform.workflow.WorkflowReadiness;
 import io.swagger.v3.oas.annotations.Operation;
+import jakarta.servlet.http.HttpServletRequest;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -48,13 +49,15 @@ public class PlatformDeploymentReadinessController {
     @PostMapping("/migrate/litellm-keys-to-vault")
     @Operation(summary = "迁移 LiteLLM 租户密钥到 Vault", description = "将 DB 明文 virtual_key 写入 Vault 并改为 vault_ref；先 dryRun=true 预检")
     public TenantLitellmKeyVaultMigrationService.MigrationReport migrateLitellmKeysToVault(
-            @RequestParam(defaultValue = "true") boolean dryRun) {
+            @RequestParam(defaultValue = "true") boolean dryRun, HttpServletRequest caller) {
+        requirePlatformAdministrator(caller);
         return litellmKeyVaultMigrationService.migrateInlineKeysToVault(dryRun);
     }
 
     @GetMapping("/readiness")
     @Operation(summary = "部署就绪检查", description = "返回 Temporal / S3 R2 / 段缓存配置快照，供发布前清单勾选")
-    public ReadinessReport readiness() {
+    public ReadinessReport readiness(HttpServletRequest caller) {
+        requirePlatformAdministrator(caller);
         var temporal = readiness.current();
         var snapshot = storageReadiness.deployment();
 
@@ -84,6 +87,12 @@ public class PlatformDeploymentReadinessController {
                 storage,
                 ai,
                 new Checks(storageReady, temporalReady, aiReady));
+    }
+
+    private static void requirePlatformAdministrator(HttpServletRequest caller) {
+        if (!Boolean.TRUE.equals(caller.getAttribute("identity.platformAdministrator"))) {
+            throw new org.springframework.security.access.AccessDeniedException("Platform administration required");
+        }
     }
 
     public record Checks(boolean storageS3, boolean temporalConfigured, boolean aiLitellm) {}

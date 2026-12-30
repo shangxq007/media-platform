@@ -3,7 +3,6 @@ package com.example.platform.app.ai;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.jooq.DSLContext;
@@ -22,14 +21,9 @@ public class TenantLitellmKeyRepository {
     }
 
     public Optional<TenantLitellmKeyRecord> findByTenantId(String tenantId) {
-        Record row = dsl.select()
-                .from(TENANT_LITELLM_VIRTUAL_KEY)
+        return dsl.selectFrom(TENANT_LITELLM_VIRTUAL_KEY)
                 .where(TENANT_LITELLM_VIRTUAL_KEY.TENANT_ID.eq(tenantId))
-                .fetchOne();
-        if (row == null) {
-            return Optional.empty();
-        }
-        return Optional.of(map(row));
+                .fetchOptional(TenantLitellmKeyRepository::map);
     }
 
     public void upsert(
@@ -64,16 +58,9 @@ public class TenantLitellmKeyRepository {
                 .execute();
     }
 
-    /** Rows that may still hold plaintext virtual keys (vault_ref empty). */
-    public List<TenantLitellmKeyRecord> findAllInlineKeys() {
-        List<Record> rows = dsl.select()
-                .from(TENANT_LITELLM_VIRTUAL_KEY)
-                .fetch();
-        List<TenantLitellmKeyRecord> result = new ArrayList<>();
-        for (Record row : rows) {
-            result.add(map(row));
-        }
-        return result;
+    /** The migration report accounts for skipped rows as well as inline candidates. */
+    public List<TenantLitellmKeyRecord> findForMigration() {
+        return dsl.selectFrom(TENANT_LITELLM_VIRTUAL_KEY).fetch(TenantLitellmKeyRepository::map);
     }
 
     private static TenantLitellmKeyRecord map(Record row) {
@@ -87,20 +74,8 @@ public class TenantLitellmKeyRepository {
                 toOffsetDateTime(row.get(TENANT_LITELLM_VIRTUAL_KEY.UPDATED_AT)));
     }
 
-    private static OffsetDateTime toOffsetDateTime(Object value) {
-        if (value == null) {
-            return null;
-        }
-        if (value instanceof OffsetDateTime odt) {
-            return odt;
-        }
-        if (value instanceof LocalDateTime ldt) {
-            return ldt.atOffset(ZoneOffset.UTC);
-        }
-        if (value instanceof java.sql.Timestamp ts) {
-            return ts.toInstant().atOffset(ZoneOffset.UTC);
-        }
-        return OffsetDateTime.parse(String.valueOf(value));
+    private static OffsetDateTime toOffsetDateTime(LocalDateTime value) {
+        return value == null ? null : value.atOffset(ZoneOffset.UTC);
     }
 
     public record TenantLitellmKeyRecord(
@@ -110,5 +85,7 @@ public class TenantLitellmKeyRepository {
             String keyAlias,
             boolean enabled,
             OffsetDateTime createdAt,
-            OffsetDateTime updatedAt) {}
+            OffsetDateTime updatedAt) {
+        @Override public String toString() { return "TenantLitellmKeyRecord[REDACTED]"; }
+    }
 }

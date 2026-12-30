@@ -6,7 +6,9 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import com.example.platform.shared.web.TenantContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -36,7 +38,7 @@ public class TenantAiAdminController {
     @Operation(summary = "查看租户 LiteLLM virtual key（掩码）")
     public TenantLitellmKeyService.TenantLitellmKeyView getLitellmKey(@PathVariable String tenantId,
             HttpServletRequest request, HttpServletResponse response) {
-        requireAdminRole(request, response, "ADMIN_VIEW_LITELLM_KEY", "litellm_key", tenantId, tenantId);
+        requireTenantAdmin(request, response, "ADMIN_VIEW_LITELLM_KEY", tenantId);
         TenantLitellmKeyService.TenantLitellmKeyView view = litellmKeyService.getView(tenantId)
                 .orElse(new TenantLitellmKeyService.TenantLitellmKeyView(
                         tenantId, null, null, false, "none", null));
@@ -47,9 +49,9 @@ public class TenantAiAdminController {
     @PutMapping("/litellm-key")
     @Operation(summary = "设置租户 LiteLLM virtual key")
     public TenantLitellmKeyService.TenantLitellmKeyView upsertLitellmKey(
-            @PathVariable String tenantId, @RequestBody UpsertLitellmKeyRequest body,
+            @PathVariable String tenantId, @Valid @RequestBody UpsertLitellmKeyRequest body,
             HttpServletRequest request, HttpServletResponse response) {
-        requireAdminRole(request, response, "ADMIN_SET_LITELLM_KEY", "litellm_key", tenantId, tenantId);
+        requireTenantAdmin(request, response, "ADMIN_SET_LITELLM_KEY", tenantId);
         TenantLitellmKeyService.TenantLitellmKeyView view = litellmKeyService.upsert(
                 tenantId, body.virtualKey(), body.keyAlias(), body.enabled() != null ? body.enabled() : true);
         // NOTE: virtualKey is intentionally NOT logged (secret)
@@ -62,37 +64,27 @@ public class TenantAiAdminController {
     @Operation(summary = "删除租户 virtual key（回退平台 master key）")
     public void deleteLitellmKey(@PathVariable String tenantId,
             HttpServletRequest request, HttpServletResponse response) {
-        requireAdminRole(request, response, "ADMIN_DELETE_LITELLM_KEY", "litellm_key", tenantId, tenantId);
+        requireTenantAdmin(request, response, "ADMIN_DELETE_LITELLM_KEY", tenantId);
         litellmKeyService.remove(tenantId);
         auditHelper.log(request, "ADMIN_DELETE_LITELLM_KEY", "litellm_key", tenantId, tenantId, "SUCCESS");
     }
 
-    private void requireAdminRole(HttpServletRequest request, HttpServletResponse response) {
-        requireAdminRole(request, response, "ADMIN_TENANT_AI", "litellm_key", null, null);
-    }
-
-    private void requireAdminRole(HttpServletRequest request, HttpServletResponse response,
-            String action, String resourceType, String resourceId, String tenantId) {
-        // OAuth2 / Spring Security path
-        if (request.isUserInRole("ADMIN")) {
+    private void requireTenantAdmin(HttpServletRequest request, HttpServletResponse response,
+                                    String action, String tenantId) {
+        // Both authentication chains replace token roles with the resolved membership.
+        if (tenantId != null && !tenantId.isBlank() && tenantId.equals(TenantContext.get())
+                && tenantId.equals(request.getAttribute("jwt.tenantId"))
+                && (request.isUserInRole("ADMIN") || (request.getAttribute("jwt.roles") instanceof java.util.List<?> roles
+                        && roles.contains("ADMIN")))) {
             return;
         }
-        // Legacy HMAC JWT path: check jwt.roles request attribute
-        Object rolesAttr = request.getAttribute("jwt.roles");
-        if (rolesAttr instanceof java.util.List<?> roles) {
-            if (roles.stream().anyMatch(r -> r != null && "ADMIN".equalsIgnoreCase(r.toString().trim()))) {
-                return;
-            }
-        } else if (rolesAttr instanceof String rolesStr) {
-            for (String r : rolesStr.split(",")) {
-                if ("ADMIN".equalsIgnoreCase(r.trim())) return;
-            }
-        }
-        auditHelper.logDenied(request, action, resourceType, resourceId, tenantId);
+        auditHelper.logDenied(request, action, "litellm_key", tenantId, tenantId);
         response.setStatus(HttpStatus.FORBIDDEN.value());
         throw new AccessDeniedException("Admin role required for tenant AI operations");
     }
 
     public record UpsertLitellmKeyRequest(
-            @NotBlank String virtualKey, String keyAlias, Boolean enabled) {}
+            @NotBlank String virtualKey, String keyAlias, Boolean enabled) {
+        @Override public String toString() { return "UpsertLitellmKeyRequest[REDACTED]"; }
+    }
 }

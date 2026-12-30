@@ -80,7 +80,7 @@ public class TenantLitellmKeyCredentialService {
                 }
                 return secretResolver.resolve(SecretRef.vaultField(ref.path(), CREDENTIAL_FIELD));
             } catch (Exception e) {
-                throw new IllegalStateException("Failed to resolve LiteLLM key from Vault: " + vaultRef, e);
+                throw new IllegalStateException("Failed to resolve tenant credential", e);
             }
         }
         if (inlineKey != null && !inlineKey.isBlank()) {
@@ -108,5 +108,7 @@ public class TenantLitellmKeyCredentialService {
         VAULT
     }
 
-    public record StoredLitellmKey(String inlineVirtualKey, String vaultRef, StorageBackend storageBackend) {}
+    public record StoredLitellmKey(String inlineVirtualKey, String vaultRef, StorageBackend storageBackend) {
+        @Override public String toString() { return "StoredLitellmKey[REDACTED]"; }
+    }
 }
