@@ -2,6 +2,7 @@ package com.example.platform.runtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.example.platform.bmfprovider.BmfProviderExtension;
 import com.example.platform.execution.domain.provider.ProviderBindingPin;
 import com.example.platform.providerplugin.ProviderPluginCatalog;
 import com.example.platform.providerplugin.ProviderPluginHost;
@@ -57,18 +58,33 @@ class FfmpegWorkerPluginConfigurationTest {
 
     @Test
     void explicitlyEnabledBmfContributesItsExactNativeWorkerBinding() throws Exception {
+        runnerWithBmf().run(context -> {
+            assertThat(context).hasNotFailed();
+            var planned = new BmfProviderExtension().providerBindingPin();
+            assertThat(planned.providerId().value()).isEqualTo("bmf");
+            assertThat(bindings(context)).containsOnlyKeys(planned);
+            assertThat(context.getBean(ProviderPluginCatalog.class).find(planned).orElseThrow())
+                    .isSameAs(context.getBean(BmfProviderExtension.class));
+        });
+    }
+
+    private ApplicationContextRunner runnerWithBmf() throws Exception {
         String root = System.getenv("BMF_TEST_RUNTIME_ROOT");
         Assumptions.assumeTrue(root != null, "controlled BMF runtime is not configured");
         Path plugins = Files.createDirectory(temp.resolve("plugins"));
-        runner(plugins).withPropertyValues(
+        return runner(plugins).withPropertyValues(
                 "platform.bmf-provider.enabled=true",
-                "platform.bmf-worker.runtime-root=" + root)
+                "platform.bmf-worker.runtime-root=" + root);
+    }
+
+    @Test
+    void unknownBmfDigestRejectsEvenAnIntactRuntime() throws Exception {
+        runnerWithBmf().withPropertyValues("platform.bmf.bundle-sha256=" + "0".repeat(64))
                 .run(context -> {
-                    assertThat(context).hasNotFailed();
-                    assertThat(bindings(context)).hasSize(1);
-                    assertThat(bindings(context).keySet())
-                            .extracting(pin -> pin.providerId().value())
-                            .containsExactly("bmf");
+                    assertThat(context).hasFailed();
+                    assertThat(context.getStartupFailure()).rootCause()
+                            .isInstanceOf(IllegalArgumentException.class)
+                            .hasMessage("Unknown BMF runtime distribution");
                 });
     }
 
