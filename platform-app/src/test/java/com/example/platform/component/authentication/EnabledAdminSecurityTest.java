@@ -628,6 +628,35 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void extensionOperationsUsePersistedPlatformGrantAndConfiguredRecipesOnly() throws Exception {
+        String root = "/api/extensions";
+        String platform = jwtHelper.adminToken();
+        String local = jwtHelper.createToken("tenant-admin", "tenant-1", java.util.List.of("ADMIN"));
+        var reads = java.util.List.of("/catalog", "/noop", "/noop/history", "/cli-tools",
+                "/noop/audit-events", "/audit-events/recent");
+        Assertions.assertEquals(401, httpGet(root + "/catalog", null).statusCode());
+        for (String token : java.util.List.of(jwtHelper.nonAdminToken(), local)) {
+            for (String suffix : reads) {
+                Assertions.assertEquals(403, httpGet(root + suffix, token).statusCode(), suffix);
+            }
+            Assertions.assertEquals(403, httpPost(root + "/cli-tools/noop/run", token, "{}").statusCode());
+            Assertions.assertEquals(403, httpPost(root + "/cli-tools/unknown/run", token, "{}").statusCode());
+        }
+        for (String suffix : reads) {
+            Assertions.assertEquals("/noop".equals(suffix) ? 404 : 200,
+                    httpGet(root + suffix, platform).statusCode(), suffix);
+        }
+        Assertions.assertEquals(400, httpGet(root + "/audit-events/recent?limit=-1", platform).statusCode());
+        Assertions.assertEquals(404, httpPost(root + "/cli-tools/unknown/run", platform, "{}").statusCode());
+        var result = httpPost(root + "/cli-tools/noop/run", platform, "{}");
+        Assertions.assertEquals(200, result.statusCode());
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        Assertions.assertEquals(json.readTree("{\"exitCode\":0}"), json.readTree(result.body()));
+        var retired = httpPost(root + "/tool-run", platform, "{}");
+        Assertions.assertTrue(java.util.Set.of(404, 405).contains(retired.statusCode()), "old tool route " + retired.statusCode());
+    }
+
+    @Test
     void nonAdmin_reads_rejectedByAuthorization() throws Exception {
         String nonAdmin = jwtHelper.nonAdminToken();
         String[] adminPaths = {

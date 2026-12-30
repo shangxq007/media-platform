@@ -76,8 +76,14 @@ class RegistryExecutionAuthorityTest {
                 .flatMap(route -> java.util.Arrays.stream(route.path()).map(path -> route.method()[0].name() + " " + path))
                 .collect(java.util.stream.Collectors.toSet());
         org.junit.jupiter.api.Assertions.assertEquals(java.util.Set.of("GET /catalog", "GET /{key}", "GET /{key}/history",
-                "POST /tool-run", "GET /cli-tools", "POST /cli-tools/{toolKey}/run",
+                "GET /cli-tools", "POST /cli-tools/{toolKey}/run",
                 "GET /{key}/audit-events", "GET /audit-events/recent"), endpoints);
+        assertFalse(endpoints.contains("POST /tool-run"));
+        assertTrue(java.util.Arrays.stream(com.example.platform.extension.api.ExtensionController.class.getDeclaredMethods())
+                .flatMap(m -> java.util.Arrays.stream(m.getParameterTypes()))
+                .noneMatch(com.example.platform.extension.domain.ToolRunRequest.class::equals));
+        org.junit.jupiter.api.Assertions.assertThrows(ClassNotFoundException.class,
+                () -> Class.forName("com.example.platform.render.app.asset.AiProviderPluginRegistry"));
     }
 
     @Test

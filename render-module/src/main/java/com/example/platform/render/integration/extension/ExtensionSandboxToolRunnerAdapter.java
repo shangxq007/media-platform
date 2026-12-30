@@ -3,6 +3,7 @@ package com.example.platform.render.integration.extension;
 import com.example.platform.extension.api.port.ProcessToolRunner;
 import com.example.platform.extension.api.port.ToolCatalog;
 import com.example.platform.extension.api.port.ToolRunner;
+import com.example.platform.extension.domain.ToolDefinition;
 import com.example.platform.extension.domain.ToolExecutionRequest;
 import com.example.platform.extension.domain.ToolExecutionResult;
 import com.example.platform.extension.domain.ToolExecutionSafetyPolicy;
@@ -48,8 +49,15 @@ public final class ExtensionSandboxToolRunnerAdapter implements ProcessToolRunne
     @Override
     public ToolExecutionResult execute(
             ToolExecutionRequest request, ToolExecutionSafetyPolicy policy) {
-        var tool = toolRegistry.findTool(request.toolKey())
-                .orElseThrow(() -> new IllegalArgumentException("Unknown tool"));
+        return execute(registeredTool(request.toolKey()), request, policy);
+    }
+
+    private ToolDefinition registeredTool(String key) {
+        return toolRegistry.findTool(key).orElseThrow(() -> new IllegalArgumentException("Unknown tool"));
+    }
+
+    private ToolExecutionResult execute(ToolDefinition tool, ToolExecutionRequest request,
+                                        ToolExecutionSafetyPolicy policy) {
         String executable = tool.executable();
         requireAllowedExecutable(executable);
         var registered = tool.executionSafetyPolicy() == null ? DEFAULT_POLICY : tool.executionSafetyPolicy();
@@ -68,7 +76,11 @@ public final class ExtensionSandboxToolRunnerAdapter implements ProcessToolRunne
         SandboxExecutionResult result = executeSandbox(
                 command, workspace, environment, timeoutMillis, captureBytes);
         Instant ended = Instant.now();
+        if (!result.observation().cleanup().completed()) {
+            throw new IllegalStateException("Tool sandbox cleanup incomplete");
+        }
         int exitCode = result.exitCode().orElse(-1);
+        if (result.failure().isPresent() && exitCode == 0) exitCode = -1;
         boolean truncated = result.stdout().truncated() || result.stderr().truncated();
         boolean timedOut = result.failure()
                 .map(failure -> failure.code() == SandboxFailureCode.PROCESS_TIMEOUT)
@@ -86,18 +98,26 @@ public final class ExtensionSandboxToolRunnerAdapter implements ProcessToolRunne
 
     @Override
     public ToolRunResult run(ToolRunRequest request) {
-        requireAllowedExecutable(request.executable());
-        if (request.timeoutMillis() <= 0) {
-            throw new IllegalArgumentException("bounded timeout is required");
+        var tool = registeredTool(request.toolKey());
+        if (!tool.executable().equals(request.executable()) || request.timeoutMillis() <= 0) {
+            throw new IllegalArgumentException("Invalid tool binding or timeout");
         }
-        Path workspace = Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath().normalize();
-        SandboxExecutionResult result = executeSandbox(
-                command(request.executable(), request.args()),
-                workspace,
-                DEFAULT_ENVIRONMENT,
-                request.timeoutMillis(),
-                DEFAULT_POLICY.maxOutputBytes());
-        return new ToolRunResult(result.exitCode().orElse(-1), result.stdout().utf8(), errorOutput(result));
+        try {
+            Path workspace = Files.createTempDirectory("cli-recipe-");
+            try {
+                var call = new ToolExecutionRequest(tool.key(), request.args(), Map.of(),
+                        workspace.toString(), request.timeoutMillis());
+                var result = execute(tool, call, DEFAULT_POLICY);
+                return new ToolRunResult(result.exitCode(), result.stdout(), result.stderr());
+            } finally {
+                // Recipes declare no file output. Never traverse or delete unexpected files.
+                Files.deleteIfExists(workspace.resolve(".sandbox-output"));
+                Files.deleteIfExists(workspace.resolve(".sandbox-tmp"));
+                Files.delete(workspace);
+            }
+        } catch (IOException failure) {
+            throw new IllegalStateException("Tool workspace preparation or cleanup failed", failure);
+        }
     }
 
     private SandboxExecutionResult executeSandbox(
@@ -123,7 +143,7 @@ public final class ExtensionSandboxToolRunnerAdapter implements ProcessToolRunne
 
     private void requireAllowedExecutable(String executable) {
         if (!toolRegistry.isAllowedExecutable(executable)) {
-            throw new IllegalArgumentException("Executable not in allowlist: " + executable);
+            throw new IllegalArgumentException("Executable not in allowlist");
         }
     }
 

@@ -78,10 +78,43 @@ class ExtensionSandboxToolRunnerAdapterTest {
         }
     }
 
+    @Test
+    void recipeUsesItsRegisteredLimitsAndSeparateWorkspaces() throws Exception {
+        var tools = new ToolRegistry();
+        String executable = Path.of("/usr/bin/printf").toRealPath().toString();
+        tools.registerExecutable("print", executable);
+        var policy = new ToolExecutionSafetyPolicy(5000, null, 3, List.of(), false);
+        tools.registerTool(new ToolDefinition("print", "Print", "test", executable, List.of(), policy));
+        var roots = new HashSet<Path>();
+        var real = new LocalSandboxProcessExecutionAdapter();
+        var runner = new ExtensionSandboxToolRunnerAdapter(tools, (args, root, cwd, inputs, env, timeout, cap, stop) -> {
+            assertTrue(roots.add(root));
+            assertEquals(cwd, root);
+            assertNotEquals(Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath().normalize(), root);
+            assertEquals(5000L, timeout.toMillis());
+            assertEquals(3L, cap);
+            return real.execute(args, root, cwd, inputs, env, timeout, cap, stop);
+        });
+        var request = new ToolRunRequest("print", executable, List.of("%s", "abcdef"), 50000);
+        for (int i = 0; i < 2; i++) {
+            var result = runner.run(request);
+            assertEquals(0, result.exitCode(), result.stderr());
+            assertEquals("abc", result.stdout());
+        }
+        assertEquals(2, roots.size());
+        for (Path root : roots) assertFalse(Files.exists(root));
+        tools.registerExecutable("other", "/usr/bin/true");
+        assertThrows(IllegalArgumentException.class,
+                () -> runner.run(new ToolRunRequest("print", "/usr/bin/true", List.of(), 1)));
+        assertThrows(IllegalArgumentException.class,
+                () -> runner.run(new ToolRunRequest("print", executable, List.of(), 0)));
+        assertEquals(2, roots.size());
+    }
+
     @Test void unregisteredExecutableCannotExecuteOrWrite() {
         ToolCatalog tools=new ToolRegistry();var runner=new ExtensionSandboxToolRunnerAdapter(tools,new LocalSandboxProcessExecutionAdapter());
         Path marker=workspace.resolve("denied");
-        assertThrows(IllegalArgumentException.class,()->runner.run(new ToolRunRequest("/usr/bin/touch",List.of(marker.toString()),5000)));
+        assertThrows(IllegalArgumentException.class,()->runner.run(new ToolRunRequest("unknown", "/usr/bin/touch",List.of(marker.toString()),5000)));
         assertFalse(Files.exists(marker));assertTrue(tools.listTools().isEmpty());
     }
 }

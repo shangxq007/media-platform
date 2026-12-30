@@ -11,7 +11,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 @Service
 public class CliToolInvocationService {
@@ -30,7 +29,7 @@ public class CliToolInvocationService {
     }
 
     public List<String> listToolKeys() {
-        return cliToolsProperties.getTools().keySet().stream().sorted().collect(Collectors.toList());
+        return cliToolsProperties.getTools().keySet().stream().sorted().toList();
     }
 
     public ToolRunResult run(String toolKey, Map<String, String> params) {
@@ -55,6 +54,6 @@ public class CliToolInvocationService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
         }
 
-        return toolRunner.run(new ToolRunRequest(executablePath.trim(), args, recipe.getTimeoutMillis()));
+        return toolRunner.run(new ToolRunRequest(toolKey, executablePath.trim(), args, recipe.getTimeoutMillis()));
     }
 }

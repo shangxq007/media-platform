@@ -120,6 +120,7 @@ class CliToolInvocationServiceTest {
         properties.setTools(tools);
 
         ToolRunner capturingRunner = request -> {
+            assertEquals("echo-tool", request.toolKey());
             assertEquals("/bin/echo", request.executable());
             assertEquals(List.of("-n", "hello"), request.args());
             assertEquals(5000L, request.timeoutMillis());
