@@ -156,8 +156,8 @@ public class FeatureFlagController {
                     "Rule ID is required",
                     Map.of("flagKey", flagKey), "en");
         }
-        featureFlagService.addTargetingRule(flagKey, rule);
-        auditService.auditRuleCreated(flagKey, rule, actor.actorId());
+        var stored = featureFlagService.addTargetingRule(flagKey, rule);
+        auditService.auditRuleCreated(flagKey, stored, actor.actorId());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(Map.of("status", "created", "flagKey", flagKey, "ruleId", rule.ruleId()));
     }

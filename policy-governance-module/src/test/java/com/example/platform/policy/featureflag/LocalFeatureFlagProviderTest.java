@@ -346,6 +346,24 @@ class LocalFeatureFlagProviderTest {
     }
 
     @Test
+    void matchingPercentageUsesTheBucketOnceAndOrdinaryRulesKeepTheBooleanDefault() {
+        var context = new FeatureFlagContext("t", null, "member", List.of(), List.of(),
+                null, null, null, null, null, Map.of());
+        for (boolean rollout : List.of(true, false)) {
+            String key = "boolean-" + rollout;
+            var rule = new FeatureFlagTargetingRule("rule", key, 1, true, "t", null, null,
+                    null, null, null, rollout ? 100.0 : null, null, null, null, null, null);
+            provider.saveFlag(new FeatureFlagDefinition(key, key, null, FeatureFlagType.BOOLEAN, false,
+                    List.of(new FeatureFlagVariant("other", true, null)), List.of(rule), true,
+                    "owner", List.of(), Instant.now(), Instant.now(), false));
+            var decision = provider.evaluate(new FeatureFlagEvaluationRequest(key, context, false));
+            assertEquals("RULE_MATCHED", decision.reasonCode());
+            assertEquals(rollout, decision.enabled());
+            assertEquals(rollout ? "enabled" : "disabled", decision.variant());
+        }
+    }
+
+    @Test
     void percentageRolloutDeterministic() {
         provider.saveFlag(buildFlag("pct-flag", true));
         FeatureFlagTargetingRule rule = new FeatureFlagTargetingRule(

@@ -56,8 +56,12 @@ public class LocalFeatureFlagProvider implements PlatformFeatureProvider {
         return store.delete(flagKey);
     }
 
-    public void saveRule(String flagKey, FeatureFlagTargetingRule rule) {
-        store.saveRule(flagKey, rule);
+    FeatureFlagDefinition changeState(String flagKey, boolean enabled, boolean archive) {
+        return store.changeState(flagKey, enabled, archive);
+    }
+
+    public FeatureFlagTargetingRule saveRule(String flagKey, FeatureFlagTargetingRule rule) {
+        return store.saveRule(flagKey, rule);
     }
 
     public List<FeatureFlagTargetingRule> getRules(String flagKey) {
@@ -78,14 +82,15 @@ public class LocalFeatureFlagProvider implements PlatformFeatureProvider {
                     flagKey, false, null, "INVALID_REQUEST", FeatureFlagProviderType.LOCAL,
                     null, null, null, null, Instant.now(), Map.of("error", "flagKey is required"));
         }
-        if (context == null && store.findRules(flagKey).stream().anyMatch(r -> r.percentage() != null)) {
+        FeatureFlagDefinition definition = store.findByKey(flagKey).orElse(null);
+        if (context == null && definition != null
+                && definition.targetingRules().stream().anyMatch(r -> r.percentage() != null)) {
             boolean fallback = defaultValue instanceof Boolean b && b;
             return new FeatureFlagDecision(flagKey, fallback, null, "INVALID_CONTEXT",
                     FeatureFlagProviderType.LOCAL, null, null, null, null, Instant.now(),
                     Map.of("error", "percentage evaluation requires an authoritative subject"));
         }
 
-        FeatureFlagDefinition definition = store.findByKey(flagKey).orElse(null);
         if (definition == null || !definition.enabled() || definition.archived()) {
             boolean fallback = defaultValue instanceof Boolean ? (Boolean) defaultValue : false;
             String reason = definition == null ? "FLAG_NOT_DEFINED"
@@ -100,7 +105,7 @@ public class LocalFeatureFlagProvider implements PlatformFeatureProvider {
             );
         }
 
-        List<FeatureFlagTargetingRule> rules = store.findRules(flagKey).stream()
+        List<FeatureFlagTargetingRule> rules = definition.targetingRules().stream()
                 .filter(FeatureFlagTargetingRule::enabled)
                 .sorted(Comparator.comparingInt(r -> r.priority() != null ? r.priority() : Integer.MAX_VALUE))
                 .collect(Collectors.toList());
@@ -120,8 +125,10 @@ public class LocalFeatureFlagProvider implements PlatformFeatureProvider {
                 continue;
             }
             if (matchesRule(rule, context)) {
-                boolean enabled = resolveEnabledFromRule(rule, context, definition, defaultValue);
-                String variant = resolveVariant(rule, definition, enabled);
+                // matchesRule already evaluated percentage allocation for this subject.
+                boolean enabled = rule.percentage() != null || definition.flagType() != FeatureFlagType.BOOLEAN
+                        || !Boolean.FALSE.equals(definition.defaultValue());
+                String variant = enabled ? "enabled" : "disabled";
                 return new FeatureFlagDecision(
                         flagKey, enabled, variant, "RULE_MATCHED",
                         FeatureFlagProviderType.LOCAL, rule.ruleId(),
@@ -206,26 +213,5 @@ public class LocalFeatureFlagProvider implements PlatformFeatureProvider {
         } catch (java.security.NoSuchAlgorithmException impossible) {
             throw new IllegalStateException("SHA-256 is required for feature bucketing", impossible);
         }
-    }
-
-    private boolean resolveEnabledFromRule(FeatureFlagTargetingRule rule, FeatureFlagContext context,
-                                            FeatureFlagDefinition definition, Object defaultValue) {
-        if (rule.percentage() != null && context != null) {
-            return isWithinPercentage(rule.percentage(), context);
-        }
-        if (definition.flagType() == FeatureFlagType.BOOLEAN) {
-            return definition.defaultValue() instanceof Boolean ? (Boolean) definition.defaultValue() : true;
-        }
-        return true;
-    }
-
-    private String resolveVariant(FeatureFlagTargetingRule rule, FeatureFlagDefinition definition, boolean enabled) {
-        if (definition.variants() != null && !definition.variants().isEmpty()) {
-            for (FeatureFlagVariant variant : definition.variants()) {
-                if (enabled && "enabled".equals(variant.key())) return variant.key();
-                if (!enabled && "disabled".equals(variant.key())) return variant.key();
-            }
-        }
-        return enabled ? "enabled" : "disabled";
     }
 }

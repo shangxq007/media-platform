@@ -16,7 +16,9 @@ public interface FeatureFlagPersistence {
 
     boolean delete(String flagKey);
 
-    void saveRule(String flagKey, FeatureFlagTargetingRule rule);
+    FeatureFlagDefinition changeState(String flagKey, boolean enabled, boolean archive);
+
+    FeatureFlagTargetingRule saveRule(String flagKey, FeatureFlagTargetingRule rule);
 
     List<FeatureFlagTargetingRule> findRules(String flagKey);
 

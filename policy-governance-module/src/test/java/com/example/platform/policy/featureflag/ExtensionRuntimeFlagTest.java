@@ -1,7 +1,6 @@
 package com.example.platform.policy.featureflag;
 
 import com.example.platform.policy.featureflag.domain.*;
-import com.example.platform.policy.featureflag.AppFeaturesProperties;
 import com.example.platform.policy.featureflag.FeatureFlagService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,9 +20,7 @@ class ExtensionRuntimeFlagTest {
     @BeforeEach
     void setUp() {
         localProvider = new LocalFeatureFlagProvider();
-        AppFeaturesProperties props = new AppFeaturesProperties();
-        OpenFeatureFlagEvaluator openFeatureEvaluator = new OpenFeatureFlagEvaluator();
-        service = new FeatureFlagService(localProvider, openFeatureEvaluator, props);
+        service = new FeatureFlagService(localProvider);
     }
 
     @Test

@@ -1,7 +1,6 @@
 package com.example.platform.policy.featureflag;
 
 import com.example.platform.policy.featureflag.domain.*;
-import com.example.platform.policy.featureflag.AppFeaturesProperties;
 import com.example.platform.policy.featureflag.FeatureFlagService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,9 +20,7 @@ class FeatureFlagServiceEnhancedTest {
     @BeforeEach
     void setUp() {
         localProvider = new LocalFeatureFlagProvider();
-        AppFeaturesProperties props = new AppFeaturesProperties();
-        OpenFeatureFlagEvaluator openFeatureEvaluator = new OpenFeatureFlagEvaluator();
-        service = new FeatureFlagService(localProvider, openFeatureEvaluator, props);
+        service = new FeatureFlagService(localProvider);
     }
 
     @Test
@@ -128,6 +125,23 @@ class FeatureFlagServiceEnhancedTest {
         List<FeatureFlagTargetingRule> rules = service.getTargetingRules("rule-flag");
         assertEquals(1, rules.size());
         assertEquals("rule-1", rules.get(0).ruleId());
+    }
+
+    @Test
+    void stateChangesKeepAppendedRulesAndTheOriginalSnapshotDoesNotChange() {
+        var original = service.createFlag(buildFlag("keep-rules", true));
+        var rule = new FeatureFlagTargetingRule(null, null, null, true, "tenant-1", null,
+                null, null, null, null, null, null, null, null, null, null);
+        var stored = service.addTargetingRule("keep-rules", rule);
+        assertNotNull(stored.ruleId());
+        assertEquals("keep-rules", stored.flagKey());
+        assertEquals(Integer.MAX_VALUE, stored.priority());
+        assertTrue(original.targetingRules().isEmpty());
+        assertEquals(List.of(stored), service.disableFlag("keep-rules").targetingRules());
+        assertEquals(List.of(stored), service.enableFlag("keep-rules").targetingRules());
+        assertEquals(List.of(stored), service.archiveFlag("keep-rules").targetingRules());
+        assertThrows(UnsupportedOperationException.class, () -> service.getTargetingRules("keep-rules").clear());
+        assertThrows(IllegalArgumentException.class, () -> service.addTargetingRule("missing", rule));
     }
 
     @Test

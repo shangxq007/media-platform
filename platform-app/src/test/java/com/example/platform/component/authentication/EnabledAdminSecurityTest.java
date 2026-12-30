@@ -385,6 +385,67 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void ruleAppendsSurviveConcurrentStateUpdatesAndPartialReplacementRollsBack(
+            @Autowired com.example.platform.policy.featureflag.FeatureFlagService flags,
+            @Autowired org.springframework.jdbc.core.JdbcTemplate db) throws Exception {
+        String key = "transaction-check";
+        String path = "/api/admin/feature-flags";
+        var admin = jwtHelper.adminToken();
+        String body = """
+                {"flagKey":"transaction-check","name":"Original","flagType":"BOOLEAN","defaultValue":true}
+                """;
+        Assertions.assertEquals(201, httpPost(path, admin, body).statusCode());
+        String item = path + "/" + key;
+        String append = """
+                {"ruleId":"first","enabled":true,"tenantId":"tenant-1"}
+                """;
+        Assertions.assertEquals(201, httpPost(item + "/rules", admin, append).statusCode());
+        String first = db.queryForObject("""
+                select id from policy.feature_flag_targeting_rule
+                where flag_key=? and rule_id='first' and priority=(rule_json::json->>'priority')::int
+                  and flag_key=rule_json::json->>'flagKey' and rule_id=rule_json::json->>'ruleId'
+                """, String.class, key);
+        Assertions.assertEquals(200, httpPost(item + "/disable", admin, "{}").statusCode());
+        Assertions.assertEquals(200, httpPost(item + "/enable", admin, "{}").statusCode());
+        var original = flags.getFlag(key).orElseThrow();
+        Assertions.assertEquals(1, original.targetingRules().size());
+        var valid = original.targetingRules().getFirst();
+        var invalid = new com.example.platform.policy.featureflag.domain.FeatureFlagTargetingRule(
+                "x".repeat(65), key, 10, true, null, null, null, null, null, null,
+                null, null, null, null, null, null);
+        var replacement = new com.example.platform.policy.featureflag.domain.FeatureFlagDefinition(
+                key, "Should roll back", null, original.flagType(), false, java.util.List.of(),
+                java.util.List.of(valid, invalid), false, null, java.util.List.of(), null, null, false);
+        Assertions.assertThrows(org.springframework.dao.DataAccessException.class, () -> flags.updateFlag(key, replacement));
+        Assertions.assertEquals(original, flags.getFlag(key).orElseThrow());
+        Assertions.assertEquals(first, db.queryForObject("""
+                select id from policy.feature_flag_targeting_rule where flag_key=?
+                """, String.class, key));
+
+        var start = new java.util.concurrent.CyclicBarrier(3);
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(3)) {
+            var tasks = java.util.stream.IntStream.range(0, 3).mapToObj(i -> executor.submit(() -> {
+                start.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                if (i == 0) return httpPost(item + "/disable", admin, "{}").statusCode();
+                return httpPost(item + "/rules", admin, append.replace("first", "added-" + i)).statusCode();
+            })).toList();
+            for (int i = 0; i < tasks.size(); i++) {
+                Assertions.assertEquals(i == 0 ? 200 : 201, tasks.get(i).get(20, java.util.concurrent.TimeUnit.SECONDS));
+            }
+        }
+        var current = flags.getFlag(key).orElseThrow();
+        Assertions.assertFalse(current.enabled());
+        Assertions.assertEquals(3, current.targetingRules().size());
+        Assertions.assertEquals(java.util.Set.of("first", "added-1", "added-2"), current.targetingRules().stream()
+                .map(r -> r.ruleId()).collect(java.util.stream.Collectors.toSet()));
+        Assertions.assertEquals(200, httpPost(item + "/archive", admin, "{}").statusCode());
+        Assertions.assertEquals(current.targetingRules(), flags.getFlag(key).orElseThrow().targetingRules());
+        Assertions.assertEquals(first, db.queryForObject("""
+                select id from policy.feature_flag_targeting_rule where flag_key=? and rule_id='first'
+                """, String.class, key));
+    }
+
+    @Test
     void signedRoleCannotReplaceAccountOrMembership() throws Exception {
         String tenantAdmin = jwtHelper.createToken("tenant-admin", "tenant-1", java.util.List.of("ADMIN"));
         Assertions.assertEquals(403, httpGet("/api/identity/admin/tenants", tenantAdmin).statusCode());
