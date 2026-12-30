@@ -14,6 +14,7 @@ class PlanWalkSdkTest {
     void genericQueueRejectsForeignPlansAndPinsBeforeSchedulingAnyActivity() {
         var codec = new WorkflowPlanCodec();
         var shot = ShotProductionPlan.forProject("tenant", "project");
+        var creative = new CreativePlanTest().plan();
         var child = new Node("child", Kind.SUBWORKFLOW, null, null, 0, 0, null, null, null, null, null,
                 new ChildPin(codec.digest(shot), shot));
         var nested = WorkflowPlanTest.plan(List.of(child), List.of());
@@ -25,10 +26,11 @@ class PlanWalkSdkTest {
             worker.registerActivitiesImplementations(effects);
             env.start();
             var client = env.getWorkflowClient();
-            for (var run : List.of("shot", "nested", "wrong-id", "wrong-run", "wrong-digest")) {
+            for (var run : List.of("shot", "nested", "creative", "wrong-id", "wrong-run", "wrong-digest")) {
                 var plan = switch (run) {
                     case "shot" -> shot;
                     case "nested" -> nested;
+                    case "creative" -> creative;
                     default -> timer;
                 };
                 var id = WorkflowStepIdentity.workflowId(run.equals("wrong-id") ? "another" : run);
