@@ -93,15 +93,21 @@ class BillingUsageCompositionTest extends PostgresTestContainerSupport {
 
     @Test @Transactional void replayedUsagePersistsRequestAndDurationOnce() {
         var facts = new RuntimeUsageFixture(emission);
-        for (int delivery = 0; delivery < 2; delivery++) {
-            facts.emitBaseFacts("ep32-runtime-tenant", new CanonicalActorRef("ep32-user", "USER"),
-                    OperationRef.of("ep32-operation", "ep32-attempt"), new ProviderRef("ep32-provider"),
-                    "ep32-capability", 12, RuntimeOutcome.SUCCEEDED, java.time.Instant.parse("2026-09-12T00:00:00Z"), "ep32-trace");
+        for (var outcome : java.util.List.of(RuntimeOutcome.FAILED, RuntimeOutcome.SUCCEEDED)) {
+            for (int delivery = 0; delivery < 2; delivery++) {
+                facts.emitBaseFacts("ep32-runtime-tenant", new CanonicalActorRef("ep32-user", "USER"),
+                        OperationRef.of("ep32-operation", "attempt-" + outcome.name()), new ProviderRef("ep32-provider"),
+                        "ep32-capability", 12, outcome, Instant.parse("2026-09-12T00:00:00Z"), "ep32-trace");
+            }
         }
         var observations = repository.findByTenant("ep32-runtime-tenant");
-        assertEquals(2, observations.size());
-        assertEquals(java.util.Set.of(UsageDimension.REQUEST, UsageDimension.DURATION),
-                observations.stream().map(ObservedRuntimeUsage::dimension).collect(java.util.stream.Collectors.toSet()));
+        assertEquals(4, observations.size());
+        for (var outcome : java.util.List.of(RuntimeOutcome.FAILED, RuntimeOutcome.SUCCEEDED)) {
+            assertEquals(java.util.Set.of(UsageDimension.REQUEST, UsageDimension.DURATION),
+                    observations.stream().filter(fact -> fact.outcome() == outcome
+                            && fact.operationRef().attemptId().equals("attempt-" + outcome.name()))
+                            .map(ObservedRuntimeUsage::dimension).collect(java.util.stream.Collectors.toSet()));
+        }
         for (var observation : observations) assertEquals(1, jdbc.queryForObject(
                 "SELECT count(*) FROM infrastructure.outbox_events WHERE aggregate_id = ? AND event_type = 'RUNTIME_USAGE_OBSERVED'",
                 Integer.class, observation.observedUsageId()));

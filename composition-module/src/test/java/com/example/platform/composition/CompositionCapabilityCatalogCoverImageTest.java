@@ -285,6 +285,25 @@ class CompositionCapabilityCatalogCoverImageTest {
     }
 
     @Test
+    void sameIdentifierWithInconsistentImplementationVersionIsUnavailable() {
+        var fixture = composition();
+        registerProvider(fixture.registry(), "media.same", "media.thumbnail", "Artifact", "Artifact");
+        var stale = org.mockito.Mockito.spy((CapabilityRegistryPort) fixture.registry());
+        var id = com.example.platform.shared.identity.CapabilityId.of("media.thumbnail");
+        var version = com.example.platform.shared.identity.ContractVersion.of(1, 0);
+        var actual = stale.findImplementationsForContractVersion(id, version).getFirst();
+        var older = com.example.platform.extension.domain.CapabilityImplementation.of(
+                actual.implementationId(), actual.pluginId(), id, version, "0.9.0");
+        org.mockito.Mockito.doReturn(java.util.List.of(older)).when(stale)
+                .findImplementationsForContractVersion(id, version);
+        org.mockito.Mockito.doReturn(java.util.Optional.of(older)).when(stale)
+                .findImplementationById(actual.implementationId());
+        var catalog = new RegistryAvailabilityProjection(PluginRegistries.lookup(stale, fixture.registry()));
+        assertThat(availabilityOf(catalog, "media.thumbnail")).isEqualTo(Availability.UNAVAILABLE);
+        assertThat(catalog.resolveProviderBound("media.thumbnail", "1.0")).isEmpty();
+    }
+
+    @Test
     void catalogDoesNotInventAPriceOrLeakABindingAndRejectsRetiredRegistration() {
         var fixture = composition();
         registerProvider(fixture.registry(), "media.same", "media.thumbnail", "Artifact", "Artifact");

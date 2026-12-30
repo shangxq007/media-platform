@@ -29,7 +29,8 @@ public final class PluginRegistries {
             var plugin = providers.findByPluginId(implementation.pluginId());
             if (plugin.isEmpty()) continue;
             var manifest = plugin.get();
-            if (!manifest.pluginId().equals(implementation.pluginId())) continue;
+            if (!manifest.pluginId().equals(implementation.pluginId())
+                    || !manifest.pluginVersion().equals(implementation.implementationVersion())) continue;
             boolean compatible = manifest.capabilities().stream().anyMatch(c ->
                     c.capabilityId().equals(capabilityId)
                     && c.capabilityContractVersion().equals(contractVersion)

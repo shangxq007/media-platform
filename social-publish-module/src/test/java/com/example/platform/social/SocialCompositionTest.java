@@ -70,26 +70,6 @@ class SocialCompositionTest {
                 .withBean("one", PlatformAdapter.class, () -> adapter())
                 .withBean("other", PlatformAdapter.class, () -> adapter()).run(c -> assertThat(c).hasFailed());
     }
-    @Test void unavailableAdapterCannotConnectPublishOrFabricateAnalytics() {
-        var posts = mock(SocialPostRepository.class);
-        var accounts = mock(ConnectedPlatformRepository.class);
-        var unavailable = adapter();
-        when(unavailable.publish(any(), any())).thenReturn(new PublishResult(false, null, null, "UNAVAILABLE", null));
-        when(unavailable.fetchAnalytics(any(), any())).thenThrow(UnsupportedOperationException.class);
-        runner(posts, accounts).withPropertyValues("app.social-publish.enabled=true", "spring.profiles.active=dev")
-                .withBean(PlatformAdapter.class, () -> unavailable).run(c -> {
-            assertThat(c).hasNotFailed();
-            assertThat(c.getBean(ScheduledAnnotationBeanPostProcessor.class).getScheduledTasks()).isEmpty();
-            var provider = c.getBean(PlatformAdapter.class);
-            var account = account();
-            assertThat(provider.validateCredentials(account)).isFalse();
-            assertThat(provider.publish(post(), account).success()).isFalse();
-            assertThatThrownBy(() -> provider.fetchAnalytics(post(), account)).isInstanceOf(UnsupportedOperationException.class);
-            assertThatThrownBy(() -> c.getBean(PlatformAuthService.class).connectPlatform("tenant", "actor", "twitter", "code"))
-                    .isInstanceOf(UnsupportedOperationException.class);
-            verifyNoInteractions(posts, accounts);
-        });
-    }
     @Test void schedulerRegisteredOnceExecutesOwnerPublishing() {
         var posts = mock(SocialPostRepository.class);
         var accounts = mock(ConnectedPlatformRepository.class);
@@ -130,7 +110,14 @@ class SocialCompositionTest {
                         assertThatThrownBy(() -> c.getBean(SocialPublishService.class).publishNow("tenant", "actor", "post"))
                                 .hasMessageContaining("Invalid provider credentials");
                     } finally { com.example.platform.shared.web.TenantContext.clear(); }
+                    assertThatThrownBy(() -> c.getBean(PlatformAuthService.class)
+                            .connectPlatform("tenant", "actor", "twitter", "code"))
+                            .isInstanceOf(UnsupportedOperationException.class);
+                    verify(provider, never()).fetchAnalytics(any(), any());
                     verify(provider, never()).publish(any(), any());
+                    verify(posts, never()).markDispatched(any(), any(), any());
+                    verify(posts, never()).complete(any(), any(), any(), any());
+                    verifyNoInteractions(c.getBean(PostAnalyticsRepository.class));
                     verify(posts, never()).save(any());
                 });
     }
