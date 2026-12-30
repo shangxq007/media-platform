@@ -50,7 +50,7 @@ Use the exact bounded `step_id` returned by the run projection; do not construct
 
 ## Durable runtime and recovery
 
-Use the `temporal` Spring profile with `TEMPORAL_TARGET` and the existing namespace settings. The `workflow-process` worker discovers the registered `PlanWalkWorkflowImpl` and Spring `WorkflowActivities` bean. Existing Render lifecycle coordination remains on its public ports; the old generic Render Workflow domain, dormant raw-payload pipeline and one-ACTION user runtime are retired.
+The [Temporal client profile](../../platform-app/src/main/resources/application-temporal.yml) starts no workers. [WorkflowDispatch.ensureStarted](../../workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowDispatch.java) selects the queue from the pinned plan. The [workflow worker profile](../../platform-app/src/main/resources/application-workflow-worker.yml) installs the shot and creative activities on `shot-delivery-v1` and `creative-process-v1` respectively. Ordinary plans are sent to `workflow-process`. No production role currently registers that queue. A server acknowledgement proves neither polling nor a completed step. Check the [role guard](../../platform-app/src/main/java/com/example/platform/runtime/PlatformRuntimeRoleGuard.java) before diagnosing a missing consumer. Keep the API and media worker isolated. Render lifecycle coordination stays on its public ports.
 
 Common Outbox owns claims, leases, retries and dead-letter recovery. A failed dispatch remains recoverable through those existing operations. Workflow start uses `workflow-run:{runId}` and rejects duplicate Temporal workflow IDs; retry reconciles both run identity and plan digest in Temporal memo. Every Continue-As-New explicitly carries those immutable accepted pins into its successor so durable controls and repeated start delivery retain the same verification. There is no after-commit-only launcher, second scheduler or fallback runtime.
 
@@ -58,11 +58,9 @@ The explicit cursor carries active branches, indices, loop/foreach progress, loc
 
 ## Focused local verification
 
-Start a disposable Temporal development service, for example:
+Use the [controlled PostgreSQL launcher](../../scripts/testinfra/README.md) and an isolated Temporal service in the same private network namespace. The [local launcher](../../scripts/testinfra/local_runtime.py) supplies the loopback endpoint only to the two workflow tests below. A database-only run cannot establish this integration.
 
-```sh
-temporal server start-dev --headless --ip 127.0.0.1 --port 17233 --db-filename /tmp/ep07-temporal.db
-bash scripts/test-authority-modules.sh workflow
-```
+- [WorkflowFoundationIntegrationTest](../../platform-app/src/test/java/com/example/platform/workflow/WorkflowFoundationIntegrationTest.java) explicitly installs a test worker. It checks authorization, transactional effects, continuation and recovery using a controlled Operation owner.
+- [WorkflowProductionAssemblyTest](../../platform-app/src/test/java/com/example/platform/workflow/WorkflowProductionAssemblyTest.java) requires a production consumer and a persisted successful step. Its current client context cannot supply that worker factory. Keep this obligation open until the production route is verified.
 
-`EP07_TEMPORAL_TARGET` changes the test service address. A Docker-compatible endpoint is required for disposable PostgreSQL Testcontainers. The application integration test uses full Spring services, real Identity/Outbox/PostgreSQL and the external local Temporal service; its controlled Operation owner records database effects through the public invocation interface. SDK unit tests separately exercise TestWorkflowEnvironment, continuation and history replay. Tests do not certify BMF, rendering, external providers, publishing or monetary settlement. Stop the task-owned Temporal service after verification.
+Keep SDK replay checks separate from production worker registration. Check workflow completion and database sessions before closing the owned services.

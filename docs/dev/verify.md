@@ -131,6 +131,9 @@ Use `python3 scripts/dev/verify e2e --help` to select one isolated scenario. The
 uses Operation editing and the browser. Use `--scenario default` for the plain submission,
 `--build-only` for compilation or `--pg18-only --offline --postgres-archive "$PG_ARCHIVE"`
 for a controlled database suite. Supply the approved offline cache and Gradle distribution.
+The database-only mode starts no Temporal service and stages no media runtime. For selections
+that need those dependencies, use the isolated stack with its approved image pair and staged
+Worker inputs. This includes full coverage of the [PostgreSQL inventory](../../shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt).
 A service the stack creates is checked after startup. The standalone external L3 preflight
 still requires live bindings. Use `verify affected --base <sha> --head <sha>` for local
 Java selection, including uncommitted inputs. Supply `--gradle`, `--cache` and `--postgres-archive`
