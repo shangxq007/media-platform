@@ -1,5 +1,6 @@
 package com.example.platform.outbox.app;
 
+import static com.example.platform.typedschema.jooq.generated.infrastructure.tables.OutboxEvents.OUTBOX_EVENTS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -219,10 +220,14 @@ class OutboxEventServiceTest extends PostgresTestContainerSupport {
         String other = service.append(OutboxTestEvents.order("other", "one", null));
         String local = service.append(OutboxTestEvents.order("local", "two", null));
         String spent = service.append(OutboxTestEvents.order("spent", "three", null));
-        dsl.execute("update infrastructure.outbox_events set event_version=event_version+1 where id=?", other);
-        dsl.execute("update infrastructure.outbox_events set status='FAILED', next_attempt_at=?, retry_count=1 where id in (?,?,?)",
-                java.time.LocalDateTime.now().minusMinutes(5), other, local, spent);
-        dsl.execute("update infrastructure.outbox_events set retry_count=max_retries where id=?", spent);
+        assertEquals(1, dsl.update(OUTBOX_EVENTS)
+                .set(OUTBOX_EVENTS.EVENT_VERSION, OUTBOX_EVENTS.EVENT_VERSION.plus(1))
+                .where(OUTBOX_EVENTS.ID.eq(other)).execute());
+        assertEquals(3, dsl.update(OUTBOX_EVENTS).set(OUTBOX_EVENTS.STATUS, "FAILED")
+                .set(OUTBOX_EVENTS.NEXT_ATTEMPT_AT, java.time.LocalDateTime.now().minusMinutes(5))
+                .set(OUTBOX_EVENTS.RETRY_COUNT, 1).where(OUTBOX_EVENTS.ID.in(other, local, spent)).execute());
+        assertEquals(1, dsl.update(OUTBOX_EVENTS).set(OUTBOX_EVENTS.RETRY_COUNT, OUTBOX_EVENTS.MAX_RETRIES)
+                .where(OUTBOX_EVENTS.ID.eq(spent)).execute());
         org.springframework.test.util.ReflectionTestUtils.setField(service, "localCatalogOnly", true);
         assertEquals(List.of(local), service.pendingForDispatch(10));
         assertTrue(service.claimForProcessing(other, "worker").isEmpty());
@@ -233,14 +238,15 @@ class OutboxEventServiceTest extends PostgresTestContainerSupport {
         assertEquals("PENDING", service.readEvent(local).get("status"));
 
         for (String id : List.of(other, local)) {
-            dsl.execute("update infrastructure.outbox_events set status='PROCESSING', locked_by=?, locked_at=? where id=?",
-                    "previous-" + id, OffsetDateTime.now().minusDays(id.equals(other) ? 2 : 1), id);
+            var expired = java.time.Instant.now().minusSeconds(id.equals(other) ? 172800 : 86400);
+            assertEquals(1, dsl.update(OUTBOX_EVENTS).set(OUTBOX_EVENTS.STATUS, "PROCESSING")
+                    .set(OUTBOX_EVENTS.LOCKED_BY, "previous-" + id).set(OUTBOX_EVENTS.LOCKED_AT, expired)
+                    .where(OUTBOX_EVENTS.ID.eq(id)).execute());
         }
-        String inspect = "select * from infrastructure.outbox_events where id=?";
-        var before = dsl.fetchOne(inspect, other).intoMap();
+        var before = dsl.fetchSingle(OUTBOX_EVENTS, OUTBOX_EVENTS.ID.eq(other));
         assertEquals(1, service.recoverExpiredClaims(1));
         assertEquals("FAILED", service.readEvent(local).get("status"));
-        assertEquals(before, dsl.fetchOne(inspect, other).intoMap());
+        assertEquals(before, dsl.fetchSingle(OUTBOX_EVENTS, OUTBOX_EVENTS.ID.eq(other)));
         assertEquals(0, service.recoverExpiredClaims(1));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "localCatalogOnly", false);
         assertEquals(1, service.recoverExpiredClaims(1));
