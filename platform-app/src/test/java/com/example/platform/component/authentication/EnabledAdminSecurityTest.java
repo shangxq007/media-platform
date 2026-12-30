@@ -51,6 +51,7 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
     private String baseUrl;
     private JwtTestHelper jwtHelper;
 
+    private static String ordinaryMemberId;
     private static final StringBuilder evidence = new StringBuilder();
 
     @BeforeAll
@@ -81,6 +82,7 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
             var account = accounts.provisionVerifiedAccount(operator, JwtTestHelper.ISSUER, subject);
             var membership = accounts.createMembership(operator, account, "tenant-1", subject,
                     subject + "@test.invalid", subject.equals("test-user") ? "MEMBER" : "ADMIN");
+            if (subject.equals("test-user")) ordinaryMemberId = membership.membershipId();
             if (subject.equals("test-admin")) {
                 accounts.setPlatformAdministrator(operator, account, true);
                 db.update("""
@@ -226,6 +228,42 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
                 "/api/audit/compliance/records/resource?resourceType=user&resourceId=u")) {
             Assertions.assertEquals(403, httpGet(endpoint, member).statusCode(), endpoint);
         }
+    }
+
+    @Test
+    void ledgerVisibilityTracksTheMembershipAndNotTheJwtRole(
+            @Autowired com.example.platform.billing.app.BillingLedgerService ledger,
+            @Autowired org.springframework.jdbc.core.JdbcTemplate db) throws Exception {
+        String memberToken = jwtHelper.createToken("test-user", "tenant-1", java.util.List.of("ADMIN"));
+        String adminToken = jwtHelper.createToken("tenant-admin", "tenant-1", java.util.List.of("MEMBER"));
+        String member = ordinaryMemberId;
+        String personal = "/api/billing/me/history";
+        for (String path : java.util.List.of("/api/billing/ledger", "/api/billing/usage")) {
+            Assertions.assertEquals(403, httpGet(path, memberToken).statusCode(), path);
+            Assertions.assertEquals(200, httpGet(path, adminToken).statusCode(), path);
+        }
+        db.update("""
+                insert into identity.workspace_member(id,workspace_id,user_id,role,status,joined_at,updated_at)
+                values ('ledger-reader','admin-ws',?,'VIEWER','ACTIVE',now(),now())
+                """, member);
+        ledger.writeEntry("tenant-1", null, member, "CHARGE", 725, "JPY", "fixture", "own", "personal");
+        ledger.writeEntry("tenant-1", "admin-ws", member, "CHARGE", 125, "USD", "fixture", "workspace", "shared");
+        ledger.writeEntry("tenant-1", "admin-ws", "other", "CHARGE", 300, "USD", "fixture", "someone", "hidden");
+        var before = httpGet(personal, memberToken);
+        Assertions.assertEquals(200, before.statusCode());
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        Assertions.assertEquals(2, json.readTree(before.body()).required("total").intValue());
+        Assertions.assertFalse(before.body().contains("hidden"));
+        Assertions.assertEquals(1, db.update("delete from identity.workspace_member where id='ledger-reader'"));
+        var after = httpGet(personal, memberToken);
+        Assertions.assertEquals(200, after.statusCode());
+        var page = json.readTree(after.body());
+        Assertions.assertEquals(1, page.required("total").intValue());
+        Assertions.assertEquals("personal", page.at("/entries/0/description").asText());
+        Assertions.assertEquals(725, page.at("/entries/0/amount").intValue());
+        Assertions.assertEquals(725, page.at("/entries/0/amountMinor").longValue());
+        Assertions.assertEquals(400, httpGet(personal + "?size=0", memberToken).statusCode());
+        Assertions.assertEquals(3, ledger.getLedger("tenant-1").size());
     }
 
     @Test

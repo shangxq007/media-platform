@@ -8,6 +8,7 @@ import com.example.platform.billing.domain.CreditWallet;
 import com.example.platform.billing.domain.SubscriptionContract;
 import com.example.platform.billing.domain.SubscriptionPlan;
 import com.example.platform.entitlement.app.EntitlementPolicyService;
+import com.example.platform.identity.api.workspace.WorkspaceQueries;
 import com.example.platform.shared.commercial.PrincipalRef;
 import com.example.platform.shared.commercial.PrincipalType;
 import com.example.platform.shared.web.TenantContext;
@@ -31,15 +32,18 @@ public class MeBillingController {
     private final SubscriptionBillingService subscriptionBillingService;
     private final CreditWalletService creditWalletService;
     private final BillingLedgerService billingLedgerService;
+    private final WorkspaceQueries workspaces;
     private final EntitlementPolicyService entitlementPolicyService;
 
     public MeBillingController(SubscriptionBillingService subscriptionBillingService,
                                  CreditWalletService creditWalletService,
                                  BillingLedgerService billingLedgerService,
+                                 WorkspaceQueries workspaces,
                                  EntitlementPolicyService entitlementPolicyService) {
         this.subscriptionBillingService = subscriptionBillingService;
         this.creditWalletService = creditWalletService;
         this.billingLedgerService = billingLedgerService;
+        this.workspaces = workspaces;
         this.entitlementPolicyService = entitlementPolicyService;
     }
 
@@ -140,14 +144,16 @@ public class MeBillingController {
         CreditWallet wallet = creditWalletService.getWalletByTenant(subject.tenantId(), subject.userId());
         List<CreditTransaction> all = wallet == null ? List.of()
                 : creditWalletService.getTransactions(subject.tenantId(), wallet.walletId());
-        int start = (int) Math.min((long) page * size, all.size());
-        int end = start + Math.min(size, all.size() - start);
-        var txns = all.subList(start, end).stream().map(this::transactionToMap).toList();
+        var txns = page(all, page, size).stream().map(this::transactionToMap).toList();
         return ResponseEntity.ok(Map.of("transactions", txns, "total", all.size(), "page", page, "size", size));
     }
 
+    private static <T> List<T> page(List<T> rows, int page, int size) {
+        int start = (int) Math.min((long) page * size, rows.size());
+        return rows.subList(start, start + Math.min(size, rows.size() - start));
+    }
+
     // Servlet values distinguish an omitted parameter from an empty or repeated one.
-    // Keep this contract local to transaction history, after subject resolution.
     private static int pageParameter(HttpServletRequest req, String name, int fallback, int min, int max) {
         String[] values = req.getParameterValues(name);
         if (values == null) return fallback;
@@ -163,32 +169,39 @@ public class MeBillingController {
     }
 
     @GetMapping("/history")
-    public ResponseEntity<Map<String, Object>> billingHistory(
-            HttpServletRequest req,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
+    @Operation(description = "Only the current member's ledger entries in the tenant and accessible workspaces. "
+            + "Total excludes hidden entries. Empty, repeated or invalid page and size values return 400.",
+            parameters = {
+            @Parameter(name = "page", in = ParameterIn.QUERY,
+                    schema = @Schema(type = "integer", format = "int32", minimum = "0", maximum = "2147483647", defaultValue = "0")),
+            @Parameter(name = "size", in = ParameterIn.QUERY,
+                    schema = @Schema(type = "integer", format = "int32", minimum = "1", maximum = "200", defaultValue = "20"))
+    })
+    public ResponseEntity<Map<String, Object>> billingHistory(HttpServletRequest req) {
         BillingSubject subject = resolveSubject(req);
-        List<Map<String, Object>> all = billingLedgerService.getLedger(subject.tenantId()).stream()
+        int page = pageParameter(req, "page", 0, 0, Integer.MAX_VALUE);
+        int size = pageParameter(req, "size", 20, 1, 200);
+        var readable = workspaces.listWorkspacesForUser(subject.userId()).stream()
+                .filter(workspace -> subject.tenantId().equals(workspace.tenantId()))
+                .map(workspace -> workspace.id()).collect(java.util.stream.Collectors.toSet());
+        var all = billingLedgerService.personalHistory(subject.tenantId(), subject.userId(), readable);
+        var entries = page(all, page, size).stream()
                 .map(entry -> {
                     Map<String, Object> row = new LinkedHashMap<>();
                     row.put("entryId", entry.entryId());
                     row.put("type", entry.entryType());
                     row.put("amountMinor", entry.amountMinor());
-                    row.put("amount", entry.amountMinor() / 100.0);
+                    int digits = Currency.getInstance(entry.currencyCode()).getDefaultFractionDigits();
+                    if (digits >= 0) row.put("amount", java.math.BigDecimal.valueOf(entry.amountMinor(), digits));
                     row.put("currency", entry.currencyCode());
+                    // The ledger posting is complete. Payment and refund outcomes have separate owners.
                     row.put("status", "COMPLETED");
                     row.put("description", entry.description());
                     row.put("createdAt", entry.createdAt().toString());
                     return row;
                 })
                 .toList();
-        int start = Math.min(page * size, all.size());
-        int end = Math.min(start + size, all.size());
-        return ResponseEntity.ok(Map.of(
-                "entries", all.subList(start, end),
-                "total", all.size(),
-                "page", page,
-                "size", size));
+        return ResponseEntity.ok(Map.of("entries", entries, "total", all.size(), "page", page, "size", size));
     }
 
     private Map<String, Object> subscriptionToMap(SubscriptionContract contract) {
@@ -228,29 +241,19 @@ public class MeBillingController {
     }
 
     private BillingSubject resolveSubject(HttpServletRequest req) {
-        // Resolve userId from JWT subject or SecurityContext
-        Object subject = req.getAttribute("jwt.subject");
-        String userId = null;
-        if (subject != null && !subject.toString().isBlank()) {
-            userId = subject.toString();
-        }
-        if (userId == null || userId.isBlank()) {
-            var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-            if (auth != null && auth.isAuthenticated() && auth.getName() != null) {
-                userId = auth.getName();
-            }
-        }
+        // Both interactive authentication filters bind the verified tenant membership here.
+        String userId = (String) req.getAttribute("jwt.subject");
         if (userId == null || userId.isBlank()) {
             throw new IllegalArgumentException("User identity is required");
         }
 
-        // Resolve tenantId from trusted sources only: TenantContext or JWT claim
         String tenantId = TenantContext.get();
+        String authenticatedTenant = (String) req.getAttribute("jwt.tenantId");
         if (tenantId == null || tenantId.isBlank()) {
-            Object tenantAttr = req.getAttribute("jwt.tenantId");
-            if (tenantAttr != null && !tenantAttr.toString().isBlank()) {
-                tenantId = tenantAttr.toString();
-            }
+            tenantId = authenticatedTenant;
+        } else if (authenticatedTenant != null && !tenantId.equals(authenticatedTenant)) {
+            throw new com.example.platform.shared.web.PlatformException(
+                    com.example.platform.shared.web.CommonErrorCode.INSUFFICIENT_PERMISSION, "Tenant mismatch");
         }
         if (tenantId == null || tenantId.isBlank()) {
             throw new IllegalArgumentException("Tenant context is required");

@@ -30,7 +30,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.Map;
-import java.util.Optional;
 import java.time.Instant;
 import com.example.platform.shared.commercial.PrincipalRef;
 import com.example.platform.shared.commercial.PrincipalType;
@@ -129,7 +128,7 @@ class BillingCycleServiceTest extends PostgresTestContainerSupport {
     }
 
     private BillingLedgerService ledger() {
-        return new BillingLedgerService(Optional.of(new BillingLedgerJdbcRepository(new JdbcTemplate(dataSource))));
+        return new BillingLedgerService(new BillingLedgerJdbcRepository(new JdbcTemplate(dataSource)));
     }
 
     private void assertNoWalletMovement() {

@@ -41,12 +41,15 @@ class MeBillingControllerTenantTest {
     @Mock
     private EntitlementPolicyService entitlementPolicyService;
 
+    @Mock
+    private com.example.platform.identity.api.workspace.WorkspaceQueries workspaces;
+
     private MeBillingController controller;
 
     @BeforeEach
     void setUp() {
         controller = new MeBillingController(subscriptionBillingService, creditWalletService,
-                billingLedgerService, entitlementPolicyService);
+                billingLedgerService, workspaces, entitlementPolicyService);
         TenantContext.clear();
         SecurityContextHolder.clearContext();
     }
@@ -150,12 +153,14 @@ class MeBillingControllerTenantTest {
             req.setAttribute("jwt.subject", "u");
             req.addParameter(values[0], values[1]);
             assertThrows(IllegalArgumentException.class, () -> controller.creditTransactions(req));
+            assertThrows(IllegalArgumentException.class, () -> controller.billingHistory(req));
         }
         var duplicate = new MockHttpServletRequest();
         duplicate.setAttribute("jwt.subject", "u");
         duplicate.addParameter("size", "1", "2");
         assertThrows(IllegalArgumentException.class, () -> controller.creditTransactions(duplicate));
-        verifyNoInteractions(creditWalletService);
+        assertThrows(IllegalArgumentException.class, () -> controller.billingHistory(duplicate));
+        verifyNoInteractions(creditWalletService, billingLedgerService, workspaces);
     }
 
     @Test
@@ -171,6 +176,30 @@ class MeBillingControllerTenantTest {
                 .thenReturn(List.of(mock(com.example.platform.billing.domain.CreditTransaction.class)));
         assertEquals(java.util.Map.of("transactions", List.of(), "total", 1,
                 "page", Integer.MAX_VALUE, "size", 20), controller.creditTransactions(req).getBody());
+    }
+
+    @Test
+    void historyChecksBothScopesBeforePagingAndNeverFallsBackToAnAuthenticationName() {
+        TenantContext.set("t");
+        var req = new MockHttpServletRequest();
+        SecurityContextHolder.getContext().setAuthentication(
+                org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+                        .authenticated("u", null, List.of()));
+        assertThrows(IllegalArgumentException.class, () -> controller.billingHistory(req));
+        req.setAttribute("jwt.subject", "u");
+        req.setAttribute("jwt.tenantId", "other");
+        assertThrows(com.example.platform.shared.web.PlatformException.class, () -> controller.billingHistory(req));
+        verifyNoInteractions(workspaces, billingLedgerService);
+        req.setAttribute("jwt.tenantId", "t");
+        req.addParameter("page", "2147483647");
+        when(workspaces.listWorkspacesForUser("u")).thenReturn(List.of(
+                new com.example.platform.identity.api.workspace.WorkspaceResponse(
+                        "ws", "t", "visible", null, null, "ACTIVE", Instant.EPOCH, Instant.EPOCH)));
+        when(billingLedgerService.personalHistory("t", "u", java.util.Set.of("ws")))
+                .thenReturn(List.of(mock(com.example.platform.billing.domain.BillingLedgerEntry.class)));
+        assertEquals(java.util.Map.of("entries", List.of(), "total", 1, "page", Integer.MAX_VALUE, "size", 20),
+                controller.billingHistory(req).getBody());
+        verify(billingLedgerService, never()).getLedger(anyString());
     }
 
     @Test void retiredTopUpUpgradeAndPlaceholderInvoicesHaveNoHandlerOrWalletEffect() throws Exception {

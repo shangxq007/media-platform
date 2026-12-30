@@ -7,8 +7,6 @@ import com.example.platform.shared.commercial.PrincipalRef;
 import com.example.platform.shared.commercial.PrincipalType;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,10 +15,8 @@ public class BillingLedgerService {
 
     private final BillingLedgerJdbcRepository repository;
 
-    @Autowired
-    public BillingLedgerService(Optional<BillingLedgerJdbcRepository> repository) {
-        this.repository = repository.orElseThrow(() ->
-                new IllegalStateException("durable Billing ledger repository is required"));
+    public BillingLedgerService(BillingLedgerJdbcRepository repository) {
+        this.repository = java.util.Objects.requireNonNull(repository);
     }
 
     @Transactional
@@ -46,6 +42,13 @@ public class BillingLedgerService {
     @Transactional(readOnly = true)
     public List<BillingLedgerEntry> getLedger(String tenantId) {
         return repository.findByTenant(tenantId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<BillingLedgerEntry> personalHistory(String tenantId, String memberId,
+                                                     java.util.Set<String> readableWorkspaces) {
+        var principal = PrincipalRef.tenantScoped(tenantId, PrincipalType.USER, memberId);
+        return repository.findPersonalEntries(principal, java.util.Set.copyOf(readableWorkspaces));
     }
 
     @Transactional(readOnly = true)

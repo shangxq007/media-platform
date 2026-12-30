@@ -79,6 +79,25 @@ public class BillingLedgerJdbcRepository {
                 """, this::mapEntry, tenantId);
     }
 
+    public List<BillingLedgerEntry> findPersonalEntries(PrincipalRef member,
+                                                        java.util.Set<String> readableWorkspaces) {
+        if (member.principalType() != PrincipalType.USER || member.workspaceId() != null
+                || member.organizationId() != null) {
+            throw new IllegalArgumentException("A tenant membership is required");
+        }
+        var params = new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
+                .addValue("tenant", member.tenantId()).addValue("member", member.principalId());
+        String scope = "workspace_id IS NULL";
+        if (!readableWorkspaces.isEmpty()) {
+            params.addValue("workspaces", readableWorkspaces);
+            scope = "(workspace_id IS NULL OR workspace_id IN (:workspaces))";
+        }
+        return new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(jdbc).query("""
+                SELECT * FROM billing.billing_ledger_entry
+                WHERE tenant_id = :tenant AND principal_type = 'USER' AND principal_id = :member AND
+                """ + scope + " ORDER BY created_at DESC, id", params, this::mapEntry);
+    }
+
     public List<BillingLedgerEntry> findByTenantAndType(String tenantId, String entryType) {
         return jdbc.query("""
                 SELECT * FROM billing.billing_ledger_entry
