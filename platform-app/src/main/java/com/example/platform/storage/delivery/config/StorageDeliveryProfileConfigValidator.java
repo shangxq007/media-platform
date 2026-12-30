@@ -4,17 +4,10 @@ import com.example.platform.storage.delivery.contract.*;
 import com.example.platform.storage.delivery.validation.StorageDeliveryProfileValidator;
 import java.util.ArrayList;
 import java.util.List;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.boot.context.properties.ConfigurationProperties;
 
-/**
- * Validates storage delivery profile configuration at startup.
- * No remote calls. No runtime switching.
- */
+/** Offline configuration check. Does not select or enable a runtime profile. */
 public class StorageDeliveryProfileConfigValidator {
 
-    private static final Logger log = LoggerFactory.getLogger(StorageDeliveryProfileConfigValidator.class);
     private final StorageDeliveryProfileValidator validator = new StorageDeliveryProfileValidator();
 
     public List<StorageDeliveryProfileValidationIssue> validate(StorageDeliveryProfileConfigProperties config) {
@@ -29,27 +22,30 @@ public class StorageDeliveryProfileConfigValidator {
             return issues;
         }
 
-        for (var entry : config.getProfiles().entrySet()) {
-            var profileId = entry.getKey();
-            var profileConfig = entry.getValue();
-
-            try {
-                var profile = toProfile(profileId, profileConfig);
-                var result = validator.validate(profile);
-                issues.addAll(result.errors());
-            } catch (Exception e) {
-                issues.add(new StorageDeliveryProfileValidationIssue(
-                    new StorageDeliveryProfileId(profileId), "PROFILE_CONVERSION_ERROR",
-                    "Failed to convert profile: " + e.getMessage(), StorageDeliveryProfileValidationSeverity.ERROR));
-            }
+        if (config.getDefaultProfile() != null && !config.getDefaultProfile().isBlank()
+                && !config.getProfiles().containsKey(config.getDefaultProfile())) {
+            issues.add(new StorageDeliveryProfileValidationIssue(null, "DEFAULT_PROFILE_UNKNOWN",
+                    "Default profile must exist", StorageDeliveryProfileValidationSeverity.ERROR));
         }
-
+        for (var entry : config.getProfiles().entrySet()) {
+            StorageDeliveryProfileId id = null;
+            StorageDeliveryProfile profile;
+            try {
+                id = new StorageDeliveryProfileId(entry.getKey());
+                profile = toProfile(id, entry.getValue());
+            } catch (IllegalArgumentException | NullPointerException malformed) {
+                issues.add(new StorageDeliveryProfileValidationIssue(id, "PROFILE_CONVERSION_ERROR",
+                        "Invalid profile configuration", StorageDeliveryProfileValidationSeverity.ERROR));
+                continue;
+            }
+            issues.addAll(validator.validate(profile).errors());
+        }
         return issues;
     }
 
-    private StorageDeliveryProfile toProfile(String id, StorageDeliveryProfileConfigProperties.ProfileConfig config) {
+    private StorageDeliveryProfile toProfile(StorageDeliveryProfileId id, StorageDeliveryProfileConfigProperties.ProfileConfig config) {
         return new StorageDeliveryProfile(
-            new StorageDeliveryProfileId(id),
+            id,
             StorageDeliveryProfileStatus.valueOf(config.getStatus()),
             config.isEnabled(),
             config.isRuntimeSelectable(),

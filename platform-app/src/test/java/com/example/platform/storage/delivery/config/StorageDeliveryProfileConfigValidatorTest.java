@@ -42,6 +42,17 @@ class StorageDeliveryProfileConfigValidatorTest {
     }
 
     @Test
+    void missingTargetAndMalformedKeysProduceSafeValidationIssues() {
+        var config = new StorageDeliveryProfileConfigProperties();
+        config.setDefaultProfile("absent");
+        config.setProfiles(Map.of("Invalid_Key", new StorageDeliveryProfileConfigProperties.ProfileConfig()));
+        var issues = validator.validate(config);
+        assertEquals(java.util.List.of("DEFAULT_PROFILE_UNKNOWN", "PROFILE_CONVERSION_ERROR"),
+                issues.stream().map(issue -> issue.code()).toList());
+        assertFalse(issues.toString().contains("Invalid_Key"));
+    }
+
+    @Test
     void testMissingDefaultProfile() {
         var config = new StorageDeliveryProfileConfigProperties();
         config.setDefaultProfile(null);

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.example.platform.storage.delivery.contract.*;
 import java.util.List;
+import com.example.platform.storage.delivery.registry.StorageDeliveryProfileCatalog;
 import org.junit.jupiter.api.Test;
 
 class StorageDeliveryProfileValidatorTest {
@@ -44,7 +45,8 @@ class StorageDeliveryProfileValidatorTest {
         );
         var result = validator.validate(profile);
         assertFalse(result.valid());
-        assertTrue(result.errors().stream().anyMatch(e -> e.code().equals("SIGNED_URL_MUST_NOT_BE_PERSISTED")));
+        assertEquals(List.of("SIGNED_URL_MUST_NOT_BE_PERSISTED"),
+                result.errors().stream().map(StorageDeliveryProfileValidationIssue::code).toList());
     }
 
     @Test
@@ -64,8 +66,21 @@ class StorageDeliveryProfileValidatorTest {
 
     @Test
     void testLabProfilesDisabled() {
-        var result = validator.validate(StorageDeliveryProfile.previewR2SignedUrl());
-        assertTrue(result.valid());
+        var preview = validator.validate(StorageDeliveryProfile.previewR2SignedUrl());
+        assertTrue(preview.valid());
+        for (var lab : List.of(StorageDeliveryProfileCatalog.labOpenDalFsInternal(),
+                StorageDeliveryProfileCatalog.labRustFsS3SignedUrl())) {
+            assertTrue(validator.validate(lab).valid());
+            assertFalse(lab.enabled());
+            assertFalse(lab.runtimeSelectable());
+            var enabled = new StorageDeliveryProfile(lab.id(), lab.status(), true, false,
+                    lab.provider(), lab.backend(), lab.accessMode(), lab.accessDescriptorType(),
+                    lab.capabilities(), lab.securityPolicy());
+            var violation = validator.validate(enabled);
+            assertFalse(violation.valid());
+            assertTrue(violation.errors().stream().anyMatch(e -> lab.id().equals(e.profileId())
+                    && e.code().equals("LAB_PROFILE_CANNOT_BE_RUNTIME_SELECTABLE")));
+        }
     }
 
     @Test
@@ -85,7 +100,10 @@ class StorageDeliveryProfileValidatorTest {
 
     @Test
     void testCatalogValidation() {
-        var profiles = List.of(StorageDeliveryProfile.previewR2SignedUrl());
+        var preview = StorageDeliveryProfile.previewR2SignedUrl();
+        assertTrue(validator.validateAll(List.of(preview)).valid());
+        assertEquals("DUPLICATE_PROFILE_ID", validator.validateAll(List.of(preview, preview)).errors().getFirst().code());
+        var profiles = StorageDeliveryProfileCatalog.canonicalProfiles();
         var result = validator.validateAll(profiles);
         assertTrue(result.valid());
     }

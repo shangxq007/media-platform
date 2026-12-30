@@ -11,7 +11,6 @@ public class StorageDeliveryProfileValidator {
 
     public StorageDeliveryProfileValidationResult validate(StorageDeliveryProfile profile) {
         List<StorageDeliveryProfileValidationIssue> errors = new ArrayList<>();
-        List<StorageDeliveryProfileValidationIssue> warnings = new ArrayList<>();
 
         if (profile.id() == null) {
             errors.add(issue(null, "PROFILE_ID_MISSING", "Profile ID is required"));
@@ -40,7 +39,7 @@ public class StorageDeliveryProfileValidator {
         }
 
         validateAccessModeCapabilities(profile, errors);
-        validateLifecycle(profile, errors, warnings);
+        validateLifecycle(profile, errors);
         validateSecurity(profile, errors);
         validatePreviewR2(profile, errors);
         validateLabDesignProfiles(profile, errors);
@@ -95,7 +94,7 @@ public class StorageDeliveryProfileValidator {
         }
     }
 
-    private void validateLifecycle(StorageDeliveryProfile profile, List<StorageDeliveryProfileValidationIssue> errors, List<StorageDeliveryProfileValidationIssue> warnings) {
+    private void validateLifecycle(StorageDeliveryProfile profile, List<StorageDeliveryProfileValidationIssue> errors) {
         var status = profile.status();
 
         if (profile.runtimeSelectable() && !profile.enabled()) {
@@ -129,10 +128,10 @@ public class StorageDeliveryProfileValidator {
         var sec = profile.securityPolicy();
         var mode = profile.accessMode();
 
-        if (mode == StorageAccessMode.SIGNED_URL) {
-            if (sec.persistSignedUrl()) {
-                errors.add(issue(profile.id(), "SIGNED_URL_MUST_NOT_BE_PERSISTED", "Signed URLs must not be persisted"));
-            }
+        if (sec.persistSignedUrl()) {
+            errors.add(issue(profile.id(), "SIGNED_URL_MUST_NOT_BE_PERSISTED", "Signed URLs must not be persisted"));
+        }
+        if (mode == StorageAccessMode.SIGNED_URL || sec.userFacing()) {
             if (sec.exposeBucket()) {
                 errors.add(issue(profile.id(), "USER_FACING_MUST_NOT_EXPOSE_BUCKET", "Bucket must not be exposed"));
             }
@@ -143,22 +142,9 @@ public class StorageDeliveryProfileValidator {
                 errors.add(issue(profile.id(), "USER_FACING_MUST_NOT_EXPOSE_STORAGE_REFERENCE", "StorageReference must not be exposed"));
             }
         }
-
         if (sec.userFacing()) {
-            if (sec.exposeStorageReference()) {
-                errors.add(issue(profile.id(), "USER_FACING_MUST_NOT_EXPOSE_STORAGE_REFERENCE", "User-facing profile must not expose StorageReference"));
-            }
-            if (sec.exposeBucket()) {
-                errors.add(issue(profile.id(), "USER_FACING_MUST_NOT_EXPOSE_BUCKET", "User-facing profile must not expose bucket"));
-            }
-            if (sec.exposeObjectKey()) {
-                errors.add(issue(profile.id(), "USER_FACING_MUST_NOT_EXPOSE_OBJECT_KEY", "User-facing profile must not expose object key"));
-            }
             if (sec.exposeLocalPath()) {
                 errors.add(issue(profile.id(), "USER_FACING_MUST_NOT_EXPOSE_LOCAL_PATH", "User-facing profile must not expose local path"));
-            }
-            if (sec.persistSignedUrl()) {
-                errors.add(issue(profile.id(), "SIGNED_URL_MUST_NOT_BE_PERSISTED", "User-facing profile must not persist signed URLs"));
             }
             if (!sec.requireTenantProjectScope()) {
                 errors.add(issue(profile.id(), "USER_FACING_REQUIRES_TENANT_PROJECT_SCOPE", "User-facing profile must require tenant/project scope"));
@@ -195,7 +181,6 @@ public class StorageDeliveryProfileValidator {
 
     private void validateLabDesignProfiles(StorageDeliveryProfile profile, List<StorageDeliveryProfileValidationIssue> errors) {
         var id = profile.id();
-        if (id == null) return;
 
         if (StorageDeliveryProfileId.LAB_OPENDAL_FS_INTERNAL.equals(id)) {
             if (profile.enabled()) {

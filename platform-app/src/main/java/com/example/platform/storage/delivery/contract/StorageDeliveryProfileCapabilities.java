@@ -14,6 +14,9 @@ public record StorageDeliveryProfileCapabilities(
     public static StorageDeliveryProfileCapabilities externalBucketDesignOnly() {
         return new StorageDeliveryProfileCapabilities(false, false, false, false, true, false, false, false, false);
     }
+    public static StorageDeliveryProfileCapabilities exportBundleDesignOnly() {
+        return new StorageDeliveryProfileCapabilities(true, true, false, false, false, true, false, false, false);
+    }
     public static StorageDeliveryProfileCapabilities noPublicAccess() {
         return new StorageDeliveryProfileCapabilities(true, true, false, false, false, false, false, false, false);
     }

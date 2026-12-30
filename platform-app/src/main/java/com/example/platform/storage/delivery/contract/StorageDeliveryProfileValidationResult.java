@@ -7,6 +7,11 @@ public record StorageDeliveryProfileValidationResult(
     List<StorageDeliveryProfileValidationIssue> errors,
     List<StorageDeliveryProfileValidationIssue> warnings
 ) {
+    public StorageDeliveryProfileValidationResult {
+        errors = List.copyOf(errors);
+        warnings = List.copyOf(warnings);
+    }
+
     public static StorageDeliveryProfileValidationResult valid(StorageDeliveryProfileId profileId) {
         return new StorageDeliveryProfileValidationResult(true, profileId, List.of(), List.of());
     }

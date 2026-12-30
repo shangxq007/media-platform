@@ -7,12 +7,11 @@ public final class StorageDeliveryProfileCatalog {
     private StorageDeliveryProfileCatalog() {}
 
     public static List<StorageDeliveryProfile> canonicalProfiles() {
-        return List.of(previewR2SignedUrl(), labOpenDalFsInternal(), labRustFsS3SignedUrl(),
+        return List.of(StorageDeliveryProfile.previewR2SignedUrl(), labOpenDalFsInternal(), labRustFsS3SignedUrl(),
             labMinioS3SignedUrl(), customerOwnedS3ExternalBucket(), exportBundleR2(),
             privateRenderArtifactsR2(), internalCacheLocal());
     }
 
-    public static StorageDeliveryProfile previewR2SignedUrl() { return StorageDeliveryProfile.previewR2SignedUrl(); }
 
     public static StorageDeliveryProfile labOpenDalFsInternal() {
         return new StorageDeliveryProfile(StorageDeliveryProfileId.LAB_OPENDAL_FS_INTERNAL,
@@ -51,7 +50,7 @@ public final class StorageDeliveryProfileCatalog {
             StorageDeliveryProfileStatus.DESIGN_ONLY, false, false,
             StorageProviderType.EXPORT_BUNDLE, StorageBackendType.R2,
             StorageAccessMode.EXPORT_BUNDLE, AccessDescriptorContractType.EXPORT_BUNDLE,
-            StorageDeliveryProfileCapabilities.noPublicAccess(), StorageDeliveryProfileSecurityPolicy.internalOnly());
+            StorageDeliveryProfileCapabilities.exportBundleDesignOnly(), StorageDeliveryProfileSecurityPolicy.internalOnly());
     }
 
     public static StorageDeliveryProfile privateRenderArtifactsR2() {

@@ -3,7 +3,6 @@ package com.example.platform.storage.delivery.diagnostics;
 import com.example.platform.storage.delivery.contract.*;
 import com.example.platform.storage.delivery.registry.StorageDeliveryProfileRegistry;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
@@ -23,12 +22,9 @@ public class StorageDeliveryProfileDiagnosticsService {
 
     public StorageDeliveryProfileDiagnosticsResponse getDiagnostics() {
         var snapshot = registry.snapshot();
-        var validation = registry.validationResult();
-
-        List<StorageDeliveryProfileDiagnosticsItem> profileItems = new ArrayList<>();
-        for (var profile : registry.profiles()) {
-            profileItems.add(toDiagnosticsItem(profile, validation));
-        }
+        var validation = snapshot.validationResult();
+        var profileItems = registry.profiles().stream()
+                .map(profile -> toDiagnosticsItem(profile, validation)).toList();
 
         return new StorageDeliveryProfileDiagnosticsResponse(
             "READ_ONLY", false, false, false, false,
@@ -74,7 +70,8 @@ public class StorageDeliveryProfileDiagnosticsService {
                 sec.exposeBucket(), sec.exposeObjectKey(), sec.exposeStorageReference(),
                 sec.exposeLocalPath(), sec.requireTenantProjectScope(), sec.userFacing()
             ),
-            validation.valid() ? "VALID" : "INVALID"
+            validation.errors().stream().anyMatch(issue -> profile.id().equals(issue.profileId()))
+                    ? "INVALID" : "VALID"
         );
     }
 

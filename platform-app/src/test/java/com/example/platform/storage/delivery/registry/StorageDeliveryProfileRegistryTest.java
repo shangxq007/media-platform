@@ -42,6 +42,17 @@ class StorageDeliveryProfileRegistryTest {
         var registry = StorageDeliveryProfileRegistry.fromCanonicalCatalog();
         var result = registry.validationResult();
         assertNotNull(result);
+        assertTrue(result.valid(), () -> result.errors().toString());
+        assertEquals(java.util.List.of(), result.errors());
+        var bundle = registry.findById(StorageDeliveryProfileId.EXPORT_BUNDLE_R2).orElseThrow();
+        assertTrue(bundle.capabilities().exportBundle());
+        assertTrue(bundle.isDesignOnly());
+        assertFalse(bundle.enabled());
+        assertFalse(bundle.runtimeSelectable());
+        assertFalse(bundle.isUserFacing());
+        var onlyPreview = java.util.List.of(registry.defaultProfileId());
+        assertEquals(onlyPreview, registry.snapshot().enabledProfileIds());
+        assertEquals(onlyPreview, registry.snapshot().runtimeSelectableProfileIds());
     }
 
     @Test
@@ -51,6 +62,32 @@ class StorageDeliveryProfileRegistryTest {
         assertTrue(opendal.isPresent());
         assertFalse(opendal.get().enabled());
         assertFalse(opendal.get().runtimeSelectable());
+    }
+
+    @Test
+    void duplicateDefinitionsNeverOverwriteAnEarlierEntry() {
+        var original = StorageDeliveryProfile.previewR2SignedUrl();
+        assertThrows(IllegalArgumentException.class,
+                () -> new StorageDeliveryProfileRegistry(java.util.List.of(original, original)));
+    }
+
+    @Test
+    void theCatalogCanFailWithoutMislabelingValidProfiles() {
+        var preview = StorageDeliveryProfile.previewR2SignedUrl();
+        var bundle = StorageDeliveryProfileCatalog.exportBundleR2();
+        var broken = new StorageDeliveryProfile(bundle.id(), bundle.status(), false, false,
+                bundle.provider(), bundle.backend(), bundle.accessMode(), bundle.accessDescriptorType(),
+                StorageDeliveryProfileCapabilities.noPublicAccess(), bundle.securityPolicy());
+        var registry = new StorageDeliveryProfileRegistry(java.util.List.of(preview, broken));
+        var service = new com.example.platform.storage.delivery.diagnostics.StorageDeliveryProfileDiagnosticsService(registry);
+        assertFalse(service.getValidationDiagnostics().valid());
+        assertEquals(java.util.List.of("EXPORT_BUNDLE_REQUIRES_EXPORT_BUNDLE"),
+                service.getValidationDiagnostics().errorCodes());
+        assertEquals("INVALID", service.getProfileDiagnostics(bundle.id()).orElseThrow().validationStatus());
+        assertEquals("VALID", service.getProfileDiagnostics(preview.id()).orElseThrow().validationStatus());
+        assertEquals(java.util.List.of("VALID", "INVALID"), service.getDiagnostics().profiles().stream()
+                .map(item -> item.validationStatus()).toList());
+        assertThrows(UnsupportedOperationException.class, () -> registry.validationResult().errors().clear());
     }
 
     @Test

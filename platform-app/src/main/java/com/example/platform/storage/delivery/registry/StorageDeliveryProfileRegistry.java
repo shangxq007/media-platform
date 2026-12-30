@@ -3,7 +3,6 @@ package com.example.platform.storage.delivery.registry;
 import com.example.platform.storage.delivery.contract.*;
 import com.example.platform.storage.delivery.validation.StorageDeliveryProfileValidator;
 import java.util.*;
-import java.util.stream.Collectors;
 
 public class StorageDeliveryProfileRegistry {
 
@@ -11,30 +10,27 @@ public class StorageDeliveryProfileRegistry {
     private final StorageDeliveryProfileId defaultProfileId;
     private final StorageDeliveryProfileValidationResult validationResult;
 
-    private StorageDeliveryProfileRegistry(Map<StorageDeliveryProfileId, StorageDeliveryProfile> profiles,
-                                           StorageDeliveryProfileId defaultProfileId) {
-        this.profiles = Collections.unmodifiableMap(new LinkedHashMap<>(profiles));
-        this.defaultProfileId = defaultProfileId;
-        this.validationResult = new StorageDeliveryProfileValidator().validateAll(profiles.values());
+    StorageDeliveryProfileRegistry(List<StorageDeliveryProfile> catalog) {
+        var entries = new LinkedHashMap<StorageDeliveryProfileId, StorageDeliveryProfile>();
+        for (var profile : catalog) {
+            if (entries.putIfAbsent(profile.id(), profile) != null) {
+                throw new IllegalArgumentException("Duplicate profile ID");
+            }
+        }
+        this.profiles = Collections.unmodifiableMap(entries);
+        this.defaultProfileId = StorageDeliveryProfileId.PREVIEW_R2_SIGNED_URL;
+        this.validationResult = new StorageDeliveryProfileValidator().validateAll(entries.values());
     }
 
     public static StorageDeliveryProfileRegistry fromCanonicalCatalog() {
-        return fromCanonicalCatalog(StorageDeliveryProfileId.PREVIEW_R2_SIGNED_URL);
-    }
-
-    public static StorageDeliveryProfileRegistry fromCanonicalCatalog(StorageDeliveryProfileId defaultProfileId) {
-        Map<StorageDeliveryProfileId, StorageDeliveryProfile> profiles = new LinkedHashMap<>();
-        for (var profile : StorageDeliveryProfileCatalog.canonicalProfiles()) {
-            profiles.put(profile.id(), profile);
-        }
-        return new StorageDeliveryProfileRegistry(profiles, defaultProfileId);
+        return new StorageDeliveryProfileRegistry(StorageDeliveryProfileCatalog.canonicalProfiles());
     }
 
     public StorageDeliveryProfileId defaultProfileId() { return defaultProfileId; }
     public Optional<StorageDeliveryProfile> defaultProfile() { return findById(defaultProfileId); }
     public Optional<StorageDeliveryProfile> findById(StorageDeliveryProfileId id) { return Optional.ofNullable(profiles.get(id)); }
     public boolean contains(StorageDeliveryProfileId id) { return profiles.containsKey(id); }
-    public List<StorageDeliveryProfile> profiles() { return Collections.unmodifiableList(new ArrayList<>(profiles.values())); }
+    public List<StorageDeliveryProfile> profiles() { return List.copyOf(profiles.values()); }
     public int profileCount() { return profiles.size(); }
     public StorageDeliveryProfileValidationResult validationResult() { return validationResult; }
 
@@ -44,7 +40,7 @@ public class StorageDeliveryProfileRegistry {
         List<StorageDeliveryProfileId> enabled = profiles.values().stream()
             .filter(StorageDeliveryProfile::enabled).map(StorageDeliveryProfile::id).toList();
         return new StorageDeliveryProfileRegistrySnapshot(
-            defaultProfileId, profiles.size(), new ArrayList<>(profiles.keySet()),
+            defaultProfileId, profiles.size(), List.copyOf(profiles.keySet()),
             runtimeSelectable, enabled, validationResult);
     }
 }

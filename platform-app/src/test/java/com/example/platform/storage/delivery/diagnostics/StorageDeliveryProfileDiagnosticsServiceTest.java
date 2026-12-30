@@ -46,16 +46,20 @@ class StorageDeliveryProfileDiagnosticsServiceTest {
     void testValidationDiagnostics() {
         var validation = service.getValidationDiagnostics();
         assertNotNull(validation);
-        assertNotNull(validation.valid());
+        assertTrue(validation.valid());
+        assertEquals(0, validation.errorCount());
+        assertTrue(service.getDiagnostics().profiles().stream()
+                .allMatch(item -> "VALID".equals(item.validationStatus())));
     }
 
     @Test
-    void testNoSensitiveFields() {
+    void testNoSensitiveFields() throws Exception {
         var response = service.getDiagnostics();
 
         // Verify no actual bucket/objectKey/storageReferenceId values exposed
         // Note: field names like signedUrlPersisted are diagnostic metadata, not sensitive values
-        String json = response.toString();
+        String json = response.toString()
+                + new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules().writeValueAsString(response);
         assertFalse(json.contains("bucketName"));
         assertFalse(json.contains("objectKey"));
         assertFalse(json.contains("storageReferenceId"));
