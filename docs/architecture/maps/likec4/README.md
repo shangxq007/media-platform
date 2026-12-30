@@ -1,6 +1,6 @@
 # LikeC4 Architecture Maps
 
-**DSL:** LikeC4 v1.58.0
+**DSL:** LikeC4 (the original guide recorded v1.58.0)
 **Source:** media-platform.likec4
 
 ---
@@ -16,40 +16,28 @@
 | View | Title | Description |
 |------|-------|-------------|
 | `systemContext` | System Context | External actors and systems |
-| `containerDiagram` | Container View | Major modules within media-platform |
-| `controlPlane` | Hermes Control Plane | Control plane components |
-| `controlPlaneContext` | Control Plane in Context | Hermes with external integrations |
+| `deploymentBoundaries` | Deployment / Trust Boundaries | Application, isolated workers and scheduling |
+| `workflowExecutionTarget` | Workflow Execution | Current foundation and remaining targets |
+| `runtimeAuthority` | Runtime Authority | Registration, effect execution and usage |
+| `policyAndData` | Policy / Data Authorities | Access, quota, storage, delivery and durable records |
 
-## Validation
+## Local checks
 
-```bash
-cd docs/architecture/maps/likec4
-npx likec4 validate .
-```
-
-## Render Static Site
+From the repository root, run the [map guard](../scripts/architecture-map-drift-guard.py)
+with Python 3 and PyYAML. Check the source against the
+[project guide](../../current/current-module-status.md).
 
 ```bash
-cd docs/architecture/maps/likec4
-npx likec4 build . -o ../exports/html
+python3 -IB docs/architecture/maps/scripts/architecture-map-drift-guard.py
 ```
 
-Output: `docs/architecture/maps/exports/html/index.html`
+For DSL validation run `likec4 validate .` from this directory with an approved local
+installation. Record the exact tool version and source revision when regenerating.
+Keep output in a separate working directory until the views have been checked.
 
-## Export JSON
-
-```bash
-npx likec4 export json . -o ../exports/
-```
-
-Output: `docs/architecture/maps/exports.json`
-
-## Export PNG (requires Playwright)
-
-```bash
-npx playwright install
-npx likec4 export png . -o ../exports/png/
-```
+The tracked JSON and static site contain older snapshots with different views.
+The static site includes links to external editors. Keep private diagrams local.
+Use the source above for current intent.
 
 ## Authority Level
 

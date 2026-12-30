@@ -26,6 +26,8 @@ blocks_v5: false
 
 # 文档索引 (中文)
 
+> 这份清单保留旧版路径和引擎选型。查找实际调用链请使用[十二组导航](../architecture/current/current-module-status.md)。涉及数据库和扩展工具时，请先查阅[归档使用说明](README.md)。
+
 > **最后更新**: 2026-05-13
 > **状态**: 文档审查与补全完成
 

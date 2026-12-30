@@ -10,7 +10,7 @@ namespaces:
     dom.provider: Provider and plugin execution
     dom.storage: Artifact and storage delivery
     dom.billing: Usage, quota, entitlement and billing
-    dom.delivery: External delivery destinations
+    dom.delivery: Authorized private retrieval and delivery records
   modules:
     mod.platform-app: platform-app
     mod.workflow: workflow-module
@@ -36,7 +36,7 @@ namespaces:
     auth.postgres: persistent product state
     auth.storage: object storage/data plane
   data_entities:
-    data.render-job: one render execution attempt
+    data.render-job: render job lifecycle and final output acceptance across execution attempts
     data.workflow-run: durable workflow run
     data.artifact: canonical artifact identity
     data.storage-object: physical storage object
@@ -59,8 +59,11 @@ relationships:
     to: mod.provider-runtime
     kind: activity-boundary
   - from: mod.provider-runtime
+    to: data.artifact
+    kind: submits-output-for-commit
+  - from: data.artifact
     to: auth.storage
-    kind: writes-artifacts
+    kind: uses-storage-contracts
   - from: mod.platform-app
     to: auth.postgres
     kind: persists

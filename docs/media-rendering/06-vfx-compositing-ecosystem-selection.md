@@ -8,7 +8,7 @@
 
 ---
 
-## 1. 结论摘要（可直接用于决策）
+## 1. 历史选型建议
 
 | 问题 | 建议 |
 |------|------|
@@ -23,7 +23,7 @@
 
 ## 2. 本平台现状（选型前提）
 
-当前 `OFXRenderProvider` 名称体现 OpenFX **语义兼容**，实现上主要为 **JavaCV + FFmpeg filtergraph / Java2D 模拟**，并非加载 `.ofx` 插件的真实 Host（见归档说明 `docs/archive/ofx-provider.md`）。
+下文记录旧版 `OFXRenderProvider` 和选型建议。现有[插件宿主](../../provider-plugin-runtime-module/src/main/java/com/example/platform/providerplugin/ProviderPluginHost.java)负责核验插件，具体可用性见[媒体引擎与插件](../architecture/current/current-module-status.md#07-媒体引擎与插件)。旧示例不能证明已加载 OpenFX 插件。
 
 已落地的特效体系：
 
@@ -232,4 +232,4 @@ flowchart LR
 
 ---
 
-*本文档随 `render-module` 与特效包实现演进更新；实现状态以代码与 `docs/archive/ofx-provider.md` 为准。*
+*旧版模拟行为见[历史说明](../archive/ofx-provider.md)。*

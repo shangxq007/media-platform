@@ -85,7 +85,7 @@ model {
     }
 
     providers = container 'Providers' {
-      description 'Provider SPI / adapters (ProviderExtensionSPI compatibility; domain provider ports)'
+      description 'Internal provider adapters and domain ports'
     }
 
     // ── Policy / auth ─────────────────────────────────────────────────
@@ -102,12 +102,12 @@ model {
     }
 
     quota = container 'Quota' {
-      description 'Quota authority (quota-billing-module — PMPR candidate)'
+      description 'Quota accounting in entitlement-module (QuotaUsageAuthority)'
     }
 
     // ── Data authorities ──────────────────────────────────────────────
     artifactProvenance = container 'Artifact / Provenance' {
-      description 'ArtifactRef + provenance authority (artifact-module)'
+      description '[ID: data.artifact] Identity, catalog, provenance and fenced commit in artifact-module'
     }
 
     usage = container 'Usage' {
@@ -119,28 +119,28 @@ model {
     }
 
     storageModule = container 'storage-module' {
-      description '[ID: mod.storage; ctr.storage.spi; auth.storage] Storage delivery + materialization (CURRENT: Artifact->Render->Storage SPI debt; TARGET: Artifact->Storage API/SPI — PMPR)'
+      description '[ID: mod.storage; ctr.storage.spi; auth.storage] Storage bytes and placement in storage-module'
     }
 
     // ── Other CURRENT containers (aggregate) ──────────────────────────
     renderModule = container 'render-module' {
-      description '[ID: mod.render; dom.render; data.render-job] Core render domain (CURRENT; legacy provider-bound paths remain)'
+      description '[ID: mod.render; dom.render; data.render-job] Job lifecycle and final output acceptance. Native Execution owns fenced attempts'
     }
 
     aiModule = container 'ai-module' {
       description 'AI integration (ChatProvider domain port; EUMF producer)'
     }
 
-    sandboxRuntime = container 'sandbox-runtime-module' {
-      description 'Code sandbox runtime (CURRENT; PMPR MERGE/RETIRE review candidate)'
+    sandboxIsolation = container 'sandbox-isolation-module' {
+      description 'Enforced process isolation. The sandbox worker remains a separate deployment unit'
     }
 
     outbox = container 'Outbox' {
       description 'Durable outbox events (outbox-event-module)'
     }
 
-    pmprCandidates = container 'PMPR CANDIDATES' {
-      description 'artifact-catalog-module, quota-billing-module, product-layer-module — CURRENT elements with PMPR governance; NOT prematurely removed'
+    delivery = container 'delivery-module' {
+      description '[ID: mod.delivery; dom.delivery] Authorizes private retrieval of accepted output'
     }
 
   }
@@ -148,7 +148,7 @@ model {
   // ── External relationships ──────────────────────────────────────────
   user -> mediaPlatform 'uses'
   reviewer -> mediaPlatform 'reviews'
-  mediaPlatform -> storage 'reads/writes (CURRENT via render-bound path — DEBT)'
+  mediaPlatform -> storage 'stores and retrieves bytes through storage contracts'
   mediaPlatform -> postgres 'persists product state'
   mediaPlatform -> aiProviders 'calls models'
   mediaPlatform -> cloudflare 'R2/Pages/AI Gateway'
@@ -163,7 +163,7 @@ model {
   temporal -> pluginRuntime 'Activity/effect boundary'
   pluginRuntime -> providers 'effect execution'
   pluginRuntime -> capabilityRegistry 'resolves capability'
-  providers -> artifactProvenance 'produces artifacts'
+  providers -> artifactProvenance 'submits output for fenced commit'
   providers -> usage 'emits usage (EUMF)'
   providers -> providerCost 'reports cost'
   workflowExecution -> outbox 'terminal transitions (TARGET)'
@@ -178,7 +178,8 @@ model {
   capabilityRegistry -> pluginRuntime 'describes; runtime executes (CAPABILITY_REGISTRY_DESCRIBES; PLUGIN_RUNTIME_EXECUTES)'
 
   // ── Data authorities ────────────────────────────────────────────────
-  artifactProvenance -> storageModule 'CURRENT DEBT: via render; TARGET: direct Storage API/SPI (PMPR)'
+  artifactProvenance -> storageModule 'uses storage contracts directly'
+  delivery -> artifactProvenance 'checks private access to the accepted artifact'
   usage -> postgres 'persists usage records'
 }
 
@@ -194,7 +195,7 @@ views {
       platformApp,
       sandboxWorker,
       remoteRenderWorker,
-      sandboxRuntime,
+      sandboxIsolation,
       temporal
   }
 
@@ -234,6 +235,7 @@ views {
       usage,
       providerCost,
       storageModule,
+      delivery,
       outbox
   }
 }

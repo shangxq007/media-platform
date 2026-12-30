@@ -64,15 +64,19 @@ NOT require LikeC4 updates.
 
 ## Drift Guard
 
-`ARCHITECTURE_MAP_DRIFT_GUARD_V1` validates mechanical facts:
-- all active Gradle modules have an explicit classification (represented /
-  aggregate-covered / intentionally omitted / PMPR candidate / tooling-only)
-- all deployment units represented in LikeC4 or explicitly omitted with rationale
-- no stale CURRENT element (element claims to exist but does not)
-- runtime authority assertions (Capability Registry metadata-only; PluginRuntime
-  executes; Temporal orchestrates; sandbox-worker isolation boundary)
-- Workflow target includes Workflow → PluginRuntime and never Workflow → ProviderExtensionSPI
-- LikeC4 syntax validation + generated C4 determinism
+The [map guard](scripts/architecture-map-drift-guard.py) compares the literal Gradle
+includes with the [twelve business groups](../current/current-module-status.md).
+Each default source project has one primary home. The optional Spring AI adapter
+has a separate HOLD entry. The project count has no pass threshold.
+
+It checks the three deployment declarations and their view, selected retired
+names, the direct Artifact dependency on Storage, authority markers and the
+Workflow path through Temporal to PluginRuntime. It also checks retired decisions
+and the two existing validation projects in the project state.
+
+The checks use the current repository syntax. Resolve the actual Gradle graph
+separately. [LikeC4 syntax validation](likec4/README.md#local-checks) and
+Spring Modulith regeneration are separate operations.
 
 ## Authority Level
 

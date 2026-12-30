@@ -26,7 +26,11 @@ blocks_v5: false
 
 # 文档索引
 
-> **Important:** 存档文档是历史记录，不是当前真相。请使用 [architecture/current](../architecture/current/) 获取当前状态。
+> 以下资料记录早期实现。查找当前代码和测试请从[十二组导航](../architecture/current/current-module-status.md)进入。
+>
+> - [旧库说明](database-schema.md)中的修复和重建步骤会影响已有数据。请保留历史数据，按[迁移基线](../database/flyway-migration-baseline.md)核对升级路径。
+> - [旧扩展示例](extension-module-boundary.md)中的直接命令入口已经退役。[当前入口](../../extension-module/src/main/java/com/example/platform/extension/api/ExtensionController.java)校验平台管理权限，仅接受已注册的工具配方。
+> - 旧运维手册中的清卷、批量撤权、停用鉴权、手改租约和重排终态任务均不可沿用。保护历史记录和未决操作，按[现行开发说明](../README-ZH.md)核对范围。
 
 按阅读顺序与主题整理的入口；实现细节以 **Gradle 依赖与源码** 为准。
 
@@ -45,7 +49,7 @@ blocks_v5: false
 | [runbook-five-capabilities.md](./runbook-five-capabilities.md) | **运行与验收**：CI / Outbox / 可观测 / 审计 / API Key（含 curl 与推荐配置） |
 | [asdf-vm.md](./asdf-vm.md) | **asdf-vm**：本地 JDK 与 `.tool-versions` 约定、与 Gradle/CI 的关系 |
 | [database-schema.md](./database-schema.md) | **数据库以 Flyway 为准**；`ddl-postgresql.sql` 仅为非权威参考 |
-| [ddl-postgresql.sql](./ddl-postgresql.sql) | PostgreSQL 多 schema **草案**（历史/目标参考，**不替代** Flyway） |
+| [ddl-postgresql.sql](../ddl-postgresql.sql) | PostgreSQL 多 schema **草案**（历史/目标参考，**不替代** Flyway） |
 
 ## Entitlement & Billing
 
@@ -64,4 +68,4 @@ blocks_v5: false
 | [frontend-entitlement-management.md](./frontend-entitlement-management.md) | User/workspace/admin pages, UI integration |
 | [production-blockers.md](./production-blockers.md) | Production blockers (8 total, 3 critical) |
 
-**根目录 [README.md](../README.md)**：项目总览、模块清单、本地运行与 Docker。
+**根目录 [README.md](../../README.md)**：项目总览、模块清单、本地运行与 Docker。
