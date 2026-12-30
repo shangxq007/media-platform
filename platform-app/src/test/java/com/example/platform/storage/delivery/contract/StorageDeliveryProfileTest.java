@@ -16,7 +16,18 @@ class StorageDeliveryProfileTest {
 
     @Test
     void test8CanonicalProfileIds() {
-        assertEquals(9, StorageDeliveryProfileId.class.getDeclaredFields().length - 1); // minus 'value' pattern field
+        var ids = java.util.stream.Stream.of(StorageDeliveryProfileId.class.getFields())
+                .filter(f -> f.getType() == StorageDeliveryProfileId.class)
+                .map(f -> {
+                    try {
+                        return ((StorageDeliveryProfileId) f.get(null)).value();
+                    } catch (IllegalAccessException e) {
+                        throw new AssertionError(e);
+                    }
+                }).sorted().toList();
+        assertEquals(java.util.List.of("customer-owned-s3-external-bucket", "export-bundle-r2",
+                "internal-cache-local", "lab-minio-s3-signed-url", "lab-opendal-fs-internal",
+                "lab-rustfs-s3-signed-url", "preview-r2-signed-url", "private-render-artifacts-r2"), ids);
     }
 
     @Test

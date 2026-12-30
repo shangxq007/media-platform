@@ -8,9 +8,34 @@ import org.junit.jupiter.api.Test;
 class StorageDeliveryProfileRegistryTest {
 
     @Test
-    void testCanonicalRegistryContains8Profiles() {
+    void diagnosticsRegisterOnlyThePreviewAndTwoLabProfiles() {
         var registry = StorageDeliveryProfileRegistry.fromCanonicalCatalog();
-        assertEquals(8, registry.profileCount());
+        assertEquals(java.util.List.of(StorageDeliveryProfileId.PREVIEW_R2_SIGNED_URL,
+                StorageDeliveryProfileId.LAB_OPENDAL_FS_INTERNAL, StorageDeliveryProfileId.LAB_RUSTFS_S3_SIGNED_URL),
+                registry.profiles().stream().map(StorageDeliveryProfile::id).toList());
+        var all = new java.util.ArrayList<>(registry.profiles());
+        var examples = StorageDeliveryDesignExamples.profiles();
+        assertEquals(5, examples.size());
+        all.addAll(examples);
+        var complete = new StorageDeliveryProfileRegistry(all);
+        assertEquals(8, complete.profileCount());
+        assertEquals(8, complete.snapshot().profileCount());
+        assertTrue(complete.validationResult().valid());
+        assertEquals(registry.snapshot().enabledProfileIds(), complete.snapshot().enabledProfileIds());
+        assertEquals(registry.snapshot().runtimeSelectableProfileIds(), complete.snapshot().runtimeSelectableProfileIds());
+        for (var example : examples) {
+            assertFalse(registry.contains(example.id()));
+            assertTrue(example.isDesignOnly());
+            assertFalse(example.enabled());
+            assertFalse(example.runtimeSelectable());
+            var invalid = new StorageDeliveryProfile(example.id(), example.status(), true, true,
+                    example.provider(), example.backend(), example.accessMode(), example.accessDescriptorType(),
+                    example.capabilities(), example.securityPolicy());
+            var errors = new com.example.platform.storage.delivery.validation.StorageDeliveryProfileValidator()
+                    .validate(invalid).errors().stream().map(StorageDeliveryProfileValidationIssue::code).toList();
+            assertTrue(errors.contains("DESIGN_PROFILE_CANNOT_BE_RUNTIME_SELECTABLE"));
+            assertTrue(errors.contains("DISABLED_PROFILE_CANNOT_BE_ENABLED"));
+        }
     }
 
     @Test
@@ -44,7 +69,8 @@ class StorageDeliveryProfileRegistryTest {
         assertNotNull(result);
         assertTrue(result.valid(), () -> result.errors().toString());
         assertEquals(java.util.List.of(), result.errors());
-        var bundle = registry.findById(StorageDeliveryProfileId.EXPORT_BUNDLE_R2).orElseThrow();
+        assertTrue(registry.findById(StorageDeliveryProfileId.EXPORT_BUNDLE_R2).isEmpty());
+        var bundle = StorageDeliveryDesignExamples.exportBundleR2();
         assertTrue(bundle.capabilities().exportBundle());
         assertTrue(bundle.isDesignOnly());
         assertFalse(bundle.enabled());
@@ -74,7 +100,7 @@ class StorageDeliveryProfileRegistryTest {
     @Test
     void theCatalogCanFailWithoutMislabelingValidProfiles() {
         var preview = StorageDeliveryProfile.previewR2SignedUrl();
-        var bundle = StorageDeliveryProfileCatalog.exportBundleR2();
+        var bundle = StorageDeliveryDesignExamples.exportBundleR2();
         var broken = new StorageDeliveryProfile(bundle.id(), bundle.status(), false, false,
                 bundle.provider(), bundle.backend(), bundle.accessMode(), bundle.accessDescriptorType(),
                 StorageDeliveryProfileCapabilities.noPublicAccess(), bundle.securityPolicy());
@@ -94,7 +120,7 @@ class StorageDeliveryProfileRegistryTest {
     void testSnapshot() {
         var registry = StorageDeliveryProfileRegistry.fromCanonicalCatalog();
         var snapshot = registry.snapshot();
-        assertEquals(8, snapshot.profileCount());
+        assertEquals(3, snapshot.profileCount());
         assertEquals(StorageDeliveryProfileId.PREVIEW_R2_SIGNED_URL, snapshot.defaultProfileId());
         assertFalse(snapshot.runtimeSelectableProfileIds().isEmpty());
     }

@@ -20,7 +20,8 @@ class StorageDeliveryProfileDiagnosticsServiceTest {
         assertFalse(response.artifactAccessUsesRegistry());
         assertFalse(response.providerSelectionUsesRegistry());
         assertFalse(response.remoteCallsPerformed());
-        assertEquals(8, response.profileCount());
+        assertEquals(3, response.profileCount());
+        assertTrue(service.getProfileDiagnostics(StorageDeliveryProfileId.EXPORT_BUNDLE_R2).isEmpty());
         assertEquals(StorageDeliveryProfileId.PREVIEW_R2_SIGNED_URL, response.defaultProfileId());
     }
 

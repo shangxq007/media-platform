@@ -50,6 +50,8 @@ Storage Delivery Profile Design complete. R2 signed access authz complete. Curre
 
 ## Profile IDs
 
+The [application catalog](../../platform-app/src/main/java/com/example/platform/storage/delivery/registry/StorageDeliveryProfileCatalog.java) registers three entries for read-only diagnostics. Only the preview entry is enabled and selectable. Both lab entries are disabled. The five DESIGN_ONLY identifiers remain recognized for history and validation. Their [examples](../../platform-app/src/test/java/com/example/platform/storage/delivery/registry/StorageDeliveryDesignExamples.java) only enter the test registry. They cannot be selected through application diagnostics.
+
 | Profile ID | Status | Description |
 |-----------|--------|-------------|
 | preview-r2-signed-url | PREVIEW_VERIFIED | Current verified R2 signed URL path |
