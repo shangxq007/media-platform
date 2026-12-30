@@ -2,13 +2,11 @@ package com.example.platform.identity.app;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-import java.util.Iterator;
-import java.util.Map;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -22,7 +20,7 @@ import java.util.Set;
  *   <li>bucket</li>
  *   <li>key</li>
  *   <li>signedUrl / signed_url</li>
- *   <li>url (if it looks like a signed URL)</li>
+ *   <li>url</li>
  * </ul>
  *
  * <p>Preserves:
@@ -53,21 +51,8 @@ public class MetadataScrubber {
      * @return the scrubbed JSON string, or null if input is null
      */
     public String scrub(String json) {
-        if (json == null || json.isBlank()) {
-            return null;
-        }
-
-        try {
-            JsonNode root = MAPPER.readTree(json);
-            if (root.isObject()) {
-                scrubObject((ObjectNode) root);
-                return MAPPER.writeValueAsString(root);
-            }
-            return json;
-        } catch (Exception e) {
-            log.warn("Failed to scrub metadata JSON, returning null: {}", e.getMessage());
-            return null;
-        }
+        JsonNode root = scrubAsNode(json);
+        return root == null ? null : root.toString();
     }
 
     /**
@@ -83,36 +68,26 @@ public class MetadataScrubber {
 
         try {
             JsonNode root = MAPPER.readTree(json);
-            if (root.isObject()) {
-                scrubObject((ObjectNode) root);
-            }
+            scrubFields(root);
             return root;
-        } catch (Exception e) {
-            log.warn("Failed to scrub metadata JSON, returning null: {}", e.getMessage());
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            log.warn("Invalid import metadata JSON");
             return null;
         }
     }
 
-    private void scrubObject(ObjectNode node) {
-        Iterator<Map.Entry<String, JsonNode>> fields = node.fields();
-        while (fields.hasNext()) {
-            Map.Entry<String, JsonNode> entry = fields.next();
-            String key = entry.getKey();
-            JsonNode value = entry.getValue();
-
-            String lowerKey = key.toLowerCase();
-            if (SENSITIVE_KEYS.contains(lowerKey)) {
-                fields.remove();
-                continue;
-            }
-
-            if (value.isObject()) {
-                scrubObject((ObjectNode) value);
-            } else if (value.isArray()) {
-                for (JsonNode element : value) {
-                    if (element.isObject()) {
-                        scrubObject((ObjectNode) element);
-                    }
+    private void scrubFields(JsonNode node) {
+        if (node.isArray()) {
+            node.forEach(this::scrubFields);
+        } else if (node.isObject()) {
+            var fields = node.fields();
+            while (fields.hasNext()) {
+                var field = fields.next();
+                String key = field.getKey().replace("_", "").toLowerCase(Locale.ROOT);
+                if (SENSITIVE_KEYS.contains(key)) {
+                    fields.remove();
+                } else {
+                    scrubFields(field.getValue());
                 }
             }
         }

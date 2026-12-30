@@ -64,6 +64,51 @@ class RenderReadHttpTest extends PostgresTestContainerSupport {
         return http.send(request.GET().build(), HttpResponse.BodyHandlers.ofString());
     }
     String jobs(String project) { return "/api/tenants/read-tenant/projects/" + project + "/render-jobs"; }
+    @Test void importIdRequiresBothTenantAndDestinationProjectReadEvenAfterRevocation() throws Exception {
+        String auth = token("reader", "read-tenant");
+        String base = "/api/identity/tenants/read-tenant/";
+        String imports = base + "project-imports/";
+        String readable = imports + "visible/metadata";
+        String latest = base + "projects/read-project/import-metadata";
+        jdbc.update("""
+                insert into identity.project_import_metadata
+                    (id,tenant_id,project_id,import_id,source_project_id,timeline_json)
+                values ('meta-1','read-tenant','read-project','visible','hidden-project',?),
+                       ('meta-2','read-tenant','hidden-project','hidden','read-project',?),
+                       ('meta-3','foreign-tenant','foreign-project','foreign','read-project',?)
+                """, "[[{\"x\":11,\"signed_url\":\"omit\"}]]", "{\"marker\":\"private\"}", "{}");
+        assertEquals(403, get(readable, auth).statusCode());
+        assertEquals(200, get(latest, auth).statusCode());
+        jdbc.update("""
+                insert into identity.user_role_assignment(id,tenant_id,user_id,role_id,created_at)
+                values ('tenant-read','read-tenant','reader','read-role',now())
+                """);
+        for (String suffix : List.of("", "/detail")) {
+            var found = get(readable + suffix, auth);
+            assertEquals(200, found.statusCode(), found.body());
+            JsonNode body = mapper.readTree(found.body());
+            assertEquals(mapper.readTree(get(latest + suffix, auth).body()), body);
+            if (suffix.isEmpty()) {
+                assertEquals("visible", body.path("importId").asText());
+                assertFalse(body.has("timeline"));
+            } else {
+                assertEquals(11, body.at("/timeline/0/0/x").asInt());
+                assertFalse(found.body().contains("omit"));
+            }
+            var hidden = get(imports + "hidden/metadata" + suffix, auth);
+            assertEquals(403, hidden.statusCode());
+            assertFalse(hidden.body().contains("private"));
+            var foreign = get(imports + "foreign/metadata" + suffix, auth);
+            assertEquals(404, foreign.statusCode());
+            assertEquals("absent", foreign.headers().firstValue("X-Import-Metadata").orElseThrow());
+        }
+        assertEquals(1, jdbc.update("delete from identity.user_role_assignment where id='read-assignment'"));
+        for (String suffix : List.of("", "/detail")) {
+            assertEquals(403, get(readable + suffix, auth).statusCode());
+            assertEquals(403, get(latest + suffix, auth).statusCode());
+        }
+    }
+
     @Test void authorizedDiscoveryResolutionListAndDetailUseTheExistingExactDto() throws Exception {
         assertEquals(1, context.getBeansOfType(com.example.platform.identity.api.project.ProjectReadQuery.class).size());
         assertSame(context.getBean(com.example.platform.identity.app.TenantProjectService.class), context.getBean(com.example.platform.identity.api.project.ProjectReadQuery.class));

@@ -9,12 +9,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -24,13 +22,13 @@ class ProjectImportMetadataReadServiceDetailTest {
     private ProjectImportMetadataRepository repository;
 
     @Mock
-    private MetadataScrubber scrubber;
+    private IdentitySurfaceAuthorization authorization;
 
     private ProjectImportMetadataReadService service;
 
     @BeforeEach
     void setUp() {
-        service = new ProjectImportMetadataReadService(repository, scrubber);
+        service = new ProjectImportMetadataReadService(repository, new MetadataScrubber(), authorization);
     }
 
     @Test
@@ -40,7 +38,6 @@ class ProjectImportMetadataReadServiceDetailTest {
                 createSampleMetadataRecord("imp-1", "tenant-1", "prj-123");
         when(repository.findByProjectId("prj-123", "tenant-1"))
                 .thenReturn(Optional.of(record));
-        when(scrubber.scrub(anyString())).thenAnswer(invocation -> invocation.getArgument(0));
 
         // When
         Optional<ProjectImportedMetadataDetailDto> result =
@@ -72,8 +69,6 @@ class ProjectImportMetadataReadServiceDetailTest {
     @Test
     void findLatestDetailByProjectShouldRespectTenantScope() {
         // Given
-        ProjectImportMetadataRepository.MetadataRecord record =
-                createSampleMetadataRecord("imp-1", "tenant-2", "prj-123");
         when(repository.findByProjectId("prj-123", "tenant-1"))
                 .thenReturn(Optional.empty());
 
@@ -97,14 +92,6 @@ class ProjectImportMetadataReadServiceDetailTest {
                 );
         when(repository.findByProjectId("prj-123", "tenant-1"))
                 .thenReturn(Optional.of(record));
-        // Mock scrubber removes entire key-value pairs containing sensitive keys
-        when(scrubber.scrub(anyString())).thenAnswer(invocation -> {
-            String json = invocation.getArgument(0);
-            if (json == null) return null;
-            // Simulate real scrubber behavior: remove downloadUrl and its value
-            return "{\"tracks\":[{\"clip\":{}}]}";
-        });
-
         // When
         Optional<ProjectImportedMetadataDetailDto> result =
                 service.findLatestDetailByProject("tenant-1", "prj-123");
@@ -128,14 +115,6 @@ class ProjectImportMetadataReadServiceDetailTest {
                 );
         when(repository.findByProjectId("prj-123", "tenant-1"))
                 .thenReturn(Optional.of(record));
-        // Mock scrubber removes entire key-value pairs containing sensitive keys
-        when(scrubber.scrub(anyString())).thenAnswer(invocation -> {
-            String json = invocation.getArgument(0);
-            if (json == null) return null;
-            // Simulate real scrubber behavior: remove storageUri and its value
-            return "{\"operations\":[{}]}";
-        });
-
         // When
         Optional<ProjectImportedMetadataDetailDto> result =
                 service.findLatestDetailByProject("tenant-1", "prj-123");
@@ -159,7 +138,6 @@ class ProjectImportMetadataReadServiceDetailTest {
                 );
         when(repository.findByProjectId("prj-123", "tenant-1"))
                 .thenReturn(Optional.of(record));
-        when(scrubber.scrub(anyString())).thenAnswer(invocation -> invocation.getArgument(0));
 
         // When
         Optional<ProjectImportedMetadataDetailDto> result =
@@ -185,7 +163,6 @@ class ProjectImportMetadataReadServiceDetailTest {
                 );
         when(repository.findByProjectId("prj-123", "tenant-1"))
                 .thenReturn(Optional.of(record));
-        when(scrubber.scrub(anyString())).thenReturn("invalid json");
 
         // When
         Optional<ProjectImportedMetadataDetailDto> result =
@@ -203,7 +180,6 @@ class ProjectImportMetadataReadServiceDetailTest {
                 createSampleMetadataRecord("imp-1", "tenant-1", "prj-123");
         when(repository.findByProjectId("prj-123", "tenant-1"))
                 .thenReturn(Optional.of(record));
-        when(scrubber.scrub(anyString())).thenAnswer(invocation -> invocation.getArgument(0));
 
         // When
         Optional<ProjectImportedMetadataDetailDto> result =

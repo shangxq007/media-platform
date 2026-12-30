@@ -6,7 +6,6 @@ import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import java.util.List;
 import java.util.Optional;
 import static com.example.platform.typedschema.jooq.generated.identity.tables.ProjectImportMetadata.PROJECT_IMPORT_METADATA;
 
@@ -65,10 +64,11 @@ public class ProjectImportMetadataRepository {
                 .execute();
     }
 
-    public Optional<MetadataRecord> findByImportId(String importId) {
+    public Optional<MetadataRecord> findByImportId(String tenantId, String importId) {
         Record record = dsl.select()
                 .from(PROJECT_IMPORT_METADATA)
-                .where(PROJECT_IMPORT_METADATA.IMPORT_ID.eq(importId))
+                .where(PROJECT_IMPORT_METADATA.TENANT_ID.eq(tenantId))
+                .and(PROJECT_IMPORT_METADATA.IMPORT_ID.eq(importId))
                 .fetchOne();
         return Optional.ofNullable(record).map(this::mapRecord);
     }
@@ -82,31 +82,6 @@ public class ProjectImportMetadataRepository {
                 .limit(1)
                 .fetchOne();
         return Optional.ofNullable(record).map(this::mapRecord);
-    }
-
-    public List<MetadataRecord> listByTenantId(String tenantId, int limit) {
-        return dsl.select()
-                .from(PROJECT_IMPORT_METADATA)
-                .where(PROJECT_IMPORT_METADATA.TENANT_ID.eq(tenantId))
-                .orderBy(PROJECT_IMPORT_METADATA.CREATED_AT.desc())
-                .limit(Math.max(1, Math.min(limit, 100)))
-                .fetch()
-                .map(this::mapRecord);
-    }
-
-    public boolean deleteByImportId(String importId) {
-        int deleted = dsl.deleteFrom(PROJECT_IMPORT_METADATA)
-                .where(PROJECT_IMPORT_METADATA.IMPORT_ID.eq(importId))
-                .execute();
-        return deleted > 0;
-    }
-
-    public boolean deleteByProjectId(String projectId, String tenantId) {
-        int deleted = dsl.deleteFrom(PROJECT_IMPORT_METADATA)
-                .where(PROJECT_IMPORT_METADATA.PROJECT_ID.eq(projectId))
-                .and(PROJECT_IMPORT_METADATA.TENANT_ID.eq(tenantId))
-                .execute();
-        return deleted > 0;
     }
 
     private MetadataRecord mapRecord(Record record) {

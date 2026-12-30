@@ -27,9 +27,12 @@ public class ProjectImportMetadataReadService {
 
     private final ProjectImportMetadataRepository repository;
     private final MetadataScrubber scrubber;
+    private final IdentitySurfaceAuthorization authorization;
 
     public ProjectImportMetadataReadService(ProjectImportMetadataRepository repository,
-                                             MetadataScrubber scrubber) {
+                                            MetadataScrubber scrubber,
+                                            IdentitySurfaceAuthorization authorization) {
+        this.authorization = authorization;
         this.repository = repository;
         this.scrubber = scrubber;
     }
@@ -57,9 +60,7 @@ public class ProjectImportMetadataReadService {
      */
     public Optional<ProjectImportedMetadataSummaryDto> findByImportId(
             String tenantId, String importId) {
-        return repository.findByImportId(importId)
-                .filter(record -> tenantId.equals(record.tenantId()))
-                .map(this::toSummaryDto);
+        return readableImport(tenantId, importId).map(this::toSummaryDto);
     }
 
     /**
@@ -67,9 +68,16 @@ public class ProjectImportMetadataReadService {
      */
     public Optional<ProjectImportedMetadataDetailDto> findDetailByImportId(
             String tenantId, String importId) {
-        return repository.findByImportId(importId)
-                .filter(record -> tenantId.equals(record.tenantId()))
-                .map(this::toDetailDto);
+        return readableImport(tenantId, importId).map(this::toDetailDto);
+    }
+
+    private Optional<ProjectImportMetadataRepository.MetadataRecord> readableImport(
+            String tenantId, String importId) {
+        var row = repository.findByImportId(tenantId, importId)
+                .filter(record -> tenantId.equals(record.tenantId()));
+        // Only the stored destination project owns the import, never the source in the archive.
+        row.ifPresent(record -> authorization.requireProjectRead(tenantId, record.projectId()));
+        return row;
     }
 
     private ProjectImportedMetadataSummaryDto toSummaryDto(
@@ -96,13 +104,13 @@ public class ProjectImportMetadataReadService {
             ProjectImportMetadataRepository.MetadataRecord record) {
         ProjectImportedMetadataSummaryDto summary = toSummaryDto(record);
 
-        JsonNode timeline = parseAndScrub(record.timelineJson());
-        JsonNode timelineOtio = parseAndScrub(record.timelineOtioJson());
-        JsonNode renderPlan = parseAndScrub(record.renderPlanJson());
-        JsonNode spatialPlan = parseAndScrub(record.spatialPlanJson());
-        JsonNode exportProfiles = parseAndScrub(record.exportProfilesJson());
-        JsonNode effectTaxonomy = parseAndScrub(record.effectTaxonomyJson());
-        JsonNode appliedEffects = parseAndScrub(record.appliedEffectsJson());
+        JsonNode timeline = scrubber.scrubAsNode(record.timelineJson());
+        JsonNode timelineOtio = scrubber.scrubAsNode(record.timelineOtioJson());
+        JsonNode renderPlan = scrubber.scrubAsNode(record.renderPlanJson());
+        JsonNode spatialPlan = scrubber.scrubAsNode(record.spatialPlanJson());
+        JsonNode exportProfiles = scrubber.scrubAsNode(record.exportProfilesJson());
+        JsonNode effectTaxonomy = scrubber.scrubAsNode(record.effectTaxonomyJson());
+        JsonNode appliedEffects = scrubber.scrubAsNode(record.appliedEffectsJson());
         Map<String, AssetMappingEntry> assetMapping = parseAssetMapping(record.assetMappingJson());
 
         return new ProjectImportedMetadataDetailDto(
@@ -117,22 +125,6 @@ public class ProjectImportMetadataReadService {
                 assetMapping,
                 List.of()
         );
-    }
-
-    private JsonNode parseAndScrub(String json) {
-        if (json == null || json.isBlank()) {
-            return null;
-        }
-        try {
-            String scrubbed = scrubber.scrub(json);
-            if (scrubbed == null || scrubbed.isBlank()) {
-                return null;
-            }
-            return MAPPER.readTree(scrubbed);
-        } catch (JsonProcessingException e) {
-            log.warn("Failed to parse scrubbed JSON", e);
-            return null;
-        }
     }
 
     private Map<String, AssetMappingEntry> parseAssetMapping(String json) {
@@ -152,7 +144,7 @@ public class ProjectImportMetadataReadService {
             }
             return result;
         } catch (JsonProcessingException e) {
-            log.warn("Failed to parse asset mapping JSON", e);
+            log.warn("Invalid import asset mapping");
             return null;
         }
     }

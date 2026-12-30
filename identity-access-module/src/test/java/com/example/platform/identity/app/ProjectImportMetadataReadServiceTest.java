@@ -21,13 +21,13 @@ class ProjectImportMetadataReadServiceTest {
     private ProjectImportMetadataRepository repository;
 
     @Mock
-    private MetadataScrubber scrubber;
+    private IdentitySurfaceAuthorization authorization;
 
     private ProjectImportMetadataReadService service;
 
     @BeforeEach
     void setUp() {
-        service = new ProjectImportMetadataReadService(repository, scrubber);
+        service = new ProjectImportMetadataReadService(repository, new MetadataScrubber(), authorization);
     }
 
     @Test
@@ -94,7 +94,7 @@ class ProjectImportMetadataReadServiceTest {
         // Given
         ProjectImportMetadataRepository.MetadataRecord record =
                 createSampleMetadataRecord("imp-1", "tenant-1", "prj-123");
-        when(repository.findByImportId("imp-1"))
+        when(repository.findByImportId("tenant-1", "imp-1"))
                 .thenReturn(Optional.of(record));
 
         // When
@@ -104,6 +104,7 @@ class ProjectImportMetadataReadServiceTest {
         // Then
         assertTrue(result.isPresent());
         assertEquals("imp-1", result.get().importId());
+        verify(authorization).requireProjectRead("tenant-1", "prj-123");
     }
 
     @Test
@@ -111,7 +112,7 @@ class ProjectImportMetadataReadServiceTest {
         // Given
         ProjectImportMetadataRepository.MetadataRecord record =
                 createSampleMetadataRecord("imp-1", "tenant-1", "prj-123");
-        when(repository.findByImportId("imp-1"))
+        when(repository.findByImportId("tenant-2", "imp-1"))
                 .thenReturn(Optional.of(record));
 
         // When - request with different tenant
@@ -120,12 +121,13 @@ class ProjectImportMetadataReadServiceTest {
 
         // Then
         assertFalse(result.isPresent());
+        verifyNoInteractions(authorization);
     }
 
     @Test
     void findByImportIdShouldReturnEmptyWhenNotFound() {
         // Given
-        when(repository.findByImportId("imp-unknown"))
+        when(repository.findByImportId("tenant-1", "imp-unknown"))
                 .thenReturn(Optional.empty());
 
         // When

@@ -1,18 +1,13 @@
 package com.example.platform.identity.api;
 
-import com.example.platform.identity.api.dto.ProjectImportedMetadataDetailDto;
-import com.example.platform.identity.api.dto.ProjectImportedMetadataSummaryDto;
 import com.example.platform.identity.app.ProjectImportMetadataReadService;
 import com.example.platform.identity.app.IdentitySurfaceAuthorization;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -24,8 +19,6 @@ import java.util.Optional;
 @RestController
 @RequestMapping("/api/identity")
 public class ProjectImportMetadataController {
-
-    private static final Logger log = LoggerFactory.getLogger(ProjectImportMetadataController.class);
 
     private final ProjectImportMetadataReadService readService;
     private final IdentitySurfaceAuthorization authorization;
@@ -51,14 +44,7 @@ public class ProjectImportMetadataController {
         // AUTH-UNPROTECTED-FIX-001: imported metadata is project-scoped; authorize before read.
         authorization.requireProjectRead(tenantId, projectId);
 
-        Optional<ProjectImportedMetadataSummaryDto> summary =
-                readService.findLatestByProject(tenantId, projectId);
-
-        if (summary.isEmpty()) {
-            return ResponseEntity.notFound().header("X-Import-Metadata", "absent").build();
-        }
-
-        return ResponseEntity.ok(summary.get());
+        return metadataResponse(readService.findLatestByProject(tenantId, projectId));
     }
 
     /**
@@ -75,14 +61,7 @@ public class ProjectImportMetadataController {
 
         authorization.requireTenantRead(tenantId);
 
-        Optional<ProjectImportedMetadataSummaryDto> summary =
-                readService.findByImportId(tenantId, importId);
-
-        if (summary.isEmpty()) {
-            return ResponseEntity.notFound().header("X-Import-Metadata", "absent").build();
-        }
-
-        return ResponseEntity.ok(summary.get());
+        return metadataResponse(readService.findByImportId(tenantId, importId));
     }
 
     /**
@@ -99,14 +78,7 @@ public class ProjectImportMetadataController {
 
         authorization.requireProjectRead(tenantId, projectId);
 
-        Optional<ProjectImportedMetadataDetailDto> detail =
-                readService.findLatestDetailByProject(tenantId, projectId);
-
-        if (detail.isEmpty()) {
-            return ResponseEntity.notFound().header("X-Import-Metadata", "absent").build();
-        }
-
-        return ResponseEntity.ok(detail.get());
+        return metadataResponse(readService.findLatestDetailByProject(tenantId, projectId));
     }
 
     /**
@@ -123,13 +95,11 @@ public class ProjectImportMetadataController {
 
         authorization.requireTenantRead(tenantId);
 
-        Optional<ProjectImportedMetadataDetailDto> detail =
-                readService.findDetailByImportId(tenantId, importId);
+        return metadataResponse(readService.findDetailByImportId(tenantId, importId));
+    }
 
-        if (detail.isEmpty()) {
-            return ResponseEntity.notFound().header("X-Import-Metadata", "absent").build();
-        }
-
-        return ResponseEntity.ok(detail.get());
+    private static <T> ResponseEntity<T> metadataResponse(Optional<T> metadata) {
+        return metadata.map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.notFound().header("X-Import-Metadata", "absent").build());
     }
 }

@@ -1,23 +1,12 @@
 package com.example.platform.identity.app;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class ProjectImportMetadataRepositoryTest {
-
-    private ProjectImportMetadataRepository repository;
-
-    @BeforeEach
-    void setUp() {
-        // Note: This test requires a test database context
-        // For now, we test the record structure and validation
-        // Full integration tests would require DSLContext mock or test database
-    }
 
     @Test
     void metadataRecordShouldContainAllFields() {

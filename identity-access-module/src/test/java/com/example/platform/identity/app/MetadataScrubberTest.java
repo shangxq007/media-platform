@@ -9,6 +9,17 @@ class MetadataScrubberTest {
     private final MetadataScrubber scrubber = new MetadataScrubber();
 
     @Test
+    void scrubTraversesArrayRootsAndNestedArraysInBothRepresentations() {
+        String input = """
+                [[{"signed_url":"omit","storage_URI":"omit","clips":[[{"download_url":"omit",
+                   "storage_ref":"omit","effectKey":"fade","x":10}]]}]]
+                """;
+        String expected = "[[{\"clips\":[[{\"effectKey\":\"fade\",\"x\":10}]]}]]";
+        assertEquals(expected, scrubber.scrub(input));
+        assertEquals(expected, scrubber.scrubAsNode(input).toString());
+    }
+
+    @Test
     void shouldRemoveDownloadUrl() {
         // Given
         String json = "{\"name\":\"test\",\"downloadUrl\":\"https://example.com/file.mp4\"}";
