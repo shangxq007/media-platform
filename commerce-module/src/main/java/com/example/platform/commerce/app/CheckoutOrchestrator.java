@@ -7,7 +7,6 @@ import com.example.platform.commerce.api.checkout.CheckoutOrderPort;
 import com.example.platform.commerce.domain.*;
 import com.example.platform.commerce.infrastructure.CheckoutSessionRepository;
 import com.example.platform.commerce.infrastructure.PurchaseOrderRepository;
-import com.example.platform.commerce.infrastructure.PurchaseOrderRepository.PurchaseOrderRecord;
 import com.example.platform.shared.web.CommonErrorCode;
 import com.example.platform.shared.web.PlatformException;
 import com.example.platform.shared.web.TenantGuard;
@@ -68,9 +67,9 @@ public class CheckoutOrchestrator implements CheckoutOrderPort {
                     || !session.amountSnapshot().currency().equals(captured.currency())) {
                 throw new IllegalStateException("Payment does not match checkout scope");
             }
-            var existing = orders.findByCheckoutSessionId(sessionId);
+            var existing = orders.findByCheckoutSession(session);
             if (existing.isPresent()) {
-                var prior = event(session.tenantId(), existing.get());
+                var prior = existing.get();
                 if (!"COMPLETED".equals(session.status()) || !prior.equals(receipt(session, prior.orderId(), "CONFIRMED", captured.amountMinor()))) {
                     throw new IllegalStateException("Conflicting settlement history");
                 }
@@ -112,9 +111,9 @@ public class CheckoutOrchestrator implements CheckoutOrderPort {
         if (!member.equals(session.userId())) {
             throw new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION);
         }
-        var existing = orders.findByCheckoutSessionId(sessionId);
+        var existing = orders.findByCheckoutSession(session);
         if (existing.isPresent()) {
-            var prior = event(session.tenantId(), existing.get());
+            var prior = existing.get();
             if ("CANCELLED".equals(session.status())
                     && prior.equals(receipt(session, prior.orderId(), "CANCELLED", 0))) return prior;
             throw new IllegalStateException("Conflicting checkout history");
@@ -134,10 +133,7 @@ public class CheckoutOrchestrator implements CheckoutOrderPort {
     private PurchaseOrderCreatedEvent recordOrder(CheckoutSession session, String status, long amountMinor) {
         var result = receipt(session, "ord_" + java.util.UUID.randomUUID().toString().replace("-", ""), status, amountMinor);
         sessions.closePending(session.checkoutSessionId(), status.equals("CONFIRMED") ? "COMPLETED" : "CANCELLED");
-        orders.save(result.orderId(), session.tenantId(), session.checkoutSessionId(), session.canonicalProductCode(),
-                status, result.amountMinorSnapshot(), result.currencyCodeSnapshot(), session.productId(),
-                session.offeringId(), session.offeringVersion(), session.commercialPriceReference().key(),
-                session.commercialPriceReference().version());
+        orders.save(session, result);
         return result;
     }
 
@@ -147,16 +143,10 @@ public class CheckoutOrchestrator implements CheckoutOrderPort {
                 amountMinor, session.amountSnapshot().currency());
     }
 
-    private static PurchaseOrderCreatedEvent event(String tenant, PurchaseOrderRecord record) {
-        return new PurchaseOrderCreatedEvent(record.id(), tenant, record.canonicalProductCode(), record.orderStatus(),
-                record.offeringId(), record.offeringVersion(),
-                new AuthorityReference(record.commercialPriceRef(), record.commercialPriceVersion()),
-                record.totalAmountMinor(), record.currencyCode());
-    }
-
     public List<PurchaseOrderCreatedEvent> getRecentEvents(String tenantId, int limit) {
         TenantGuard.assertSameTenant(tenantId);
-        return orders.findRecentByTenant(tenantId, limit).stream().map(order -> event(tenantId, order)).toList();
+        if (limit <= 0) throw new IllegalArgumentException("Order history limit must be positive");
+        return orders.findRecentByTenant(tenantId, limit);
     }
 
     public long getTotalRevenueForTenant(String tenantId) {

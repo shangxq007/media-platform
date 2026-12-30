@@ -262,6 +262,63 @@ class CommercePaymentPortIntegrationTest extends PostgresTestContainerSupport {
                 """, Integer.class, tenant));
     }
 
+    private void historicalOrder(String tenant, String session, String status, String product,
+            long snapshot, String currency, Long total, String actualCurrency) {
+        jdbc.update("""
+                insert into commerce.purchase_order
+                    (id,checkout_session_id,tenant_id,canonical_product_code,product_id,offering_id,offering_version,
+                     commercial_price_ref,commercial_price_version,amount_minor_snapshot,currency_code_snapshot,
+                     order_status,total_amount_minor,currency_code,created_at)
+                values (?,?,?,'pro_monthly',?,'seed-offer-pro',1,'price-pro',1,?,?,?,?,?,now())
+                """, "ord-" + UUID.randomUUID(), session, tenant, product, snapshot, currency, status, total, actualCurrency);
+    }
+
+    @Test void revenueOnlyAddsConfirmedAmountsOfOneCurrencyWithoutRoundingOrOverflow() {
+        String tenant = "amount-" + UUID.randomUUID();
+        TenantContext.set(tenant);
+        historicalOrder(tenant, null, "CREATED", "seed-product-pro", 200, "JPY", 200L, "JPY");
+        historicalOrder(tenant, null, "CONFIRMED", "seed-product-pro", 10, "USD", 10L, "USD");
+        historicalOrder(tenant, null, "CONFIRMED", "seed-product-pro", 15, "USD", 15L, "USD");
+        assertEquals(25, checkout.getTotalRevenueForTenant(tenant));
+        assertThrows(IllegalArgumentException.class, () -> checkout.getRecentEvents(tenant, 0));
+        assertEquals(1, checkout.getRecentEvents(tenant, 1).size());
+        historicalOrder(tenant, null, "CONFIRMED", "seed-product-pro", 20, "JPY", 20L, "JPY");
+        assertThrows(IllegalStateException.class, () -> checkout.getTotalRevenueForTenant(tenant));
+        String large = "large-" + UUID.randomUUID();
+        TenantContext.set(large);
+        historicalOrder(large, null, "CONFIRMED", "seed-product-pro", Long.MAX_VALUE, "JPY", Long.MAX_VALUE, "JPY");
+        assertEquals(Long.MAX_VALUE, checkout.getTotalRevenueForTenant(large));
+        historicalOrder(large, null, "CONFIRMED", "seed-product-pro", 1, "JPY", 1L, "JPY");
+        assertThrows(ArithmeticException.class, () -> checkout.getTotalRevenueForTenant(large));
+        verifyNoInteractions(fulfillment);
+    }
+
+    @Test void inconsistentHistoryCannotProveASettlementOrTriggerNewFulfillment() {
+        for (String conflict : java.util.List.of("product", "amount", "currency", "missing")) {
+            String tenant = "prior-" + UUID.randomUUID();
+            TenantContext.set(tenant);
+            String session = pending(tenant, "owner");
+            assertEquals(1, jdbc.update("""
+                    update commerce.checkout_session set session_status='COMPLETED' where tenant_id=? and id=?
+                    """, tenant, session));
+            historicalOrder(tenant, session, "CONFIRMED",
+                    conflict.equals("product") ? "seed-product-basic" : "seed-product-pro",
+                    conflict.equals("amount") ? 1 : 9999, conflict.equals("currency") ? "EUR" : "USD",
+                    conflict.equals("missing") ? null : 9999L, "USD");
+            var payer = PrincipalRef.tenantScoped(tenant, PrincipalType.USER, "owner");
+            var payment = new Settlement(session, payer, null, new Money(9999, "USD"));
+            assertThrows(IllegalStateException.class, () -> orders.confirmCheckout(payment), conflict);
+            if (!conflict.equals("product")) {
+                assertThrows(IllegalStateException.class, () -> checkout.getTotalRevenueForTenant(tenant), conflict);
+                assertThrows(IllegalStateException.class, () -> checkout.getRecentEvents(tenant, 10), conflict);
+            }
+            assertEquals(1, jdbc.queryForObject(
+                    "select count(*) from commerce.purchase_order where checkout_session_id=?", Integer.class, session));
+            assertFulfillment(tenant, 0);
+        }
+        verifyNoInteractions(fulfillment);
+    }
+
     @Test void outstandingSessionsRejectUnattributedSettlementAndPreserveCancellation() {
         String tenant="ep11-"+UUID.randomUUID();
         TenantContext.set(tenant);

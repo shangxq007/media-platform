@@ -1,130 +1,94 @@
 package com.example.platform.commerce.infrastructure;
 
+import static com.example.platform.typedschema.jooq.generated.commerce.tables.PurchaseOrder.PURCHASE_ORDER;
+
+import com.example.platform.commerce.domain.AuthorityReference;
+import com.example.platform.commerce.domain.CheckoutSession;
+import com.example.platform.commerce.domain.PurchaseOrderCreatedEvent;
 import com.example.platform.shared.web.TenantGuard;
+import com.example.platform.typedschema.jooq.generated.commerce.tables.records.PurchaseOrderRecord;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
-import org.jooq.Condition;
 import org.jooq.DSLContext;
-import org.jooq.Record;
-
-import org.springframework.stereotype.Repository;
-import static com.example.platform.typedschema.jooq.generated.commerce.tables.PurchaseOrder.PURCHASE_ORDER;
 import org.jooq.impl.DSL;
+import org.springframework.stereotype.Repository;
 
-
-/**
- * Persistence repository for purchase orders.
- *
- * Settlement and historical reads require the tenant-scoped database.
- */
+/** Historical tenant orders. A partial or contradictory amount cannot prove settlement. */
 @Repository
-
 public class PurchaseOrderRepository {
-
     private final DSLContext dsl;
 
     public PurchaseOrderRepository(DSLContext dsl) {
         this.dsl = dsl;
     }
 
-    public void save(
-            String orderId,
-            String tenantId,
-            String checkoutSessionId,
-            String canonicalProductCode,
-            String orderStatus,
-            Long amountMinor,
-            String currencyCode,
-            String productId, String offeringId, long offeringVersion,
-            String commercialPriceRef, long commercialPriceVersion) {
-        String effectiveTenant = TenantGuard.tenantOrDefault(tenantId);
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
-        dsl.insertInto(PURCHASE_ORDER)
-                .columns(
-                        PURCHASE_ORDER.ID,
-                        PURCHASE_ORDER.TENANT_ID,
-                        PURCHASE_ORDER.CHECKOUT_SESSION_ID,
-                        PURCHASE_ORDER.CANONICAL_PRODUCT_CODE,
-                        DSL.field("product_id", String.class), DSL.field("offering_id", String.class),
-                        DSL.field("offering_version", Long.class), DSL.field("commercial_price_ref", String.class),
-                        DSL.field("commercial_price_version", Long.class), DSL.field("amount_minor_snapshot", Long.class),
-                        DSL.field("currency_code_snapshot", String.class),
-                        PURCHASE_ORDER.ORDER_STATUS,
-                        PURCHASE_ORDER.TOTAL_AMOUNT_MINOR,
-                        PURCHASE_ORDER.CURRENCY_CODE,
-                        PURCHASE_ORDER.CREATED_AT)
-                .values(orderId, effectiveTenant, checkoutSessionId, canonicalProductCode, productId, offeringId,
-                        offeringVersion, commercialPriceRef, commercialPriceVersion, amountMinor, currencyCode,
-                        orderStatus, amountMinor, currencyCode, now)
+    public void save(CheckoutSession session, PurchaseOrderCreatedEvent receipt) {
+        TenantGuard.assertSameTenant(session.tenantId());
+        TenantGuard.assertSameTenant(receipt.tenantId());
+        var p = PURCHASE_ORDER;
+        dsl.insertInto(p)
+                .columns(p.ID, p.TENANT_ID, p.CHECKOUT_SESSION_ID, p.CANONICAL_PRODUCT_CODE, p.PRODUCT_ID,
+                        p.OFFERING_ID, p.OFFERING_VERSION, p.COMMERCIAL_PRICE_REF, p.COMMERCIAL_PRICE_VERSION,
+                        p.AMOUNT_MINOR_SNAPSHOT, p.CURRENCY_CODE_SNAPSHOT, p.ORDER_STATUS,
+                        p.TOTAL_AMOUNT_MINOR, p.CURRENCY_CODE, p.CREATED_AT)
+                .values(receipt.orderId(), session.tenantId(), session.checkoutSessionId(),
+                        receipt.canonicalProductCode(), session.productId(), receipt.offeringId(),
+                        receipt.offeringVersion(), receipt.commercialPriceReference().key(),
+                        receipt.commercialPriceReference().version(), receipt.amountMinorSnapshot(),
+                        receipt.currencyCodeSnapshot(), receipt.orderStatus(), receipt.amountMinorSnapshot(),
+                        receipt.currencyCodeSnapshot(), LocalDateTime.now(ZoneOffset.UTC))
                 .execute();
     }
 
-    public List<PurchaseOrderRecord> findRecentByTenant(String tenantId, int limit) {
-        String effectiveTenant = TenantGuard.tenantOrDefault(tenantId);
-        return dsl.select()
-                .from(PURCHASE_ORDER)
-                .where(PURCHASE_ORDER.TENANT_ID.eq(effectiveTenant))
-                .orderBy(PURCHASE_ORDER.CREATED_AT.desc())
-                .limit(limit)
-                .fetch(this::mapRecord);
+    public List<PurchaseOrderCreatedEvent> findRecentByTenant(String tenantId, int limit) {
+        TenantGuard.assertSameTenant(tenantId);
+        var p = PURCHASE_ORDER;
+        return dsl.selectFrom(p).where(p.TENANT_ID.eq(tenantId))
+                .orderBy(p.CREATED_AT.desc(), p.ID.desc()).limit(limit)
+                .fetch(PurchaseOrderRepository::receipt);
     }
 
     public long sumConfirmedRevenueMinor(String tenantId) {
-        String effectiveTenant = TenantGuard.tenantOrDefault(tenantId);
-        Long sum = dsl.select(org.jooq.impl.DSL.coalesce(org.jooq.impl.DSL.sum(PURCHASE_ORDER.TOTAL_AMOUNT_MINOR), 0L))
-                .from(PURCHASE_ORDER)
-                .where(PURCHASE_ORDER.TENANT_ID.eq(effectiveTenant))
-                .and(PURCHASE_ORDER.ORDER_STATUS.ne("CANCELLED"))
-                .fetchOne(0, Long.class);
-        return sum != null ? sum : 0L;
+        TenantGuard.assertSameTenant(tenantId);
+        var p = PURCHASE_ORDER;
+        var invalid = p.TOTAL_AMOUNT_MINOR.isDistinctFrom(p.AMOUNT_MINOR_SNAPSHOT)
+                .or(p.CURRENCY_CODE.isDistinctFrom(p.CURRENCY_CODE_SNAPSHOT));
+        var totals = dsl.select(p.CURRENCY_CODE_SNAPSHOT, DSL.sum(p.AMOUNT_MINOR_SNAPSHOT),
+                        DSL.count().filterWhere(invalid))
+                .from(p).where(p.TENANT_ID.eq(tenantId)).and(p.ORDER_STATUS.eq("CONFIRMED"))
+                .groupBy(p.CURRENCY_CODE_SNAPSHOT).limit(2).fetch();
+        if (totals.isEmpty()) return 0;
+        if (totals.size() != 1 || totals.getFirst().value3() != 0) {
+            throw new IllegalStateException("Revenue requires one currency and matching order snapshots");
+        }
+        var total = totals.getFirst();
+        java.util.Currency.getInstance(total.value1());
+        return total.value2().longValueExact();
     }
 
-    public Optional<PurchaseOrderRecord> findById(String id) {
-        Record record = dsl.select()
-                .from(PURCHASE_ORDER)
-                .where(PURCHASE_ORDER.ID.eq(id))
-                .and(tenantPredicate())
-                .fetchOne();
-        return Optional.ofNullable(record).map(this::mapRecord);
+    public Optional<PurchaseOrderCreatedEvent> findByCheckoutSession(CheckoutSession session) {
+        TenantGuard.assertSameTenant(session.tenantId());
+        var p = PURCHASE_ORDER;
+        return dsl.selectFrom(p).where(p.TENANT_ID.eq(session.tenantId()))
+                .and(p.CHECKOUT_SESSION_ID.eq(session.checkoutSessionId()))
+                .fetchOptional().map(row -> {
+                    if (!session.productId().equals(row.getProductId())) {
+                        throw new IllegalStateException("Order does not match checkout product");
+                    }
+                    return receipt(row);
+                });
     }
 
-    public Optional<PurchaseOrderRecord> findByCheckoutSessionId(String checkoutSessionId) {
-        Record record = dsl.select()
-                .from(PURCHASE_ORDER)
-                .where(PURCHASE_ORDER.CHECKOUT_SESSION_ID.eq(checkoutSessionId))
-                .and(tenantPredicate())
-                .fetchOne();
-        return Optional.ofNullable(record).map(this::mapRecord);
+    private static PurchaseOrderCreatedEvent receipt(PurchaseOrderRecord row) {
+        if (!row.getAmountMinorSnapshot().equals(row.getTotalAmountMinor())
+                || !row.getCurrencyCodeSnapshot().equals(row.getCurrencyCode())) {
+            throw new IllegalStateException("Order totals differ from the recorded snapshot");
+        }
+        return new PurchaseOrderCreatedEvent(row.getId(), row.getTenantId(), row.getCanonicalProductCode(),
+                row.getOrderStatus(), row.getOfferingId(), row.getOfferingVersion(),
+                new AuthorityReference(row.getCommercialPriceRef(), row.getCommercialPriceVersion()),
+                row.getAmountMinorSnapshot(), row.getCurrencyCodeSnapshot());
     }
-
-    private PurchaseOrderRecord mapRecord(Record r) {
-        return new PurchaseOrderRecord(
-                r.get(PURCHASE_ORDER.ID, String.class),
-                r.get(PURCHASE_ORDER.CHECKOUT_SESSION_ID, String.class),
-                r.get(PURCHASE_ORDER.CANONICAL_PRODUCT_CODE, String.class),
-                r.get(PURCHASE_ORDER.ORDER_STATUS, String.class),
-                r.get(PURCHASE_ORDER.TOTAL_AMOUNT_MINOR, Long.class),
-                r.get(PURCHASE_ORDER.CURRENCY_CODE, String.class), r.get("offering_id", String.class),
-                r.get("offering_version", Long.class), r.get("commercial_price_ref", String.class),
-                r.get("commercial_price_version", Long.class));
-    }
-
-    private static Condition tenantPredicate() {
-        return PURCHASE_ORDER.TENANT_ID.eq(TenantGuard.requireTenantId());
-    }
-
-    /**
-     * Flat record for purchase order data from the database.
-     */
-    public record PurchaseOrderRecord(
-            String id,
-            String checkoutSessionId,
-            String canonicalProductCode,
-            String orderStatus,
-            Long totalAmountMinor,
-            String currencyCode,
-            String offeringId, long offeringVersion, String commercialPriceRef, long commercialPriceVersion
-    ) {}
 }

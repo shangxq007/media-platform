@@ -49,7 +49,7 @@ class CheckoutOrchestratorTest {
         assertThrows(IllegalStateException.class, () -> service.confirmCheckout(new Settlement("session", PAYER, null, PRICE)));
         verifyNoInteractions(fulfillment);
         verify(sessions, never()).closePending(anyString(), anyString());
-        verify(orders, never()).save(any(), any(), any(), any(), any(), anyLong(), any(), any(), any(), anyLong(), any(), anyLong());
+        verify(orders, never()).save(any(), any());
     }
 
     @Test void mismatchedPayerCartOrCaptureHasNoEffect() {
@@ -67,7 +67,7 @@ class CheckoutOrchestratorTest {
         }
         verifyNoInteractions(fulfillment, carts);
         verify(sessions, never()).closePending(anyString(), anyString());
-        verify(orders, never()).save(any(), any(), any(), any(), any(), anyLong(), any(), any(), any(), anyLong(), any(), anyLong());
+        verify(orders, never()).save(any(), any());
     }
 
     @Test void cartUsesAllPinnedLinesAndRejectsTheSingleOfferAmount() {
@@ -80,6 +80,7 @@ class CheckoutOrchestratorTest {
         verify(sessions, never()).closePending(anyString(), anyString());
         var order = service.confirmCheckout(new Settlement("session", PAYER, "cart", new Money(14999, "USD")));
         assertEquals(14999, order.amountMinorSnapshot());
+        verify(orders).save(argThat(session -> "cart".equals(session.cartId())), eq(order));
         verify(fulfillment).fulfill(argThat(c -> order.orderId().equals(c.orderId())
                 && c.products().size() == 2 && c.products().getLast().offering().creditQuantityMinor() == 5000));
     }
