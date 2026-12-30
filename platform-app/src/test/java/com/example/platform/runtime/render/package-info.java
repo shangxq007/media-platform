@@ -5,13 +5,13 @@
 @org.springframework.modulith.ApplicationModule(
         id = "worker-render-tests",
         allowedDependencies = {
-            "runtime", "runtime :: mediatask",
+            "runtime",
             "artifact :: domain", "audio :: mix", "config", "config :: interoperability",
             "execution :: binding", "execution :: compatibility", "execution :: domain",
             "execution :: composition", "extension :: domain",
             "execution :: provider", "execution :: planning", "execution :: taskgraph",
             "identity :: authorization", "persistence :: binding", "providerplugin",
-            "render :: app", "render :: renderplan",
+            "render :: API", "render :: app", "render :: renderplan",
             "shared :: authorization", "shared :: digest", "shared :: identity",
             "shared :: postgres", "shared :: time", "shared :: web",
             "storage :: contract", "timeline :: app", "timeline :: canonical",

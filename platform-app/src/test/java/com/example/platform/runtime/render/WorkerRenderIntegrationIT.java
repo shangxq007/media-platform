@@ -41,6 +41,7 @@ import com.example.platform.render.domain.renderplan.RenderOutputRequirement;
 import com.example.platform.render.domain.renderplan.RenderOutputRole;
 import com.example.platform.render.domain.renderplan.RenderPlanStatus;
 import com.example.platform.render.domain.renderplan.RenderPlanningResult;
+import com.example.platform.render.domain.renderplan.RenderRaster;
 import com.example.platform.render.domain.renderplan.RenderRequest;
 import com.example.platform.render.domain.renderplan.RenderRequestId;
 import com.example.platform.render.domain.renderplan.RenderSourceResolutionState;
@@ -67,6 +68,7 @@ import com.example.platform.timeline.app.TimelineRevisionQueryService;
 import com.example.platform.timeline.app.TimelineRevisionSaveService;
 import com.example.platform.timeline.api.revision.TimelineMutationContext;
 import com.example.platform.timeline.api.revision.TimelineRevisionQueries.RevisionSnapshotPayload;
+import com.example.platform.timeline.canonical.CompositionAspectRatio;
 import com.example.platform.timeline.canonical.TimelineClip;
 import com.example.platform.timeline.canonical.TimelineDocument;
 import com.example.platform.timeline.canonical.TimelineMetadata;
@@ -381,7 +383,8 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
         // ---- 4. real #20 render planning ----
         RenderRequest renderRequest = new RenderRequest(
                 new RenderRequestId(UUID.randomUUID().toString()),
-                new RenderExtent(MediaTime.ofMillis(0), MediaTime.ofMillis(1000), FrameRate.of(1, 1)),
+                new RenderExtent(MediaTime.ofMillis(0), MediaTime.ofMillis(1000),
+                        FrameRate.of(1, 1), new RenderRaster(16, 16)),
                 List.of(RenderOutputRequirement.of(RenderOutputRole.RENDER_MASTER)));
         boolean sourceResolved = artifactQueryService
                 .getArtifact(TENANT, new ArtifactId(sourceArtifactId)).isPresent();
@@ -504,6 +507,7 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
         assertThat(probe.width()).isEqualTo(16);
         assertThat(probe.height()).isEqualTo(16);
         assertThat(probe.durationSeconds()).isGreaterThan(0.0);
+        assertThat(probe.decodedFrames()).isOne();
         stage("ffprobe " + probe);
     }
 
@@ -551,7 +555,7 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
 
     private Probe ffprobe(Path file) throws Exception {
         Process p = new ProcessBuilder(FFPROBE.toString(), "-v", "error", "-select_streams", "v:0",
-                "-show_entries", "stream=codec_name,width,height:format=duration",
+                "-count_frames", "-show_entries", "stream=codec_name,width,height,nb_read_frames:format=duration",
                 "-of", "default=noprint_wrappers=1", file.toString())
                 .redirectErrorStream(true).start();
         String text = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
@@ -563,10 +567,10 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
         });
         return new Probe(values.get("codec_name"),
                 Integer.parseInt(values.get("width")), Integer.parseInt(values.get("height")),
-                Double.parseDouble(values.get("duration")));
+                Double.parseDouble(values.get("duration")), Integer.parseInt(values.get("nb_read_frames")));
     }
 
-    private record Probe(String codecName, int width, int height, double durationSeconds) {}
+    private record Probe(String codecName, int width, int height, double durationSeconds, int decodedFrames) {}
 
     private static TimelineDocument document(String artifactId, String contentDigestHex) {
         TimelineClip clip = new TimelineClip(
@@ -578,7 +582,8 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
         return new TimelineDocument(
                 TimelineDocument.CURRENT_SCHEMA_VERSION,
                 List.of(new TimelineTrack("track-1", "v1", TrackType.VIDEO, List.of(clip))),
-                TimelineMetadata.empty(), AudioMix.EMPTY, List.of(), List.of());
+                new TimelineMetadata("", "", java.util.Map.of(), new CompositionAspectRatio(1, 1)),
+                AudioMix.EMPTY, List.of(), List.of());
     }
 
     private static StorageNamespace sourceNamespace() {
