@@ -65,13 +65,9 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA analytics GRANT SELECT ON SEQUENCES TO mp_rea
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA analytics FROM PUBLIC;
 GRANT SELECT, INSERT ON TABLE
     analytics."nlq_query_history",
-    analytics."nlq_report_execution",
-    analytics."user_behavior_event" TO mp_api;
+    analytics."nlq_report_execution" TO mp_api;
 GRANT SELECT, INSERT, UPDATE ON TABLE
-    analytics."nlq_report_definition",
-    analytics."user_habits",
-    analytics."user_profile",
-    analytics."user_segment" TO mp_api;
+    analytics."nlq_report_definition" TO mp_api;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
     analytics."search_projection" TO mp_api;
 

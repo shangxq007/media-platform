@@ -383,7 +383,16 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
                 var db = new org.springframework.jdbc.core.JdbcTemplate(
                         new org.springframework.jdbc.datasource.SingleConnectionDataSource(connection, true));
                 assertTrue(db.queryForObject("""
-                        select has_table_privilege('mp_api','workflow.shot_generation_attempt','INSERT')
+                        select has_table_privilege('mp_api','analytics.nlq_report_definition','UPDATE')
+                           and has_table_privilege('mp_api','analytics.nlq_query_history','INSERT')
+                           and has_table_privilege('mp_api','analytics.nlq_report_execution','INSERT')
+                           and not exists (
+                               select 1 from (values ('analytics.user_behavior_event'), ('analytics.user_profile'),
+                                   ('analytics.user_habits'), ('analytics.user_segment')) as retired(name)
+                                where has_table_privilege('mp_api', retired.name, 'INSERT,UPDATE,DELETE,TRUNCATE')
+                                   or has_table_privilege('mp_worker', retired.name, 'INSERT,UPDATE,DELETE,TRUNCATE')
+                                   or not has_table_privilege('mp_readonly', retired.name, 'SELECT'))
+                           and has_table_privilege('mp_api','workflow.shot_generation_attempt','INSERT')
                            and has_table_privilege('mp_api','workflow.shot_generation_budget','UPDATE')
                            and has_column_privilege('mp_api','workflow.shot_generation_domain_lease','acquired_at','UPDATE')
                            and not has_table_privilege('mp_worker','workflow.shot_generation_attempt','UPDATE')
