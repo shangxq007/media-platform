@@ -55,8 +55,7 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
             } catch (java.io.IOException unknownClock) {
                 // Upload can retain the other verified facts. No audio coverage is promised.
             }
-            var frames = origin != null && !jpeg
-                    ? decodedFrames(workspace, source) : null;
+            var frames = origin != null ? decodedFrames(workspace, source) : null;
             if (frames != null) System.getLogger(SourceMediaSandboxProbe.class.getName()).log(
                     System.Logger.Level.INFO, "Decoded source frame index {0} ({1} observations)", id.value(), frames.size());
             var streams = new java.util.ArrayList<ArtifactSourceFacts.Stream>();
@@ -199,6 +198,18 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
         } catch (java.io.IOException invalid) {
             return null;
         }
+    }
+
+    // FFmpeg emits the AVC trace and audio block clock on stderr. A missing measurement
+    // is optional only after the launcher confirms cleanup, including on process failure.
+    static String ffmpegDiagnostics(List<String> command, Path workspace, Path source, Duration timeout,
+                                    long limit) throws java.io.IOException {
+        var result = LocalSandboxProcess.execute(command, workspace, workspace, Set.of(source),
+                Map.of("PATH", "/usr/bin:/bin", "LANG", "C", "LC_ALL", "C"),
+                timeout, limit, SandboxCancellation.never());
+        requireCleanup(result);
+        if (result.failure().isPresent() || result.exitCode().orElse(-1) != 0 || result.stderr().truncated()) return null;
+        return result.stderr().utf8();
     }
 
     private static void requireCleanup(com.example.platform.sandbox.SandboxExecutionResult result) {

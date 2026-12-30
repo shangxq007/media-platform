@@ -1,6 +1,10 @@
 package com.example.platform.config.artifact;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.mockStatic;
+
+import com.example.platform.sandbox.LocalSandboxProcess;
 
 import com.example.platform.config.media.SourcePlaybackClock;
 import com.example.platform.shared.identity.ArtifactId;
@@ -109,6 +113,39 @@ class SourceMediaSandboxProbeTest {
         }
         assertEquals(0, SourceMediaSandboxProbe.decodedFrameOutput(
                 new SandboxExecutionResult(OptionalInt.of(0), output, empty, Optional.empty(), observed(true))).size());
+    }
+
+    @Test void optionalAvcAndSampleClockRequireCleanupEvenOnProcessFailure() throws Exception {
+        var workspace = java.nio.file.Path.of(".");
+        var source = workspace.resolve("source.bin");
+        var empty = new BoundedCapture(new byte[0], false);
+        var failure = Optional.of(SandboxFailure.of(SandboxFailureCode.PROCESS_CRASHED, "nonzero", java.util.Set.of()));
+        var raw = JSON.readTree("{\"index\":0,\"time_base\":\"1/1000\",\"sample_rate\":48000}");
+        var frames = JSON.readTree("[{\"stream_index\":0,\"nb_samples\":48}]");
+        try (var launcher = mockStatic(LocalSandboxProcess.class)) {
+            var run = new java.util.concurrent.atomic.AtomicReference<SandboxExecutionResult>();
+            launcher.when(() -> LocalSandboxProcess.execute(anyList(), eq(workspace), eq(workspace),
+                    eq(java.util.Set.of(source)), anyMap(), any(), anyLong(), any())).thenAnswer(ignored -> run.get());
+            for (var observation : new SandboxExecutionObservation[] {null, observed(false)}) {
+                for (int exit : new int[] {0, 1}) {
+                    run.set(new SandboxExecutionResult(OptionalInt.of(exit), empty, empty,
+                            exit == 0 ? Optional.empty() : failure, observation));
+                    assertThrows(IllegalStateException.class, () -> AvcColorSignals.elementary(workspace, source, 0));
+                    assertThrows(IllegalStateException.class, () -> DecodedAudioClock.attach(workspace, source, raw, frames));
+                }
+            }
+            run.set(new SandboxExecutionResult(OptionalInt.of(1), empty, empty, failure, observed(true)));
+            assertNull(AvcColorSignals.elementary(workspace, source, 0));
+            DecodedAudioClock.attach(workspace, source, raw, frames);
+            assertTrue(raw.path("unverifiedSampleClock").asBoolean());
+            String trace = "video_full_range_flag 1 = 1\n[Parsed_ashowinfo_0] n:0 pts:-48 fmt:s16 rate:48000 nb_samples:48";
+            var stderr = new BoundedCapture(trace.getBytes(java.nio.charset.StandardCharsets.UTF_8), false);
+            run.set(new SandboxExecutionResult(OptionalInt.of(0), empty, stderr, Optional.empty(), observed(true)));
+            assertEquals(1, AvcColorSignals.elementary(workspace, source, 0).fullRange());
+            DecodedAudioClock.attach(workspace, source, raw, frames);
+            assertFalse(raw.has("unverifiedSampleClock"));
+            assertEquals(-48L, frames.get(0).get("sample_pts").longValue());
+        }
     }
 
     @Test void distinguishesRejectedInputFromSandboxFailureWithTheSameExitCode() {

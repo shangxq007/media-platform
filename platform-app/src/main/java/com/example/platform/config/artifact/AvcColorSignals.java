@@ -1,8 +1,6 @@
 package com.example.platform.config.artifact;
 
 import com.example.platform.artifact.contract.SourceColorSignal;
-import com.example.platform.sandbox.LocalSandboxProcess;
-import com.example.platform.sandbox.SandboxCancellation;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.file.Path;
@@ -67,12 +65,10 @@ final class AvcColorSignals {
     }
     private static Integer code(int value) {return value==2 ? null : value;}
     static SourceColorSignal elementary(Path workspace,Path source,int index) throws IOException {
-        var r=LocalSandboxProcess.execute(List.of("ffmpeg","-hide_banner","-nostdin","-loglevel","info","-protocol_whitelist","file,pipe",
+        var text=SourceMediaSandboxProbe.ffmpegDiagnostics(List.of("ffmpeg","-hide_banner","-nostdin","-loglevel","info","-protocol_whitelist","file,pipe",
                 "-i",source.toString(),"-map","0:"+index,"-c:v","copy","-bsf:v","trace_headers","-frames:v","0","-f","null","-"),
-                workspace,workspace,Set.of(source),Map.of("PATH","/usr/bin:/bin","LANG","C","LC_ALL","C"),
-                Duration.ofSeconds(8),262144,SandboxCancellation.never());
-        if(r.failure().isPresent() || r.exitCode().orElse(-1)!=0 || r.stderr().truncated())return null;
-        var text=r.stderr().utf8();
+                workspace, source, Duration.ofSeconds(8), 262144);
+        if (text == null) return null;
         return new SourceColorSignal(value(text,"video_full_range_flag"),value(text,"matrix_coefficients"),
                 value(text,"colour_primaries"),value(text,"transfer_characteristics"));
     }
