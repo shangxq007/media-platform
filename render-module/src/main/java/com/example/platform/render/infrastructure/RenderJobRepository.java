@@ -43,6 +43,13 @@ public class RenderJobRepository {
                 .execute();
     }
 
+    public Optional<RenderJobKey> findKey(String jobId) {
+        return dsl.select(RENDER_JOB.TENANT_ID, RENDER_JOB.PROJECT_ID, RENDER_JOB.ID)
+                .from(RENDER_JOB).where(RENDER_JOB.ID.eq(jobId))
+                .fetchOptional(row -> new RenderJobKey(new Tenant(row.value1()),
+                        new Project(row.value2()), new Job(row.value3())));
+    }
+
     public Optional<RenderJobResponse> findById(String jobId) {
         Record record = dsl.select(RENDER_JOB.ID, RENDER_JOB.PROJECT_ID,
                         RENDER_JOB.TENANT_ID,

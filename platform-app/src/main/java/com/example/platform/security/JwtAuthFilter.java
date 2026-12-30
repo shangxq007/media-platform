@@ -65,6 +65,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     private static final String BEARER_PREFIX = "Bearer ";
     private static final Set<String> WEB_API_PREFIXES = Set.of(
             "/api/render/jobs",
+            "/api/semantic/",
             "/api/render/projects",
             "/api/prompts",
             "/api/tenants",

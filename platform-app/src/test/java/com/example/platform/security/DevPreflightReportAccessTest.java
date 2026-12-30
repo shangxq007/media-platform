@@ -108,10 +108,41 @@ class DevPreflightReportAccessTest extends PostgresTestContainerSupport {
         assertEquals(1, summary.path("eligibleExpiredCount").asLong());
         assertEquals(1, summary.path("wouldDeleteCount").asInt());
         assertTrue(summary.path("safetyChecksPassed").asBoolean());
+        // Reuse this real project grant to check the same read boundary on job explanations.
+        var jobRoutes = jobExplanations();
         assertEquals(1, jdbc.update("delete from identity.user_role_assignment where id='grant'"));
+        for (String path : jobRoutes) assertEquals(403, get(path, true).statusCode());
         clearInvocations(reports);
         for (String path : paths) assertEquals(403, get(path, true).statusCode());
         verifyNoInteractions(reports);
         assertEquals(before, jdbc.queryForList("select * from media.ingest_preflight_safe_report_records order by id"));
+    }
+
+    private List<String> jobExplanations() throws Exception {
+        jdbc.update("""
+                insert into render.render_job(id,project_id,tenant_id,timeline_snapshot_id,profile,status,
+                    initiator_type,initiator_id,initiator_tenant_id,created_at)
+                values ('job','allowed','local','snapshot','default_1080p','QUEUED','USER','reader','local',now())
+                """);
+        jdbc.update("""
+                insert into render.unified_request_graph(graph_id,request_id,tenant_id,workspace_id,job_id,status,created_at)
+                values ('graph','request','local','allowed','job','ACTIVE',now())
+                """);
+        jdbc.update("""
+                insert into render.unified_graph_node(node_id,graph_id,type,subsystem,action,status,data,timestamp)
+                values ('node','graph','ARTIFACT_NODE','internal-marker','hidden','SUCCESS','{"uri":"private-marker"}',now())
+                """);
+        var routes = List.of("/api/semantic/explain/job", "/api/semantic/explain/job/ai",
+                "/api/semantic/status/job", "/api/semantic/cost/job");
+        for (String path : routes) {
+            assertEquals(401, get(path, false).statusCode());
+            var response = get(path, true);
+            assertEquals(200, response.statusCode(), path);
+            assertEquals("job", json.readTree(response.body()).path("jobId").asText());
+            for (String privateValue : List.of("private-marker", "internal-marker", "providerSummary", "artifactSummary")) {
+                assertFalse(response.body().contains(privateValue));
+            }
+        }
+        return routes;
     }
 }

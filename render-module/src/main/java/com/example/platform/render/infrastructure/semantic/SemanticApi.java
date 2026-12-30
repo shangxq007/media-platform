@@ -1,144 +1,41 @@
 package com.example.platform.render.infrastructure.semantic;
 
-import com.example.platform.render.app.RenderSurfaceAuthorization;
-import com.example.platform.render.app.dto.RenderJobResponse;
-import com.example.platform.render.infrastructure.RenderJobRepository;
-import com.example.platform.render.infrastructure.unified.UnifiedGraphRepository;
-import com.example.platform.render.infrastructure.unified.UnifiedRequestGraph;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.Map;
-
-/**
- * REST API for semantic explanations of render jobs.
- * 
- * <p>Provides human-readable and AI-consumable explanations
- * of render job execution.
- */
 @RestController
 @RequestMapping("/api/semantic")
 public class SemanticApi {
+    private final NarrativeEngine narrative;
 
-    private static final Logger log = LoggerFactory.getLogger(SemanticApi.class);
-
-    private final NarrativeEngine narrativeEngine;
-    private final UnifiedGraphRepository graphRepository;
-    private final RenderJobRepository renderJobs;
-    private final RenderSurfaceAuthorization authorization;
-
-    public SemanticApi(NarrativeEngine narrativeEngine, UnifiedGraphRepository graphRepository,
-            RenderJobRepository renderJobs, RenderSurfaceAuthorization authorization) {
-        this.narrativeEngine = narrativeEngine;
-        this.graphRepository = graphRepository;
-        this.renderJobs = renderJobs;
-        this.authorization = authorization;
+    public SemanticApi(NarrativeEngine narrative) {
+        this.narrative = narrative;
     }
 
-    /**
-     * AUTH-UNPROTECTED-FIX-001: a semantic explanation is addressed by {@code jobId} alone, so the
-     * job's OWNING tenant/project (resolved from the persisted row) must authorize the request
-     * before any graph data is disclosed. Fail closed when the job is unknown or unbound.
-     */
-    private void requireJobRead(String jobId) {
-        String tenantId = renderJobs.findTenantIdById(jobId).orElse(null);
-        String projectId = renderJobs.findById(jobId)
-                .map(RenderJobResponse::projectId)
-                .orElse(null);
-        if (tenantId == null || tenantId.isBlank() || projectId == null || projectId.isBlank()) {
-            throw new IllegalArgumentException("No graph found for job: " + jobId);
-        }
-        authorization.requireProjectRead(tenantId, projectId);
-    }
-
-    /**
-     * Get semantic explanation for a render job.
-     */
     @GetMapping("/explain/{jobId}")
     public SemanticExplanationResponse explain(@PathVariable String jobId) {
-        log.info("Generating semantic explanation for job {}", jobId);
-
-        requireJobRead(jobId);
-        UnifiedRequestGraph graph = graphRepository.loadByJobId(jobId)
-                .orElseThrow(() -> new IllegalArgumentException("No graph found for job: " + jobId));
-
-        SemanticGraph semanticGraph = narrativeEngine.generateSemanticGraph(graph);
-        ProductViewModel viewModel = narrativeEngine.generateProductViewModel(semanticGraph);
-
-        return new SemanticExplanationResponse(
-                jobId,
-                semanticGraph.explanation(),
-                semanticGraph.costNarrative() != null ? semanticGraph.costNarrative().explanation() : null,
-                semanticGraph.failureNarrative() != null ? semanticGraph.failureNarrative().explanation() : null,
-                semanticGraph.decisionNarrative() != null ? semanticGraph.decisionNarrative().summary() : null,
-                viewModel
-        );
+        var graph = narrative.explain(jobId);
+        return new SemanticExplanationResponse(jobId, graph.explanation(), null,
+                graph.outcome() == SemanticGraph.Outcome.FAILED ? graph.explanation() : null,
+                graph.decisionSummary(), ProductViewModel.from(jobId, graph));
     }
 
-    /**
-     * Get AI-consumable explanation for a render job.
-     */
     @GetMapping("/explain/{jobId}/ai")
     public AiExplanationResponse explainForAi(@PathVariable String jobId) {
-        log.info("Generating AI explanation for job {}", jobId);
-
-        requireJobRead(jobId);
-        UnifiedRequestGraph graph = graphRepository.loadByJobId(jobId)
-                .orElseThrow(() -> new IllegalArgumentException("No graph found for job: " + jobId));
-
-        String aiPrompt = narrativeEngine.generateAiExplanation(graph);
-
-        return new AiExplanationResponse(jobId, aiPrompt);
+        return new AiExplanationResponse(jobId, narrative.explain(jobId).toAiPrompt());
     }
 
-    /**
-     * Get simplified status for a render job.
-     */
     @GetMapping("/status/{jobId}")
     public StatusResponse getStatus(@PathVariable String jobId) {
-        requireJobRead(jobId);
-        UnifiedRequestGraph graph = graphRepository.loadByJobId(jobId)
-                .orElseThrow(() -> new IllegalArgumentException("No graph found for job: " + jobId));
-
-        SemanticGraph semanticGraph = narrativeEngine.generateSemanticGraph(graph);
-
-        return new StatusResponse(
-                jobId,
-                semanticGraph.productOutcome().label(),
-                semanticGraph.productOutcome().severity(),
-                semanticGraph.explanation()
-        );
+        var graph = narrative.explain(jobId);
+        return new StatusResponse(jobId, graph.outcome().label, graph.outcome().severity, graph.explanation());
     }
 
-    /**
-     * Get cost explanation for a render job.
-     */
     @GetMapping("/cost/{jobId}")
     public CostExplanationResponse getCostExplanation(@PathVariable String jobId) {
-        requireJobRead(jobId);
-        UnifiedRequestGraph graph = graphRepository.loadByJobId(jobId)
-                .orElseThrow(() -> new IllegalArgumentException("No graph found for job: " + jobId));
-
-        SemanticGraph semanticGraph = narrativeEngine.generateSemanticGraph(graph);
-        CostNarrative costNarrative = semanticGraph.costNarrative();
-
-        if (costNarrative == null) {
-            return new CostExplanationResponse(jobId, "No cost data available", 0, 0, "USD");
-        }
-
-        return new CostExplanationResponse(
-                jobId,
-                costNarrative.explanation(),
-                costNarrative.estimatedCost(),
-                costNarrative.actualCost(),
-                costNarrative.currency()
-        );
+        narrative.explain(jobId);
+        // Neither admission nor an execution cost constitutes a customer price.
+        return new CostExplanationResponse(jobId, "No cost data available", null, null, null);
     }
-
-    // ---------------------------------------------------------------------------
-    // Response Types
-    // ---------------------------------------------------------------------------
 
     public record SemanticExplanationResponse(
             String jobId,
@@ -164,8 +61,8 @@ public class SemanticApi {
     public record CostExplanationResponse(
             String jobId,
             String explanation,
-            double estimatedCost,
-            double actualCost,
+            Double estimatedCost,
+            Double actualCost,
             String currency
     ) {}
 }

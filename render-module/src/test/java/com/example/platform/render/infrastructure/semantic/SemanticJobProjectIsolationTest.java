@@ -6,7 +6,11 @@ import com.example.platform.render.domain.RenderJobStatus;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.Mockito.mock;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verifyNoInteractions;
+import com.example.platform.identity.api.project.ProjectScope;
 
 import com.example.platform.identity.api.authorization.AuthorizationDecisionPort;
 import com.example.platform.identity.api.authorization.AuthorizationDeniedException;
@@ -53,16 +57,17 @@ class SemanticJobProjectIsolationTest extends PostgresTestContainerSupport {
     private static final String JOB_B = "rj_b";
 
     private static DataSource dataSource;
-    private static DSLContext dsl;
+    private DSLContext dsl;
 
     private SemanticApi api;
+    private UnifiedGraphRepository graphs;
+    private java.sql.Connection connection;
     private final Set<String> authorizedProjects = new HashSet<>();
     private final CanonicalActor actor = CanonicalActor.user("user-1", TENANT, Set.of("EDITOR"), "test");
 
     @BeforeAll
     static void createSchema() {
         dataSource = createDataSource();
-        dsl = DSL.using(dataSource, SQLDialect.POSTGRES);
     }
 
     @AfterAll
@@ -71,7 +76,10 @@ class SemanticJobProjectIsolationTest extends PostgresTestContainerSupport {
     }
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
+        connection = dataSource.getConnection();
+        connection.setAutoCommit(false);
+        dsl = DSL.using(connection, SQLDialect.POSTGRES);
         RenderTestSchemaFixture.truncate(dsl);
         RenderTestSchemaFixture.insertCanonicalProject(dsl, TENANT, PROJECT_A);
         RenderTestSchemaFixture.insertCanonicalProject(dsl, TENANT, PROJECT_B);
@@ -85,21 +93,25 @@ class SemanticJobProjectIsolationTest extends PostgresTestContainerSupport {
         authorizedProjects.clear();
         authorizedProjects.add(PROJECT_A);
         TenantContext.set(TENANT);
-        api = new SemanticApi(
-                mock(NarrativeEngine.class),
-                mock(UnifiedGraphRepository.class),
-                repository,
-                new RenderSurfaceAuthorization(authorizationPort(), actorResolver()));
+        graphs = spy(new UnifiedGraphRepository(dsl));
+        api = new SemanticApi(new NarrativeEngine(repository,
+                new RenderSurfaceAuthorization(authorizationPort(), actorResolver()),
+                (tenant, project) -> new ProjectScope(tenant, "space", project), graphs));
     }
 
     @AfterEach
-    void clearTenantContext() {
+    void clearTenantContext() throws Exception {
         TenantContext.clear();
+        if (connection != null) {
+            try (var owned = connection) {
+                owned.rollback();
+            }
+        }
     }
 
     @Test
     void jobInAuthorizedProjectClearsTheAuthorizationGate() {
-        // No graph is stubbed, so the call must fail AFTER authorization (a non-authorization error).
+        // No graph is saved, so the call must fail AFTER authorization (a non-authorization error).
         RuntimeException failure = assertThrows(RuntimeException.class, () -> api.explain(JOB_A));
         assertFalse(failure instanceof AuthorizationDeniedException,
                 "project A's job must not be denied by authorization: " + failure);
@@ -108,11 +120,88 @@ class SemanticJobProjectIsolationTest extends PostgresTestContainerSupport {
     @Test
     void jobInOtherProjectIsDeniedBeforeAnyGraphLoad() {
         assertThrows(AuthorizationDeniedException.class, () -> api.explain(JOB_B));
+        assertThrows(AuthorizationDeniedException.class, () -> api.explainForAi(JOB_B));
+        assertThrows(AuthorizationDeniedException.class, () -> api.getStatus(JOB_B));
+        assertThrows(AuthorizationDeniedException.class, () -> api.getCostExplanation(JOB_B));
+        verifyNoInteractions(graphs);
     }
 
     @Test
     void unknownJobFailsClosed() {
         assertThrows(IllegalArgumentException.class, () -> api.explain("rj_missing"));
+    }
+
+    private void graph(String graph, String tenant, String workspace) {
+        dsl.execute("""
+                insert into render.unified_request_graph
+                    (graph_id,request_id,tenant_id,workspace_id,job_id,status,created_at)
+                values (?,?,?,?,?,'FAILED',now())
+                """, graph, "request-" + graph, tenant, workspace, JOB_A);
+    }
+
+    private void assertUnavailable() {
+        assertThrows(IllegalArgumentException.class, () -> api.explain(JOB_A));
+        assertThrows(IllegalArgumentException.class, () -> api.explainForAi(JOB_A));
+        assertThrows(IllegalArgumentException.class, () -> api.getStatus(JOB_A));
+        assertThrows(IllegalArgumentException.class, () -> api.getCostExplanation(JOB_A));
+    }
+
+    @Test
+    void foreignUnboundAndAmbiguousHistoryIsNeverSelected() {
+        graph("g", "foreign", "space");
+        assertUnavailable();
+        dsl.execute("update render.unified_request_graph set tenant_id=?, workspace_id=null where graph_id='g'", TENANT);
+        assertUnavailable();
+        dsl.execute("update render.unified_request_graph set workspace_id='other' where graph_id='g'");
+        assertUnavailable();
+        graph("second", TENANT, "space");
+        assertUnavailable();
+        dsl.execute("update render.unified_request_graph set workspace_id='space' where graph_id='g'");
+        assertUnavailable();
+    }
+
+    @Test
+    void allSurfacesReadOnlyNeutralFactsAndNeverTreatAdmissionAsAPrice() throws Exception {
+        graph("g", TENANT, "space");
+        String privateData = """
+                {"selectedProvider":"internal-marker","uri":"private-marker","reasonCode":"private-marker",
+                 "denyReason":"private-marker","estimatedCost":123}
+                """;
+        for (String kind : java.util.List.of("PROVIDER_DECISION_NODE", "COMMERCIAL_DECISION_NODE",
+                "POLICY_DECISION_NODE", "ARTIFACT_NODE")) {
+            dsl.execute("""
+                    insert into render.unified_graph_node(node_id,graph_id,type,subsystem,action,status,data,timestamp)
+                    values (?, 'g', ?, 'internal-marker', 'internal-marker', ?, ?, now())
+                    """, kind, kind, kind.startsWith("COMMERCIAL") ? "DENIED" : "SUCCESS", privateData);
+        }
+        var response = api.explain(JOB_A);
+        assertEquals(4, response.viewModel().executionSummary().stepCount());
+        assertEquals("Failed", api.getStatus(JOB_A).status());
+        assertNull(response.costExplanation());
+        var cost = api.getCostExplanation(JOB_A);
+        assertNull(cost.estimatedCost());
+        assertNull(cost.actualCost());
+        assertNull(cost.currency());
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        for (Object output : java.util.List.of(response, api.explainForAi(JOB_A), api.getStatus(JOB_A), cost)) {
+            var body = json.writeValueAsString(output);
+            for (String forbidden : java.util.List.of("internal-marker", "private-marker", "providerName",
+                    "providerSummary", "artifactSummary", "automatically retry", "123")) {
+                assertFalse(body.contains(forbidden), forbidden);
+            }
+        }
+        for (var state : java.util.Map.of("ACTIVE", "Rejected", "COMPLETED", "Completed successfully",
+                "CANCELLED", "Cancelled").entrySet()) {
+            dsl.execute("update render.unified_request_graph set status=? where graph_id='g'", state.getKey());
+            assertEquals(state.getValue(), api.getStatus(JOB_A).status());
+        }
+        dsl.execute("update render.unified_request_graph set status='ACTIVE' where graph_id='g'");
+        dsl.execute("update render.unified_graph_node set status='ALLOWED' where status='DENIED' and graph_id='g'");
+        assertEquals("In progress", api.getStatus(JOB_A).status());
+        assertEquals(4, dsl.fetchCount(dsl.selectOne().from("render.unified_graph_node")
+                .where("graph_id='g' and data=?", privateData)));
+        authorizedProjects.clear();
+        assertThrows(AuthorizationDeniedException.class, () -> api.getStatus(JOB_A));
     }
 
     // ── collaborators ───────────────────────────────────────────────────────

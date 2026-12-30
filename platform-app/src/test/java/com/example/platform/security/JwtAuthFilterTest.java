@@ -125,6 +125,11 @@ class JwtAuthFilterTest {
     void shouldNotSkipCompositionAndFeatureFlagPaths() {
         for (String path : List.of(
                 "/api/composition/scope",
+                "/api/semantic/explain/job",
+                "/api/semantic/explain/job/ai",
+                "/api/semantic/status/job",
+                "/api/semantic/cost/job",
+                "/dev/tenants/t/projects/p/ingest/preflight/safe-reports",
                 "/api/composition/capabilities",
                 "/api/feature-flags/evaluate",
                 "/api/feature-flags/batch-evaluate",
