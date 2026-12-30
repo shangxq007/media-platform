@@ -114,6 +114,11 @@ class StorageIdentityPlacementV1PostgresTest extends PostgresTestContainerSuppor
                 context.getBean(PlatformTransactionManager.class));
         transaction.executeWithoutResult(status -> {
             status.setRollbackOnly();
+            jdbc.update("insert into identity.tenant(id,name,created_at) values ('legacy','Historical fixture',now())");
+            jdbc.update("""
+                    insert into identity.project(id,tenant_id,name,created_at)
+                    values ('p','legacy','Owned',now()),('q','legacy','Other',now())
+                    """);
             jdbc.update("""
                     insert into storage.storage_reference
                         (storage_reference_id, root_path, relative_path, created_at, updated_at)
