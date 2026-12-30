@@ -2,20 +2,12 @@ package com.example.platform.runtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.example.platform.runtime.ArtifactMaterializationConfiguration;
-import com.example.platform.sandbox.execution.ExecutionBackend;
-import com.example.platform.sandbox.execution.ExecutionBackendRegistry;
-import com.example.platform.sandbox.execution.TaskCapability;
-import com.example.platform.shared.test.PostgresTestContainerSupport;
-import com.example.platform.storage.contract.provider.StorageProvider;
-import com.example.platform.workerfabric.reuse.ArtifactMaterializerPort;
 import io.temporal.client.WorkflowClient;
 import io.temporal.spring.boot.autoconfigure.template.WorkersTemplate;
 import io.temporal.worker.WorkerFactory;
 import java.lang.reflect.Field;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,7 +37,7 @@ import org.springframework.web.bind.annotation.RestController;
         classes = PlatformFfmpegWorkerApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @ActiveProfiles({"test", "temporal", "ffmpeg-worker"})
-class PlatformFfmpegWorkerApplicationTemporalRoleContextTest extends PostgresTestContainerSupport {
+class PlatformFfmpegWorkerApplicationTemporalRoleContextTest extends ControlledWorkerContext {
 
     @Autowired ApplicationContext context;
 
@@ -60,8 +52,9 @@ class PlatformFfmpegWorkerApplicationTemporalRoleContextTest extends PostgresTes
                 .isEqualTo("none");
 
         WorkerFactory factory = context.getBean(WorkerFactory.class);
-        assertThat(registeredQueues(factory)).containsExactly("media-platform-tasks");
-        assertThat(registeredQueues(factory)).doesNotContain("workflow-process");
+        assertThat(factory.isStarted()).isTrue();
+        assertThat(registeredQueues(factory)).isEqualTo(Set.of("media-platform-tasks"));
+        assertThat(factory.tryGetWorker("media-platform-tasks")).isNotNull();
         assertThat(factory.tryGetWorker("workflow-process")).isNull();
     }
 
@@ -77,13 +70,12 @@ class PlatformFfmpegWorkerApplicationTemporalRoleContextTest extends PostgresTes
         assertThat(context.getBeansOfType(com.example.platform.runtime.mediatask.MediaTaskActivitiesAdapter.class)).hasSize(1);
     }
 
-    @SuppressWarnings("unchecked")
-    private static Set<String> registeredQueues(WorkerFactory factory) {
+    // tryGetWorker alone cannot rule out other polling queues in this SDK.
+    private static Set<?> registeredQueues(WorkerFactory factory) {
         try {
             Field workers = WorkerFactory.class.getDeclaredField("workers");
             workers.setAccessible(true);
-            return ((Map<String, ?>) workers.get(factory)).keySet().stream()
-                    .collect(Collectors.toUnmodifiableSet());
+            return Set.copyOf(((Map<?, ?>) workers.get(factory)).keySet());
         } catch (ReflectiveOperationException e) {
             throw new AssertionError("Unable to inspect the real WorkerFactory registration graph", e);
         }

@@ -8,7 +8,7 @@ from unittest.mock import patch
 from controlled_launch import birth,EXECUTOR
 from state import PolicyError
 import local_pg18
-from local_runtime import render_test_mount
+from local_runtime import local_test_options
 
 class LocalAdmission(unittest.TestCase):
     def test_host_network_binding_rejected_before_password_or_output(self):
@@ -54,46 +54,56 @@ class LocalAdmission(unittest.TestCase):
             self.assertEqual('QUARANTINED',result['state'])
             self.assertIsNone(result['proof'])
 
-    def test_render_mount_only_for_the_exact_local_worker_selector(self):
+    def test_local_options_are_limited_to_exact_worker_and_workflow_targets(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = EXECUTOR.parents[2]
             inventory = (source / 'shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt')
             entries = inventory.read_text().splitlines()
             slot = entries.index('local com.example.platform.runtime.render.WorkerRenderIntegrationIT')
             registration = entries.index('local com.example.platform.runtime.P0_5WorkflowActivityRegistrationTest')
+            role = entries.index('local com.example.platform.runtime.PlatformFfmpegWorkerApplicationTemporalRoleContextTest')
+            workflows = {entries.index('local com.example.platform.workflow.' + name) for name in
+                         ('WorkflowFoundationIntegrationTest', 'WorkflowProductionAssemblyTest')}
             root = Path(tmp).resolve()
             binding = dict(run='pgsuite', attempt='s' + str(slot), source=str(source), runtime_dirs=[str(root)])
-            self.assertEqual([], render_test_mount(dict(binding, run='canon')))
-            self.assertEqual([], render_test_mount(dict(binding, attempt='s' + str(slot - 1))))
+            self.assertEqual([], local_test_options(dict(binding, run='canon')))
+            self.assertEqual([], local_test_options(dict(binding, attempt='s' + str(slot + 1))))
+            self.assertEqual([], local_test_options(dict(binding, attempt='s0' + str(role))))
             with self.assertRaisesRegex(PolicyError, 'unique'):
-                render_test_mount(binding)
+                local_test_options(binding)
             (root / '_platform-app/classes/java/test').mkdir(parents=True)
             runtime = root / '_ffmpeg-provider-module/ffmpeg-runtime/org/bytedeco/ffmpeg/linux-x86_64-gpl'
             with self.assertRaisesRegex(PolicyError, 'missing'):
-                render_test_mount(binding)
+                local_test_options(binding)
             runtime.mkdir(parents=True)
             (runtime / 'ffmpeg').touch(mode=0o700)
             with self.assertRaisesRegex(PolicyError, 'tool'):
-                render_test_mount(binding)
+                local_test_options(binding)
             (runtime / 'ffprobe').touch(mode=0o700)
             self.assertEqual(['--tmpfs', '/usr/local', '--ro-bind', str(runtime),
                               '/usr/local/lib/media-platform/ffmpeg', '--remount-ro', '/usr/local'],
-                             render_test_mount(binding))
-            self.assertEqual(render_test_mount(binding),
-                             render_test_mount(dict(binding, attempt='s' + str(registration))))
+                             local_test_options(binding))
+            self.assertEqual(local_test_options(binding),
+                             local_test_options(dict(binding, attempt='s' + str(registration))))
             for n in range(len(entries)):
-                if n not in {slot, registration}:
-                    self.assertEqual([], render_test_mount(dict(binding, attempt=f's{n}')))
+                expected = []
+                if n in workflows:
+                    expected = ['--setenv', 'EP07_TEMPORAL_TARGET', '127.0.0.1:7233']
+                elif n in {slot, registration, role}:
+                    expected = local_test_options(binding)
+                    if n == role:
+                        expected += ['--setenv', 'FFMPEG_WORKER_CONTEXT', 'true', '--setenv', 'TEMPORAL_NAMESPACE', 'default']
+                self.assertEqual(expected, local_test_options(dict(binding, attempt=f's{n}')))
             with self.assertRaisesRegex(PolicyError, 'unique'):
-                render_test_mount(dict(binding, runtime_dirs=[str(root), str(root)]))
+                local_test_options(dict(binding, runtime_dirs=[str(root), str(root)]))
             (runtime / 'ffprobe').rename(runtime / 'other')
             (runtime / 'ffprobe').symlink_to(runtime / 'other')
             with self.assertRaisesRegex(PolicyError, 'tool'):
-                render_test_mount(binding)
+                local_test_options(binding)
             runtime.rename(runtime.parent / 'moved')
             runtime.symlink_to(runtime.parent / 'moved', target_is_directory=True)
             with self.assertRaisesRegex(PolicyError, 'redirected'):
-                render_test_mount(binding)
+                local_test_options(binding)
 
     def test_secret_input_requires_private_regular_file(self):
         with tempfile.TemporaryDirectory() as temporary:

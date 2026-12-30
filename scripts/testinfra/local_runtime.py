@@ -21,24 +21,35 @@ def ffmpeg_mount(outputs):
     return ['--tmpfs', '/usr/local', '--ro-bind', str(runtime), '/usr/local/lib/media-platform/ffmpeg']
 
 
-def render_test_mount(binding):
+def local_test_options(binding):
     if binding['run'] != 'pgsuite':
         return []
     inventory = (Path(binding['source']) /
                  'shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt')
     targets = inventory.read_text().splitlines()
+    target = next((entry for slot, entry in enumerate(targets) if binding['attempt'] == f's{slot}'), None)
+    # Only these two classes depend on the isolated external workflow server.
+    if target in {
+        'local com.example.platform.workflow.WorkflowFoundationIntegrationTest',
+        'local com.example.platform.workflow.WorkflowProductionAssemblyTest',
+    }:
+        return ['--setenv', 'EP07_TEMPORAL_TARGET', '127.0.0.1:7233']
+    role = 'local com.example.platform.runtime.PlatformFfmpegWorkerApplicationTemporalRoleContextTest'
     worker_tests = {
+        role,
         'local com.example.platform.runtime.render.WorkerRenderIntegrationIT',
         'local com.example.platform.runtime.P0_5WorkflowActivityRegistrationTest',
     }
-    if not any(binding['attempt'] == f's{slot}' and target in worker_tests
-               for slot, target in enumerate(targets)):
+    if target not in worker_tests:
         return []
     # Use the same outputs already exposed read-only by the controller. Never search PATH.
     roots = [Path(p) for p in binding['runtime_dirs'] if (Path(p) / '_platform-app/classes/java/test').is_dir()]
     if len(roots) != 1:
         raise PolicyError('unique local build required')
-    return ffmpeg_mount(roots[0]) + ['--remount-ro', '/usr/local']
+    options = ffmpeg_mount(roots[0]) + ['--remount-ro', '/usr/local']
+    if target == role:
+        options += ['--setenv', 'FFMPEG_WORKER_CONTEXT', 'true', '--setenv', 'TEMPORAL_NAMESPACE', 'default']
+    return options
 
 
 def sandbox_prefix(path):
@@ -68,7 +79,7 @@ def sandbox_prefix(path):
         p=Path(value)
         if not p.is_absolute() or p.is_symlink() or not p.exists():raise PolicyError('local mounted runtime missing')
         prefix+=['--ro-bind',str(p),str(p)]
-    prefix+=render_test_mount(d)
+    prefix+=local_test_options(d)
     prefix+=['--bind',d['scratch'],d['scratch'],'--setenv','PATH','/usr/bin:/bin','--setenv','HOME',d['scratch'],
              '--setenv','TMPDIR',d['scratch'],'--setenv','LANG','C.UTF-8','--setenv','LC_ALL','C.UTF-8','--chdir',d['scratch'],'--']
     return prefix

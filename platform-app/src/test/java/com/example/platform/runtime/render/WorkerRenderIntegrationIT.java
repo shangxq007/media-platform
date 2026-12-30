@@ -108,7 +108,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * activity, real grant minter/admission, real in-process Temporal test server) and additionally
  * component-scans the real Timeline module so a real, durably-persisted Timeline Revision can be
  * written and re-read (hydrated). Planning/physical-planning/binding use the real production entry
- * services; bound-graph inputs are persisted through the real {@link JooqBoundGraphInputStore}.
+ * services; bound-graph inputs are persisted through the imported {@link BoundGraphInputStore}.
  *
  * <p>Only ports orthogonal to the verified chain (authorization actor/decision) are stubbed; nothing
  * on the planning/binding/grant/admission/workflow/worker/ffmpeg path is mocked.
