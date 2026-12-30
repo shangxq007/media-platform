@@ -26,8 +26,10 @@ class ExportPanelScopeHttpTest extends AuthenticatedOwnerReadsHttpTest {
     @org.springframework.beans.factory.annotation.Autowired
     ExportPanelScopeHttpTest(org.springframework.jdbc.core.JdbcTemplate db,
             com.example.platform.identity.app.AccountMembershipService accounts,
-            com.example.platform.prompt.app.PromptTemplateService prompts) {
-        super(db, accounts, prompts);
+            com.example.platform.prompt.app.PromptTemplateService prompts,
+            org.springframework.context.ApplicationContext context,
+            com.example.platform.prompt.api.reads.PromptReadQuery reads) {
+        super(db, accounts, prompts, context, reads);
     }
  @MockitoSpyBean EntitlementDecisionQuery decisions;
  @MockitoSpyBean ExportOptionQuery options;

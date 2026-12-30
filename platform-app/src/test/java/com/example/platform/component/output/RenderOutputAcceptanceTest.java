@@ -18,7 +18,6 @@ import com.example.platform.shared.commercial.PrincipalType;
 import com.example.platform.entitlement.api.commercial.QuotaConsumptionRequest;
 import com.example.platform.entitlement.app.QuotaFixture;
 import com.example.platform.shared.time.MediaTime;
-import com.example.platform.artifact.infrastructure.*;
 import com.example.platform.render.infrastructure.RenderJobRepository;
 import com.example.platform.render.app.*;
 import com.example.platform.render.app.event.*;
@@ -386,9 +385,9 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
                 new ArtifactSourceFacts(duration, List.of(
                         new ArtifactSourceFacts.Stream("s0", ArtifactSourceFacts.Kind.VIDEO, duration))));
         var commits = mock(ArtifactCommitService.class);
-        var facts = mock(ArtifactSourceFactsStore.class);
-        var service = new ArtifactUploadAdmissionService(placements, commits,
-                factory.getBeanProvider(ArtifactSourceProbePort.class), facts, tx.getTransactionManager());
+        var upload = new ArtifactSourceFixture();
+        var service = upload.admission(placements, commits,
+                factory.getBeanProvider(ArtifactSourceProbePort.class), tx.getTransactionManager());
         var prepared = service.prepare(admission);
         var quota = QuotaFixture.usage(jdbc);
         var charge = new QuotaConsumptionRequest(
@@ -412,7 +411,8 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
             service.admitPrepared(prepared, admission);
         }));
         assertEquals("source receipt changed before commit", denied.getMessage());
-        verifyNoInteractions(commits, facts);
+        verifyNoInteractions(commits);
+        upload.assertNoObservations();
         assertEquals(operations, count("entitlement.quota_usage_operation"));
         assertEquals(usage, count("entitlement.quota_usage"));
         assertEquals(artifacts, count("artifacts.artifact"));

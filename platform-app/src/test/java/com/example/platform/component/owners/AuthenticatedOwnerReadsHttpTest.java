@@ -25,14 +25,20 @@ class AuthenticatedOwnerReadsHttpTest extends PostgresTestContainerSupport {
     AuthenticatedOwnerReadsHttpTest(
             JdbcTemplate db,
             AccountMembershipService accounts,
-            PromptTemplateService prompts) {
+            PromptTemplateService prompts,
+            org.springframework.context.ApplicationContext context,
+            com.example.platform.prompt.api.reads.PromptReadQuery reads) {
         this.db = db;
         this.accounts = accounts;
         this.prompts = prompts;
+        this.context = context;
+        this.reads = reads;
     }
 
  @LocalServerPort int port; protected final JdbcTemplate db; protected final AccountMembershipService accounts;
  private final PromptTemplateService prompts;
+ protected final org.springframework.context.ApplicationContext context;
+ private final com.example.platform.prompt.api.reads.PromptReadQuery reads;
  final HttpClient client=HttpClient.newHttpClient();final com.fasterxml.jackson.databind.ObjectMapper json=new com.fasterxml.jackson.databind.ObjectMapper();
  record Actor(String id,String tenant,String token){}
  Actor actor(){
@@ -46,8 +52,6 @@ class AuthenticatedOwnerReadsHttpTest extends PostgresTestContainerSupport {
   var op=CanonicalActor.system("system:identity-provisioning",tenant);String account=accounts.provisionVerifiedAccount(op,"urn:media-platform:local-hmac",id);accounts.linkMembership(op,account,tenant,id);
   String token=io.jsonwebtoken.Jwts.builder().subject(id).claim("tenantId",tenant).claim("roles",List.of("ADMIN")).expiration(new Date(System.currentTimeMillis()+600000)).signWith(io.jsonwebtoken.security.Keys.hmacShaKeyFor("owner-scope-http-key-at-least-256-bits".getBytes(StandardCharsets.UTF_8))).compact();return new Actor(id,tenant,token);
  }
- @Autowired org.springframework.context.ApplicationContext context;
- @Autowired com.example.platform.prompt.api.reads.PromptReadQuery reads;
 
  HttpResponse<String> read(Actor actor, String path, boolean post) throws Exception {
   var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path))

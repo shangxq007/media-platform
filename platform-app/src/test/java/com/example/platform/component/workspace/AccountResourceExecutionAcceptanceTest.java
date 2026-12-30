@@ -6,7 +6,7 @@ import com.example.platform.artifact.domain.ArtifactCommitService;
 import com.example.platform.artifact.domain.ArtifactKind;
 import com.example.platform.artifact.domain.ArtifactMediaType;
 import com.example.platform.artifact.domain.ReplicaRole;
-import com.example.platform.artifact.infrastructure.ArtifactSourceFactsStore;
+import com.example.platform.artifact.app.ArtifactSourceFixture;
 import com.example.platform.identity.api.authorization.ProjectMembers;
 import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.shared.time.MediaTime;
@@ -97,7 +97,7 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
                         id, scope, digest, bytes.length, ArtifactMediaType.VIDEO, ArtifactKind.SOURCE_MEDIA, 1,
                         issued.objectId(), placement.replicaId(), placement.location().providerId(), ReplicaRole.PRIMARY,
                         placement.location().region(), artifact, List.of(), now, now, null, project, workspace));
-                context.getBean(ArtifactSourceFactsStore.class).record(new ArtifactScope(scope, workspace, project),
+                ArtifactSourceFixture.record(context, new ArtifactScope(scope, workspace, project),
                         id, digest, new ArtifactSourceFacts(second, List.of(stream), new ArtifactSourceFacts.StreamCounts(1, 0)));
             });
         });

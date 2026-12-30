@@ -134,10 +134,10 @@ class GraphRenderLifecycleIT {
             when(projects.getProject("tenant-a", "project-a")).thenReturn(
                     new ProjectResponse("project-a", "tenant-a", "Project", "", "ACTIVE", java.time.Instant.EPOCH));
             when(authorization.decide(any())).thenReturn(AuthorizationDecision.allow("test"));
-            var service = new RenderJobService(w.jobs, mock(com.example.platform.render.app.event.RenderLifecyclePublisher.class),
+            var service = new RenderJobService(w.jobs, mock(com.example.platform.render.api.event.RenderLifecycleEvents.class),
                     new RenderJobStatusHistoryRepository(w.db), null, projects, actors, authorization,
                     mock(RenderAcceptanceContextService.class));
-            var query = new GraphAcceptedOutputQuery(new GraphRenderExecutionRepository(w.db));
+            var query = RenderTransactions.acceptedOutputs(w.db);
             var first = new ArtifactScope("tenant-a", "project-a", "job-a");
             var second = new ArtifactScope("tenant-a", "project-a", "job-a2");
             var tenant = new Tenant("tenant-a");
@@ -206,7 +206,7 @@ class GraphRenderLifecycleIT {
     @Test void exactFinalOutputCompletesOnceWithQuotaAndTypedFacts() throws Exception {
         try(var w=new World()) {
             var e=w.begin();assertEquals("EXECUTING",w.state());assertEquals(e,w.begin());w.ready(e);
-            var acceptedQuery=new GraphAcceptedOutputQuery(new GraphRenderExecutionRepository(w.db));
+            var acceptedQuery=RenderTransactions.acceptedOutputs(w.db);
             var selected=new com.example.platform.artifact.app.ArtifactScope("tenant-a","project-a","job-a");
             assertTrue(acceptedQuery.find(selected).isEmpty());
             var accepted=w.tx(()->w.owner.complete(e,w.output()));

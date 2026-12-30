@@ -21,6 +21,11 @@ public final class RenderTransactions {
         return new RenderLifecyclePublisher(outbox);
     }
 
+    public static com.example.platform.artifact.app.AcceptedRenderOutputQuery acceptedOutputs(DSLContext dsl) {
+        return new com.example.platform.render.infrastructure.GraphAcceptedOutputQuery(
+                new com.example.platform.render.infrastructure.GraphRenderExecutionRepository(dsl));
+    }
+
     public static RenderJobService planningJobs(DSLContext dsl) {
         return new RenderJobService(
                 new RenderJobRepository(dsl),

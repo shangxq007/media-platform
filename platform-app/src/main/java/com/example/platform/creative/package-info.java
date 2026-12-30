@@ -6,6 +6,8 @@
         "security", "identity :: authorization", "identity :: projects", "render :: project-sources", "shared :: authorization",
         "artifact :: app", "artifact :: contract", "shared :: digest", "shared :: identity", "shared :: time",
         "operation :: application", "operation :: batch", "operation :: operation",
+        // Proposal adjustments carry typed keyframes and transforms. Operation still owns writes.
+        "timeline :: effect", "timeline :: canonicalmodel",
         "timeline :: canonical", "timeline :: revision", "timeline :: clip", "timeline :: temporal",
         "prompt", "workflow", "workflow :: authorization", "sandbox :: API",
         "operation :: invocation", "timeline :: version",

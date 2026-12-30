@@ -10,6 +10,7 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Seeds the class-owned PostgreSQL database before Spring starts. No schema substitution. */
+@org.springframework.modulith.NamedInterface("scope-upgrade-tests")
 public final class WorkspaceScopeUpgrade {
     private WorkspaceScopeUpgrade() {}
 

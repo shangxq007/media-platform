@@ -8,7 +8,7 @@ import com.example.platform.artifact.app.ArtifactSourcePinAuthority;
 import com.example.platform.artifact.contract.ArtifactScope;
 import com.example.platform.artifact.contract.ArtifactSourceFacts;
 import com.example.platform.artifact.contract.SourceStreamEvidence;
-import com.example.platform.artifact.infrastructure.ArtifactSourceFactsStore;
+import com.example.platform.artifact.app.ArtifactSourceFixture;
 import com.example.platform.shared.time.MediaTime;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -244,15 +244,15 @@ class SourceArtifactReadL2IT extends PostgresTestContainerSupport {
         if (shape >= 7) stream.set("streamEvidenceV2", json.valueToTree(evidence));
 
         var id = seedObservation(probe.toString());
-        var store = context.getBean(ArtifactSourceFactsStore.class);
+        var store = context.getBean(com.example.platform.artifact.app.ArtifactSourceFactsQuery.class);
         var digest = digest(mp4());
         var scope = new ArtifactScope(TENANT, WORKSPACE, PROJECT);
         var before = store.find(TENANT, PROJECT, id, digest).orElseThrow();
-        store.record(scope, id, digest, facts);
+        ArtifactSourceFixture.record(context, scope, id, digest, facts);
         assertEquals(before, store.find(TENANT, PROJECT, id, digest).orElseThrow());
         if (shape == 7) assertEquals(facts, before);
         var conflict = new ArtifactSourceFacts(MediaTime.ofTicks(2, 1), facts.streams(), facts.counts());
-        assertThrows(IllegalStateException.class, () -> store.record(scope, id, digest, conflict));
+        assertThrows(IllegalStateException.class, () -> ArtifactSourceFixture.record(context, scope, id, digest, conflict));
         assertTrue(context.getBean(JdbcTemplate.class).queryForObject("""
                 select audit_provenance->'sourceProbeV1'=cast(? as jsonb) from artifacts.artifact
                  where tenant_id=? and project_id=? and id=?
@@ -266,7 +266,7 @@ class SourceArtifactReadL2IT extends PostgresTestContainerSupport {
                 {"version":1,"durationTicks":1,"durationScale":1,
                  "streams":[{"id":"v","kind":"VIDEO","durationTicks":%s,"durationScale":1}]}
                 """.formatted(ticks));
-        var store = context.getBean(ArtifactSourceFactsStore.class);
+        var store = context.getBean(com.example.platform.artifact.app.ArtifactSourceFactsQuery.class);
         assertThrows(IllegalStateException.class, () -> store.find(TENANT, PROJECT, id, digest(mp4())));
     }
 
