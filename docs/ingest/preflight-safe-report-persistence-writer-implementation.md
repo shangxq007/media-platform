@@ -1,5 +1,9 @@
 # Safe Preflight Report Persistence Writer Implementation
 
+> Historical record. The upload hook and report writer have been retired.
+> The upload flag cannot enable writes. The development reader and retention preview still
+> use project-scoped history. See the [current guard](../architecture/current/architecture-drift-guard.md#safe-preflight-report-persistence-guard).
+
 **Date:** 2026-07-13
 **Status:** COMPLETE
 **Authority:** INGEST-PREFLIGHT-SAFE-REPORT-PERSISTENCE-WRITER-IMPLEMENTATION.0

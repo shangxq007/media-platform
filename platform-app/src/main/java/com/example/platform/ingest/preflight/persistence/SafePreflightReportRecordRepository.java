@@ -20,63 +20,6 @@ public class SafePreflightReportRecordRepository {
         this.dsl = dsl;
     }
 
-    public SafePreflightReportRecord save(SafePreflightReportRecord record) {
-        var result = dsl.insertInto(INGEST_PREFLIGHT_SAFE_REPORT_RECORDS)
-            .columns(
-                INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.TENANT_ID, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.PROJECT_ID, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.RAW_MEDIA_PRODUCT_ID,
-                INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.UPLOAD_ATTEMPT_ID, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.CREATED_AT, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.EXPIRES_AT,
-                INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.LIFECYCLE_STATE, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.PERSISTENCE_MODE, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.ACCESS_SCOPE,
-                INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.RETENTION_DAYS, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.REPORT_ONLY_MODE, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.FAIL_OPEN,
-                INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.OVERALL_DECISION, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.WARNING_COUNT, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.FINDING_COUNT,
-                INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.REJECT_CANDIDATE_COUNT, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.DECLARED_MIME, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.DETECTED_MIME,
-                INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.MIME_MISMATCH, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.CONTENT_TYPE_CONFIDENCE, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.DURATION_MS,
-                INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.WIDTH, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.HEIGHT, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.CONTAINER_FORMAT,
-                INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.VIDEO_CODEC, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.AUDIO_CODEC, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.HAS_VIDEO,
-                INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.HAS_AUDIO, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.TIKA_DETECTOR_SUCCESS, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.FFPROBE_DETECTOR_SUCCESS,
-                INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.DETECTOR_WARNING_CODES, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.POLICY_PROFILE, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.POLICY_MODE,
-                INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.POLICY_DECISION, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.POLICY_FINDING_COUNT, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.POLICY_REJECT_CANDIDATE_COUNT,
-                INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.POLICY_USER_SAFE_MESSAGE_CODES, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.POLICY_FINDING_CODES,
-                INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.UPLOAD_CONTINUES, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.BLOCKING, INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.SCHEMA_VERSION
-            )
-            .values(
-                record.tenantId(), record.projectId(), record.rawMediaProductId(),
-                record.uploadAttemptId(), record.createdAt(), record.expiresAt(),
-                record.lifecycleState(), record.persistenceMode(), record.accessScope(),
-                record.retentionDays(), record.reportOnlyMode(), record.failOpen(),
-                record.overallDecision(), record.warningCount(), record.findingCount(),
-                record.rejectCandidateCount(), record.declaredMime(), record.detectedMime(),
-                record.mimeMismatch(), record.contentTypeConfidence(), record.durationMs(),
-                record.width(), record.height(), record.containerFormat(),
-                record.videoCodec(), record.audioCodec(), record.hasVideo(),
-                record.hasAudio(), record.tikaDetectorSuccess(), record.ffprobeDetectorSuccess(),
-                record.detectorWarningCodes(), record.policyProfile(), record.policyMode(),
-                record.policyDecision(), record.policyFindingCount(), record.policyRejectCandidateCount(),
-                record.policyUserSafeMessageCodes(), record.policyFindingCodes(),
-                record.uploadContinues(), record.blocking(), record.schemaVersion()
-            )
-            .returning(INGEST_PREFLIGHT_SAFE_REPORT_RECORDS.ID)
-            .fetchOne();
-
-        Long id = result != null ? result.get("id", Long.class) : null;
-        return new SafePreflightReportRecord(
-            id, record.tenantId(), record.projectId(), record.rawMediaProductId(),
-            record.uploadAttemptId(), record.createdAt(), record.expiresAt(),
-            record.lifecycleState(), record.persistenceMode(), record.accessScope(),
-            record.retentionDays(), record.reportOnlyMode(), record.failOpen(),
-            record.overallDecision(), record.warningCount(), record.findingCount(),
-            record.rejectCandidateCount(), record.declaredMime(), record.detectedMime(),
-            record.mimeMismatch(), record.contentTypeConfidence(), record.durationMs(),
-            record.width(), record.height(), record.containerFormat(),
-            record.videoCodec(), record.audioCodec(), record.hasVideo(),
-            record.hasAudio(), record.tikaDetectorSuccess(), record.ffprobeDetectorSuccess(),
-            record.detectorWarningCodes(), record.policyProfile(), record.policyMode(),
-            record.policyDecision(), record.policyFindingCount(), record.policyRejectCandidateCount(),
-            record.policyUserSafeMessageCodes(), record.policyFindingCodes(),
-            record.uploadContinues(), record.blocking(),
-            record.redactedAt(), record.expiredAt(), record.deletedAt(), record.schemaVersion()
-        );
-    }
-
     private static org.jooq.Condition scope(String tenantId, String projectId) {
         var t = INGEST_PREFLIGHT_SAFE_REPORT_RECORDS;
         return t.TENANT_ID.eq(tenantId).and(t.PROJECT_ID.eq(projectId))

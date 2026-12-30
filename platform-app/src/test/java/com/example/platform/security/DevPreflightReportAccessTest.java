@@ -24,12 +24,23 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
         "app.security.enabled=true", "app.security.oauth2.enabled=false",
         "app.security.jwt.secret-key=" + DevAuthSecurityTest.JWT_SECRET,
         "app.identity.api-key-auth-enabled=false", "app.outbox.dispatcher-enabled=false",
+        "ingest.preflight.upload-integration.enabled=true",
         "ingest.preflight.safe-report.persistence.mode=DEV_PREVIEW_EPHEMERAL_ONLY"})
 @ActiveProfiles({"dev", "test", "preview"})
 class DevPreflightReportAccessTest extends PostgresTestContainerSupport {
     @LocalServerPort int port;
     @Autowired JdbcTemplate jdbc;
     @MockitoSpyBean SafePreflightReportRecordRepository reports;
+    @Autowired org.springframework.context.ApplicationContext context;
+
+    @Test
+    void oldUploadFlagCannotEnableAWritingBean() {
+        assertEquals("true", context.getEnvironment().getProperty("ingest.preflight.upload-integration.enabled"));
+        for (String bean : java.util.List.of("uploadReportOnlyPreflightHook", "safePreflightReportPersistenceWriter",
+                "safePreflightReportRecordMapper")) {
+            org.junit.jupiter.api.Assertions.assertFalse(context.containsBean(bean));
+        }
+    }
     private final HttpClient client = HttpClient.newHttpClient();
     private final ObjectMapper json = new ObjectMapper();
     private static final String ROOT = "/dev/tenants/local/projects/allowed/ingest/preflight/safe-reports";

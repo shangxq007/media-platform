@@ -337,8 +337,9 @@ echo "--- Required Classes ---"
 for class in StorageDeliveryProfileRegistry StorageDeliveryProfileCatalog StorageDeliveryProfileRegistrySnapshot \
              StorageDeliveryProfileValidator StorageDeliveryProfileConfigProperties \
              ReportOnlyPreflightPolicyEvaluator PreflightPolicyEvaluationResult \
-             SafePreflightReportSummary UploadReportOnlyPreflightHook; do
-    if find . -path './.worktrees' -prune -o -path './build' -prune -o -path './.git' -prune -o -name "${class}.java" -print | grep -q .; then
+             SafePreflightReportSummary SourceMediaUploadController SafePreflightReportReadService \
+             SafePreflightReportRetentionDryRunService; do
+    if [[ -n "$(find platform-app/src/main/java -name "${class}.java" -print -quit)" ]]; then
         pass "Required class exists: $class"
     else
         fail "Required class missing: $class"
@@ -402,22 +403,38 @@ done
 echo ""
 echo "--- Safe Preflight Report Persistence Guard ---"
 
-# Check no persistence writer/repository exists
-for pattern in "SafePreflightReportPersistenceWriter" "PersistedPreflightReport" "PreflightSafeReportEntity" "PreflightPolicyResultEntity"; do
-    if find . -path './.worktrees' -prune -o -path './build' -prune -o -path './.git' -prune -o -name "${pattern}.java" -print | grep -q .; then
-        # Writer is now approved
-        pass "Approved persistence class: $pattern"
+# Historical migration bytes and project-scoped reads remain. A placeholder writer must not return.
+for pattern in UploadReportOnlyPreflightHook SafePreflightReportPersistenceWriter PersistedPreflightReport \\
+               PreflightSafeReportEntity PreflightPolicyResultEntity; do
+    if matches=$(find . -path './.git' -prune -o -path "*/src/main/*/${pattern}.java" -print -quit) && [[ -z "$matches" ]]; then
+        pass "No production preflight writer or hook: $pattern"
     else
-        pass "No persistence class: $pattern"
+        fail "Unexpected preflight write authority or search error: $pattern"
     fi
 done
 
-# Check no Flyway migration for preflight
-if find . -path './.worktrees' -prune -o -path './build' -prune -o -path './.git' -prune -o -name "V*__*preflight*.sql" -print | grep -q .; then
-    # V3 migration is now approved
-    pass "Approved preflight Flyway migration"
+if python3 -IB - <<'PREFLIGHT_CHECK'
+import re
+from pathlib import Path
+
+base = Path('platform-app/src/main')
+repository = base / 'java/com/example/platform/ingest/preflight/persistence/SafePreflightReportRecordRepository.java'
+source = repository.read_text(encoding='utf-8')
+required = ('findVisible', 'findByIdAndTenantProject', 'expiredReports')
+reads = all(re.search(r'\b' + name + r'\s*\(', source) for name in required)
+writes = re.search(r'\b(?:save|insertInto|insert|update|mergeInto|deleteFrom|execute|truncate)\s*\(', source)
+raise SystemExit(0 if reads and not writes else 1)
+PREFLIGHT_CHECK
+then
+    pass "Preflight history repository remains read-only"
 else
-    pass "No preflight Flyway migration"
+    fail "Preflight history repository is missing a read or has a write path"
+fi
+
+if migrations=$(find . -path './.git' -prune -o -iname 'V*__*preflight*.sql' -print -quit) && [[ -z "$migrations" ]]; then
+    pass "No separate preflight migration"
+else
+    fail "Unexpected preflight migration or search error"
 fi
 
 # Check no JPA entity for preflight in production code
@@ -454,24 +471,57 @@ echo ""
 
 # --- HOLD Module Governance ---
 
-if grep -q "includeHoldModules" settings.gradle.kts 2>/dev/null; then
+if python3 -IB - <<'HOLD_SETTINGS'
+from pathlib import Path
+import re
+
+source = Path("settings.gradle.kts").read_text(encoding="utf-8")
+code = re.sub(r'//[^\n]*|/\*.*?\*/', '', source, flags=re.S)
+prop = r'val\s+includeHoldModules\s*=\s*providers\s*\.\s*gradleProperty\s*\(\s*"includeHoldModules"\s*\)'
+boolean = r'\s*\.\s*map\s*\(\s*String::toBoolean\s*\)\s*\.\s*getOrElse\s*\(\s*false\s*\)'
+opt_in = r'if\s*\(\s*includeHoldModules\s*\)\s*\{\s*include\s*\(\s*"spring-ai-adapter"\s*\)\s*}'
+declared = re.search(prop + boolean, code)
+guarded = re.search(opt_in, code)
+raise SystemExit(0 if declared and guarded and code.count("spring-ai-adapter") == 1 else 1)
+HOLD_SETTINGS
+then
     pass "spring-ai-adapter is HOLD (excluded from default graph, opt-in via includeHoldModules)"
 else
-    fail "spring-ai-adapter HOLD mechanism not found in settings.gradle.kts"
+    fail "spring-ai-adapter HOLD mechanism missing or active by default"
 fi
 
-# Verify platform-app does not depend on spring-ai-adapter
-if ! grep -q "spring-ai-adapter" platform-app/build.gradle.kts 2>/dev/null; then
+# Distinguish a clean search from a missing or unreadable build file.
+if grep -F "spring-ai-adapter" platform-app/build.gradle.kts >/dev/null; then
+    fail "platform-app has spring-ai-adapter dependency"
+elif [[ $? -eq 1 ]]; then
     pass "platform-app does not depend on spring-ai-adapter"
 else
-    fail "platform-app has spring-ai-adapter dependency"
+    fail "Cannot inspect platform-app dependencies"
 fi
 
-# Verify Spring AI mainline approval is NOT_FOUND
-if grep -qi "NOT_FOUND\|not.approved\|HOLD" docs/backend/backend-integrity-spring-ai-adapter-triage.json 2>/dev/null; then
+if python3 -IB - <<'HOLD_METADATA'
+import json
+from pathlib import Path
+
+def unique_fields(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate Spring AI status field")
+    return result
+
+status = json.loads(Path("docs/backend/backend-integrity-spring-ai-adapter-triage.json").read_text(
+    encoding="utf-8"), object_pairs_hook=unique_fields)
+disabled = ("mainlineApproved", "includedByDefault", "platformAppDependency",
+            "runtimeClasspath", "bootJar", "container", "repairAuthorized")
+held = (isinstance(status, dict) and status.get("module") == "spring-ai-adapter"
+        and status.get("lifecycle") == "HOLD" and status.get("explicitOptInProperty") == "includeHoldModules"
+        and all(status.get(field) is False for field in disabled))
+raise SystemExit(0 if held else 1)
+HOLD_METADATA
+then
     pass "Spring AI mainline approval remains NOT_FOUND"
 else
-    fail "Spring AI mainline approval status unclear"
+    fail "Spring AI HOLD metadata is invalid or inconsistent"
 fi
 
 # Verify admin routes require ROLE_ADMIN authority

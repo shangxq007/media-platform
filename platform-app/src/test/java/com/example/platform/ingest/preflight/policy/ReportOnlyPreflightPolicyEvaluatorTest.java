@@ -84,6 +84,19 @@ class ReportOnlyPreflightPolicyEvaluatorTest {
     }
 
     @Test
+    void absentReportIsAnEvaluationErrorForBothInputTypes() {
+        for (var result : List.of(evaluator.evaluateReportOnly((SafePreflightReportSummary) null),
+                evaluator.evaluateReportOnly((PreflightPolicyEvaluationInput) null))) {
+            assertEquals(PreflightPolicyDecision.ERROR_FAIL_OPEN, result.decision());
+            assertEquals(PreflightPolicyProfile.PREVIEW_SAFE, result.profile());
+            assertTrue(result.reportOnly());
+            assertTrue(result.failOpen());
+            assertFalse(result.isAccepted());
+            assertFalse(result.isRejecting());
+        }
+    }
+
+    @Test
     void testFailOpenOnError() {
         // Provide valid input with null warningCodes to trigger NPE inside the try block,
         // which exercises the catch (fail-open) path without passing null for the input itself.

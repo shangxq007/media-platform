@@ -22,6 +22,10 @@ public class ReportOnlyPreflightPolicyEvaluator {
     private static final int MAX_HEIGHT = 2160;
 
     public PreflightPolicyEvaluationResult evaluateReportOnly(PreflightPolicyEvaluationInput input) {
+        if (input == null) {
+            return PreflightPolicyEvaluationResult.errorFailOpen(
+                    PreflightPolicyProfile.PREVIEW_SAFE, "Missing preflight report");
+        }
         try {
             List<PreflightPolicyFinding> findings = new ArrayList<>();
 
@@ -55,7 +59,7 @@ public class ReportOnlyPreflightPolicyEvaluator {
                 Instant.now(), "v1", null
             );
         } catch (Exception e) {
-            log.warn("Policy evaluator failed (fail-open): {}", e.getMessage());
+            log.warn("Policy evaluator failed (fail-open): {}", e.getClass().getSimpleName());
             return PreflightPolicyEvaluationResult.errorFailOpen(
                 input.profile() != null ? input.profile() : PreflightPolicyProfile.PREVIEW_SAFE,
                 "Policy evaluation failed safely"
@@ -64,7 +68,7 @@ public class ReportOnlyPreflightPolicyEvaluator {
     }
 
     public PreflightPolicyEvaluationResult evaluateReportOnly(SafePreflightReportSummary safeReport) {
-        return evaluateReportOnly(PreflightPolicyEvaluationInput.fromSafeReport(safeReport));
+        return evaluateReportOnly(safeReport == null ? null : PreflightPolicyEvaluationInput.fromSafeReport(safeReport));
     }
 
     private PreflightPolicyFinding mapWarningToFinding(IngestWarningCode warning) {
