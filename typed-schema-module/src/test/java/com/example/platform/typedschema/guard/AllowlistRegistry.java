@@ -34,21 +34,21 @@ public final class AllowlistRegistry {
      * @throws IOException if the file cannot be read
      */
     public static Set<String> load(Path allowlistFile) throws IOException {
-        Set<String> allowed = new LinkedHashSet<>();
-        if (!Files.exists(allowlistFile)) {
-            return allowed;
-        }
-        for (String line : Files.readAllLines(allowlistFile)) {
+        return new LinkedHashSet<>(entries(allowlistFile));
+    }
+
+    private static List<String> entries(Path file) throws IOException {
+        if (Files.notExists(file)) return List.of();
+        List<String> sites = new ArrayList<>();
+        for (String line : Files.readAllLines(file)) {
             String trimmed = line.trim();
-            if (!trimmed.isEmpty() && !trimmed.startsWith(COMMENT_PREFIX)) {
-                // Support both plain site ID and pipe-delimited format
-                String siteId = trimmed.contains("|")
-                    ? trimmed.split("\\|")[0].trim()
-                    : trimmed;
-                allowed.add(siteId);
-            }
+            if (trimmed.isEmpty() || trimmed.startsWith(COMMENT_PREFIX)) continue;
+            int separator = trimmed.indexOf('|');
+            String site = separator < 0 ? trimmed : trimmed.substring(0, separator).trim();
+            if (site.isBlank()) throw new IOException("Missing allowlist site ID");
+            sites.add(site);
         }
-        return allowed;
+        return sites;
     }
 
     /**
@@ -66,9 +66,7 @@ public final class AllowlistRegistry {
                 lines.add("# " + h);
             }
         }
-        for (String siteId : siteIds) {
-            lines.add(siteId);
-        }
+        lines.addAll(siteIds);
         Files.write(allowlistFile, lines);
     }
 
@@ -95,21 +93,7 @@ public final class AllowlistRegistry {
      * @throws IOException if the file cannot be read
      */
     public static boolean checkNoDuplicates(Path allowlistFile) throws IOException {
-        if (!Files.exists(allowlistFile)) {
-            return true;
-        }
-        Set<String> seen = new LinkedHashSet<>();
-        for (String line : Files.readAllLines(allowlistFile)) {
-            String trimmed = line.trim();
-            if (!trimmed.isEmpty() && !trimmed.startsWith(COMMENT_PREFIX)) {
-                String siteId = trimmed.contains("|")
-                    ? trimmed.split("\\|")[0].trim()
-                    : trimmed;
-                if (!seen.add(siteId)) {
-                    return false; // duplicate found
-                }
-            }
-        }
-        return true;
+        var sites = entries(allowlistFile);
+        return sites.size() == new LinkedHashSet<>(sites).size();
     }
 }

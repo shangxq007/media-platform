@@ -51,6 +51,17 @@ class AllowlistRegistryTest {
     }
 
     @Test
+    void duplicateAndMissingSitesAreDetectedInBothFormats() throws IOException {
+        Path file = tempDir.resolve("sites.txt");
+        Files.write(file, List.of("a.java:1", "  a.java:1 | details"));
+        assertThat(AllowlistRegistry.load(file)).containsExactly("a.java:1");
+        assertThat(AllowlistRegistry.checkNoDuplicates(file)).isFalse();
+        Files.writeString(file, "|details");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> AllowlistRegistry.load(file)).isInstanceOf(IOException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> AllowlistRegistry.checkNoDuplicates(file)).isInstanceOf(IOException.class);
+    }
+
+    @Test
     void saveWritesHeaderAndSiteIds() throws IOException {
         Path file = tempDir.resolve("output.txt");
         Set<String> ids = new LinkedHashSet<>(Set.of("a.java:1", "b.java:2"));

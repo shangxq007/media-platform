@@ -62,7 +62,8 @@ class JooqUntypedCallGuardTest {
         List<JooqUntypedCallGuard.UntypedCallViolation> violations =
             JooqUntypedCallGuard.scan(tempDir);
         // Fixture04 has DSL.table + DSL.field + DSL.name (inside DSL.field)
-        assertThat(violations).hasSizeGreaterThanOrEqualTo(2);
+        assertThat(violations).extracting(JooqUntypedCallGuard.UntypedCallViolation::callType)
+                .containsExactlyInAnyOrder("DSL.table", "DSL.field", "DSL.name");
     }
 
     @Test
@@ -105,6 +106,42 @@ class JooqUntypedCallGuardTest {
         List<JooqUntypedCallGuard.UntypedCallViolation> violations =
             JooqUntypedCallGuard.scan(tempDir);
         assertThat(violations).isEmpty();
+    }
+
+    @Test
+    void countsEachCallIncludingStaticImportsAndQualifiedReferences() throws IOException {
+        Path source = tempDir.resolve("Calls.java");
+        Files.writeString(source, """
+                import static org.jooq.impl.DSL.table;
+                class Calls {
+                    void run() { table("a"); table("b"); field("local"); org.jooq.impl.DSL.name("x"); }
+                    void field(String name) {}
+                    Object ref = org.jooq.impl.DSL::field;
+                }
+                """);
+        assertThat(JooqUntypedCallGuard.scanFile(source))
+                .extracting(JooqUntypedCallGuard.UntypedCallViolation::callType)
+                .containsExactlyInAnyOrder("DSL.table", "DSL.table", "DSL.name", "DSL::field");
+        Files.writeString(source, """
+                import static org.jooq.impl.DSL.*;
+                class Calls {
+                    void run() { field(name("asset")); } // table("ignored")
+                    String message = "DSL.field()";
+                    Object ref = DSL::name;
+                }
+                """);
+        assertThat(JooqUntypedCallGuard.scanFile(source))
+                .extracting(JooqUntypedCallGuard.UntypedCallViolation::callType)
+                .containsExactlyInAnyOrder("DSL.field", "DSL.name", "DSL::name");
+    }
+
+    @Test
+    void missingRootOrInvalidJavaCannotPassAsAnEmptyScan() throws IOException {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> JooqUntypedCallGuard.scan(tempDir.resolve("missing")))
+                .isInstanceOf(IOException.class);
+        Files.writeString(tempDir.resolve("Broken.java"), "class Broken { void run( { }");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> JooqUntypedCallGuard.scan(tempDir))
+                .isInstanceOf(IOException.class).hasMessageContaining("Broken.java");
     }
 
     @Test

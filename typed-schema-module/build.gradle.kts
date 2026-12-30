@@ -2,9 +2,8 @@ plugins {
     id("java-library")
 }
 
-// This module owns generated jOOQ schema classes only.
-// No Spring, no JDBC, no PostgreSQL driver dependency at compile or runtime.
-// Consumers depend on this module for type-safe table/record references.
+// Generated jOOQ tables, their handwritten bindings and the Modulith package markers.
+// Source analysis belongs to the guard tests and is not a runtime dependency.
 
 // Q1-MA1: the Modulith named-interface marker (@NamedInterface("jooq-tables") on the
 // generated tables package) must NOT live inside the jOOQ generation target
@@ -19,19 +18,11 @@ sourceSets {
     }
 }
 
-// Opt out of Spring dependency management — this module is pure jOOQ.
-configurations.all {
-    // Remove Spring BOM constraints; we manage jOOQ version directly.
-}
-
 dependencies {
     // jOOQ core — the sole runtime dependency
     api("org.jooq:jooq:${property("jooq.codegen.version")}")
 
-    // JavaParser — for AST-based untyped call detection (compile/test only)
-    implementation("com.github.javaparser:javaparser-core:3.25.10")
-
-    // Test dependencies
+    testImplementation("com.github.javaparser:javaparser-core:3.25.10")
     testImplementation("org.junit.jupiter:junit-jupiter:6.0.3")
     testImplementation("org.assertj:assertj-core:3.27.7")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:6.0.3")

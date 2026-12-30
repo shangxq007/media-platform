@@ -20,7 +20,7 @@ class JooqVersionAuthorityTest {
 
     private static final String PROPERTY_FILE = "gradle.properties";
     private static final String VERSION_PROPERTY = "jooq.codegen.version";
-    private static final String EXPECTED_VERSION = "3.19.30";
+    private static final String EXPECTED_VERSION = "3.21.9";
     private static final String KNOWN_BAD_VERSION = "3.19.18";
 
     @Test
@@ -38,6 +38,7 @@ class JooqVersionAuthorityTest {
         assertThat(actual)
             .as("jOOQ version must be %s", EXPECTED_VERSION)
             .isEqualTo(EXPECTED_VERSION);
+        assertThat(org.jooq.Constants.VERSION).isEqualTo(EXPECTED_VERSION);
     }
 
     @Test
@@ -51,11 +52,11 @@ class JooqVersionAuthorityTest {
 
     private Properties loadProperties() throws IOException {
         Properties props = new Properties();
-        // Gradle sets project.root.dir for us; fall back to classpath
+        // The fallback is relative to the module test working directory.
         String rootDir = System.getProperty("project.root.dir");
         Path propsPath = rootDir != null
             ? Path.of(rootDir, PROPERTY_FILE)
-            : Path.of("..", PROPERTY_FILE); // typed-schema-module is one level deep
+            : Path.of("..", PROPERTY_FILE);
         try (var in = Files.newInputStream(propsPath)) {
             props.load(in);
         }
