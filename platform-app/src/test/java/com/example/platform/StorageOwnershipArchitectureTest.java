@@ -80,6 +80,15 @@ class StorageOwnershipArchitectureTest {
     }
 
     @Test
+    void oldGlobalReportAndRetentionWriterAreAbsentFromTheRuntime() {
+        for (String retired : List.of("StorageRuntimeOrphanReportService", "RenderJobLifecycleEventRepository")) {
+            org.junit.jupiter.api.Assertions.assertThrows(ClassNotFoundException.class,
+                    () -> Class.forName("com.example.platform.render.infrastructure." + retired,
+                            false, getClass().getClassLoader()));
+        }
+    }
+
+    @Test
     void storageModuleMustOwnCanonicalStorageContracts() {
         List<String> storageOwned = filesUnder("storage-module", "src/main/java/com/example/platform/storage/contract");
         List<String> found = CANONICAL_CONTRACTS.stream()

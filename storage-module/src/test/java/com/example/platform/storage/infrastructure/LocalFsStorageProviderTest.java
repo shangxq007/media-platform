@@ -491,6 +491,22 @@ class LocalFsStorageProviderTest {
     }
 
     @Test
+    void localReferenceCheckRejectsTraversalAndIntermediateLinks() throws Exception {
+        Path bucket = Files.createDirectories(tempDir.resolve("b/nested"));
+        Path clip = Files.writeString(bucket.resolve("clip"), "original");
+        Files.createSymbolicLink(tempDir.resolve("b/alias"), bucket);
+        try (var source = provider.open("b", "nested/clip").orElseThrow()) {
+            assertArrayEquals("original".getBytes(), source.readAllBytes());
+        }
+        assertTrue(provider.open("b", "nested/missing").isEmpty());
+        assertTrue(provider.open("b", "nested").isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> provider.open("b", "alias/clip"));
+        assertThrows(IllegalArgumentException.class, () -> provider.open("b", "../b/nested/clip"));
+        assertThrows(IllegalArgumentException.class, () -> provider.open("b", clip.toString()));
+        assertEquals("original", Files.readString(clip));
+    }
+
+    @Test
     void getViaSymlinkEscapesBucket() throws Exception {
         provider.put(new PutObjectCommand("b", "safe/file.txt", "safe".getBytes(), "text/plain"));
         Path bucketPath = tempDir.resolve("b");

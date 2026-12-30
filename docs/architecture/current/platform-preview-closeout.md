@@ -1,5 +1,7 @@
 # Platform Preview Closeout
 
+> **历史记录**　此处记录早期预览状态。旧轮询、全局报告、远端探测和直链说明均不可用作当前验证或发布依据。 请参阅[当前开发导航](current-module-status.md)。本文不授予数据清理权限。
+
 **Date:** 2026-07-10
 **Status:** COMPLETE
 **Authority:** PLATFORM-PREVIEW-CLOSEOUT.0

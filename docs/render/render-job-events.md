@@ -1,5 +1,7 @@
 # RenderJob Lifecycle Events
 
+> **历史记录**　保留历史事件表和索引。当前渲染状态由 RenderStateTransitions 和状态历史记录，旧事件表不判定作业成功。 请参阅[当前开发导航](../architecture/current/current-module-status.md)。本文不授予数据清理权限。
+
 **Date:** 2026-07-09
 **Status:** COMPLETE
 **Authority:** RENDER-JOB-EVENTS.1

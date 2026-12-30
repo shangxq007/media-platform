@@ -1,5 +1,7 @@
 # StorageRuntime Orphan Report
 
+> **历史记录**　全局报告已退役。StorageIdentityPlacementV1PostgresTest 仅用隔离样本核对历史引用。正式成片以当前修订和已验收制品为准。 请参阅[当前开发导航](../architecture/current/current-module-status.md)。本文不授予数据清理权限。
+
 **Date:** 2026-07-09
 **Status:** COMPLETE
 **Authority:** STORAGE-RUNTIME-ORPHAN-REPORT.0

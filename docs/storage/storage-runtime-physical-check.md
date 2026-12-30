@@ -1,5 +1,7 @@
 # StorageRuntime Physical Object Check
 
+> **历史记录**　没有在线物理检查入口。LocalFsStorageProviderTest 仅在隔离目录核对文件、缺失和路径拒绝。没有远端检查结论。 请参阅[当前开发导航](../architecture/current/current-module-status.md)。本文不授予数据清理权限。
+
 **Date:** 2026-07-09
 **Status:** COMPLETE
 **Authority:** STORAGE-RUNTIME-PHYSICAL-CHECK.1

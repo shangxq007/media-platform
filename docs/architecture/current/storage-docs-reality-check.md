@@ -1,5 +1,7 @@
 # Storage Docs Reality Check
 
+> **历史记录**　旧报告和旧事件仓库已退役，下面的代码定位与行数仅适用于当时。实际存储读取由配置选择的提供器承担，私有下载需要鉴权。 请参阅[当前开发导航](current-module-status.md)。本文不授予数据清理权限。
+
 **Date:** 2026-07-09
 **Status:** COMPLETE
 **Authority:** STORAGE-DOCS-REALITY-CHECK.0

@@ -106,6 +106,76 @@ class StorageIdentityPlacementV1PostgresTest extends PostgresTestContainerSuppor
         closeDataSource(testDataSource);
     }
 
+    // Only the isolated predecessor fixture uses Product links. Current completion is proved by
+    // GraphRenderLifecycleIT against the accepted Artifact, generation, revision and outbox.
+    @Test
+    void historicalReferencesRemainReadableAndCannotJustifyDeletion() {
+        var transaction = new org.springframework.transaction.support.TransactionTemplate(
+                context.getBean(PlatformTransactionManager.class));
+        transaction.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            jdbc.update("""
+                    insert into storage.storage_reference
+                        (storage_reference_id, root_path, relative_path, created_at, updated_at)
+                    values ('legacy-present','fixture','nested/clip',now(),now())
+                    """);
+            jdbc.update("""
+                    insert into render.product
+                        (product_id, tenant_id, project_id, product_type, representation_kind,
+                         storage_reference_id, created_at, updated_at)
+                    values ('linked','legacy','p','VIDEO','FILE','legacy-present',now(),now()),
+                           ('dangling','legacy','p','VIDEO','FILE','absent',now(),now()),
+                           ('other','legacy','q','VIDEO','FILE',null,now(),now())
+                    """);
+            jdbc.update("""
+                    insert into render.render_job
+                        (id, project_id, tenant_id, timeline_snapshot_id, profile, status,
+                         created_at, initiator_type, initiator_id, initiator_tenant_id)
+                    select job,'p','legacy','snapshot','preview','COMPLETED',now(),'USER','member','legacy'
+                    from (values ('original'),('missing-output'),('broken'),('wrong-project')) as jobs(job)
+                    """);
+            jdbc.update("""
+                    insert into render.render_job_lifecycle_events
+                        (id, tenant_id, project_id, render_job_id, event_type, output_product_id, event_time)
+                    values ('a','legacy','p','original','EXECUTION_COMPLETED','linked',now()),
+                           ('b','legacy','p','broken','EXECUTION_COMPLETED','absent',now()),
+                           ('c','legacy','p','wrong-project','EXECUTION_COMPLETED','other',now()),
+                           ('d','elsewhere','p','missing-output','EXECUTION_COMPLETED','linked',now())
+                    """);
+            assertEquals(java.util.List.of("dangling"), jdbc.queryForList("""
+                    select p.product_id from render.product p
+                    left join storage.storage_reference s using (storage_reference_id)
+                    where p.tenant_id='legacy' and p.project_id='p'
+                      and p.storage_reference_id is not null and s.storage_reference_id is null
+                    """, String.class));
+            assertEquals(java.util.List.of("missing-output"), jdbc.queryForList("""
+                    select j.id from render.render_job j
+                    where j.tenant_id='legacy' and j.project_id='p' and j.status='COMPLETED'
+                      and not exists (
+                        select 1 from render.render_job_lifecycle_events e
+                        where (e.tenant_id,e.project_id,e.render_job_id)=(j.tenant_id,j.project_id,j.id)
+                          and e.output_product_id is not null)
+                    """, String.class));
+            assertEquals(java.util.List.of("broken", "wrong-project"), jdbc.queryForList("""
+                    select j.id from render.render_job j join render.render_job_lifecycle_events e
+                      on (e.tenant_id,e.project_id,e.render_job_id)=(j.tenant_id,j.project_id,j.id)
+                    left join render.product p
+                      on (p.tenant_id,p.project_id,p.product_id)=(j.tenant_id,j.project_id,e.output_product_id)
+                    where j.tenant_id='legacy' and j.project_id='p'
+                      and e.output_product_id is not null and p.product_id is null order by j.id
+                    """, String.class));
+            assertEquals("nested/clip", jdbc.queryForObject("""
+                    select s.relative_path from render.product p
+                    join storage.storage_reference s using (storage_reference_id)
+                    where p.tenant_id='legacy' and p.project_id='p' and p.product_id='linked'
+                      and s.provider_type='LOCAL' and s.root_path='fixture'
+                    """, String.class));
+        });
+        assertEquals(0, jdbc.queryForObject("""
+                select count(*) from render.render_job where tenant_id='legacy' and project_id='p'
+                """, Integer.class));
+    }
+
     @Test
     void canonicalTablesAreNormalizedAndCompatibilityScaffoldingIsAbsent() {
         for (String table : new String[] {
