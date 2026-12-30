@@ -13,6 +13,8 @@ import com.example.platform.artifact.domain.ArtifactState;
 import com.example.platform.artifact.domain.InMemoryArtifactCommitService;
 import com.example.platform.artifact.domain.ProvenanceEdge;
 import com.example.platform.artifact.domain.ReplicaRole;
+import com.example.platform.contract.media.MediaFrameExtractParametersV1;
+import com.example.platform.execution.binding.ProviderBindingEntryService;
 import com.example.platform.execution.compatibility.CompatibilityRequest;
 import com.example.platform.execution.compatibility.ProviderCandidate;
 import com.example.platform.execution.compatibility.ProviderFeasibilityView;
@@ -27,6 +29,8 @@ import com.example.platform.execution.domain.ExecutionOutputId;
 import com.example.platform.execution.domain.ExecutionPlanId;
 import com.example.platform.execution.domain.ExecutionPlanSchemaVersion;
 import com.example.platform.execution.domain.ExecutionStepId;
+import com.example.platform.execution.planning.ArtifactCapabilityRequest;
+import com.example.platform.execution.planning.PhysicalPlanningEntryService;
 import com.example.platform.execution.planning.ExecutionIoProjection.InputBinding;
 import com.example.platform.execution.planning.ExecutionIoProjection.OutputDeclaration;
 import com.example.platform.execution.planning.PhysicalExecutionPlan;
@@ -43,6 +47,7 @@ import com.example.platform.render.domain.renderplan.RenderNodeId;
 import com.example.platform.render.domain.renderplan.RenderNodeKind;
 import com.example.platform.render.domain.renderplan.RenderOutputRole;
 import com.example.platform.render.domain.renderplan.RenderPlanFingerprint;
+import com.example.platform.providerplugin.ProviderCandidateProjection;
 import com.example.platform.providerplugin.ProviderPluginContribution;
 import com.example.platform.providerplugin.ProviderPluginRuntimeContext;
 import com.example.platform.sandbox.SandboxCancellation;
@@ -120,16 +125,39 @@ final class ExternalProviderClosedLoopHarness {
             byte[] source,
             String run) throws Exception {
         Harness harness = new Harness(root);
-        ProviderBoundExecutableTaskGraph graph = harness.seedSource(source, contribution);
+        var input = harness.seedSource(source);
+        return success(contribution, executable, harness, graph(input, contribution), run);
+    }
+
+    static Outcome frame(ProviderPluginContribution contribution, Path executable, Path root,
+                         byte[] source, String capability, MediaFrameExtractParametersV1 parameters)
+            throws Exception {
+        Harness harness = new Harness(root);
+        var input = harness.seedSource(source);
+        var identity = digest(("distribution-test:" + capability).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        var request = new ArtifactCapabilityRequest(identity.canonicalValue(), capability, input, parameters);
+        var plan = new PhysicalPlanningEntryService().planArtifactCapability(request, new ExecutionPlanId(capability));
+        var graph = new ProviderBindingEntryService().bind(plan,
+                ProviderCandidateProjection.project(List.of(contribution)), List.of()).executableTaskGraph();
+        return success(contribution, executable, harness, graph, capability);
+    }
+
+    private static Outcome success(ProviderPluginContribution contribution, Path executable, Harness harness,
+                                   ProviderBoundExecutableTaskGraph graph, String run) throws Exception {
         ProviderNativeRuntimeBinding<?> binding = contribution.createRuntimeBinding(
                 context(executable, harness.workspace, false));
         RuntimeClosedLoopResult result = harness.execute(graph, binding, run);
         var committed = result.executedTaskResults().values().iterator().next()
                 .durableArtifactCommit();
-        byte[] output = harness.storage.openRead(new StorageReadRequest(
-                        committed.storagePublication().objectId(), Optional.empty(),
-                        IntegrityRequirement.VERIFY_DIGEST))
-                .orElseThrow().readAllBytes();
+        byte[] output;
+        try (var stored = harness.storage.openRead(new StorageReadRequest(
+                committed.storagePublication().objectId(), Optional.empty(), IntegrityRequirement.VERIFY_DIGEST))
+                .orElseThrow()) {
+            output = stored.readAllBytes();
+        }
+        if (!digest(output).matches(committed.artifactCommitResult().artifact().contentDigest())) {
+            throw new AssertionError("committed digest does not describe the retrieved bytes");
+        }
         return new Outcome(
                 output,
                 committed.artifactCommitResult().artifact().contentDigest(),
@@ -146,7 +174,7 @@ final class ExternalProviderClosedLoopHarness {
             boolean cancelled,
             String run) throws Exception {
         Harness harness = new Harness(root);
-        ProviderBoundExecutableTaskGraph graph = harness.seedSource(source, contribution);
+        var graph = graph(harness.seedSource(source), contribution);
         ProviderNativeRuntimeBinding<?> binding = contribution.createRuntimeBinding(
                 context(executable, harness.workspace, cancelled));
         ProviderNativeFailureCode code;
@@ -197,8 +225,7 @@ final class ExternalProviderClosedLoopHarness {
                     storageId, new StorageProviderCapabilities(storageId, Map.of()));
         }
 
-        private ProviderBoundExecutableTaskGraph seedSource(
-                byte[] bytes, ProviderPluginContribution contribution) throws Exception {
+        private ArtifactPin seedSource(byte[] bytes) throws Exception {
             ContentDigest digest = digest(bytes);
             StorageWriteSession session = storage.beginWrite(
                     "seed-source", namespace(), digest, bytes.length);
@@ -211,7 +238,7 @@ final class ExternalProviderClosedLoopHarness {
             authority.add(source, new ArtifactReplicaBinding(
                     "seed-binding", source.artifactId(), stored.objectId(), stored.replicaId(),
                     storage.providerId(), ReplicaRole.PRIMARY, "local", NOW));
-            return graph(digest.canonicalValue(), contribution);
+            return new ArtifactPin(source.artifactId(), digest);
         }
 
         private RuntimeClosedLoopResult execute(
@@ -221,6 +248,7 @@ final class ExternalProviderClosedLoopHarness {
             ExecutableTask task = graph.tasks().getFirst();
             ExecutionAttemptId attempt = ExecutionAttemptId.of("attempt-" + run);
             ExecutionOwnershipGeneration generation = ExecutionOwnershipGeneration.first();
+            boolean frame = task.memberships().getFirst().physicalPlanUnit().artifactCapabilityRequest() != null;
             TaskRuntimeExecution execution = new TaskRuntimeExecution(
                     new RuntimeExecutionContext(task.id(), task.providerBindingPin(), attempt, generation),
                     new CompletionEventId("completion-" + run),
@@ -229,7 +257,8 @@ final class ExternalProviderClosedLoopHarness {
                     new DurableOutputTarget(storage.providerId(), namespace(), "write-" + run),
                     new ArtifactCommitMetadata(
                             new ArtifactId("output-" + run), TENANT,
-                            ArtifactMediaType.VIDEO, ArtifactKind.RENDER_MASTER,
+                            frame ? ArtifactMediaType.IMAGE : ArtifactMediaType.VIDEO,
+                            frame ? ArtifactKind.DERIVED_MEDIA : ArtifactKind.RENDER_MASTER,
                             Artifact.CURRENT_SCHEMA_VERSION, ReplicaRole.PRIMARY, "local",
                             List.of(), NOW, NOW, null, null));
             var metrics = new Phase16RuntimeMetrics(new SimpleMeterRegistry());
@@ -272,14 +301,14 @@ final class ExternalProviderClosedLoopHarness {
     }
 
     private static ProviderBoundExecutableTaskGraph graph(
-            String sourceDigest, ProviderPluginContribution contribution) {
+            ArtifactPin source, ProviderPluginContribution contribution) {
         PhysicalPlanUnit unit = new PhysicalPlanUnit(
                 new ExecutionStepId("external-transcode"),
                 "logical-external-transcode",
                 new RenderNodeId("render-external-transcode"),
                 new RenderNodeKind.Decode(),
                 "transcode",
-                List.of(sourceInput(sourceDigest)),
+                List.of(sourceInput(source)),
                 List.of(output()),
                 List.of(), null, null, List.of(), List.of(), null, true);
         PhysicalExecutionPlan plan = new PhysicalExecutionPlan(
@@ -324,14 +353,14 @@ final class ExternalProviderClosedLoopHarness {
                 plan, feasibilityView, List.of(task), List.of());
     }
 
-    private static InputBinding sourceInput(String digest) {
+    private static InputBinding sourceInput(ArtifactPin source) {
         return new InputBinding(
                 new ExecutionInputId("input-media"),
                 "logical-external-transcode",
                 new ExecutionStepId("external-transcode"),
                 new RenderNodeId("render-external-transcode"),
                 null, null, null, null,
-                new SourceArtifact(new ArtifactId("source-media"), ContentDigest.sha256(digest)),
+                new SourceArtifact(source.artifactId(), source.contentDigest()),
                 null);
     }
 

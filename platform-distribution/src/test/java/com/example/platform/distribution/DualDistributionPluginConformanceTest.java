@@ -2,6 +2,9 @@ package com.example.platform.distribution;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.example.platform.contract.media.FrameWidth;
+import com.example.platform.contract.media.MediaFrameExtractParametersV1;
+import com.example.platform.contract.media.RasterImageEncoding;
 import com.example.platform.providerplugin.EmbeddedPluginExtractor;
 import com.example.platform.providerplugin.ProviderPluginContribution;
 import com.example.platform.providerplugin.ProviderPluginHost;
@@ -9,7 +12,6 @@ import com.example.platform.workerfabric.domain.providernative.ProviderNativeFai
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
-import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -58,7 +60,7 @@ class DualDistributionPluginConformanceTest {
                     .isEqualTo(modularContribution.providerBindingPin());
 
             Path executable = Path.of(System.getProperty("media.platform.ffmpeg.binary-dir"), "ffmpeg");
-            byte[] source = generateInput(executable, temp.resolve("source.mp4"));
+            byte[] source = generateInput(executable, temp.resolve("source.mp4"), "testsrc=size=64x48:rate=5");
             ExternalProviderClosedLoopHarness.Outcome modularOutcome =
                     ExternalProviderClosedLoopHarness.success(
                             modularContribution, executable, temp.resolve("modular-run"), source, "modular");
@@ -97,6 +99,15 @@ class DualDistributionPluginConformanceTest {
             assertThat(modularCancellation.commitCount()).isZero();
             assertThat(modularCancellation.completionCount()).isZero();
             assertThat(modularCancellation.publicationCount()).isZero();
+
+            var frames = generateInput(executable, temp.resolve("frames.mp4"),
+                    "color=red:size=64x48:rate=5,drawbox=color=blue:t=fill:enable='gte(t,0.4)'");
+            var cover = MediaFrameExtractParametersV1.ofExactSeconds(
+                    "0.2", RasterImageEncoding.Png.PNG, FrameWidth.Native.NATIVE);
+            var thumbnail = MediaFrameExtractParametersV1.ofExactSeconds(
+                    "0.6", RasterImageEncoding.Jpeg.documentedDefault(), new FrameWidth.ExplicitPixels(32));
+            assertSameFrame(modularContribution, embeddedContribution, executable, frames, "media.cover-image", cover);
+            assertSameFrame(modularContribution, embeddedContribution, executable, frames, "media.thumbnail", thumbnail);
 
             assertThat(modular.disable(modularContribution.pluginId())).isTrue();
             assertThat(modular.catalog().contributions()).isEmpty();
@@ -170,6 +181,39 @@ class DualDistributionPluginConformanceTest {
         }
     }
 
+    private void assertSameFrame(ProviderPluginContribution modular, ProviderPluginContribution embedded,
+                                 Path executable, byte[] source, String capability, MediaFrameExtractParametersV1 parameters)
+            throws Exception {
+        var external = ExternalProviderClosedLoopHarness.frame(modular, executable, temp.resolve("modular-" + capability),
+                source, capability, parameters);
+        var bundled = ExternalProviderClosedLoopHarness.frame(embedded, executable, temp.resolve("embedded-" + capability),
+                source, capability, parameters);
+        for (var result : List.of(external, bundled)) {
+            assertThat(result.commitCount()).isOne();
+            assertThat(result.completionCount()).isOne();
+            assertThat(result.publicationCount()).isOne();
+        }
+        assertThat(external.contentDigest()).isEqualTo(bundled.contentDigest());
+        assertThat(external.outputBytes()).isEqualTo(bundled.outputBytes());
+        boolean cover = capability.equals("media.cover-image");
+        try (var stream = new javax.imageio.stream.MemoryCacheImageInputStream(
+                new java.io.ByteArrayInputStream(external.outputBytes()))) {
+            var reader = javax.imageio.ImageIO.getImageReaders(stream).next();
+            try {
+                assertThat(reader.getFormatName()).isEqualToIgnoringCase(cover ? "png" : "jpeg");
+                reader.setInput(stream);
+                var image = reader.read(0);
+                assertThat(image.getWidth()).isEqualTo(cover ? 64 : 32);
+                assertThat(image.getHeight()).isEqualTo(cover ? 48 : 24);
+                var pixel = new java.awt.Color(image.getRGB(image.getWidth() / 2, image.getHeight() / 2));
+                assertThat(cover ? pixel.getRed() : pixel.getBlue()).isGreaterThan(220);
+                assertThat(cover ? pixel.getBlue() : pixel.getRed()).isLessThan(30);
+            } finally {
+                reader.dispose();
+            }
+        }
+    }
+
     private static ProviderPluginHost host(Path directory) {
         return ProviderPluginHost.open(directory);
     }
@@ -197,10 +241,10 @@ class DualDistributionPluginConformanceTest {
         throw new IllegalStateException(name + " unavailable on PATH");
     }
 
-    private static byte[] generateInput(Path executable, Path output) throws Exception {
+    private static byte[] generateInput(Path executable, Path output, String filter) throws Exception {
         Process process = new ProcessBuilder(
                 executable.toString(), "-hide_banner", "-loglevel", "error", "-y",
-                "-f", "lavfi", "-i", "testsrc=size=64x48:rate=5",
+                "-f", "lavfi", "-i", filter,
                 "-t", "1", "-c:v", "mpeg4", "-pix_fmt", "yuv420p", output.toString())
                 .redirectErrorStream(true).start();
         byte[] diagnostic = process.getInputStream().readAllBytes();
