@@ -64,8 +64,8 @@ class OperationModelTest {
 
     // ---- DEFINITIONS ----
     @Test
-    void exactlyFifteenV1Definitions() {
-        assertEquals(25, OperationDefinition.V1.ALL.size()); // existing model + H7 real-media cut
+    void exactlyTwentyFiveActiveV1Definitions() {
+        assertEquals(25, OperationDefinition.V1.ALL.size());
         assertTrue(OperationDefinition.V1.ALL.stream().allMatch(d ->
                 d.version().equals(OperationDefinitionVersion.of(1, 0)) && d.lifecycle() == OperationDefinition.Lifecycle.ACTIVE));
         assertEquals("timeline.move", OperationDefinition.V1.MOVE.definitionId().value());

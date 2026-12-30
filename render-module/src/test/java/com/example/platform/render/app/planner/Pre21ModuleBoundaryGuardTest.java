@@ -26,6 +26,12 @@ import static org.junit.jupiter.api.Assertions.*;
 class Pre21ModuleBoundaryGuardTest {
 
     @Test
+    void renderDoesNotChooseExecutionLocation() {
+        assertThrows(ClassNotFoundException.class, () -> Class.forName(
+                "com.example.platform.render.infrastructure.ExecutionMode", false, getClass().getClassLoader()));
+    }
+
+    @Test
     void noReferenceToRetiredTimelineInternalPackage() throws IOException {
         List<String> violations = new ArrayList<>();
         for (Path f : allJavaFiles()) {
