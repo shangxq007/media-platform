@@ -58,8 +58,9 @@ class LocalAdmission(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             source = EXECUTOR.parents[2]
             inventory = (source / 'shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt')
-            slot = inventory.read_text().splitlines().index(
-                'local com.example.platform.runtime.render.WorkerRenderIntegrationIT')
+            entries = inventory.read_text().splitlines()
+            slot = entries.index('local com.example.platform.runtime.render.WorkerRenderIntegrationIT')
+            registration = entries.index('local com.example.platform.runtime.P0_5WorkflowActivityRegistrationTest')
             root = Path(tmp).resolve()
             binding = dict(run='pgsuite', attempt='s' + str(slot), source=str(source), runtime_dirs=[str(root)])
             self.assertEqual([], render_test_mount(dict(binding, run='canon')))
@@ -78,6 +79,11 @@ class LocalAdmission(unittest.TestCase):
             self.assertEqual(['--tmpfs', '/usr/local', '--ro-bind', str(runtime),
                               '/usr/local/lib/media-platform/ffmpeg', '--remount-ro', '/usr/local'],
                              render_test_mount(binding))
+            self.assertEqual(render_test_mount(binding),
+                             render_test_mount(dict(binding, attempt='s' + str(registration))))
+            for n in range(len(entries)):
+                if n not in {slot, registration}:
+                    self.assertEqual([], render_test_mount(dict(binding, attempt=f's{n}')))
             with self.assertRaisesRegex(PolicyError, 'unique'):
                 render_test_mount(dict(binding, runtime_dirs=[str(root), str(root)]))
             (runtime / 'ffprobe').rename(runtime / 'other')

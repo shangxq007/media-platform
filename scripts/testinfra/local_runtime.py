@@ -27,8 +27,12 @@ def render_test_mount(binding):
     inventory = (Path(binding['source']) /
                  'shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt')
     targets = inventory.read_text().splitlines()
-    target = 'local com.example.platform.runtime.render.WorkerRenderIntegrationIT'
-    if target not in targets or binding['attempt'] != 's' + str(targets.index(target)):
+    worker_tests = {
+        'local com.example.platform.runtime.render.WorkerRenderIntegrationIT',
+        'local com.example.platform.runtime.P0_5WorkflowActivityRegistrationTest',
+    }
+    if not any(binding['attempt'] == f's{slot}' and target in worker_tests
+               for slot, target in enumerate(targets)):
         return []
     # Use the same outputs already exposed read-only by the controller. Never search PATH.
     roots = [Path(p) for p in binding['runtime_dirs'] if (Path(p) / '_platform-app/classes/java/test').is_dir()]

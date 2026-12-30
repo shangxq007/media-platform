@@ -10,7 +10,7 @@
             "execution :: binding", "execution :: compatibility", "execution :: domain",
             "execution :: composition", "extension :: domain",
             "execution :: provider", "execution :: planning", "execution :: taskgraph",
-            "identity :: authorization", "persistence :: binding", "providerplugin",
+            "identity :: authorization", "providerplugin",
             "render :: API", "render :: app", "render :: renderplan",
             "shared :: authorization", "shared :: digest", "shared :: identity",
             "shared :: postgres", "shared :: time", "shared :: web",

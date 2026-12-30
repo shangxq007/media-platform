@@ -1,20 +1,13 @@
 package com.example.platform.runtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
 
-import com.example.platform.execution.binding.BoundGraphInputStore;
-import com.example.platform.shared.test.PostgresTestContainerSupport;
-import com.example.platform.workflow.temporal.mediatask.MediaTaskActivities;
 import com.example.platform.workflow.temporal.mediatask.MediaTaskWorkflowImpl;
 import io.temporal.spring.boot.autoconfigure.template.WorkersTemplate;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.TestPropertySource;
 
 /**
  * P0-5T.2: direct verification that the Temporal Spring Boot worker registers the media-task
@@ -29,54 +22,18 @@ import org.springframework.test.context.TestPropertySource;
  * successfully.
  */
 @SpringBootTest(
-        classes = {
-            PlatformFfmpegWorkerApplication.class,
-            P0_5WorkflowActivityRegistrationTest.StubBoundGraphInputStoreConfig.class
-        },
-        webEnvironment = SpringBootTest.WebEnvironment.NONE)
+        classes = PlatformFfmpegWorkerApplication.class,
+        webEnvironment = SpringBootTest.WebEnvironment.NONE,
+        properties = {"spring.temporal.test-server.enabled=true", "spring.temporal.start-workers=true"})
 @ActiveProfiles({"test", "temporal", "ffmpeg-worker"})
-@TestPropertySource(
-        properties = {
-            "spring.temporal.test-server.enabled=true",
-            "spring.temporal.start-workers=true",
-            // P1-1A test-process environment (outside the repository): the real FFmpeg PF4J plugin
-            // artifact copied to a test-only directory, plus a libx264-capable static ffmpeg for the
-            // sandbox. No production configuration is changed.
-            "platform.ffmpeg-worker.plugins-directory=/tmp/p11a-worker-plugins",
-            "platform.ffmpeg-worker.workspace-root=/tmp/p11a-worker/workspace",
-            "platform.ffmpeg-worker.staging-root=/tmp/p11a-worker/staging",
-            "platform.ffmpeg-worker.work-root=/tmp/p11a-worker",
-            "platform.ffmpeg-worker.sandbox.ffmpeg=/tmp/ffmpeg-x264/bin/ffmpeg"
-        })
-class P0_5WorkflowActivityRegistrationTest extends PostgresTestContainerSupport {
-
-    /**
-     * Test-only collaborator: the worker context in this slice needs a {@code BoundGraphInputStore}
-     * to assemble {@code MediaTaskActivity}. It is consumed only at activity execution time (not
-     * during context startup or worker registration), so a mock is sufficient and adds no behaviour.
-     * The production bean lives in the composition root's {@code persistence.binding} package, which
-     * the worker application does not scan.
-     */
-    @TestConfiguration
-    static class StubBoundGraphInputStoreConfig {
-
-        @Bean
-        BoundGraphInputStore boundGraphInputStore() {
-            return mock(BoundGraphInputStore.class);
-        }
-    }
-
+class P0_5WorkflowActivityRegistrationTest extends ControlledWorkerContext {
     private static final String CANONICAL_QUEUE = "media-platform-tasks";
-
-    /** Activity types are the {@code @ActivityMethod} names (no explicit name is declared). */
-    private static final String ACTIVITY_TYPE_PREPARE = "prepareTask";
-    private static final String ACTIVITY_TYPE_EXECUTE = "executeTask";
 
     @Autowired WorkersTemplate workersTemplate;
 
     @Test
     void mediaTaskWorkflowIsRegisteredOnTheCanonicalQueue() {
-        var info = workersTemplate.getRegisteredInfo().get(CANONICAL_QUEUE);
+        var info = canonicalQueueInfo();
         assertThat(workersTemplate.getRegisteredInfo()).containsKey(CANONICAL_QUEUE);
         assertThat(info).isNotNull();
 
@@ -97,13 +54,7 @@ class P0_5WorkflowActivityRegistrationTest extends PostgresTestContainerSupport 
     void mediaTaskActivityTypesAreRegisteredOnTheCanonicalQueue() {
         var info = canonicalQueueInfo();
 
-        // P1-1A.1: record the ACTUAL registered activity metadata, then assert against it. The
-        // framework registers activity IMPLEMENTATIONS (class/bean), which may differ from the
-        // @ActivityMethod type names.
         var activityInfo = info.getRegisteredActivityInfo();
-        System.out.println("[P1-1A.1-ACTIVITY-INFO] " + activityInfo.stream()
-                .map(r -> r.getClassName() + "|bean=" + r.getBeanName())
-                .toList());
         assertThat(activityInfo)
                 .as("the media-task activity implementation must be registered on " + CANONICAL_QUEUE)
                 .anyMatch(r -> r.getClassName().contains("MediaTaskActivities")
