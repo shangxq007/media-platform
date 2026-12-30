@@ -37,6 +37,9 @@ public class PlatformDeploymentReadinessController {
     @Value("${app.ai.providers.openai.enabled:false}")
     private boolean openAiProviderEnabled;
 
+    @Value("${APP_AI_OPENAI_ENABLED:false}")
+    private boolean legacyProviderRequested;
+
     public PlatformDeploymentReadinessController(
             StorageReadiness storageReadiness,
             TenantLitellmKeyService litellmKeyService,
@@ -69,7 +72,8 @@ public class PlatformDeploymentReadinessController {
         storage.put("defaultBucket", snapshot.defaultBucket());
 
         Map<String, Object> ai = new LinkedHashMap<>();
-        ai.put("openaiProviderEnabled", openAiProviderEnabled);
+        boolean requested = openAiProviderEnabled || legacyProviderRequested;
+        ai.put("openaiProviderEnabled", requested);
         ai.put("tenantVirtualKeysEnabled", litellmKeyService.isTenantVirtualKeysEnabled());
         ai.put("tenantKeysVaultBacked", litellmKeyService.isTenantKeysVaultBacked());
         ai.put("vaultAvailableForLitellmKeys", litellmKeyService.isVaultAvailable());
@@ -78,7 +82,7 @@ public class PlatformDeploymentReadinessController {
         // W1-GAP-002: when Temporal is enabled, temporalConfigured requires a
         // healthy started worker; when disabled, it is trivially satisfied.
         boolean temporalReady = !temporal.enabled() || temporal.workerHealthy();
-        boolean aiReady = !openAiProviderEnabled;
+        boolean aiReady = !requested;
 
         return new ReadinessReport(
                 platformEnvironment,

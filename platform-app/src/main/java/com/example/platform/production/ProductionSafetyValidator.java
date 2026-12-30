@@ -76,7 +76,8 @@ public class ProductionSafetyValidator {
                 || "openAiChatProvider".equalsIgnoreCase(aiProvider.trim()))) {
             errors.add("app.ai.default-provider must reference a supported provider");
         }
-        if (environment.getProperty("app.ai.providers.openai.enabled", Boolean.class, false)) {
+        if (environment.getProperty("app.ai.providers.openai.enabled", Boolean.class, false)
+                || environment.getProperty("APP_AI_OPENAI_ENABLED", Boolean.class, false)) {
             errors.add("The retired chat adapter cannot be enabled");
         }
 

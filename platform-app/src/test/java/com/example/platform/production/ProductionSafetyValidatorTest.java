@@ -69,6 +69,10 @@ class ProductionSafetyValidatorTest {
             assertThrows(IllegalStateException.class, validator::validateProductionReadiness);
         }
         env.setProperty("app.ai.default-provider", "fixture");
+        env.setProperty("APP_AI_OPENAI_ENABLED", "true");
+        env.setProperty("app.ai.providers.openai.enabled", "false");
+        assertThrows(IllegalStateException.class, validator::validateProductionReadiness);
+        env.setProperty("APP_AI_OPENAI_ENABLED", "false");
         env.setProperty("app.ai.providers.openai.enabled", "true");
         assertThrows(IllegalStateException.class, validator::validateProductionReadiness);
     }

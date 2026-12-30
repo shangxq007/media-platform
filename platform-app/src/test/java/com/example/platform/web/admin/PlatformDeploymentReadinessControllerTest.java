@@ -40,6 +40,10 @@ class PlatformDeploymentReadinessControllerTest {
         var request = new org.springframework.mock.web.MockHttpServletRequest();
         request.setAttribute("identity.platformAdministrator", true);
         var pending = admin.readiness(request);
+        assertThat(pending.checks().aiLitellm()).isTrue();
+        org.springframework.test.util.ReflectionTestUtils.setField(admin, "legacyProviderRequested", true);
+        assertThat(admin.readiness(request).checks().aiLitellm()).isFalse();
+        assertThat(admin.readiness(request).ai()).containsEntry("openaiProviderEnabled", true);
         assertThat(pending.temporal()).containsEntry("failOnMissingWorker", true)
                 .containsEntry("workerHealthy", false).containsEntry("workerFactoryPresent", true);
         assertThat(pending.checks().temporalConfigured()).isFalse();
