@@ -117,6 +117,12 @@ class OutboxOpenApiTest extends PostgresTestContainerSupport {
                 assertTrue(ids.add(id), "duplicate operationId " + id);
             }
         }));
+        assertEquals("previewNavigation_1", paths.path("/api/admin/navigation/preview")
+                .path("post").path("operationId").asText());
+        assertEquals("get_3", paths.path("/api/render/projects/{projectId}/timeline/revisions/{revisionId}")
+                .path("get").path("operationId").asText());
+        assertEquals("get_4", paths.path("/api/projects/{projectId}/deliveries/{deliveryId}")
+                .path("get").path("operationId").asText());
         assertEquals("overview_7", paths.path("/api/artifact/catalog/overview").path("get").path("operationId").asText());
         assertEquals("overview_6", paths.path("/api/audit/compliance/overview").path("get").path("operationId").asText());
         assertEquals("overview_4", paths.path("/api/identity/access/overview").path("get").path("operationId").asText());
@@ -127,5 +133,42 @@ class OutboxOpenApiTest extends PostgresTestContainerSupport {
             assertFalse(path.matches("/api/preview/media/?"));
             assertFalse(path.matches("/api/(?:projects/[^/]+/|assets/[^/]+/)?products(?:/.*)?"));
         });
+    }
+
+    @Test
+    void groupsFollowMountedRoutesWithoutMixingInternalAndPublicOperations() throws Exception {
+        var client = HttpClient.newHttpClient();
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        for (String group : Set.of("public-v1", "internal", "render", "web-api")) {
+            var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v3/api-docs/" + group))
+                    .timeout(java.time.Duration.ofSeconds(45)).GET().build();
+            var response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            assertEquals(200, response.statusCode(), group);
+            var paths = json.readTree(response.body()).path("paths");
+            assertFalse(paths.isEmpty(), group);
+            paths.fieldNames().forEachRemaining(path ->
+                    assertEquals("internal".equals(group), path.startsWith("/api/internal/"), path));
+            switch (group) {
+                case "public-v1" -> {
+                    assertTrue(paths.has("/api/extensions/catalog"));
+                    assertTrue(paths.has("/api/audit/compliance/overview"));
+                }
+                case "internal" -> assertTrue(paths.has("/api/internal/outbox/events"));
+                case "web-api", "render" -> {
+                    assertTrue(paths.path("/api/render-jobs").has("post"));
+                    assertTrue(paths.has("/api/tenants/{tenantId}/projects/{projectId}/render-jobs/{jobId}"));
+                    assertFalse(paths.has("/api/render/jobs"));
+                    if (group.equals("web-api")) {
+                        assertTrue(paths.has("/api/render/projects/{projectId}/revisions/{revisionId}/feasibility"));
+                        assertTrue(paths.has("/api/prompts/executions"));
+                        for (String action : Set.of("preview", "apply")) {
+                            assertTrue(paths.has("/api/tenants/{tenantId}/projects/{projectId}"
+                                    + "/timeline-operations/batch/v2/" + action));
+                        }
+                    }
+                }
+                default -> fail(group);
+            }
+        }
     }
 }

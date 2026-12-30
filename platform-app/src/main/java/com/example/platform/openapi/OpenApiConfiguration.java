@@ -41,7 +41,7 @@ import org.springframework.context.annotation.Configuration;
                 type = SecuritySchemeType.HTTP,
                 scheme = "bearer",
                 bearerFormat = "JWT",
-                description = "JWT token for Web API authentication. Obtain from /auth/token endpoint."
+                description = "JWT token for Web API authentication."
         ),
         @SecurityScheme(
                 name = "apiKeyAuth",
@@ -61,7 +61,7 @@ public class OpenApiConfiguration {
         return GroupedOpenApi.builder()
                 .group("web-api")
                 .displayName("Web API (JWT/Session)")
-                .pathsToMatch("/api/render/jobs/**", "/api/render/projects/*/revisions/*/feasibility", "/api/prompts/**", "/api/tenants/**", "/api/artifacts/**")
+                .pathsToMatch("/api/render-jobs", "/api/render/projects/*/revisions/*/feasibility", "/api/prompts/**", "/api/tenants/**", "/api/artifacts/**")
                 .build();
     }
 
@@ -89,7 +89,7 @@ public class OpenApiConfiguration {
         return GroupedOpenApi.builder()
                 .group("public-v1")
                 .displayName("Public API v1")
-                .pathsToMatch("/api/extensions/**", "/api/audit/**", "/api/internal/**")
+                .pathsToMatch("/api/extensions/**", "/api/audit/**")
                 .build();
     }
 
@@ -98,7 +98,7 @@ public class OpenApiConfiguration {
         return GroupedOpenApi.builder()
                 .group("render")
                 .displayName("Render Pipeline")
-                .pathsToMatch("/api/tenants/**/render-jobs/**", "/api/artifacts/**")
+                .pathsToMatch("/api/render-jobs", "/api/tenants/*/projects/*/render-jobs/**", "/api/artifacts/**")
                 .build();
     }
 
@@ -167,6 +167,9 @@ public class OpenApiConfiguration {
             pin(api, "/api/observability/overview", HttpMethod.GET, "overview_3");
             pin(api, "/api/policy/governance/overview", HttpMethod.GET, "overview_1");
             pin(api, "/api/outbox/overview", HttpMethod.GET, "overview_2");
+            pin(api, "/api/admin/navigation/preview", HttpMethod.POST, "previewNavigation_1");
+            pin(api, "/api/render/projects/{projectId}/timeline/revisions/{revisionId}", HttpMethod.GET, "get_3");
+            pin(api, "/api/projects/{projectId}/deliveries/{deliveryId}", HttpMethod.GET, "get_4");
             pin(api, "/api/artifacts/{artifactId}", HttpMethod.GET, "get_7");
             pin(api, "/api/configs", HttpMethod.GET, "list_10");
             pin(api, "/api/datasources", HttpMethod.GET, "list_17");
@@ -206,7 +209,7 @@ public class OpenApiConfiguration {
                         .title("Media Platform API")
                         .version(defaultApiVersion)
                         .description("Media Platform - Render Pipeline, Prompt Engineering, Cost Control, Monitoring & Feedback. "
-                                + "Web APIs (JWT) at /api/render/jobs, /api/prompts; MCP APIs (API Key) at /api/mcp/*")
+                                + "Web APIs (JWT) at /api/render-jobs, /api/prompts; MCP APIs (API Key) at /api/mcp/*")
                         .contact(new io.swagger.v3.oas.models.info.Contact()
                                 .name("Platform Team")
                                 .email("platform@example.com"))
