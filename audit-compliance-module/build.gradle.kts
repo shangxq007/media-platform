@@ -1,6 +1,7 @@
 plugins { id("java-library") }
 
 dependencies {
+    implementation(project(":usage-contract-module")) // ProviderRef in the render binding event
     implementation(project(":audit-contract-module")) // owner-published audit ports
     implementation(project(":timeline-module"))
     implementation(project(":outbox-event-module"))

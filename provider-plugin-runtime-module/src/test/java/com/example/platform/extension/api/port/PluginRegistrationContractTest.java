@@ -55,14 +55,13 @@ class PluginRegistrationContractTest {
         }
         assertTrue(registry.enumerate().isEmpty());
     }
-    @Test void springResolvesBothPublicViewsToTheCanonicalImplementation() {
-        try(var context=new org.springframework.context.annotation.AnnotationConfigApplicationContext(
-                com.example.platform.extension.app.PluginDescriptorValidator.class,
-                com.example.platform.extension.app.PluginHealthRegistry.class,
-                com.example.platform.extension.app.PluginRegistryImpl.class)) {
-            var registration=context.getBean(PluginRegistrationPort.class);
-            assertSame(registration,context.getBean(PluginRegistryPort.class));assertSame(registration,context.getBean(CapabilityRegistryPort.class));
-            try(var lease=registration.registerRuntime(descriptor("test.spring","1","1.0"))){assertEquals(1,context.getBean(CapabilityRegistryPort.class).findCapabilityImplementations(CapabilityId.of("media.render")).size());}
+    @Test void standaloneHostReadsAndRetiresItsOwnRegistration() {
+        var registration = PluginRegistries.standalone();
+        var capabilities = assertInstanceOf(CapabilityRegistryPort.class, registration);
+        var id = CapabilityId.of("media.render");
+        try (var lease = registration.registerRuntime(descriptor("test.spring", "1", "1.0"))) {
+            assertEquals(1, capabilities.findCapabilityImplementations(id).size());
         }
+        assertTrue(capabilities.findCapabilityImplementations(id).isEmpty());
     }
 }

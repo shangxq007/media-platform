@@ -24,6 +24,12 @@ class ProviderRuntimeExecutionCompositionTest {
                         "platform.bmf-provider.enabled=" + bmfEnabled)
                 .run(context -> {
                     assertThat(context).hasNotFailed().hasSingleBean(ExecutionBackendRegistry.class);
+                    var registrations = context.getBean(com.example.platform.extension.api.port.PluginRegistrationPort.class);
+                    assertThat(context.getBean(com.example.platform.extension.api.port.PluginRegistryPort.class))
+                            .isSameAs(registrations);
+                    assertThat(context.getBean(com.example.platform.extension.api.port.CapabilityRegistryPort.class))
+                            .isSameAs(registrations);
+                    assertThat(context).hasSingleBean(com.example.platform.extension.api.port.CompatibleRegistration.class);
                     var registry = context.getBean(ExecutionBackendRegistry.class);
                     assertThat(registry).isInstanceOf(RuntimeExecutionBackends.class);
                     var catalog = context.getBean(ProviderPluginCatalog.class);
