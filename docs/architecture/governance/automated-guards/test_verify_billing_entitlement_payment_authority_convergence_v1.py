@@ -42,8 +42,8 @@ class ImplementationGuardMutationTest(unittest.TestCase):
                              f"TRUNCATE TABLE commerce.{table}",
                              f"dsl.deleteFrom(Tables.{table.upper()})"):
                 with self.subTest(table=table, mutation=mutation):
-                    self.assertEqual([guard.CATALOG_READER],
-                                     guard._writer_paths({guard.CATALOG_READER: mutation}, table))
+                    writers, _ = guard._writers({guard.CATALOG_READER: mutation})
+                    self.assertEqual({guard.CATALOG_READER}, writers[table])
         self.assert_mutation_rejected(
             "platform-app/src/main/java/example/UnexpectedCatalog.java",
             'class X { void write() { dsl.insertInto(Tables.COMMERCIAL_OFFERING); } }',
@@ -91,6 +91,33 @@ class ImplementationGuardMutationTest(unittest.TestCase):
             'class InjectedWebhookWriter { String rawPayload; String sql = "INSERT INTO provider_webhook_receipt(raw_payload)"; }',
             "RAW_PAYMENT_WEBHOOK_PAYLOAD_PERSISTENCE_HITS",
         )
+
+    def test_observation_owner_can_only_append(self) -> None:
+        table = "observed_runtime_usage"
+        owner = guard.TABLE_WRITERS[table]
+        for statement in (
+            'UPDATE "billing"."observed_runtime_usage" SET quantity_base_units=0',
+            r'DELETE FROM \"billing\".\"observed_runtime_usage\"',
+            'DELETE FROM ONLY billing.observed_runtime_usage',
+            'TRUNCATE TABLE billing.observed_runtime_usage',
+            'MERGE INTO billing.observed_runtime_usage',
+            'dsl.update(Tables.OBSERVED_RUNTIME_USAGE)',
+            'dsl.deleteFrom(schema.Tables.OBSERVED_RUNTIME_USAGE)',
+            'INSERT INTO billing.observed_runtime_usage VALUES (?) ON CONFLICT (id) DO UPDATE SET id=?',
+            'dsl.insertInto(Tables.OBSERVED_RUNTIME_USAGE).onConflict().doUpdate()',
+        ):
+            with self.subTest(statement=statement):
+                writers, mutations = guard._writers({owner: self.files[owner] + '\n' + statement})
+                self.assertEqual({owner}, writers[table])
+                self.assertEqual(1, mutations)
+        allowed = self.files[owner] + """
+            dsl.insertInto(Tables.OBSERVED_RUNTIME_USAGE).onConflict().doNothing();
+            INSERT INTO billing.observed_runtime_usage VALUES (?) ON CONFLICT DO NOTHING;
+            UPDATE billing.observed_runtime_usage_archive SET value=1;
+        """
+        writers, mutations = guard._writers({owner: allowed})
+        self.assertEqual({owner}, writers[table])
+        self.assertEqual(0, mutations)
 
     def test_observed_runtime_usage_mutation_is_rejected(self) -> None:
         self.assert_mutation_rejected(

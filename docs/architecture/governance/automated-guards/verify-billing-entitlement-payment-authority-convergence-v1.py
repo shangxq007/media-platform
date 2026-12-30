@@ -191,16 +191,29 @@ def validate_accepted_ancestor(object_exists: bool, is_ancestor: bool) -> list[s
     return []
 
 
-def _writer_paths(files: dict[str, str], table: str) -> list[str]:
-    token = re.escape(table)
-    patterns = (
-        re.compile(rf"\b(?:insertInto|update|deleteFrom|mergeInto|truncate)\s*\(\s*(?:\w+\s*\.\s*)*{token}\b", re.I),
-        re.compile(rf"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO|TRUNCATE(?:\s+TABLE)?)\s+(?:(?:\w+|\"\w+\")\s*\.\s*)?\"?{token}\b", re.I),
-    )
-    upper_token = table.upper()
-    return sorted(path for path, source in files.items()
-                  if upper_token in source.upper()
-                  and any(pattern.search(source) for pattern in patterns))
+# Even the authorized append path must not rewrite an earlier observation.
+_WRITE = re.compile(
+    r'\b(?:(?P<dsl>insertInto|update|deleteFrom|mergeInto|truncate)\s*\(\s*'
+    r'|(?P<sql>INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO|TRUNCATE(?:\s+TABLE)?)\s+(?:ONLY\s+)?\(?\s*)'
+    r'(?:"?\w+"?\s*\.\s*)*"?(?P<table>' + '|'.join(map(re.escape, TABLE_WRITERS)) + r')\b',
+    re.I,
+)
+_REWRITE = re.compile(r'\b(?:DO\s+UPDATE|onConflictDoUpdate|doUpdate|onDuplicateKeyUpdate)\b', re.I)
+
+
+def _writers(files: dict[str, str]) -> tuple[dict[str, set[str]], int]:
+    writers = {table: set() for table in TABLE_WRITERS}
+    mutations = 0
+    for path, source in files.items():
+        for match in _WRITE.finditer(source.replace(r'\"', '"')):
+            table = match['table'].lower()
+            writers[table].add(path)
+            if table == "observed_runtime_usage":
+                action = match['dsl'] or match['sql']
+                tail = match.string[match.end():].partition(';')[0]
+                if not action.lower().startswith('insert') or _REWRITE.search(tail):
+                    mutations += 1
+    return writers, mutations
 
 
 def _strip_java_comments(source: str) -> str:
@@ -288,9 +301,10 @@ def validate_implementation(files: dict[str, str]) -> tuple[list[str], dict[str,
             f"{metrics['RENDER_COMMERCIAL_SHADOW_COUNT']} paths={retired_present}"
         )
 
+    writers, observed_mutations = _writers(files)
     writer_errors = 0
     for table, expected_path in sorted(TABLE_WRITERS.items()):
-        actual = _writer_paths(files, table)
+        actual = sorted(writers[table])
         metrics[f"WRITER_{table}"] = len(actual)
         expected = [] if expected_path is None else [expected_path]
         if actual != expected:
@@ -361,13 +375,6 @@ def validate_implementation(files: dict[str, str]) -> tuple[list[str], dict[str,
     if h1_internal_effective:
         errors.append(f"EFFECTIVE_CAPABILITY_H1_INTERNAL_IMPORT_HITS={h1_internal_effective} expected=0")
 
-    observed_mutations = 0
-    observed_pattern = re.compile(
-        r"\b(?:UPDATE|DELETE\s+FROM|\.update\s*\(|deleteFrom\s*\()\s*\(?\s*OBSERVED_RUNTIME_USAGE\b",
-        re.I,
-    )
-    for source in files.values():
-        observed_mutations += len(observed_pattern.findall(source))
     metrics["OBSERVED_RUNTIME_USAGE_MUTATION_WRITER_COUNT"] = observed_mutations
     if observed_mutations:
         errors.append(f"OBSERVED_RUNTIME_USAGE_MUTATION_WRITER_COUNT={observed_mutations} expected=0")
@@ -580,6 +587,10 @@ def mutation_self_test(files: dict[str, str]) -> list[str]:
     controls.append(("observed_usage_mutation", mutated(
         "billing-module/src/main/java/com/example/platform/usage/infrastructure/InjectedObservationMutation.java",
         'class X { String sql="UPDATE observed_runtime_usage SET quantity=0"; }'),
+        "OBSERVED_RUNTIME_USAGE_MUTATION_WRITER_COUNT"))
+    owner = TABLE_WRITERS["observed_runtime_usage"]
+    controls.append(("qualified_observation_rewrite", mutated(owner,
+        files.get(owner, "") + '\nclass X { String sql="DELETE FROM billing.observed_runtime_usage"; }'),
         "OBSERVED_RUNTIME_USAGE_MUTATION_WRITER_COUNT"))
     controls.append(("stale_generated_definition", mutated(
         GENERATED_SCHEMA_ROOT.as_posix() + "/tables/InjectedDefinition.java",
