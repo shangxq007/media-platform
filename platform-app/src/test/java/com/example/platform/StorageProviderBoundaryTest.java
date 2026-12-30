@@ -13,15 +13,7 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * PMPR-ST1-CRR1 OpenDAL provider boundary + remaining storage contract guards.
- *
- * OPENDAL_IS_A_STORAGE_PROVIDER_NOT_A_STORAGE_AUTHORITY_V1:
- * - storage-module owns ALL canonical storage contracts (no legacy OpenDAL POC)
- * - storage-module has NO direct OpenDAL dependency
- * - storage-provider-opendal depends on storage, NEVER on render
- */
-class OpenDalProviderBoundaryTest {
+class StorageProviderBoundaryTest {
 
     private static Path repoRoot() {
         Path p = Paths.get("").toAbsolutePath();
@@ -74,15 +66,16 @@ class OpenDalProviderBoundaryTest {
     }
 
     @Test
-    void odl3OpendalProviderDoesNotDependOnRender() {
-        try {
-            String build = Files.readString(Path.of(buildFile("storage-provider-opendal")));
-            assertFalse(build.contains("project(\":render-module\")"),
-                    "ODL-3: storage-provider-opendal must not depend on render-module");
-            assertTrue(build.contains("project(\":storage-module\")"),
-                    "ODL-3: storage-provider-opendal must depend on storage-module");
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+    void retiredProviderHasNoRegistrationSourcesOrRuntimeBinding() throws IOException {
+        assertFalse(Files.exists(Path.of(buildFile("storage-provider-opendal"))));
+        assertTrue(filesUnder("storage-provider-opendal", "src").isEmpty());
+        assertFalse(Files.readString(repoRoot().resolve("settings.gradle.kts")).contains("storage-provider-opendal"));
+        assertFalse(Files.readString(Path.of(buildFile("storage-module"))).contains("project(\":render-module\")"));
+        for (String retired : List.of("org.apache.opendal.Operator",
+                "com.example.platform.storage.opendal.OpenDalStorageProvider",
+                "com.example.platform.storage.contract.StorageProvider")) {
+            org.junit.jupiter.api.Assertions.assertThrows(ClassNotFoundException.class,
+                    () -> Class.forName(retired, false, getClass().getClassLoader()));
         }
     }
 

@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * - domain/orchestration modules own semantic failure categories (module-local
  *   ErrorCode enums: ArtifactErrorCode, ExecutionPlanErrorCode, TimelineError,
  *   OperationErrorCode, ...)
- * - provider adapters map provider-native errors (OpenDalErrorMapper, ...)
+ * - provider adapters map provider-native errors at their storage and transport boundaries
  * - API layer owns transport mapping (GlobalExceptionHandler)
  *
  * Guards: no global mega ErrorCode type; no semantic switch inside the
@@ -59,14 +59,17 @@ class Pre21ErrorAlgebraGuardTest {
 
     @Test
     void providerNativeErrorMappersExistInProviderAdapters() throws IOException {
-        boolean openDalMapper = false;
+        boolean storageMapper = false;
         boolean restMapper = false;
         for (Path f : productionJavaFiles()) {
             String name = f.getFileName().toString();
-            if (name.equals("OpenDalErrorMapper.java")) openDalMapper = true;
+            if (name.equals("S3BlobStorageProvider.java")) {
+                String source = Files.readString(f);
+                storageMapper = source.contains("isObjectNotFound(failure)") && source.contains("throw failure;");
+            }
             if (name.equals("GlobalExceptionHandler.java")) restMapper = true;
         }
-        assertTrue(openDalMapper, "provider-native mapping must exist (OpenDalErrorMapper)");
+        assertTrue(storageMapper, "S3 must distinguish absence from native errors");
         assertTrue(restMapper, "API transport mapping must exist (GlobalExceptionHandler)");
     }
 

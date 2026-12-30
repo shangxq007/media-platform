@@ -15,7 +15,7 @@ across the platform. Each sub-module provides a specific category of algorithms.
 
 Consumers depend on algorithm modules. Algorithm modules MUST NOT depend on:
 - Domain modules (Artifact, Timeline, Revision, Media Execution Plan)
-- Infrastructure modules (Storage, OpenDAL, Persistence)
+- Infrastructure modules (Storage, Persistence)
 - Spring, Cloud SDKs, or any external framework
 
 ## New Algorithm Sub-module Gate

@@ -32,7 +32,6 @@ include(
     "remote-render-worker",
     "social-publish-module",
     "typed-schema-module",
-    "storage-provider-opendal",
     "artifact-module",
     "media-execution-plan-module",
     "worker-fabric-module",

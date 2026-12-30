@@ -9,7 +9,7 @@ import java.util.Optional;
  *
  * <p>All traversals MUST have explicit depth or result limit.
  * No unbounded graph queries.
- * Never returns OpenDAL Operator, cloud SDK objects, raw credentials, or temporary signed URLs.
+ * Never returns storage or cloud SDK objects, raw credentials, or temporary signed URLs.
  */
 public interface ArtifactQueryService {
 

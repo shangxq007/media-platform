@@ -15,6 +15,8 @@ EXPECTED = {
     "CANONICAL_STORAGE_OBJECT_ID_ALLOCATOR_AUTHORITY_COUNT": 1,
     "STORAGE_WRITE_INTENT_RECOVERY_AUTHORITY_COUNT": 1,
     "RAW_STORAGE_PROVIDER_LOGICAL_ID_AUTHORITY_COUNT": 0,
+    "RETIRED_STORAGE_PROVIDER_COUNT": 0,
+    "TYPED_STORAGE_PROVIDER_COUNT": 1,
     "TYPED_PROVIDER_LOGICAL_ID_AUTHORITY_COUNT": 0,
     "PROVIDER_BACKEND_LOGICAL_ID_AUTHORITY_COUNT": 0,
     "PHYSICAL_REFERENCE_TO_LOGICAL_ID_CONSTRUCTION_NEW_CODE_COUNT": 0,
@@ -123,7 +125,6 @@ def compute(root: Path) -> dict[str, int]:
 
     backend_paths = [
         root / "storage-module/src/main/java/com/example/platform/storage/contract/memory",
-        root / "storage-provider-opendal/src/main/java",
         root / "storage-module/src/main/java/com/example/platform/storage/infrastructure",
     ]
     backend_text = "\n".join(
@@ -225,6 +226,12 @@ def compute(root: Path) -> dict[str, int]:
             r"\bCANONICAL_STORAGE_OBJECT_ID_ALLOCATOR_AUTHORITY\b", new_authority_text),
         "STORAGE_WRITE_INTENT_RECOVERY_AUTHORITY_COUNT": occurrences(
             r"\bSTORAGE_WRITE_INTENT_RECOVERY_AUTHORITY\b", new_authority_text),
+        "RETIRED_STORAGE_PROVIDER_COUNT": (
+            int((root / "storage-provider-opendal/build.gradle.kts").exists())
+            + int((root / "storage-module/src/main/java/com/example/platform/storage/contract/StorageProvider.java").exists())
+            + sum("org.apache.opendal" in read(p) for p in root.rglob("build.gradle.kts"))
+            + int("storage-provider-opendal" in read(root / "settings.gradle.kts"))),
+        "TYPED_STORAGE_PROVIDER_COUNT": occurrences(r"\binterface\s+StorageProvider\b", typed_spi),
         "RAW_STORAGE_PROVIDER_LOGICAL_ID_AUTHORITY_COUNT": occurrences(
             authority_signature, raw_spi, re.IGNORECASE),
         "TYPED_PROVIDER_LOGICAL_ID_AUTHORITY_COUNT": occurrences(

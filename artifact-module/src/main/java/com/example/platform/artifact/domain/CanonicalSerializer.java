@@ -9,7 +9,7 @@ import java.util.HexFormat;
  * Utility for deterministic canonical serialization.
  *
  * <p>Produces stable byte representations independent of HashMap iteration, Locale,
- * Timezone, database row order, OpenDAL runtime state, Storage endpoint, or machine architecture.
+ * Timezone, database row order, Storage endpoint, or machine architecture.
  */
 public final class CanonicalSerializer {
 

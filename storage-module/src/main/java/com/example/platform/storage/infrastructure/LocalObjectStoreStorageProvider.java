@@ -48,7 +48,7 @@ import org.springframework.stereotype.Component;
  *
  * <p>This Storage-owned local implementation is shared by API reads and worker execution. The platform's {@code BlobStorage} write path used by
  * {@code StorageOutputPort} remains separate. This provider never mints Artifact identity. A platform-level
- * StorageProvider implementation (S3/OpenDAL-backed, shared by every worker role) remains backlog.
+ * StorageProvider implementation (S3-compatible, shared by every worker role) remains backlog.
  */
 @Component
 @org.springframework.boot.autoconfigure.condition.ConditionalOnExpression("'${platform.runtime.role:}' == 'WORKER' or '${app.storage.local-object-store.enabled:false}' == 'true'")

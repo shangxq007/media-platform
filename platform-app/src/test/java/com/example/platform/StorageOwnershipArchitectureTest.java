@@ -62,17 +62,12 @@ class StorageOwnershipArchitectureTest {
 
     @Test
     void renderMustNotOwnCanonicalStorageContracts() {
-        // canonical contracts originally lived at render/domain/storage top-level,
-        // render/domain/storage/digest, and render/domain/storage/identity.
-        // provider/StorageProvider (full cluster interface) is a render-internal
-        // implementation detail and is NOT a canonical contract.
         List<String> renderOwned = List.of(
                         filesUnder("render-module", "src/main/java/com/example/platform/render/domain/storage"),
                         filesUnder("render-module", "src/main/java/com/example/platform/render/domain/storage/digest"),
                         filesUnder("render-module", "src/main/java/com/example/platform/render/domain/storage/identity"))
                 .stream()
                 .flatMap(List::stream)
-                .filter(p -> !p.contains("/provider/"))
                 .filter(p -> CANONICAL_CONTRACTS.contains(Path.of(p).getFileName().toString()))
                 .toList();
         assertTrue(renderOwned.isEmpty(),
@@ -91,8 +86,11 @@ class StorageOwnershipArchitectureTest {
     @Test
     void storageModuleMustOwnCanonicalStorageContracts() {
         List<String> storageOwned = filesUnder("storage-module", "src/main/java/com/example/platform/storage/contract");
+        assertTrue(storageOwned.stream().filter(p -> Path.of(p).getFileName().toString().equals("StorageProvider.java"))
+                .toList().equals(List.of(repoRoot().resolve(
+                        "storage-module/src/main/java/com/example/platform/storage/contract/provider/StorageProvider.java").toString())));
         List<String> found = CANONICAL_CONTRACTS.stream()
-                .filter(name -> storageOwned.stream().anyMatch(p -> p.endsWith(name)))
+                .filter(name -> storageOwned.stream().anyMatch(p -> Path.of(p).getFileName().toString().equals(name)))
                 .toList();
         assertTrue(found.size() == CANONICAL_CONTRACTS.size(),
                 "storage-module must own all canonical contracts, found: " + found);

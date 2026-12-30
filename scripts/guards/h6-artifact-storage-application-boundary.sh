@@ -76,7 +76,7 @@ artifact_to_timeline_authority_count() {
 
 storage_canonical_media_authority_count() {
   count_matches 'import com\.example\.platform\.(media|artifact)\.|class (MediaAsset|ArtifactRepository)|record (MediaAsset|Artifact)\(' \
-    "$1/storage-module/src/main" "$1/storage-provider-opendal/src/main"
+    "$1/storage-module/src/main"
 }
 
 web_direct_artifact_repository_dependency_count() {
@@ -216,7 +216,6 @@ run_negative_controls() {
     "$mutation_root/shared-kernel/src/main/java/com/example/platform/shared/events" \
     "$mutation_root/timeline-module/src/main" \
     "$mutation_root/storage-module/src/main" \
-    "$mutation_root/storage-provider-opendal/src/main" \
     "$mutation_root/docs/architecture/governance"
 
   printf '%s\n' 'record LeakyArtifact(String storageUri) {}' > "$mutation_root/artifact-module/src/main/java/com/example/platform/artifact/api/LeakyArtifact.java"

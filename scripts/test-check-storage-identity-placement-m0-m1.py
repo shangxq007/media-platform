@@ -19,7 +19,6 @@ def write(root: Path, relative: str, content: str) -> None:
 
 
 def baseline(root: Path) -> None:
-    write(root, "storage-module/src/main/java/com/example/platform/storage/contract/StorageProvider.java", "interface StorageProvider {}\n")
     write(root, "storage-module/src/main/java/com/example/platform/storage/contract/provider/StorageProvider.java", "interface StorageProvider {}\n")
     write(root, "storage-module/src/main/java/com/example/platform/storage/api/StorageObjectIssuance.java", "// CANONICAL_STORAGE_OBJECT_ISSUANCE_AUTHORITY\n")
     write(root, "storage-module/src/main/java/com/example/platform/storage/api/StorageWriteIntentRecovery.java", "// STORAGE_WRITE_INTENT_RECOVERY_AUTHORITY\n")
@@ -106,6 +105,11 @@ def main() -> int:
             "STORAGE_WRITE_INTENT_RECOVERY_AUTHORITY_COUNT": (
                 "storage-module/src/main/java/com/example/platform/storage/app/identity/SecondRecovery.java",
                 "// STORAGE_WRITE_INTENT_RECOVERY_AUTHORITY\n"),
+            "RETIRED_STORAGE_PROVIDER_COUNT": (
+                "storage-provider-opendal/build.gradle.kts", "plugins {}\n"),
+            "TYPED_STORAGE_PROVIDER_COUNT": (
+                "storage-module/src/main/java/com/example/platform/storage/contract/provider/StorageProvider.java",
+                "interface Other {}\n"),
             "RAW_STORAGE_PROVIDER_LOGICAL_ID_AUTHORITY_COUNT": (
                 "storage-module/src/main/java/com/example/platform/storage/contract/StorageProvider.java",
                 "interface StorageProvider { StorageObjectId allocateLogicalStorageObjectId(); }\n"),
@@ -113,7 +117,7 @@ def main() -> int:
                 "storage-module/src/main/java/com/example/platform/storage/contract/provider/StorageProvider.java",
                 "interface StorageProvider { StorageObjectId issueStorageObjectId(); }\n"),
             "PROVIDER_BACKEND_LOGICAL_ID_AUTHORITY_COUNT": (
-                "storage-provider-opendal/src/main/java/Backend.java",
+                "storage-module/src/main/java/com/example/platform/storage/infrastructure/Backend.java",
                 "class Backend { StorageObjectId mintStorageObjectId() { return null; } }\n"),
             "PHYSICAL_REFERENCE_TO_LOGICAL_ID_CONSTRUCTION_NEW_CODE_COUNT": (
                 "storage-module/src/main/java/com/example/platform/storage/app/identity/Bad.java",
