@@ -186,12 +186,11 @@ public final class BubblewrapSandboxProcessLauncher implements BoundedProcessLau
             }
         }
 
-        LocalBoundedProcessLauncher.TreeTermination termination =
-                LocalBoundedProcessLauncher.terminateTreeWithHandles(
-                        process, TERMINATION_GRACE, List.of());
+        SandboxCleanupObservation termination =
+                LocalBoundedProcessLauncher.terminateBubblewrapTree(process, TERMINATION_GRACE);
         boolean capturesComplete = closeAndJoinCaptures(stdout, outThread, stderr, errThread);
         SandboxCleanupObservation cleanup = cleanupObservation(
-                process.pid(), termination.observation(), capturesComplete);
+                process.pid(), termination, capturesComplete);
         OptionalInt exit = OptionalInt.empty();
         if (!process.isAlive()) {
             try {

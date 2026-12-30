@@ -152,6 +152,16 @@ public final class LocalBoundedProcessLauncher implements BoundedProcessLauncher
             Process process,
             Duration terminationGrace,
             List<ProcessHandle> previouslyObserved) {
+        return terminateTreeWithHandles(process, terminationGrace, previouslyObserved, false);
+    }
+
+    static SandboxCleanupObservation terminateBubblewrapTree(Process process, Duration terminationGrace) {
+        return terminateTreeWithHandles(process, terminationGrace, List.of(), true).observation();
+    }
+
+    private static TreeTermination terminateTreeWithHandles(
+            Process process, Duration terminationGrace, List<ProcessHandle> previouslyObserved,
+            boolean monitorReapsChildren) {
         CleanupAttempts attempts = new CleanupAttempts();
         LinkedHashMap<Long, ProcessHandle> observed = new LinkedHashMap<>();
         for (ProcessHandle handle : previouslyObserved) retainHandle(observed, handle, true, attempts);
@@ -163,8 +173,17 @@ public final class LocalBoundedProcessLauncher implements BoundedProcessLauncher
         List<ProcessHandle> descendants = observed.values().stream()
                 .sorted(Comparator.comparingLong(ProcessHandle::pid).reversed()).toList();
         for (ProcessHandle handle : descendants) signal(handle, false, attempts);
-        attempts.run("root TERM", process::destroy);
-        waitUntilDead(process, descendants, terminationGrace, attempts);
+        // Bubblewrap's monitor must have time to reap the namespace process. Sending
+        // both signals together can orphan it. Share the existing TERM budget.
+        if (monitorReapsChildren && !descendants.isEmpty()) {
+            var reapGrace = terminationGrace.dividedBy(2);
+            waitUntilDead(process, descendants, reapGrace, attempts);
+            if (attempts.alive("root", process::isAlive)) attempts.run("root TERM", process::destroy);
+            waitUntilDead(process, descendants, terminationGrace.minus(reapGrace), attempts);
+        } else {
+            attempts.run("root TERM", process::destroy);
+            waitUntilDead(process, descendants, terminationGrace, attempts);
+        }
         for (ProcessHandle handle : descendants) {
             if (attempts.alive("descendant " + handle.pid(), handle::isAlive)) {
                 signal(handle, true, attempts);

@@ -15,6 +15,28 @@ import org.junit.jupiter.api.Test;
 /** Deterministic counterexamples: no process launch, PID lookup, or elapsed-time state change. */
 class CleanupReliabilityTest {
     @Test
+    void bubblewrapMonitorCanReapItsChildBeforeItReceivesAnySignal() {
+        var child = new FakeHandle(20, true, false);
+        var monitor = new FakeProcess(3, List.of(child));
+        var cleanup = LocalBoundedProcessLauncher.terminateBubblewrapTree(monitor, Duration.ofMillis(500));
+        assertTrue(cleanup.completed(), cleanup.diagnostic());
+        assertEquals(1, child.destroyCalls);
+        assertEquals(0, monitor.destroyCalls);
+        assertEquals(0, monitor.forceCalls);
+    }
+
+    @Test
+    void unreapedMonitorStillReceivesBothSignalsAndFailsCleanup() {
+        var child = new FakeHandle(20, true, false);
+        var monitor = new FakeProcess(Integer.MAX_VALUE, List.of(child));
+        var cleanup = LocalBoundedProcessLauncher.terminateBubblewrapTree(monitor, Duration.ZERO);
+        assertFalse(cleanup.completed());
+        assertEquals(List.of(monitor.pid()), cleanup.survivors());
+        assertEquals(1, monitor.destroyCalls);
+        assertEquals(1, monitor.forceCalls);
+    }
+
+    @Test
     void root_completion_lag_uses_existing_grace() {
         FakeProcess root = new FakeProcess(3, List.of());
         assertFalse(root.toHandle().isAlive(), "retained root handle already reports dead");
