@@ -69,7 +69,9 @@ class RequestSourceAuditInterceptorTest {
 
         assertTrue(interceptor.preHandle(request, response, null));
         verify(auditPort).record(any(), eq("REQUEST_RECEIVED"), eq("API_REQUEST"),
-                eq("http_request"), eq("GET /api/render/jobs/{id}"), any());
+                eq("http_request"), eq("GET /api/render/jobs/{id}"),
+                argThat(payload -> "/api/render/jobs/{id}".equals(payload.get("path"))));
+        verify(request, times(1)).getRequestURI();
     }
 
     @Test

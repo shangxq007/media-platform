@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Set;
+import com.example.platform.auditcontract.api.AdminAuditDetails;
 
 /**
  * Default implementation of {@link AdminAuditPublisher}.
@@ -29,13 +29,6 @@ import java.util.Set;
 public class AdminAuditPublisherImpl implements AdminAuditPublisher {
 
     private static final Logger log = LoggerFactory.getLogger(AdminAuditPublisherImpl.class);
-
-    private static final Set<String> SENSITIVE_KEYS = Set.of(
-            "authorization", "cookie", "token", "accesstoken", "refreshtoken",
-            "apikey", "api_key", "key", "secret", "password", "passwd",
-            "signedurl", "signed_url", "virtualkey", "virtual_key",
-            "litellmkey", "litellm_key", "bearer"
-    );
 
     private final AuditPort auditPort;
     private final ObservationContext observationContext;
@@ -58,7 +51,7 @@ public class AdminAuditPublisherImpl implements AdminAuditPublisher {
                         String targetResourceType, String targetResourceId,
                         String targetTenantId, String result,
                         Map<String, String> details) {
-        Map<String, String> safeDetails = details != null ? sanitizeDetails(details) : null;
+        Map<String, String> safeDetails = AdminAuditDetails.sanitize(details);
 
         // 1. Always output SLF4J structured log
         AdminAuditLogger.log(actor, roles, action, targetResourceType, targetResourceId,
@@ -89,21 +82,8 @@ public class AdminAuditPublisherImpl implements AdminAuditPublisher {
                     targetResourceType != null ? targetResourceType : "unknown",
                     targetResourceId, payload);
         } catch (Exception e) {
-            log.warn("Failed to persist admin audit: action={} error={}", action, e.getMessage());
+            log.warn("Failed to persist admin audit for action {}", action);
         }
-    }
-
-    private Map<String, String> sanitizeDetails(Map<String, String> details) {
-        Map<String, String> sanitized = new LinkedHashMap<>();
-        for (Map.Entry<String, String> entry : details.entrySet()) {
-            String key = entry.getKey().toLowerCase().replace("-", "").replace("_", "");
-            if (SENSITIVE_KEYS.contains(key)) {
-                sanitized.put(entry.getKey(), "[REDACTED]");
-            } else {
-                sanitized.put(entry.getKey(), entry.getValue());
-            }
-        }
-        return sanitized;
     }
 
     private static String safe(String value) {

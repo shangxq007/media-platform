@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import com.example.platform.auditcontract.api.AdminAuditPublisher;
+import com.example.platform.auditcontract.api.AdminAuditDetails;
 import com.example.platform.observability.context.TraceKeys;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -148,7 +149,7 @@ class AdminAuditHelperTest {
                 "signedUrl", "https://s3.amazonaws.com/signed?X-Amz-Signature=abc",
                 "virtualKey", "vk-123");
 
-        Map<String, String> sanitized = AdminAuditHelper.sanitizeDetails(details);
+        Map<String, String> sanitized = AdminAuditDetails.sanitize(details);
 
         assertEquals("test", sanitized.get("reason"));
         assertEquals("[REDACTED]", sanitized.get("apiKey"));
@@ -162,6 +163,16 @@ class AdminAuditHelperTest {
     }
 
     @Test
+    void repeatedSanitizationKeepsInputAndNormalizesUppercaseAliases() {
+        var input = Map.of("VIRTUAL-KEY", "marker", "LITELLM_KEY", "marker", "API-KEY", "marker", "reason", "scope");
+        var safe = AdminAuditDetails.sanitize(input);
+        assertEquals("marker", input.get("VIRTUAL-KEY"));
+        assertEquals("scope", safe.get("reason"));
+        assertEquals(3L, safe.values().stream().filter("[REDACTED]"::equals).count());
+        assertEquals(safe, AdminAuditDetails.sanitize(safe));
+    }
+
+    @Test
     void sanitizeDetails_preservesNonSensitiveKeys() {
         Map<String, String> details = Map.of(
                 "reason", "expired",
@@ -169,7 +180,7 @@ class AdminAuditHelperTest {
                 "action", "RETRY",
                 "status", "FAILED");
 
-        Map<String, String> sanitized = AdminAuditHelper.sanitizeDetails(details);
+        Map<String, String> sanitized = AdminAuditDetails.sanitize(details);
 
         assertEquals("expired", sanitized.get("reason"));
         assertEquals("tenant-a", sanitized.get("tenantId"));
@@ -179,8 +190,9 @@ class AdminAuditHelperTest {
 
     @Test
     void sanitizeDetails_handlesEmptyMap() {
-        Map<String, String> sanitized = AdminAuditHelper.sanitizeDetails(Map.of());
+        Map<String, String> sanitized = AdminAuditDetails.sanitize(Map.of());
         assertTrue(sanitized.isEmpty());
+        assertNull(AdminAuditDetails.sanitize(null));
     }
 
     @Test

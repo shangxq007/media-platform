@@ -1,7 +1,6 @@
 package com.example.platform.security;
 
 import com.example.platform.auditcontract.api.AdminAuditPublisher;
-import com.example.platform.audit.logging.AdminAuditLogger;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -9,10 +8,9 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import com.example.platform.auditcontract.api.AdminAuditDetails;
 
 /**
  * Helper for logging admin cross-tenant operations.
@@ -26,13 +24,6 @@ import java.util.Set;
 public class AdminAuditHelper {
 
     private static final Logger log = LoggerFactory.getLogger(AdminAuditHelper.class);
-
-    private static final Set<String> SENSITIVE_KEYS = Set.of(
-            "authorization", "cookie", "token", "accesstoken", "refreshtoken",
-            "apikey", "api_key", "key", "secret", "password", "passwd",
-            "signedurl", "signed_url", "virtualkey", "virtual_key",
-            "litellmkey", "litellm_key", "bearer"
-    );
 
     private final AdminAuditPublisher publisher;
 
@@ -58,13 +49,13 @@ public class AdminAuditHelper {
                     Map<String, String> details) {
         String actor = extractActor(request);
         String roles = extractRoles(request);
-        Map<String, String> safeDetails = details != null ? sanitizeDetails(details) : null;
+        Map<String, String> safeDetails = AdminAuditDetails.sanitize(details);
 
         try {
             publisher.publish(actor, roles, action, targetResourceType, targetResourceId,
                     targetTenantId, result, safeDetails);
         } catch (Exception e) {
-            log.warn("AdminAuditPublisher failed: action={} error={}", action, e.getMessage());
+            log.warn("AdminAuditPublisher failed for action {}", action);
         }
     }
 
@@ -78,19 +69,6 @@ public class AdminAuditHelper {
     }
 
     // ==================== Stateless utility methods (safe as static) ====================
-
-    static Map<String, String> sanitizeDetails(Map<String, String> details) {
-        Map<String, String> sanitized = new LinkedHashMap<>();
-        for (Map.Entry<String, String> entry : details.entrySet()) {
-            String key = entry.getKey().toLowerCase().replace("-", "").replace("_", "");
-            if (SENSITIVE_KEYS.contains(key)) {
-                sanitized.put(entry.getKey(), "[REDACTED]");
-            } else {
-                sanitized.put(entry.getKey(), entry.getValue());
-            }
-        }
-        return sanitized;
-    }
 
     static String extractActor(HttpServletRequest request) {
         Object subject = request.getAttribute("jwt.subject");

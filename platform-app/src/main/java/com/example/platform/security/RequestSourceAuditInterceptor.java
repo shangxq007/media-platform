@@ -27,11 +27,11 @@ public class RequestSourceAuditInterceptor implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
-        String source = resolveSource(request);
+        String path = sanitizePath(request.getRequestURI());
+        String source = resolveSource(request, path);
         request.setAttribute("request.source", source);
 
         String method = request.getMethod();
-        String path = request.getRequestURI();
         String tenantId = MDC.get("tenantId");
         String principal = MDC.get("principal");
         String traceId = MDC.get("traceId");
@@ -39,13 +39,13 @@ public class RequestSourceAuditInterceptor implements HandlerInterceptor {
         Map<String, Object> auditPayload = new HashMap<>();
         auditPayload.put("source", source);
         auditPayload.put("method", method);
-        auditPayload.put("path", sanitizePath(path));
+        auditPayload.put("path", path);
         if (tenantId != null) auditPayload.put("tenantId", tenantId);
         if (principal != null) auditPayload.put("principal", principal);
         if (traceId != null) auditPayload.put("traceId", traceId);
 
         auditPort.record("USER", "REQUEST_RECEIVED", "API_REQUEST",
-                "http_request", resourceKey(method + " " + sanitizePath(path)),
+                "http_request", resourceKey(method + " " + path),
                 auditPayload);
 
         return true;
@@ -63,11 +63,10 @@ public class RequestSourceAuditInterceptor implements HandlerInterceptor {
         }
     }
 
-    private String resolveSource(HttpServletRequest request) {
+    private String resolveSource(HttpServletRequest request, String path) {
         String existing = (String) request.getAttribute("request.source");
         if (existing != null) return existing;
 
-        String path = request.getRequestURI();
         if (path.startsWith("/api/mcp/")) return "MCP";
         if (path.startsWith("/api/")) return "WEB";
         return "UNKNOWN";
