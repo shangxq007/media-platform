@@ -8,6 +8,19 @@ from pathlib import Path
 import argparse,json,os,subprocess,sys,time,secrets,shutil,hashlib
 W=Path(__file__).resolve().parents[3];HELP=W/'scripts/dev/_local_validation'
 
+def storage_config(private, image_source):
+    """Use a private writable VFS store backed by the verified read-only supply."""
+    return '\n'.join([
+        '[storage]',
+        'driver = "vfs"',
+        'graphroot = ' + json.dumps(str(private / 'storage'), ensure_ascii=False),
+        'runroot = ' + json.dumps(str(private / 'runroot'), ensure_ascii=False),
+        '[storage.options]',
+        'additionalimagestores = ' + json.dumps([str(image_source)], ensure_ascii=False),
+        '',
+    ])
+
+
 def arguments(p):
     p.add_argument('--output',type=Path,required=True)
     p.add_argument('--gradle',type=Path,help='Optional existing Gradle9.1 executable; default uses committed wrapper')
@@ -253,9 +266,7 @@ if __name__ == '__main__':
      if image_source:
       private=R/'03-build/podman'
       settings=private/'storage.conf'
-      settings.write_text('[storage]\\ndriver = "vfs"\\ngraphroot = '+json.dumps(str(private/'storage'))+
-                          '\\nrunroot = '+json.dumps(str(private/'runroot'))+
-                          '\\n[storage.options]\\nadditionalimagestores = '+json.dumps([str(image_source)])+'\\n')
+      settings.write_text(storage_config(private, image_source), encoding="utf-8")
       E['CONTAINERS_STORAGE_CONF']=str(settings)
       B=['/usr/bin/podman','--remote=false','--cgroup-manager','cgroupfs']
       info=json.loads(command('private-store',B+['info','--format','json'],environment=E))['store']

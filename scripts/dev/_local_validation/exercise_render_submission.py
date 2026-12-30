@@ -1,7 +1,7 @@
 """Synthetic local validation fixture; never a production runtime entry."""
 import os
 from pathlib import Path
-import json,subprocess,os,sys,time,base64,hashlib
+import json,subprocess,sys,time,base64
 R=Path(os.environ['MEDIA_PLATFORM_VALIDATION_OUTPUT']);RUN_ID=json.loads((R/'07-runtime/run.json').read_text())['id'];W=Path(__file__).resolve().parents[3];a=Path((R/'07-runtime/current-apps.txt').read_text().strip());sys.path.insert(0,str(W/'scripts/testinfra'));from local_runtime import sandbox_prefix
 prefix=sandbox_prefix(a/'binding.json');env={'PATH':'/usr/bin:/bin','HOME':str(a),'LANG':'C.UTF-8','PYTHONDONTWRITEBYTECODE':'1'}
 # Scenario source. single-video-no-audio matches the formal bounded canvas (320x240) and the requested
@@ -24,11 +24,6 @@ if partial_streams:
         str(a/'ambiguous.mp4')])
 cp=(R/'03-build/platform-app-test-classpath.txt').read_text().strip();classes=a/'fixture-classes';classes.mkdir(exist_ok=True)
 src=a/'Fixture.java';src.write_text('''import java.nio.file.*;import java.util.*;
-import com.example.platform.timeline.canonical.*;
-import com.example.platform.timeline.semantics.temporal.*;
-import com.example.platform.shared.time.MediaTime;
-import com.example.platform.audio.domain.mix.AudioMix;
-import com.example.platform.timeline.app.TimelineDocumentJsonSerializer;
 import com.example.platform.storage.infrastructure.LocalObjectStoreStorageProvider;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.storage.contract.namespace.*;
@@ -38,14 +33,11 @@ String digest=HexFormat.of().formatHex(java.security.MessageDigest.getInstance("
 var provider=new LocalObjectStoreStorageProvider("local-object-store",root.resolve("object-store").toString());
 var cd=ContentDigest.sha256(digest);var session=provider.beginWrite("f8-source",new StorageNamespace("tenant-fr-e2e","project-fr-e2e",NamespaceClass.SOURCE,RegionPolicy.SINGLE_REGION,DataClassification.INTERNAL),cd,bytes.length);
 provider.write(session,bytes,0,bytes.length);var stored=provider.completeWrite(session,cd);
-var clip=new TimelineClip("clip-0","asset-0","stream-0","art-f8-source",digest,MediaTime.ofMillis(0),MediaTime.ofMillis(1000),MediaTime.ofMillis(0),MediaTime.ofMillis(1000),"MEDIA_STREAM",ConstantRateTemporalMapping.of(1,1,PlaybackDirection.FORWARD));
-var doc=new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,List.of(new TimelineTrack("track-1","v1",TrackType.VIDEO,List.of(clip))),TimelineMetadata.empty(),AudioMix.EMPTY,List.of(),List.of());
-Files.writeString(root.resolve("timeline.json"),TimelineDocumentJsonSerializer.serialize(doc));
 Files.writeString(root.resolve("source-metadata.json"),"{\\"digest\\":\\""+digest+"\\",\\"length\\":"+bytes.length+",\\"object\\":\\""+stored.objectId().value()+"\\",\\"replica\\":\\""+stored.replicaId().value()+"\\"}");
 }}''')
 run('fixture-compile',prefix+['/usr/bin/javac','-proc:none','-cp',cp,'-d',str(classes),str(src)])
 run('fixture-generate',prefix+['/usr/bin/java','-Xmx256m','-cp',str(classes)+':'+cp,'Fixture',str(a)])
-m=json.loads((a/'source-metadata.json').read_text());ctx=json.loads((R/'07-runtime/local-context.json').read_text());base=json.loads((R/'07-runtime/podman-base.json').read_text());pe=json.loads((R/'03-build/podman/environment.json').read_text());owned=json.loads(subprocess.check_output(base+['container','inspect',ctx['container_id']],env=pe))[0];assert owned['Config']['Labels']['media-platform.f8-run']==''+RUN_ID+''
+m=json.loads((a/'source-metadata.json').read_text());ctx=json.loads((R/'07-runtime/local-context.json').read_text());base=json.loads((R/'07-runtime/podman-base.json').read_text());pe=json.loads((R/'03-build/podman/environment.json').read_text());owned=json.loads(subprocess.check_output(base+['container','inspect',ctx['container_id']],env=pe))[0];assert owned['Id']==ctx['container_id'] and owned['Config']['Labels']['media-platform.f8-run']==RUN_ID
 sql='''begin;
 insert into identity.tenant(id,name,created_at) values ('tenant-fr-e2e','F8 isolated First Render',now()) on conflict (id) do nothing;
 insert into identity.workspace(id,tenant_id,name,created_at,updated_at) values ('workspace-fr-e2e','tenant-fr-e2e','F8',now(),now()) on conflict (id) do nothing;

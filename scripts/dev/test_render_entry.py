@@ -5,6 +5,22 @@ ROOT=Path(__file__).resolve().parents[2]
 ENTRY=ROOT/'scripts/dev/verify'
 BMF_SOURCE='8fb3ec03b06ba56e5276a6844614879cdc0ae3886b42a4bf783782708130e327'
 BMF_BUNDLE='0d4c2e9220a582f9ce286f7185f513ca71a0272910d0e79da8a226d734a03be1'
+class OfflineStorageTest(unittest.TestCase):
+    def test_private_vfs_paths_and_read_only_source_are_separate(self):
+        import runpy
+        import tomllib
+        settings = runpy.run_path(str(ENTRY.parent/'_local_validation/render_stack.py'))['storage_config']
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            private, source = root/'private "run"', root/'只读镜像'
+            self.assertEqual({
+                'storage': {'driver': 'vfs', 'graphroot': str(private/'storage'),
+                            'runroot': str(private/'runroot'),
+                            'options': {'additionalimagestores': [str(source)]}}
+            }, tomllib.loads(settings(private, source)))
+            self.assertEqual([], list(root.iterdir()))
+
+
 class OutputGuardTest(unittest.TestCase):
     def reject(self,path):
         result=subprocess.run([sys.executable,'-I','-B',str(ENTRY),'e2e','--output',str(path)],env={'PATH':'/usr/bin:/bin'},capture_output=True,text=True,timeout=10)

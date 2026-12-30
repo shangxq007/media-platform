@@ -1,7 +1,7 @@
 """Synthetic local validation fixture; never a production runtime entry."""
 import os
 from pathlib import Path
-import json,os,sys,time,subprocess,secrets,hashlib,shutil,ctypes,signal
+import json,sys,time,subprocess,secrets,hashlib,shutil,ctypes,signal
 R=Path(os.environ['MEDIA_PLATFORM_VALIDATION_OUTPUT']);RUN_ID=json.loads((R/'07-runtime/run.json').read_text())['id'];W=Path(__file__).resolve().parents[3];sys.path.insert(0,str(W/'scripts/testinfra'))
 # Provider selection is an explicit task-scoped input. The default stays the FFmpeg path.
 provider=os.environ.get('MEDIA_PLATFORM_MEDIA_PROVIDER','ffmpeg');scenario=os.environ.get('MEDIA_PLATFORM_SCENARIO','default')
@@ -21,7 +21,7 @@ shutil.copy(R/'03-build/outputs/_ffmpeg-provider-module/libs/ffmpeg-provider-plu
 if prior and (prior/'source-metadata.json').exists() and '--fresh' not in sys.argv:
  assert not any(p.is_symlink() for p in (prior/'object-store').rglob('*'))
  shutil.copytree(prior/'object-store',out/'object-store',dirs_exist_ok=True,symlinks=True)
- for name in ['source.mp4','source-metadata.json','timeline.json','http-results.json','retry.py','token']:
+ for name in ['source.mp4','source-metadata.json','http-results.json','retry.py','token']:
   if (prior/name).exists():shutil.copy(prior/name,out/name)
  (out/'fixture-source.json').write_text(json.dumps({'owned_run':''+RUN_ID+'','previous_application_root':str(prior),'preparation_only':True}))
 if '--missing-source' in sys.argv:
@@ -85,7 +85,7 @@ prefix=prefix[:-1]+extra+['--'];processes={};logs=[]
 oidc=out/'oidc.py';oidc.write_text("from http.server import HTTPServer,SimpleHTTPRequestHandler\nimport os\nos.chdir("+repr(str(out/'oidc'))+")\nclass JsonHandler(SimpleHTTPRequestHandler):\n def guess_type(self,path):return 'application/json'\nHTTPServer(('127.0.0.1',18081),JsonHandler).serve_forever()\n")
 commands={'oidc':prefix+['/usr/bin/python3','-B',str(oidc)]}
 libs=R/'03-build/outputs/_platform-app/libs'
-commands['api']=prefix+['/usr/bin/python3','-B',str(launcher),str(out/'api-env.json'),str(next(p for p in libs.glob('*.jar') if p.name not in ['platform-ffmpeg-worker.jar'] and not p.name.endswith('-plain.jar')))]
+commands['api']=prefix+['/usr/bin/python3','-B',str(launcher),str(out/'api-env.json'),str(libs/'platform-app.jar')]
 if not combined:
  commands['worker']=prefix+['/usr/bin/python3','-B',str(launcher),str(out/'worker-env.json'),str(libs/'platform-ffmpeg-worker.jar')]
 for name in [role for role in roles if role.startswith('api-')]:

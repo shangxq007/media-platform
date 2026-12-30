@@ -45,14 +45,15 @@ with subprocess.Popen(psql, env=env, stdin=subprocess.PIPE, stdout=subprocess.PI
         assert re.fullmatch(r'rj_[A-Za-z0-9-]+', job)
         stored = query(f"select plan_digest||'/'||expected_etg_digest||'/'||candidate_set_digest from render.render_binding_inputs where render_job_id='{job}';")
         assert re.fullmatch(r'[0-9a-f]{64}/[0-9a-f]{64}/[0-9a-f]{64}', stored)
-        waiting = wait_for(lambda: query("select count(*) from pg_stat_activity a where a.usename='mp_worker' and exists(select 1 from pg_stat_activity g where g.application_name='g3_recovery_gate' and g.pid=any(pg_blocking_pids(a.pid)));") != '0',
+        waiting = wait_for(lambda: int(query("select count(*) from pg_stat_activity a where a.usename='mp_worker' and exists(select 1 from pg_stat_activity g where g.application_name='g3_recovery_gate' and g.pid=any(pg_blocking_pids(a.pid)));")) > 0,
                            120, 'original Worker did not reach the grant boundary')
         (app / 'REPLACE_WORKER').touch(exist_ok=False)
         wait_for((app / 'worker-replacement.json').exists, 150, 'replacement process unavailable')
     finally:
         gate.stdin.write("rollback;\n")
         gate.stdin.close()
-        gate.wait(timeout=15)
+        if gate.wait(timeout=15) != 0:
+            raise RuntimeError('recovery gate rollback unconfirmed')
 wait_for(lambda: query(f"select status from render.render_job where id='{job}';") == 'COMPLETED',
          480, 'replacement did not recover the accepted job')
 after = query(f"select plan_digest||'/'||expected_etg_digest||'/'||candidate_set_digest from render.render_binding_inputs where render_job_id='{job}';")
