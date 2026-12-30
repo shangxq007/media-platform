@@ -56,6 +56,25 @@ class SourceCutCandidatesTest {
         assertNoVisibleVideo(probe, 0, time(1, 8), time(1, 6));
     }
 
+    @Test
+    void trimInDoesNotCarryAnExpiredPictureAcrossAGap() throws Exception {
+        for (var field : List.of("duration", "pkt_duration")) {
+            var probe = json.readTree("""
+                    {"streams":[{"index":2,"codec_type":"video","time_base":"1/96","start_pts":480}],
+                     "frames":[{"pts":480,"%s":2},{"pts":488,"duration":4},{"pts":492,"duration":2}]}
+                    """.formatted(field));
+            assertNoVisibleVideo(probe, 2, time(2, 96), time(7, 96));
+            assertNoVisibleVideo(probe, 2, time(6, 96), time(8, 96));
+            var through = SourceCutCandidates.selectWindow(probe, 2, time(2, 96), time(13, 96));
+            assertEquals(List.of(488L, 492L), through.pts());
+            assertEquals(1, through.firstOrdinal());
+            assertEquals(1, through.selection(0).ordinal());
+            assertEquals(492, through.selection(1).pts());
+            var before = SourceCutCandidates.selectWindow(probe, 2, time(1, 96), time(8, 96));
+            assertEquals(List.of(480L), before.pts());
+        }
+    }
+
     private static void assertNoVisibleVideo(com.fasterxml.jackson.databind.JsonNode probe, int stream,
                                              MediaTime start, MediaTime end) {
         var error = assertThrows(SourceCutCandidates.Unavailable.class,

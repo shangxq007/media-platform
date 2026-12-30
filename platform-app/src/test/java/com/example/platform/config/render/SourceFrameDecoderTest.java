@@ -93,6 +93,20 @@ class SourceFrameDecoderTest {
         assertThrows(IOException.class,()->SourceFrameDecoder.select(probe,2,Fraction.of(2,96)));
         assertThrows(IOException.class,()->SourceFrameDecoder.select(probe,2,Fraction.of(7,96)));
         assertEquals(488,SourceFrameDecoder.select(probe,2,Fraction.of(8,96)).pts());
+        assertEquals(480, SourceFrameDecoder.select(probe, 2, Fraction.of(2, 96), true).pts());
+        assertThrows(IOException.class, () -> SourceFrameDecoder.select(probe, 2, Fraction.of(8, 96), true));
+    }
+
+    @Test
+    void ambiguousPtsAndMalformedNativeDurationsNeverChooseAnArbitraryFrame() throws Exception {
+        var duplicate = probe(480, "{\"pts\":480},{\"pts\":480,\"duration\":2}");
+        assertThrows(IOException.class, () -> SourceFrameDecoder.select(duplicate, 2, Fraction.of(1, 96)));
+        for (var duration : List.of("null", "0", "-2", "1.5", "9223372036854775808")) {
+            var invalid = probe(480, "{\"pts\":480,\"duration\":" + duration + "},{\"pts\":488}");
+            assertThrows(IOException.class, () -> SourceFrameDecoder.select(invalid, 2, Fraction.of(1, 96)));
+            assertThrows(IOException.class, () -> SourceCutCandidates.selectWindow(invalid, 2,
+                    MediaTime.ofTicks(1, 96), MediaTime.ofTicks(7, 96)));
+        }
     }
 
     private com.fasterxml.jackson.databind.JsonNode probe(int startPts, String frames) throws Exception {

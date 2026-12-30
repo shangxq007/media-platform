@@ -60,18 +60,10 @@ public class SourceCutCandidates {
             var mapping = mapping(media);
             var window = window(source, media);
             var candidates = new ArrayList<Candidate>();
-            if (window.pts().size() > 1) {
-                byte[] pixels = grayscale(source, media.streamIndex(), window);
-                for (int right = 1; right < window.pts().size(); right++) {
-                    int score = difference(pixels, right);
-                    if (score >= MIN_DIFFERENCE) {
-                        long pts = window.pts().get(right);
-                        candidates.add(new Candidate(Long.toString(pts), split(media, mapping, window.clock(), pts), score));
-                    }
-                }
-                candidates.sort(Comparator.comparingInt(Candidate::differenceSum).reversed()
-                        .thenComparing(row -> MediaTime.parse(row.splitTimelineTime())));
-            }
+            forEachChange(source, media.streamIndex(), window, (pts, score) -> candidates.add(
+                    new Candidate(Long.toString(pts), split(media, mapping, window.clock(), pts), score)));
+            candidates.sort(Comparator.comparingInt(Candidate::differenceSum).reversed()
+                    .thenComparing(row -> MediaTime.parse(row.splitTimelineTime())));
             return new Scan(evidence(media, window), candidates.stream().limit(MAX_RESULTS).toList());
         }));
     }
@@ -86,19 +78,21 @@ public class SourceCutCandidates {
                 com.example.platform.shared.digest.ContentDigest.sha256(digest), bytes -> SourceFrameDecoder.fromBytes(bytes, source -> {
             var window = selectWindow(SourceFrameDecoder.observations(source,streamIndex),streamIndex,start,end);
             var changes = new ArrayList<Change>();
-            if (window.pts().size() > 1) {
-                byte[] pixels = grayscale(source,streamIndex,window);
-                for (int i=1; i<window.pts().size(); i++) {
-                    int score = difference(pixels,i);
-                    if (score >= MIN_DIFFERENCE) {
-                        long pts = window.pts().get(i);
-                        changes.add(new Change(Long.toString(pts),window.clock().playback(pts).toString(),score));
-                    }
-                }
-            }
+            forEachChange(source, streamIndex, window, (pts, score) -> changes.add(
+                    new Change(Long.toString(pts), window.clock().playback(pts).toString(), score)));
             return new SourceScan(artifact,digest,stream,start.toString(),end.toString(),"grayscale-difference.32x18.v1",
                     window.clock().timeBase(),window.clock().origin().toString(),window.pts().size(),List.copyOf(changes));
         }));
+    }
+
+    private static void forEachChange(Path source, int streamIndex, Window window,
+                                      java.util.function.BiConsumer<Long, Integer> changed) throws IOException {
+        if (window.pts().size() < 2) return;
+        byte[] pixels = grayscale(source, streamIndex, window);
+        for (int right = 1; right < window.pts().size(); right++) {
+            int score = difference(pixels, right);
+            if (score >= MIN_DIFFERENCE) changed.accept(window.pts().get(right), score);
+        }
     }
 
     public Pair pair(String tenant, Pin pin, long boundaryPts) {
@@ -171,31 +165,27 @@ public class SourceCutCandidates {
         int first = 0;
         var presentation = probe.path("frames");
         for (int ordinal = 0; ordinal < presentation.size(); ordinal++) {
-            var value = presentation.get(ordinal).path("pts");
-            if (!value.isIntegralNumber() || !value.canConvertToLong()
-                    || (previous != null && value.longValue() <= previous)) {
-                throw new IOException("Unambiguous source presentation order unavailable");
-            }
-            long pts = value.longValue();
+            long pts = SourceFrameDecoder.orderedPts(presentation.get(ordinal), previous);
+            previous = pts;
             var playback = clock.playback(pts);
             if (playback.compareTo(to) >= 0) break;
             if (playback.compareTo(from) <= 0) {
-                // A nonterminal frame holds until its successor. The terminal frame
-                // instead ends at its own exclusive native-duration boundary.
-                first = ordinal;
                 used.clear();
-                if (ordinal == presentation.size() - 1 && playback.compareTo(from) < 0) {
-                    var last = presentation.get(ordinal);
-                    long duration = last.path("duration").asLong(last.path("pkt_duration").asLong(0));
-                    if (duration <= 0) throw new IOException("Terminal video frame duration unavailable");
-                    if (playback.add(clock.presentation(duration)).compareTo(from) <= 0) break;
-                }
-            } else if (used.size() == MAX_FRAMES) {
-                throw new Unavailable(Failure.FRAME_LIMIT);
+                first = ordinal;
             }
+            // One possible predecessor may still expire before trim-in.
+            if (used.size() > MAX_FRAMES) throw new Unavailable(Failure.FRAME_LIMIT);
             used.add(pts);
-            previous = pts;
         }
+        if (!used.isEmpty()) {
+            var playback = clock.playback(used.getFirst());
+            if (playback.compareTo(from) < 0 && !SourceFrameDecoder.coversOffset(
+                    presentation, first, clock, from.subtract(playback), false)) {
+                used.removeFirst();
+                first++;
+            }
+        }
+        if (used.size() > MAX_FRAMES) throw new Unavailable(Failure.FRAME_LIMIT);
         if (used.isEmpty()) throw new Unavailable(Failure.NO_VISIBLE_VIDEO_FRAMES);
         return new Window(clock, first, List.copyOf(used));
     }

@@ -160,28 +160,41 @@ final class SourceFrameDecoder {
         Long previous = null;
         int chosen = -1;
         for (int index = 0; index < frames.size(); index++) {
-            var pts = frames.path(index).path("pts");
-            if (!pts.isIntegralNumber() || !pts.canConvertToLong()
-                    || previous != null && pts.longValue() < previous) {
-                throw new IOException("Decoded presentation order unavailable");
-            }
-            int order = clock.presentation(pts.longValue()).compareTo(instant);
+            long pts = orderedPts(frames.path(index), previous);
+            int order = clock.presentation(pts).compareTo(instant);
             if (order > 0 || exclusive && order == 0) break;
-            previous = pts.longValue();
+            previous = pts;
             chosen = index;
         }
         if (chosen < 0) throw new IOException("No frame covers the requested sample");
         Fraction pts = clock.presentation(previous);
-        if (chosen == frames.size() - 1 || frames.path(chosen).has("duration") || frames.path(chosen).has("pkt_duration")) {
-            // A later frame does not extend the observed duration across a genuine gap.
-            var last = frames.path(chosen);
-            long duration = last.path("duration").asLong(last.path("pkt_duration").asLong(0));
-            int order = instant.compareTo(pts.add(clock.presentation(duration)));
-            if (duration <= 0 || order > 0 || !exclusive && order == 0) {
-                throw new IOException("No frame covers the requested sample");
-            }
+        if (!coversOffset(frames, chosen, clock, instant.subtract(pts), exclusive)) {
+            throw new IOException("No frame covers the requested sample");
         }
         return new Selection(chosen, previous, clock.timeBase(), pts.toString());
+    }
+
+    static long orderedPts(JsonNode frame, Long previous) throws IOException {
+        var value = frame.path("pts");
+        if (!value.isIntegralNumber() || !value.canConvertToLong()
+                || previous != null && value.longValue() <= previous) {
+            throw new IOException("Unambiguous source presentation order unavailable");
+        }
+        return value.longValue();
+    }
+
+    // The caller has already identified the predecessor. An implicit hold until
+    // its successor applies only when no native duration was declared.
+    static boolean coversOffset(JsonNode frames, int index, Clock clock, Fraction offset,
+                                boolean exclusive) throws IOException {
+        var frame = frames.path(index);
+        var duration = frame.has("duration") ? frame.path("duration") : frame.path("pkt_duration");
+        if (duration.isMissingNode() && index + 1 < frames.size()) return true;
+        if (!duration.isIntegralNumber() || !duration.canConvertToLong() || duration.longValue() <= 0) {
+            throw new IOException("Native video frame duration unavailable");
+        }
+        int order = offset.compareTo(clock.presentation(duration.longValue()));
+        return order < 0 || exclusive && order == 0;
     }
 
 }
