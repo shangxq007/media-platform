@@ -33,6 +33,8 @@ public final class VerifiedEffectSemanticSnapshot {
     private final EffectSemanticSnapshot snapshot;
     private final EffectSemanticSnapshotReference reference;
     private final String revisionId;
+    private record DefinitionKey(String id, String version) {}
+    private final Map<DefinitionKey, EffectDefinitionSnapshot> definitions;
 
     /** Restricted constructor — factory-only (see {@link VerifiedEffectSemanticSnapshotFactory}). */
     private VerifiedEffectSemanticSnapshot(
@@ -42,6 +44,12 @@ public final class VerifiedEffectSemanticSnapshot {
         this.snapshot = Objects.requireNonNull(snapshot, "snapshot");
         this.reference = Objects.requireNonNull(reference, "reference");
         this.revisionId = Objects.requireNonNull(revisionId, "revisionId");
+        var indexed = new LinkedHashMap<DefinitionKey, EffectDefinitionSnapshot>();
+        for (EffectSemanticEntry entry : snapshot.entries()) {
+            var definition = entry.definitionSnapshot();
+            indexed.putIfAbsent(new DefinitionKey(definition.definitionId(), definition.version()), definition);
+        }
+        this.definitions = java.util.Collections.unmodifiableMap(indexed);
     }
 
     static VerifiedEffectSemanticSnapshot create(
@@ -90,14 +98,13 @@ public final class VerifiedEffectSemanticSnapshot {
 
     /** DERIVED typed definition catalog view (from embedded D1 snapshots). */
     public List<EffectInstance.EffectDefinition> effectDefinitions() {
-        List<EffectInstance.EffectDefinition> result = new ArrayList<>();
-        for (EffectSemanticEntry entry : snapshot.entries()) {
-            EffectDefinitionSnapshot ds = entry.definitionSnapshot();
-            if (result.stream().noneMatch(d -> d.definitionId().equals(ds.definitionId()))) {
-                result.add(toEffectDefinition(ds));
-            }
-        }
-        return result;
+        return definitions.values().stream().map(VerifiedEffectSemanticSnapshot::toEffectDefinition).toList();
+    }
+
+    EffectInstance.EffectDefinition definitionFor(EffectInstance effect) {
+        var key = new DefinitionKey(effect.effectDefinitionId(), effect.effectDefinitionVersion());
+        var definition = definitions.get(key);
+        return definition == null ? null : toEffectDefinition(definition);
     }
 
     /**

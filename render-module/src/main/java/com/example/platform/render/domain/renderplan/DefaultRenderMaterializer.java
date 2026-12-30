@@ -3,7 +3,6 @@ package com.example.platform.render.domain.renderplan;
 import com.example.platform.timeline.semantics.effect.PictureLayer;
 import com.example.platform.timeline.canonicalmodel.CanonicalTransition;
 import com.example.platform.audio.domain.mix.AudioMix;
-import com.example.platform.audio.domain.mix.AudioMixInput;
 import com.example.platform.audio.domain.mix.AudioRoute;
 import com.example.platform.extension.domain.CapabilityRequirement;
 import com.example.platform.shared.identity.ArtifactId;
@@ -13,7 +12,6 @@ import com.example.platform.timeline.canonical.TextElement;
 import com.example.platform.timeline.semantics.clip.MediaClip;
 import com.example.platform.timeline.semantics.clip.MediaStreamSourceBinding;
 import com.example.platform.timeline.semantics.clip.TimelineSourceBinding;
-import com.example.platform.timeline.semantics.effect.ClipEffectTarget;
 import com.example.platform.timeline.semantics.effect.EffectInstance;
 import com.example.platform.timeline.semantics.effect.EffectSemanticStateCanonicalSemantics;
 import com.example.platform.timeline.semantics.temporal.ConstantRateTemporalMapping;
@@ -75,12 +73,7 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
 
     private static final RenderPlanCanonicalCodec CODEC = RenderPlanFingerprintCalculator.codec();
 
-    /** Synthetic mix input for audio edges that have no authored AudioMixInput (mix node internals). */
-    private static final AudioMixInput SYNTHETIC_MIX_INPUT = AudioMixInput.of("synthetic", "synthetic");
-
     private static final String OP_DECODE = "decode";
-    private static final String OP_GAIN = "gain";
-    private static final String OP_MIX = "mix";
     private static final String OP_RASTER = "raster";
     private static final String OP_COMPOSITE = "composite";
     private static final String OP_ENCODE = "encode";
@@ -124,13 +117,11 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
         }
         RenderRequest request = input.request();
 
-        if (clips.size() > 1 && request.extent() != null) {
-            clips = clips.stream()
-                    .filter(clip -> clip.timelineRange().start().isLessThan(request.extent().end())
-                            && clip.timelineRange().end().isGreaterThan(request.extent().start()))
-                    .sorted(java.util.Comparator.comparing((MediaClip clip) -> clip.timelineRange().start())
-                            .thenComparing(MediaClip::clipId)).toList();
-        }
+        clips = clips.stream()
+                .filter(clip -> clip.timelineRange().start().isLessThan(request.extent().end())
+                        && clip.timelineRange().end().isGreaterThan(request.extent().start()))
+                .sorted(java.util.Comparator.comparing((MediaClip clip) -> clip.timelineRange().start())
+                        .thenComparing(MediaClip::clipId)).toList();
 
         if (clips.isEmpty() || request.outputs().isEmpty()) {
             diagnostics.add(RenderPlanningDiagnostic.diagnostic(
@@ -195,7 +186,7 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
         }
         boolean timedTracks = retimedPicture || revision.textElements().stream().anyMatch(text -> text.subtitleCue() != null) || animated || hasAudioTracks || hasAudioRoutes || hasTransform || hasBasicEffects || !dissolvesByIncoming.isEmpty()
                 || clips.stream().map(MediaClip::trackId).distinct().count() > 1;
-        boolean partialCoverage = clips.size() == 1 && request.extent() != null
+        boolean partialCoverage = clips.size() == 1
                 && (clips.getFirst().timelineRange().start().isGreaterThan(request.extent().start())
                         || clips.getFirst().timelineRange().end().isLessThan(request.extent().end()));
         boolean multiClip = clips.size() > 1 || timedTracks || partialCoverage;
@@ -231,20 +222,9 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
             }
         }
 
-        // clipId -> DECODE node, for wiring audio/effect edges (parallel lists; avoids Map<String)
-        ArrayList<String> decodeKeys = new ArrayList<>();
-        // clipId -> typed timeline coverage range (for AUDIO_PROCESS coverage;
-        // same clip timeline coordinates as the DECODE node of that clip)
-        ArrayList<String> coverageKeys = new ArrayList<>();
-        ArrayList<com.example.platform.shared.time.MediaTime> coverageStartValues = new ArrayList<>();
-        ArrayList<com.example.platform.shared.time.MediaTime> coverageEndValues = new ArrayList<>();
-        ArrayList<RenderNodeId> decodeValues = new ArrayList<>();
-        // clipId -> last video producer node (last effect or decode), for OUTPUT wiring
-        ArrayList<String> producerKeys = new ArrayList<>();
-        ArrayList<RenderNodeId> producerValues = new ArrayList<>();
-        // clipId -> separate audio-decode producer for an explicitly routed embedded video audio
-        ArrayList<String> embeddedAudioKeys = new ArrayList<>();
-        ArrayList<RenderNodeId> embeddedAudioValues = new ArrayList<>();
+        // Clip traversal fixes edge order. These indexes only locate the last producer for a clip.
+        var producers = new java.util.HashMap<String, RenderNodeId>();
+        var embeddedAudio = new java.util.HashMap<String, RenderNodeId>();
 
         for (MediaClip clip : clips) {
             TimelineSourceBinding binding = clip.sourceBinding();
@@ -277,17 +257,13 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
             RenderSampleWindow decodeWindow = computeDecodeWindow(clip, request, diagnostics);
             RenderExecutionCoverage decodeCoverage = new RenderExecutionCoverage(
                     clip.timelineRange().start(), clip.timelineRange().end(),
-                    request.extent() != null ? request.extent().frameRate() : null);
+                    request.extent().frameRate());
             RenderNode decodeNode = new RenderNode(
                     decodeId, new RenderNodeKind.Decode(), decodePath, decodeOperation,
                     decodeArtifacts, decodeCaps, List.of(), List.of(), List.of(),
                     Optional.of(decodeWindow), decodeCoverage);
             nodes.add(decodeNode);
-            putEntry(decodeKeys, decodeValues, clip.clipId(), decodeId);
-            coverageKeys.add(clip.clipId());
-            coverageStartValues.add(clip.timelineRange().start());
-            coverageEndValues.add(clip.timelineRange().end());
-            putEntry(producerKeys, producerValues, clip.clipId(), decodeId);
+            producers.put(clip.clipId(), decodeId);
 
             // Explicit embedded-audio route on a video clip: decode the same source
             // artifact through a distinct audio-decode unit so the composite has a
@@ -317,40 +293,37 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
                         : decodeWindow;
                 RenderExecutionCoverage embeddedCoverage = new RenderExecutionCoverage(
                         clip.timelineRange().start(), clip.timelineRange().end(),
-                        request.extent() != null ? request.extent().frameRate() : null);
+                        request.extent().frameRate());
                 RenderNode embeddedNode = new RenderNode(
                         embeddedId, new RenderNodeKind.Decode(), embeddedPath, "audio-decode",
                         embeddedArtifacts, embeddedCaps, List.of(), List.of(), List.of(),
                         Optional.of(embeddedWindow), embeddedCoverage);
                 nodes.add(embeddedNode);
-                putEntry(embeddedAudioKeys, embeddedAudioValues, clip.clipId(), embeddedId);
+                embeddedAudio.put(clip.clipId(), embeddedId);
             }
 
             // ── chained EFFECT nodes for enabled video effects on this clip ──
             RenderNodeId prevProducer = decodeId;
-            for (EffectInstance effect : effectsForClip(
-                    input.effectSemanticSnapshot().effectsForClip(clip), clip)) {
+            for (EffectInstance effect : input.effectSemanticSnapshot().effectsForClip(clip)) {
                 if (!effect.enabled() || !effect.isVideoEffect()) {
                     continue;
                 }
                 RenderComponentPath effectPath = new RenderComponentPath(
                         RenderComponentKind.EFFECT, List.of(clip.clipId(), effect.effectInstanceId()));
-                // operation key + capability = effect category canonical name (C6/C11).
-                // Canonical category authority = EffectDefinition.category, resolved
-                // via the definition catalog; fails closed when the definition is
-                // missing (no silent default).
-                EffectInstance.EffectCategory category = resolveEffectCategory(effect, input, diagnostics);
-                if (category == null) {
-                    continue; // diagnostic already recorded
-                }
-                String opKey = category.name().toLowerCase();
-                // R6-B: effective capabilities = category baseline UNION
-                // definition-required capabilities (typed CapabilityId lowering).
-                EffectInstance.EffectDefinition definition = resolveEffectDefinition(
-                        effect, input, diagnostics);
+                var definition = input.effectSemanticSnapshot().definitionFor(effect);
                 if (definition == null) {
-                    continue; // diagnostic already recorded (definition missing)
+                    diagnostics.add(RenderPlanningDiagnostic.forNode(
+                            RenderPlanningDiagnosticCode.PLANNING_UNSUPPORTED,
+                            RenderNodeId.of(new RenderNodeKind.Effect(),
+                                    new RenderComponentPath(RenderComponentKind.EFFECT,
+                                            List.of(effect.effectInstanceId())),
+                                    "effect", "missing-definition"),
+                            RenderDiagnosticSeverity.ERROR,
+                            "Effect definition not found in catalog: " + effect.effectDefinitionId()));
+                    continue;
                 }
+                var category = definition.category();
+                String opKey = category.name().toLowerCase();
                 List<CapabilityRequirement> effectCaps = RenderCapabilityVocabulary.forEffect(
                         category, definition.requiredCapabilities());
                 // F1 + R5-B: typed materialized WHAT — authoritative category +
@@ -397,11 +370,11 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
                     effectCoverage = new RenderExecutionCoverage(
                             effectRequirement.applicationRange().start(),
                             effectRequirement.applicationRange().end(),
-                            request.extent() != null ? request.extent().frameRate() : null);
+                            request.extent().frameRate());
                 } else {
                     effectCoverage = new RenderExecutionCoverage(
                             clip.timelineRange().start(), clip.timelineRange().end(),
-                            request.extent() != null ? request.extent().frameRate() : null);
+                            request.extent().frameRate());
                 }
                 RenderNode effectNode = new RenderNode(
                         effectId, new RenderNodeKind.Effect(), effectPath, opKey,
@@ -410,7 +383,7 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
                 nodes.add(effectNode);
                 // data-flow direction: producer (data source) -> consumer (data sink)
                 edges.add(new RenderDependencyEdge(prevProducer, effectId, new RenderDependency.EffectInput()));
-                putEntry(producerKeys, producerValues, clip.clipId(), effectId);
+                producers.put(clip.clipId(), effectId);
                 prevProducer = effectId;
             }
         }
@@ -468,7 +441,7 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
                 textCoverage = new RenderExecutionCoverage(
                         ((ExactTextTimelineTimeProjection.Projected) textStart).mediaTime(),
                         ((ExactTextTimelineTimeProjection.Projected) textEnd).mediaTime(),
-                        request.extent() != null ? request.extent().frameRate() : null);
+                        request.extent().frameRate());
             }
             RenderNode textNode = new RenderNode(
                     textId, new RenderNodeKind.TimedText(), textPath, OP_RASTER,
@@ -479,109 +452,93 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
         }
 
         // ── COMPOSITE node (F2: visual composition of video + timed text) ──
-        RenderNodeId compositeId = null;
-        if (!timedTextNodes.isEmpty() || !clips.isEmpty()) {
-            RenderComponentPath compositePath = RenderComponentPath.of(
-                    RenderComponentKind.COMPOSITE, "video");
-            List<CapabilityRequirement> compositeCaps = timedTracks
-                    ? List.of(RenderCapabilityVocabulary.composite(), RenderCapabilityVocabulary.multitrackComposite())
-                    : List.of(RenderCapabilityVocabulary.composite());
-            List<RenderArtifactReference> compositeArtifacts = multiClip
-                    ? List.of(new RenderArtifactReference.IntermediateArtifactExpectation(
-                            new LogicalArtifactId("composite:video"), RenderOutputRole.DERIVED_MEDIA))
-                    : List.of();
-            String compositeReqFp = CODEC.sha256Hex(CODEC.requirementsFingerprintCanonical(
-                    compositeArtifacts, compositeCaps, List.of(), subtitleCues.stream()
-                            .map(CODEC::materializationRequirementCanonicalPublic).toList()));
-            String compositeOperation = timedTracks ? "multitrack-composite" : OP_COMPOSITE;
-            compositeId = RenderNodeId.of(
-                    new RenderNodeKind.Composite(), compositePath, compositeOperation, compositeReqFp);
-            RenderNode compositeNode = new RenderNode(
-                    compositeId, new RenderNodeKind.Composite(), compositePath, compositeOperation,
-                    compositeArtifacts, compositeCaps, List.of(), List.of(), List.copyOf(subtitleCues), Optional.empty(), null); // aggregate
-            nodes.add(compositeNode);
-            if (multiClip) {
-                for (MediaClip clip : clips) {
-                    var start = maxMediaTime(clip.timelineRange().start(), request.extent().start());
-                    var end = minMediaTime(clip.timelineRange().end(), request.extent().end());
-                    RenderNodeId producer = getEntry(producerKeys, producerValues, clip.clipId());
-                    if (producer != null && start.isLessThan(end)) {
-                        boolean audio = revision.track(clip.trackId()).type()
-                                == com.example.platform.timeline.canonical.TrackType.AUDIO;
-                        AudioRoute route = routeFor(audioMix, clip.trackId(), clip.clipId());
-                        if (timedTracks) {
-                            if (audio) {
-                                var gainKeys = revision.gain(clip.clipId()).map(RenderDependency.GainRamp::new);
-                                var authoredFades = revision.fades(clip.clipId());
-                                // A transition may extend the render placement, but its gain
-                                // envelope does not replace the clip's authored edge fades.
-                                var fades = new RenderDependency.AudioFades(authoredFades.in(), authoredFades.out(),
-                                        attackByClip.getOrDefault(clip.clipId(), MediaTime.ZERO),
-                                        releaseByClip.getOrDefault(clip.clipId(), MediaTime.ZERO));
-                                var gain = route != null ? route.gain() : null;
-                                var mute = route != null ? route.mute() : null;
-                                var balance = route != null ? route.balance() : null;
-                                var layer = audioLayers.getOrDefault(clip.clipId(), revision.layer(clip.trackId()));
-                                edges.add(new RenderDependencyEdge(producer, compositeId,
-                                        gainKeys.isPresent() || fades.active()
-                                                ? RenderDependency.TimedTrackInput.envelopedAudio(start, end, layer, gain, mute,
-                                                        balance, clip.timelineRange().start(), clip.timelineRange().end(), gainKeys,
-                                                        fades)
-                                                : new RenderDependency.TimedTrackInput(start, end, layer, true, gain, mute, balance)));
-                            } else {
-                                edges.add(new RenderDependencyEdge(producer, compositeId,
-                                        RenderDependency.TimedTrackInput.video(start, end,
-                                                handleLayers.getOrDefault(clip.clipId(), revision.layer(clip.trackId())),
-                                                clip.transform(),
-                                                VideoEffectSpec.from(clip.effect(), clip.mask(), revision.animation(clip.clipId()), clip.layer()),
-                                                clip.timelineRange().start(), clip.timelineRange().end(),
-                                                Optional.ofNullable(dissolvesByIncoming.get(clip.clipId())), revision.opacity(clip.clipId()).map(RenderDependency.OpacityRamp::new),
-                                                revision.position(clip.clipId()).map(RenderDependency.PositionRamp::new), revision.scale(clip.clipId()).map(RenderDependency.ScaleRamp::new),
-                                                java.util.Optional.ofNullable(outgoingWipes.get(clip.clipId()))
-                                                        .map(t -> t.duration()).orElse(MediaTime.ZERO),
-                                                java.util.Optional.ofNullable(outgoingWipes.get(clip.clipId()))
-                                                        .map(DefaultRenderMaterializer::renderPictureDirection).orElse(RenderDependency.WipeDirection.LEFT_TO_RIGHT),
-                                                java.util.Optional.ofNullable(outgoingWipes.get(clip.clipId()))
-                                                        .map(DefaultRenderMaterializer::renderWipeCurve).orElse(RenderDependency.WipeCurve.LINEAR))));
-                                RenderNodeId embedded = getEntry(embeddedAudioKeys, embeddedAudioValues, clip.clipId());
-                                if (embedded != null) {
-                                    edges.add(new RenderDependencyEdge(embedded, compositeId,
-                                            new RenderDependency.TimedTrackInput(start, end,
-                                                    revision.layer(clip.trackId()) + 1000 + audioLayers.size(), true,
-                                                    route != null ? route.gain() : null,
-                                                    route != null ? route.mute() : null,
-                                                    route != null ? route.balance() : null)));
-                                }
-                            }
-                        } else {
-                            edges.add(new RenderDependencyEdge(producer, compositeId,
-                                    new RenderDependency.TimedCompositeInput(start, end)));
+        RenderComponentPath compositePath = RenderComponentPath.of(
+                RenderComponentKind.COMPOSITE, "video");
+        List<CapabilityRequirement> compositeCaps = timedTracks
+                ? List.of(RenderCapabilityVocabulary.composite(), RenderCapabilityVocabulary.multitrackComposite())
+                : List.of(RenderCapabilityVocabulary.composite());
+        List<RenderArtifactReference> compositeArtifacts = multiClip
+                ? List.of(new RenderArtifactReference.IntermediateArtifactExpectation(
+                        new LogicalArtifactId("composite:video"), RenderOutputRole.DERIVED_MEDIA))
+                : List.of();
+        String compositeReqFp = CODEC.sha256Hex(CODEC.requirementsFingerprintCanonical(
+                compositeArtifacts, compositeCaps, List.of(), subtitleCues.stream()
+                        .map(CODEC::materializationRequirementCanonicalPublic).toList()));
+        String compositeOperation = timedTracks ? "multitrack-composite" : OP_COMPOSITE;
+        RenderNodeId compositeId = RenderNodeId.of(
+                new RenderNodeKind.Composite(), compositePath, compositeOperation, compositeReqFp);
+        RenderNode compositeNode = new RenderNode(
+                compositeId, new RenderNodeKind.Composite(), compositePath, compositeOperation,
+                compositeArtifacts, compositeCaps, List.of(), List.of(), List.copyOf(subtitleCues), Optional.empty(), null); // aggregate
+        nodes.add(compositeNode);
+        for (MediaClip clip : clips) {
+            var start = maxMediaTime(clip.timelineRange().start(), request.extent().start());
+            var end = minMediaTime(clip.timelineRange().end(), request.extent().end());
+            RenderNodeId producer = producers.get(clip.clipId());
+            if (producer != null && start.isLessThan(end)) {
+                boolean audio = revision.track(clip.trackId()).type()
+                        == com.example.platform.timeline.canonical.TrackType.AUDIO;
+                AudioRoute route = routeFor(audioMix, clip.trackId(), clip.clipId());
+                if (timedTracks) {
+                    if (audio) {
+                        var gainKeys = revision.gain(clip.clipId()).map(RenderDependency.GainRamp::new);
+                        var authoredFades = revision.fades(clip.clipId());
+                        // A transition may extend the render placement, but its gain
+                        // envelope does not replace the clip's authored edge fades.
+                        var fades = new RenderDependency.AudioFades(authoredFades.in(), authoredFades.out(),
+                                attackByClip.getOrDefault(clip.clipId(), MediaTime.ZERO),
+                                releaseByClip.getOrDefault(clip.clipId(), MediaTime.ZERO));
+                        var gain = route != null ? route.gain() : null;
+                        var mute = route != null ? route.mute() : null;
+                        var balance = route != null ? route.balance() : null;
+                        var layer = audioLayers.getOrDefault(clip.clipId(), revision.layer(clip.trackId()));
+                        edges.add(new RenderDependencyEdge(producer, compositeId,
+                                gainKeys.isPresent() || fades.active()
+                                        ? RenderDependency.TimedTrackInput.envelopedAudio(start, end, layer, gain, mute,
+                                                balance, clip.timelineRange().start(), clip.timelineRange().end(), gainKeys,
+                                                fades)
+                                        : new RenderDependency.TimedTrackInput(start, end, layer, true, gain, mute, balance)));
+                    } else {
+                        edges.add(new RenderDependencyEdge(producer, compositeId,
+                                RenderDependency.TimedTrackInput.video(start, end,
+                                        handleLayers.getOrDefault(clip.clipId(), revision.layer(clip.trackId())),
+                                        clip.transform(),
+                                        VideoEffectSpec.from(clip.effect(), clip.mask(), revision.animation(clip.clipId()), clip.layer()),
+                                        clip.timelineRange().start(), clip.timelineRange().end(),
+                                        Optional.ofNullable(dissolvesByIncoming.get(clip.clipId())), revision.opacity(clip.clipId()).map(RenderDependency.OpacityRamp::new),
+                                        revision.position(clip.clipId()).map(RenderDependency.PositionRamp::new), revision.scale(clip.clipId()).map(RenderDependency.ScaleRamp::new),
+                                        java.util.Optional.ofNullable(outgoingWipes.get(clip.clipId()))
+                                                .map(t -> t.duration()).orElse(MediaTime.ZERO),
+                                        java.util.Optional.ofNullable(outgoingWipes.get(clip.clipId()))
+                                                .map(DefaultRenderMaterializer::renderPictureDirection).orElse(RenderDependency.WipeDirection.LEFT_TO_RIGHT),
+                                        java.util.Optional.ofNullable(outgoingWipes.get(clip.clipId()))
+                                                .map(DefaultRenderMaterializer::renderWipeCurve).orElse(RenderDependency.WipeCurve.LINEAR))));
+                        RenderNodeId embedded = embeddedAudio.get(clip.clipId());
+                        if (embedded != null) {
+                            edges.add(new RenderDependencyEdge(embedded, compositeId,
+                                    new RenderDependency.TimedTrackInput(start, end,
+                                            revision.layer(clip.trackId()) + 1000 + audioLayers.size(), true,
+                                            route != null ? route.gain() : null,
+                                            route != null ? route.mute() : null,
+                                            route != null ? route.balance() : null)));
                         }
                     }
-                }
-            } else {
-                MediaClip primaryClip = clips.get(0);
-                RenderNodeId primaryProducer = getEntry(producerKeys, producerValues, primaryClip.clipId());
-                var start = maxMediaTime(primaryClip.timelineRange().start(), request.extent().start());
-                var end = minMediaTime(primaryClip.timelineRange().end(), request.extent().end());
-                if (primaryProducer != null && start.isLessThan(end)) {
-                    edges.add(new RenderDependencyEdge(primaryProducer, compositeId,
+                } else {
+                    edges.add(new RenderDependencyEdge(producer, compositeId,
                             new RenderDependency.TimedCompositeInput(start, end)));
                 }
             }
-            // TIMED_TEXT -> COMPOSITE: typed subtitle/text raster dependency
-            for (RenderNodeId textId : timedTextNodes) {
-                edges.add(new RenderDependencyEdge(textId, compositeId,
-                        new RenderDependency.CompositeInput()));
-            }
+        }
+        // TIMED_TEXT -> COMPOSITE: typed subtitle/text raster dependency
+        for (RenderNodeId textId : timedTextNodes) {
+            edges.add(new RenderDependencyEdge(textId, compositeId,
+                    new RenderDependency.CompositeInput()));
         }
 
         String encodeOperation = hasAudio ? "encode-multitrack" : OP_ENCODE;
         List<CapabilityRequirement> outputCaps = hasAudio
                 ? List.of(RenderCapabilityVocabulary.outputEncode(), RenderCapabilityVocabulary.multitrackComposite())
                 : List.of(RenderCapabilityVocabulary.outputEncode());
-        RenderNodeId sinkInput = compositeId != null ? compositeId
-                : getEntry(producerKeys, producerValues, clips.getFirst().clipId());
         for (RenderOutputRequirement output : request.outputs()) {
             String segment = switch (output.role()) {
                 case RENDER_MASTER -> "master";
@@ -596,10 +553,7 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
             var sink = RenderNodeId.of(new RenderNodeKind.Output(), path, encodeOperation, fingerprint);
             nodes.add(new RenderNode(sink, new RenderNodeKind.Output(), path, encodeOperation,
                     expectations, outputCaps, requirements, List.of(), List.of(), Optional.empty(), null));
-            if (sinkInput != null) {
-                edges.add(new RenderDependencyEdge(sinkInput, sink, compositeId != null
-                        ? new RenderDependency.CompositeInput() : new RenderDependency.EffectInput()));
-            }
+            edges.add(new RenderDependencyEdge(compositeId, sink, new RenderDependency.CompositeInput()));
         }
         // The multitrack composite owns both the video and audio mix; OUTPUT
         // consumes the composite artifact. No separate AUDIO_MIX execution node
@@ -609,31 +563,6 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────
-
-    /**
-     * Effects bound to a clip. EffectInstance carries no clipId, so we associate
-     * by application-range overlap with the clip's timeline range (authored
-     * order preserved — it is input, never re-derived).
-     */
-    /**
-     * R6-A6 + FINAL: selects effects for a clip by EXPLICIT typed authored
-     * target membership — {@code effect.target() == (clip.trackId, clip.clipId)} —
-     * NOT by temporal overlap. The authored effect stack order is preserved
-     * (input order; R6-H ORDERED semantics). The typed EffectInstance view is
-     * DERIVED from the verified snapshot entries (applicationRange derived
-     * from the target clip extent — APPLICATION_RANGE_AUTHORITY_V1).
-     */
-    private List<EffectInstance> effectsForClip(List<EffectInstance> effects, MediaClip clip) {
-        List<EffectInstance> result = new ArrayList<>();
-        for (EffectInstance effect : effects) {
-            if (effect.target() instanceof ClipEffectTarget target
-                    && target.trackId().equals(clip.trackId())
-                    && target.clipId().equals(clip.clipId())) {
-                result.add(effect);
-            }
-        }
-        return result;
-    }
 
     private static boolean mappedPicture(MediaClip clip) {
         return clip.temporalMapping() instanceof FreezeTemporalMapping
@@ -693,11 +622,6 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
             // timeline portion overlapped by the request extent (half-open)
             MediaTime overlapStart = maxMediaTime(clip.timelineRange().start(), request.extent().start());
             MediaTime overlapEnd = minMediaTime(clip.timelineRange().end(), request.extent().end());
-            if (overlapStart.isGreaterThanOrEqualTo(overlapEnd)) {
-                // no overlap: degenerate window at the boundary
-                MediaTime mapped = clip.timelineToSourceTime(overlapStart);
-                return new RenderSampleWindow(mapped, mapped, frameRate);
-            }
             MediaTime srcStart = clip.timelineToSourceTime(overlapStart);
             MediaTime srcEnd = clip.timelineToSourceTime(overlapEnd);
             // direction does not change window magnitude (C11): order by value
@@ -728,66 +652,6 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
         return new RenderSampleWindow(sourceRange.start(), sourceRange.start(), frameRate);
     }
 
-    /**
-     * Resolves the authored effect category from the definition catalog (C11).
-     * The canonical category authority is EffectDefinition.category; the
-     * instance itself only carries definitionId. Fails closed: unknown
-     * definition -> PLANNING_UNSUPPORTED diagnostic and null.
-     */
-    private EffectInstance.EffectCategory resolveEffectCategory(
-            EffectInstance effect, RenderPlanningInput input,
-            List<RenderPlanningDiagnostic> diagnostics) {
-        for (EffectInstance.EffectDefinition definition : input.effectSemanticSnapshot().effectDefinitions()) {
-            if (definition.definitionId().equals(effect.effectDefinitionId())) {
-                return definition.category();
-            }
-        }
-        diagnostics.add(RenderPlanningDiagnostic.forNode(
-                RenderPlanningDiagnosticCode.PLANNING_UNSUPPORTED,
-                RenderNodeId.of(new RenderNodeKind.Effect(),
-                        new RenderComponentPath(RenderComponentKind.EFFECT,
-                                List.of(effect.effectInstanceId())),
-                        "effect", "missing-definition"),
-                RenderDiagnosticSeverity.ERROR,
-                "Effect definition not found in catalog: " + effect.effectDefinitionId()));
-        return null;
-    }
-
-    /**
-     * R5-B: resolves the authoritative EffectDefinition for an effect instance
-     * (definition identity + version + temporal behavior are authored WHAT a
-     * physical planner must recover without re-reading the authored catalog).
-     * Fails closed: unknown definition -> PLANNING_UNSUPPORTED diagnostic and
-     * null (caller skips the effect).
-     */
-    private EffectInstance.EffectDefinition resolveEffectDefinition(
-            EffectInstance effect, RenderPlanningInput input,
-            List<RenderPlanningDiagnostic> diagnostics) {
-        for (EffectInstance.EffectDefinition definition : input.effectSemanticSnapshot().effectDefinitions()) {
-            if (definition.definitionId().equals(effect.effectDefinitionId())) {
-                return definition;
-            }
-        }
-        diagnostics.add(RenderPlanningDiagnostic.forNode(
-                RenderPlanningDiagnosticCode.PLANNING_UNSUPPORTED,
-                RenderNodeId.of(new RenderNodeKind.Effect(),
-                        new RenderComponentPath(RenderComponentKind.EFFECT,
-                                List.of(effect.effectInstanceId())),
-                        "effect", "missing-definition"),
-                RenderDiagnosticSeverity.ERROR,
-                "Effect definition not found in catalog: " + effect.effectDefinitionId()));
-        return null;
-    }
-
-    private RenderNodeId findAudioMixNode(List<RenderNode> nodes) {
-        for (int i = nodes.size() - 1; i >= 0; i--) {
-            if (nodes.get(i).kind() instanceof RenderNodeKind.AudioMix) {
-                return nodes.get(i).id();
-            }
-        }
-        return null;
-    }
-
     private MediaTime maxMediaTime(MediaTime a, MediaTime b) {
         return a.isGreaterThanOrEqualTo(b) ? a : b;
     }
@@ -796,27 +660,6 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
         return a.isLessThanOrEqualTo(b) ? a : b;
     }
 
-    /** Put into a parallel-key/value list map (avoids Map<String,…> token). */
-    private static void putEntry(ArrayList<String> keys, ArrayList<RenderNodeId> values, String key, RenderNodeId value) {
-        for (int i = 0; i < keys.size(); i++) {
-            if (keys.get(i).equals(key)) {
-                values.set(i, value);
-                return;
-            }
-        }
-        keys.add(key);
-        values.add(value);
-    }
-
-    /** Get from a parallel-key/value list map; null if absent. */
-    private static RenderNodeId getEntry(ArrayList<String> keys, ArrayList<RenderNodeId> values, String key) {
-        for (int i = 0; i < keys.size(); i++) {
-            if (keys.get(i).equals(key)) {
-                return values.get(i);
-            }
-        }
-        return null;
-    }
     private static AudioRoute routeFor(AudioMix mix, String trackId, String clipId) {
         if (mix == null) return null;
         for (AudioRoute route : mix.routes()) {

@@ -20,6 +20,7 @@ import com.example.platform.timeline.semantics.effect.EffectSemanticSnapshotStor
 import com.example.platform.timeline.semantics.effect.EffectDefinitionVersionRegistry;
 import com.example.platform.timeline.version.TimelineRevision;
 import com.example.platform.render.domain.renderplan.DefaultRenderPlanner;
+import com.example.platform.render.domain.renderplan.EffectMaterializationRequirement;
 import com.example.platform.render.domain.renderplan.RenderNodeKind;
 import com.example.platform.render.domain.renderplan.RenderPlan;
 import com.example.platform.render.domain.renderplan.RenderPlanningInput;
@@ -175,22 +176,7 @@ class Roadmap20E2ESaveReloadRenderIntegrationTest extends PostgresTestContainerS
         assertEquals(pin.semanticContractVersion(), snapshot.semanticContractVersion());
         assertEquals(0, snapshot.entries().size(), "E2E-A: authoritative EMPTY");
         // 8. verified render semantic snapshot (pin FROM revision, not caller)
-        VerifiedRenderSemanticSnapshot verified = VerifiedRenderSemanticSnapshotFactory.verified(
-                hydrated, new TimelineContentDigester(), snapshot);
-        // 9. materialize RenderPlan
-        RenderPlanningInput input = new RenderPlanningInput(
-                verified, new com.example.platform.render.domain.renderplan.RenderRequest(
-                        new com.example.platform.render.domain.renderplan.RenderRequestId("req-1"),
-                        new com.example.platform.render.domain.renderplan.RenderExtent(
-                                com.example.platform.shared.time.MediaTime.ofRational(0, 1),
-                                com.example.platform.shared.time.MediaTime.ofRational(2, 1),
-                                com.example.platform.shared.time.FrameRate.of(30, 1)),
-                        List.of(com.example.platform.render.domain.renderplan.RenderOutputRequirement.of(com.example.platform.render.domain.renderplan.RenderOutputRole.RENDER_MASTER))),
-                new SourceResolutionInput(Map.of(
-                        new com.example.platform.shared.identity.ArtifactId("art-1"),
-                        RenderSourceResolutionState.RESOLVED)),
-                new com.example.platform.render.domain.renderplan.CapabilityContext(java.util.Set.of()));
-        RenderPlan plan = new DefaultRenderPlanner().plan(input).plan();
+        RenderPlan plan = plan(hydrated, snapshot);
         // 10. zero Effect nodes
         assertEquals(0, plan.nodes().stream()
                         .filter(n -> n.kind() instanceof RenderNodeKind.Effect).count(),
@@ -226,9 +212,20 @@ class Roadmap20E2ESaveReloadRenderIntegrationTest extends PostgresTestContainerS
         assertEquals("eff-1", snapshot.entries().get(0).effectInstanceId());
         assertEquals("def-blur", snapshot.entries().get(0).definitionSnapshot().definitionId());
         // 8. verified render semantic snapshot
+        RenderPlan plan = plan(hydrated, snapshot);
+        // 10. complete Effect WHAT
+        var effectNodes = plan.nodes().stream()
+                .filter(n -> n.kind() instanceof RenderNodeKind.Effect)
+                .toList();
+        assertEquals(1, effectNodes.size(), "E2E-B: exactly one Effect node");
+        assertTrue(effectNodes.get(0).id().value().contains("eff-1"),
+                "E2E-B: Effect node carries the authored instance id");
+        assertNotNull(plan.effectSemanticReference(), "E2E-B: plan carries the revision's Effect pin");
+    }
+
+    private RenderPlan plan(TimelineRevision hydrated, EffectSemanticSnapshot snapshot) {
         VerifiedRenderSemanticSnapshot verified = VerifiedRenderSemanticSnapshotFactory.verified(
                 hydrated, new TimelineContentDigester(), snapshot);
-        // 9. RenderPlan
         RenderPlanningInput input = new RenderPlanningInput(
                 verified, new com.example.platform.render.domain.renderplan.RenderRequest(
                         new com.example.platform.render.domain.renderplan.RenderRequestId("req-1"),
@@ -241,14 +238,46 @@ class Roadmap20E2ESaveReloadRenderIntegrationTest extends PostgresTestContainerS
                         new com.example.platform.shared.identity.ArtifactId("art-1"),
                         RenderSourceResolutionState.RESOLVED)),
                 new com.example.platform.render.domain.renderplan.CapabilityContext(java.util.Set.of()));
-        RenderPlan plan = new DefaultRenderPlanner().plan(input).plan();
-        // 10. complete Effect WHAT
-        var effectNodes = plan.nodes().stream()
-                .filter(n -> n.kind() instanceof RenderNodeKind.Effect)
-                .toList();
-        assertEquals(1, effectNodes.size(), "E2E-B: exactly one Effect node");
-        assertTrue(effectNodes.get(0).id().value().contains("eff-1"),
-                "E2E-B: Effect node carries the authored instance id");
-        assertNotNull(plan.effectSemanticReference(), "E2E-B: plan carries the revision's Effect pin");
+        return new DefaultRenderPlanner().plan(input).plan();
+    }
+
+    @Test
+    void reloadPreservesBothVersionsOfOneDefinitionInEitherStackOrder() {
+        var first = blurEffect();
+        var second = new EffectInstance("eff-2", first.effectDefinitionId(), "2",
+                EffectInstance.EffectMediaType.VIDEO, true, first.applicationRange(),
+                first.parameters(), Map.of(), first.target(), first.provenance());
+        var v1 = blurDef();
+        String extra = "video.effect.gaussian-blur-extra";
+        var v2 = new EffectInstance.EffectDefinition(v1.definitionId(), "2", v1.category(),
+                v1.supportedMediaTypes(), v1.parameterSchema(), v1.temporalBehavior(),
+                v1.deterministicProperties(), List.of(extra), v1.supportedBackendCapabilities());
+        for (var stack : List.of(List.of(first, second), List.of(second, first))) {
+            String productId = "prod-mixed-" + UUID.randomUUID();
+            insertProduct(productId);
+            var revision = com.example.platform.render.testsupport.TimelineMutationTestSupport.saveWithEffects(
+                    saveService, "tenant-1", productId, null, sampleDocument(), stack, List.of(v1, v2),
+                    com.example.platform.render.testsupport.RenderTestSchemaFixture.SERVER_ACTOR);
+            var hydrated = saveService.findById("tenant-1", revision.revisionId()).hydrate(
+                    saveService.findPayloadDocument("tenant-1", revision.revisionId()).orElseThrow());
+            var pin = hydrated.effectSemanticSnapshotReference();
+            var snapshot = new JdbcEffectSemanticSnapshotStore(dsl)
+                    .findById(productId, "tenant-1", pin.snapshotId()).orElseThrow();
+            assertEquals(pin.contentDigest(), snapshot.contentDigest());
+            assertEquals(stack.stream().map(EffectInstance::effectInstanceId).toList(),
+                    snapshot.entries().stream().map(entry -> entry.effectInstanceId()).toList());
+            var plan = plan(hydrated, snapshot);
+            var nodes = plan.nodes().stream().filter(n -> n.kind() instanceof RenderNodeKind.Effect).toList();
+            assertEquals(2, nodes.size());
+            for (var effect : stack) {
+                var node = nodes.stream().filter(n -> n.materializationRequirements().stream()
+                        .anyMatch(r -> r instanceof EffectMaterializationRequirement e
+                                && e.effectInstanceId().equals(effect.effectInstanceId()))).findFirst().orElseThrow();
+                var requirement = (EffectMaterializationRequirement) node.materializationRequirements().getFirst();
+                assertEquals(effect.effectDefinitionVersion(), requirement.effectDefinitionVersion());
+                assertEquals(effect == second, node.capabilityRequirements().stream()
+                        .anyMatch(c -> extra.equals(c.capabilityId().value())));
+            }
+        }
     }
 }
