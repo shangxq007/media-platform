@@ -750,6 +750,14 @@ def assert_authority_test_selection() -> None:
     assert len(pg) == len(set(pg)) and all(target in inventory for target in pg)
     full, all_pg = plan('scripts/dev/verify')
     assert all_pg == inventory and full['platform-app'] is None
+    assert full['platform-algorithms:graph'] is None
+    assert 'platform-algorithms' not in full and 'test-conformance-support' not in full
+    graph = 'com.example.platform.graph.BidirectionalGraphViewTest'
+    graph_tasks, _ = plan('platform-algorithms/graph/src/test/java/' + graph.replace('.', '/') + '.java')
+    assert graph in graph_tasks['platform-algorithms:graph']
+    shared, _ = plan('test-conformance-support/src/test/java/com/example/platform/testsupport/Phase17SandboxConformance.java')
+    assert 'test-conformance-support' not in shared
+    assert shared['sandbox-isolation-module'] is None and shared['platform-app'] is None
     assert sum(test.endswith('.ModularityTest') for test in tasks['platform-app']) == 1
     assert 'com.example.platform.testinfra.OperationBatchPostgresTest' in plan(
         'platform-app/src/test/java/com/example/platform/testinfra/OperationBatchPostgresTest.java')[1]
@@ -802,6 +810,31 @@ def assert_authority_test_selection() -> None:
         with tempfile.TemporaryDirectory() as tmp:
             outcome = check(Path(tmp), {'sample': None}, 10)
             assert (outcome['exit_code'] == 0) == success, outcome
+    import json
+    # Preserve failed and skipped evidence, never borrow the next module or promote a nonzero exit.
+    for marker, label, status, code in [('failure','failures','FAILURE',7), ('error','errors','FAILURE',0),
+                                         ('skipped','skipped','SKIPPED',0)]:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            log = root/'gradle.stdout'
+            log.write_text('VERIFICATION_GRADLE 9.1.0\n')
+            folder = root/'xml'
+            (folder/'sample').mkdir(parents=True)
+            raw = good.replace(label + '="0"', label + '="1"').replace('/>', f'><{marker}/></testcase>')
+            (folder/'sample/TEST-Sample.xml').write_text(raw)
+            (folder/'sample.json').write_text(json.dumps(one))
+            (folder/'sample.events').write_text(json.dumps(['example.Sample','ok()','ok()',status]))
+            original = dict(exit_code=code,stdout=str(log))
+            outcome = verify['gradle_receipt'](folder, {'missing': None, 'sample': None}, original)
+            assert outcome['raw_exit_code'] == code and outcome['exit_code'] == (code or 1)
+            assert outcome['discovered'] == {'sample': ['sample-ok']}
+            assert outcome['executed']['sample'] == ([] if marker == 'skipped' else [('example.Sample','ok()')])
+            assert outcome['outcomes']['sample'] == [['example.Sample','ok()',status]]
+            assert set(outcome['incomplete']) == {'sample','missing'} and len(outcome['reports']) == 3
+            (folder/'sample/TEST-Sample.xml').write_text(good)
+            (folder/'sample.events').write_text(json.dumps(['example.Sample','ok()','ok()','SUCCESS']))
+            still_failed = verify['gradle_receipt'](folder, {'sample': None}, dict(exit_code=7,stdout=str(log)))
+            assert still_failed['exit_code'] == 7 and not still_failed['incomplete']
     for bad in ([], ['not-a-known-impact']):
         try:
             plan(*bad)

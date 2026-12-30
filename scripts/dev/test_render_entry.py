@@ -78,6 +78,45 @@ class PgDecisionTest(unittest.TestCase):
             self.assertEqual(('targeted', [(i, self.targets[i]) for i in slots]),
                              plan(ROOT, [self.targets[i] for i in reversed(slots)], 'targeted'))
 
+    def test_both_public_entries_require_verified_pg_cases_and_resource_closure(self):
+        import json, runpy
+        from unittest.mock import Mock
+        read = runpy.run_path(str(ENTRY))['verified_pg_receipt']
+        target = self.targets[1]
+        cases = ['verified case']
+        verify = Mock(return_value=cases)
+        suite = dict(self.suite, verified_cases=verify)
+        row = dict(target=target, passed=True, cases=cases, scratch_identity="1:2:3:4", released_database_bytes=1)
+        data = dict(executor_closed=True, scope='targeted', targets=[row], passed=True)
+        closed = dict(result='PASS', remaining_containers=[], remaining_volumes=[])
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp)
+            folder = output/'04-tests/pg18'
+            folder.mkdir(parents=True)
+            def run(receipt, cleanup=closed):
+                (folder/'result.json').write_text(json.dumps(receipt))
+                (output/'cleanup.json').write_text(json.dumps(cleanup))
+                return read(output, suite, [target], 'targeted')
+            self.assertEqual([row], run(data))
+            verify.assert_called_once_with(folder/'s1', 1, target)
+            for invalid in (dict(data, executor_closed=False), dict(data, targets=[]),
+                            dict(data, targets=[dict(row, cases=['invented'])]),
+                            dict(data, targets=[dict(row, released_database_bytes=0)]),
+                            dict(data, targets=[dict(row, scratch_identity='')])):
+                with self.assertRaises(ValueError):
+                    run(invalid)
+            for field in ('remaining_containers', 'remaining_volumes'):
+                with self.assertRaises(ValueError):
+                    run(data, dict(closed, **{field: ['unclosed']}))
+            verify.return_value = []
+            with self.assertRaises(ValueError):
+                run(data)
+            (folder/'result.json').write_text(json.dumps(dict(data, scope='not_applicable', targets=[],
+                    impact='services-readiness', verdict='NOT_APPLICABLE', passed=None)))
+            self.assertEqual([], read(output, suite, None, 'not_applicable', 'services-readiness'))
+            with self.assertRaises(ValueError):
+                read(output, suite, None, 'not_applicable', 'ui-rehearsal')
+
     def test_conflicting_exercises_never_report_setup_as_success(self):
         for arguments in (['--services-only', '--operation-batch'], ['--build-only', '--nle-browser'],
                           ['--services-only', '--n13-dissolve'], ['--pg18-only', '--n01-history']):

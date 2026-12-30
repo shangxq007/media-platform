@@ -333,7 +333,7 @@ def task_filters(root: Path, groups):
             raise ValueError("missing group command")
         i = 2
         while i < len(args) - 1:
-            match = re.fullmatch(r":([\w-]+):test", args[i])
+            match = re.fullmatch(r":([\w-]+(?::[\w-]+)*):test", args[i])
             if not match:
                 raise ValueError("unexpected task or context")
             module, i = match[1], i + 1
@@ -362,10 +362,13 @@ def local_plan(root: Path, change: Classification, inventory):
         if not file.is_file() or file.is_symlink():
             broad = True
             continue
-        module = path.split("/")[0]
-        if path.startswith(("shared-kernel/", "typed-schema-module/", "contracts/", "frontend/src/contracts/")):
+        module = path.partition("/src/")[0].replace("/", ":")
+        if path.startswith("test-conformance-support/src/test/"):
+            # Shared test source set in the root build, not a Gradle project.
+            filters.update({"sandbox-isolation-module": None, "platform-app": None})
+        elif path.startswith(("shared-kernel/", "typed-schema-module/", "contracts/", "frontend/src/contracts/")):
             broad = True
-        elif "/src/" in path and module != "frontend":
+        elif "/src/" in path and not path.startswith("frontend/"):
             if "/src/test/java/" in path and path.endswith(".java"):
                 name = path.split("/src/test/java/", 1)[1][:-5].replace("/", ".")
                 text = file.read_text()
@@ -383,10 +386,14 @@ def local_plan(root: Path, change: Classification, inventory):
             if module not in {prefix.rstrip("/") for prefix in LOCAL_GROUP_OWNERS} or "/src/test" in path:
                 broad = True
     if broad:
-        filters.update({p.parts[-4]: None for p in root.glob("*/src/test/java") if any(p.rglob("*.java"))})
+        for pattern in ("*/src/test/java", "platform-algorithms/*/src/test/java"):
+            for base in root.glob(pattern):
+                project = base.parents[2].relative_to(root)
+                if project.as_posix() != "test-conformance-support" and any(base.rglob("*.java")):
+                    filters[":".join(project.parts)] = None
     classes, pg = {}, set()
     for module in sorted(set(filters) | set(exact)):
-        base = root / module / "src/test/java"
+        base = root.joinpath(*module.split(":"), "src/test/java")
         available = {p.relative_to(base).with_suffix("").as_posix().replace("/", ".") for p in base.rglob("*.java")}
         if not available:
             raise ValueError("missing test sources: " + module)

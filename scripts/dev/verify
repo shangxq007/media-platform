@@ -255,7 +255,7 @@ def write_manifest(run_dir: Path, kind: str, results: list[dict]) -> None:
         'recorded_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
         'identity': identity(),
         'results': results,
-        'results_pass': all(result['exit_code'] == 0 for result in results),
+        'results_pass': bool(results) and all(result['exit_code'] == 0 for result in results),
         'environment': {
             'java': tool_version(['java', '--version']),
             'python': tool_version(['python3', '--version']),
@@ -272,19 +272,18 @@ def write_manifest(run_dir: Path, kind: str, results: list[dict]) -> None:
 
 def gradle_checks(run_dir, selection, timeout, pg=()):
     """Use one fresh XML destination per task and force only the selected tests."""
-    import xml.etree.ElementTree as ET
-    from fnmatch import fnmatchcase
     init = run_dir / 'reports.gradle'
-    if not selection or any(not re.fullmatch(r'[\w-]+', name) for name in selection):
+    if not selection or any(not re.fullmatch(r'[\w-]+(?::[\w-]+)*', name) for name in selection):
         raise ValueError('empty or invalid module selection')
     exclude = sorted({name.partition('#')[0] for name in pg if '#' not in name})
     methods = sorted(name.replace('#', '.') for name in pg if '#' in name)
     init.write_text("""println "VERIFICATION_GRADLE " + gradle.gradleVersion
 allprojects {
     tasks.withType(Test).configureEach {
+        def reportKey = project.path.substring(1).replace(':', '+')
         reports.junitXml.required = true
-        reports.junitXml.outputLocation = new File(System.getProperty('verify.xml'), project.name)
-        def events = new File(System.getProperty('verify.xml'), project.name + '.events')
+        reports.junitXml.outputLocation = new File(System.getProperty('verify.xml'), reportKey)
+        def events = new File(System.getProperty('verify.xml'), reportKey + '.events')
         afterTest { test, result ->
             events.append(groovy.json.JsonOutput.toJson([test.className, test.name, test.displayName,
                 result.resultType.toString()]) + System.lineSeparator(), 'UTF-8')
@@ -349,7 +348,7 @@ allprojects {
                     }
                     // Gradle's JSON writer resolves its services through the build class loader.
                     thread.contextClassLoader = prior
-                    def dest = new File(System.getProperty('verify.xml'), task.project.name + '.json')
+                    def dest = new File(System.getProperty('verify.xml'), reportKey + '.json')
                     dest.setText(groovy.json.JsonOutput.toJson(methods), 'UTF-8')
                 } finally {
                     thread.contextClassLoader = prior
@@ -369,47 +368,65 @@ allprojects {
         for pattern in dict.fromkeys(patterns or ()):
             command.extend(['--tests', pattern])
     result = run_command(command, run_dir, 'gradle', timeout)
-    result.update(requested=selection, discovered={}, executed={}, reports={})
+    return gradle_receipt(folder, selection, result, exclude, methods)
+
+
+def gradle_receipt(folder, selection, result, exclude=(), methods=()):
+    """Reconcile fresh evidence even if Gradle stopped before the last selected project."""
+    import xml.etree.ElementTree as ET
+    from fnmatch import fnmatchcase
+    result.update(requested=selection, raw_exit_code=result['exit_code'], discovered={},
+                  executed={}, reports={}, outcomes={}, incomplete={})
+    errors = (OSError, KeyError, TypeError, ValueError, ET.ParseError)
+    def read(path):
+        if path.is_symlink() or path.resolve().parent != path.parent or not path.is_file():
+            raise ValueError('missing or untrusted report ' + path.name)
+        data = path.read_bytes()
+        result['reports'][str(path.relative_to(folder))] = hashlib.sha256(data).hexdigest()
+        return data
+
+    folder = folder.absolute()
+    if folder.is_symlink() or folder.resolve() != folder:
+        result.update(exit_code=result['exit_code'] or 1, receipt_error='untrusted report directory')
+        return result
     try:
         log = Path(result['stdout']).read_text()
         version, = re.findall(r'^VERIFICATION_GRADLE ([\w.-]+)$', log, re.M)
         result['gradle_version'] = version
-        if result['exit_code']:
-            return result
-        for module, required in selection.items():
+    except errors as error:
+        result['receipt_error'] = str(error)
+    for module, required in selection.items():
+        key = module.replace(':', '+')
+        try:
             cases = []
-            for path in sorted((folder / module).glob('TEST-*.xml')):
-                if path.is_symlink() or folder.resolve() not in path.resolve().parents:
-                    raise ValueError('untrusted report')
-                raw = path.read_bytes()
-                result['reports'][str(path.relative_to(folder))] = hashlib.sha256(raw).hexdigest()
-                suite = ET.fromstring(raw)
+            for path in sorted((folder / key).glob('TEST-*.xml')):
+                suite = ET.fromstring(read(path))
                 rows = suite.findall('testcase')
-                if (suite.tag != 'testsuite' or not rows or int(suite.attrib['tests']) != len(rows)
-                        or any(int(suite.attrib[key]) for key in ('skipped', 'failures', 'errors'))
-                        or any(row.find(tag) is not None for row in rows for tag in ('failure', 'error', 'skipped'))):
-                    raise ValueError('incomplete or failed report ' + path.name)
-                cases.extend((row.attrib['classname'], row.attrib['name']) for row in rows)
+                if suite.tag != 'testsuite' or not rows or int(suite.attrib['tests']) != len(rows):
+                    raise ValueError('incomplete report ' + path.name)
+                counts = {'skipped': 0, 'failures': 0, 'errors': 0}
+                for row in rows:
+                    markers = [key for tag, key in (('failure', 'failures'), ('error', 'errors'),
+                               ('skipped', 'skipped')) for _ in row.findall(tag)]
+                    if len(markers) > 1:
+                        raise ValueError('conflicting outcomes in ' + path.name)
+                    if markers:
+                        counts[markers[0]] += 1
+                    status = 'SUCCESS' if not markers else 'SKIPPED' if markers[0] == 'skipped' else 'FAILURE'
+                    cases.append((row.attrib['classname'], row.attrib['name'], status))
+                if any(int(suite.attrib[field]) != count for field, count in counts.items()):
+                    raise ValueError('inconsistent totals in ' + path.name)
             if not cases:
                 raise ValueError('no fresh test cases for ' + module)
-            events = folder / (module + '.events')
-            if events.is_symlink() or events.resolve().parent != folder.resolve():
-                raise ValueError('untrusted event receipt')
-            observed = [json.loads(line) for line in events.read_text().splitlines()]
-            # Gradle XML uses display names, which may repeat or omit the method entirely.
+            observed = [json.loads(line) for line in read(folder / (key + '.events')).splitlines()]
+            # Method labels identify invocations. Display names alone can repeat.
             invocations = [(cls, name) for cls, name, display, status in observed]
             rendered = [(cls, display, status) for cls, name, display, status in observed]
-            if (len(set(invocations)) != len(invocations)
-                    or sorted(rendered) != sorted((cls, name, 'SUCCESS') for cls, name in cases)):
+            if len(set(invocations)) != len(invocations) or sorted(rendered) != sorted(cases):
                 raise ValueError('duplicate or unmatched test invocation in ' + module)
-            cases = invocations
-            result['executed'][module] = cases
-            result['reports'][events.name] = hashlib.sha256(events.read_bytes()).hexdigest()
-            discovery = folder / (module + '.json')
-            if discovery.is_symlink() or discovery.resolve().parent != folder.resolve():
-                raise ValueError('untrusted discovery')
-            result['reports'][discovery.name] = hashlib.sha256(discovery.read_bytes()).hexdigest()
-            inventory = json.loads(discovery.read_bytes())
+            result['outcomes'][module] = [[cls, label, status] for cls, label, _, status in observed]
+            result['executed'][module] = [(cls, label) for cls, label, _, status in observed if status != 'SKIPPED']
+            inventory = json.loads(read(folder / (key + '.json')))
             if not isinstance(inventory, list) or not inventory:
                 raise ValueError('missing JUnit discovery for ' + module)
             wanted = {}
@@ -433,18 +450,59 @@ allprojects {
                         raise ValueError('missing parameter row for ' + cls + '.' + method)
                 wanted[cls, method] = identity
             result['discovered'][module] = list(wanted.values())
-            actual = {(cls, label.partition('(')[0]) for cls, label in cases}
+            actual = {(cls, label.partition('(')[0]) for cls, label in invocations}
+            if actual - set(wanted):
+                raise ValueError('unexpected test in ' + module)
             missing = set(wanted) - actual
             if not wanted or missing:
                 raise ValueError('missing discovered tests in ' + module + ': ' + str(sorted(missing)[:8]))
             for pattern in required or ():
-                if not any(fnmatchcase(token, pattern) for cls, method in cases for token in (
+                if not any(fnmatchcase(token, pattern) for cls, method in invocations for token in (
                         cls, cls.split('$')[0], cls.rsplit('.', 1)[-1], cls + '.' + method,
                         cls + '.' + method.split('(')[0], cls.rsplit('.', 1)[-1] + '.' + method.split('(')[0])):
                     raise ValueError('missing required test ' + pattern)
-    except (OSError, KeyError, TypeError, ValueError, ET.ParseError) as error:
-        result.update(exit_code=result['exit_code'] or 1, receipt_error=str(error))
+            if any(status != 'SUCCESS' for _, _, status in cases):
+                raise ValueError('failed or skipped tests in ' + module)
+        except errors as error:
+            result['incomplete'][module] = str(error)
+    if not selection or result['incomplete'] or 'receipt_error' in result:
+        result['exit_code'] = result['exit_code'] or 1
+        result.setdefault('receipt_error', '; '.join(result['incomplete'].values()) or 'empty selection')
     return result
+
+
+def verified_pg_receipt(output, suite, targets, mode, impact=None):
+    """Check actual per-slot executions and retirement for either PG18 entry."""
+    scope, selected = suite['plan'](ROOT, targets, mode, impact)
+    folder = output / '04-tests/pg18'
+    db = json.loads((folder / 'result.json').read_bytes())
+    if db['scope'] != scope or db['executor_closed'] is not True:
+        raise ValueError('wrong PG18 scope or uncertain closure')
+    rows = db['targets']
+    if scope == 'not_applicable':
+        if (db['verdict'] != 'NOT_APPLICABLE' or db['impact'] != impact
+                or rows != [] or db['passed'] is not None):
+            raise ValueError('missing PG18 impact evidence')
+    else:
+        if (not selected or db['passed'] is not True
+                or [row['target'] for row in rows] != [target for _, target in selected]):
+            raise ValueError('missing PG18 target')
+        identities = set()
+        for row, (index, target) in zip(rows, selected):
+            cases = suite['verified_cases'](folder / f's{index}', index, target)
+            if not cases or row['passed'] is not True or row['cases'] != cases:
+                raise ValueError('incomplete PG18 case evidence')
+            identity = row['scratch_identity']
+            size = row['released_database_bytes']
+            if (not re.fullmatch(r'[0-9]+(?::[0-9]+){3}', identity) or identity in identities
+                    or type(size) is not int or size <= 0):
+                raise ValueError('incomplete PG18 database retirement')
+            identities.add(identity)
+    cleanup = json.loads((output / 'cleanup.json').read_bytes())
+    if (cleanup['result'] != 'PASS' or cleanup['remaining_containers'] != []
+            or cleanup['remaining_volumes'] != []):
+        raise ValueError('resource closure missing')
+    return rows
 
 
 def affected(args, run_dir):
@@ -477,17 +535,10 @@ def affected(args, run_dir):
                 result = run_command(cmd, run_dir, 'pg18', args.timeout)
                 results.append(result)
                 if not result['exit_code']:
-                    data = json.loads((output/'04-tests/pg18/result.json').read_text())
-                    checks = data['targets']
-                    if (data['passed'] is not True or data['scope'] != 'targeted'
-                            or [row['target'] for row in checks] != targets
-                            or any(row['passed'] is not True or not row['cases'] for row in checks)
-                            or json.loads((output/'cleanup.json').read_text())['result'] != 'PASS'):
-                        raise ValueError('delegated PG18 evidence incomplete')
-                    result['executed'] = checks
+                    result['executed'] = verified_pg_receipt(output, suite, targets, 'targeted')
         if change.policy()['frontend_ci']:
             results.append(dict(name='frontend', exit_code=1, receipt_error='separate frontend proof required'))
-    except (OSError, ValueError, RuntimeError, KeyError, subprocess.SubprocessError) as error:
+    except (OSError, TypeError, ValueError, RuntimeError, KeyError, subprocess.SubprocessError) as error:
         results.append(dict(name='affected', exit_code=1, receipt_error=str(error)))
     write_manifest(run_dir, 'affected', results)
     return 0 if results and all(item['exit_code'] == 0 for item in results) else 1
@@ -563,7 +614,9 @@ def main() -> int:
     if args.command == 'l1':
         from fnmatch import fnmatchcase
         controlled = runpy.run_path(str(ROOT / 'scripts/dev/_local_validation/postgres_suite.py'))['inventory'](ROOT)
-        base = ROOT / args.module / 'src/test/java'
+        if not re.fullmatch(r'[\w-]+(?::[\w-]+)*', args.module):
+            raise ValueError('invalid Gradle module')
+        base = ROOT.joinpath(*args.module.split(':'), 'src/test/java')
         for target in controlled:
             cls = target.partition('#')[0]
             if (base / (cls.replace('.', '/') + '.java')).is_file() and (
@@ -655,31 +708,13 @@ def main() -> int:
         receipt = ('build-only.json' if args.build_only else '04-tests/pg18/result.json' if args.pg18_only
                    else 'services-result.json' if args.services_only else 'result.json')
         try:
-            data = json.loads((output / receipt).read_text())
             if not args.build_only:
                 suite = runpy.run_path(str(ROOT / 'scripts/dev/_local_validation/postgres_suite.py'))
-                scope, selection = suite['plan'](ROOT, args.pg18_target, args.pg18_mode, args.pg18_impact)
-                folder = output / '04-tests/pg18'
-                db = json.loads((folder / 'result.json').read_text())
-                if db['scope'] != scope or db['executor_closed'] is not True:
-                    raise ValueError('wrong PG18 scope or uncertain closure')
-                if scope == 'not_applicable':
-                    if (db['verdict'] != 'NOT_APPLICABLE' or db['impact'] != args.pg18_impact
-                            or db['targets'] != [] or db['passed'] is not None):
-                        raise ValueError('missing PG18 impact evidence')
-                else:
-                    if db['passed'] is not True or [row['target'] for row in db['targets']] != [t for _, t in selection]:
-                        raise ValueError('missing PG18 target')
-                    for row, (index, target) in zip(db['targets'], selection):
-                        cases = suite['verified_cases'](folder / f's{index}', index, target)
-                        if not cases or row['passed'] is not True or row['cases'] != cases:
-                            raise ValueError('incomplete PG18 case evidence')
-            if not args.pg18_only and data.get('result') != 'PASS':
+                verified_pg_receipt(output, suite, args.pg18_target, args.pg18_mode, args.pg18_impact)
+            if not args.pg18_only and json.loads((output / receipt).read_text()).get('result') != 'PASS':
                 raise ValueError('result missing')
-            if not args.build_only and json.loads((output / 'cleanup.json').read_text())['result'] != 'PASS':
-                raise ValueError('resource closure missing')
             results[0]['receipt_sha256'] = hashlib.sha256((output / receipt).read_bytes()).hexdigest()
-        except (KeyError, ValueError, OSError) as error:
+        except (KeyError, TypeError, ValueError, OSError, RuntimeError) as error:
             results[0].update(exit_code=1, receipt_error=type(error).__name__)
     write_manifest(run_dir, level, results)
     return 0 if results[0]['exit_code'] == 0 else 1
