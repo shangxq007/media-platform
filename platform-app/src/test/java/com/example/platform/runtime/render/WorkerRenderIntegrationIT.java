@@ -23,12 +23,11 @@ import com.example.platform.execution.binding.ProviderBindingEntryService;
 import com.example.platform.execution.compatibility.ProviderBoundaryCompatibilityDeclaration;
 import com.example.platform.execution.compatibility.ProviderCandidate;
 import com.example.platform.execution.domain.ExecutionPlanId;
-import com.example.platform.execution.domain.provider.ProviderBindingPin;
 import com.example.platform.execution.planning.ExecutionPlanningEntry;
 import com.example.platform.execution.planning.PhysicalExecutionPlan;
 import com.example.platform.execution.planning.PhysicalPlanningEntryService;
-import com.example.platform.execution.taskgraph.ExecutableTask;
 import com.example.platform.execution.taskgraph.ExecutableTaskId;
+import com.example.platform.execution.taskgraph.GraphFinalOutput;
 import com.example.platform.identity.api.authorization.AuthorizationDecisionPort;
 import com.example.platform.identity.api.authorization.CanonicalActorResolver;
 import com.example.platform.persistence.binding.JooqBoundGraphInputStore;
@@ -47,50 +46,6 @@ import com.example.platform.render.domain.renderplan.RenderRequestId;
 import com.example.platform.render.domain.renderplan.RenderSourceResolutionState;
 import com.example.platform.render.domain.renderplan.SourceResolutionInput;
 import com.example.platform.runtime.PlatformFfmpegWorkerApplication;
-import com.example.platform.runtime.mediatask.AdmissionEvidenceProducer;
-import com.example.platform.runtime.mediatask.MediaTaskGrantMinter;
-import com.example.platform.providerplugin.PendingNativeWorkProjection;
-import com.example.platform.workerfabric.domain.AvailabilityState;
-import com.example.platform.workerfabric.domain.CapacitySnapshot;
-import com.example.platform.workerfabric.domain.CpuCapacity;
-import com.example.platform.workerfabric.domain.DeviceId;
-import com.example.platform.workerfabric.domain.DeviceResourceCapacity;
-import com.example.platform.workerfabric.domain.ExecutionBackend;
-import com.example.platform.workerfabric.domain.ExecutionBackendEligibilityDecision;
-import com.example.platform.workerfabric.domain.ExecutionBackendEligibilityEvaluator;
-import com.example.platform.workerfabric.domain.ExecutionBackendSelection;
-import com.example.platform.workerfabric.domain.HostResourceSnapshot;
-import com.example.platform.workerfabric.domain.HostResourceSnapshotFreshnessPolicy;
-import com.example.platform.workerfabric.domain.HostResourceSnapshotSchemaVersion;
-import com.example.platform.workerfabric.domain.LocalWorkerRuntimeIncarnationBinding;
-import com.example.platform.workerfabric.domain.MemoryCapacity;
-import com.example.platform.workerfabric.domain.NativeRuntimeEligibilityRequest;
-import com.example.platform.workerfabric.domain.ObservedCpuUsage;
-import com.example.platform.workerfabric.domain.ObservedDeviceUsage;
-import com.example.platform.workerfabric.domain.ObservedMemoryUsage;
-import com.example.platform.workerfabric.domain.ObservedTemporaryStorageUsage;
-import com.example.platform.workerfabric.domain.ObservedUsage;
-import com.example.platform.workerfabric.domain.PendingNativeWorkCandidate;
-import com.example.platform.workerfabric.domain.PhysicalHostAvailability;
-import com.example.platform.workerfabric.domain.PhysicalHostDescriptor;
-import com.example.platform.workerfabric.domain.RequestWork;
-import com.example.platform.workerfabric.domain.RequestWorkValidationContext;
-import com.example.platform.workerfabric.domain.ReservedResources;
-import com.example.platform.workerfabric.domain.RuntimeEligibilityDecision;
-import com.example.platform.workerfabric.domain.RuntimeEligibilityEvaluator;
-import com.example.platform.workerfabric.domain.SafetyHeadroom;
-import com.example.platform.workerfabric.domain.SchedulableCapacity;
-import com.example.platform.workerfabric.domain.TemporaryStorageCapacity;
-import com.example.platform.workerfabric.domain.WorkerFabricRegistrationBoundary;
-import com.example.platform.workerfabric.domain.WorkerReadinessEvidence;
-import com.example.platform.workerfabric.domain.WorkerRuntimeAvailability;
-import com.example.platform.workerfabric.domain.WorkerRuntimeDescriptor;
-import com.example.platform.workerfabric.domain.WorkerRuntimeId;
-import com.example.platform.workerfabric.domain.WorkerRuntimeIncarnationId;
-import com.example.platform.workerfabric.domain.WorkerRuntimeSupportAdvertisement;
-import com.example.platform.execution.compatibility.StaticProviderCompatibilityProof;
-import com.example.platform.execution.taskgraph.ProviderBoundExecutableTaskGraph;
-import com.example.platform.shared.authorization.ActorType;
 import com.example.platform.shared.authorization.AuthorizationDecision;
 import com.example.platform.shared.authorization.CanonicalActor;
 import com.example.platform.shared.digest.ContentDigest;
@@ -99,9 +54,7 @@ import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.shared.time.FrameRate;
 import com.example.platform.shared.time.MediaTime;
 import com.example.platform.shared.web.TenantContext;
-import com.example.platform.storage.contract.StorageObjectId;
 import com.example.platform.storage.contract.StorageProviderId;
-import com.example.platform.storage.contract.StorageReplicaId;
 import com.example.platform.storage.contract.namespace.DataClassification;
 import com.example.platform.storage.contract.namespace.NamespaceClass;
 import com.example.platform.storage.contract.namespace.RegionPolicy;
@@ -125,12 +78,6 @@ import com.example.platform.timeline.semantics.temporal.ConstantRateTemporalMapp
 import com.example.platform.timeline.semantics.temporal.PlaybackDirection;
 import com.example.platform.timeline.version.TimelineRevision;
 import com.example.platform.workerfabric.domain.LocalHostRegistrationLoop;
-import com.example.platform.workerfabric.domain.HostResourceSnapshotGeneration;
-import com.example.platform.workerfabric.domain.PhysicalHostId;
-import com.example.platform.workerfabric.domain.PhysicalHostIncarnationId;
-import com.example.platform.workerfabric.domain.ReservationFeasibility;
-import com.example.platform.workerfabric.domain.ReservationFeasibilityQuery;
-import com.example.platform.workerfabric.domain.TaskResourceDemandDeriver;
 import com.example.platform.workflow.temporal.mediatask.MediaTaskWorkflow;
 import com.example.platform.workflow.temporal.mediatask.MediaTaskWorkflowResult;
 import io.temporal.client.WorkflowClient;
@@ -138,8 +85,6 @@ import io.temporal.client.WorkflowOptions;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
-import java.lang.reflect.Method;
-import java.time.Clock;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
@@ -154,7 +99,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.FilterType;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -200,11 +144,7 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
             ArtifactQueryService artifactQueryService,
             StorageProvider storageProvider,
             List<StorageProvider> storageProviders,
-            JdbcTemplate jdbc,
-            ReservationFeasibilityQuery reservationFeasibilityQuery,
-            WorkerFabricRegistrationBoundary registrationBoundary,
-            AdmissionEvidenceProducer admissionEvidenceProducer,
-            Clock clock) {
+            JdbcTemplate jdbc) {
         this.revisionSaveService = revisionSaveService;
         this.revisionQueryService = revisionQueryService;
         this.effectSnapshotStore = effectSnapshotStore;
@@ -218,12 +158,7 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
         this.storageProvider = storageProvider;
         this.storageProviders = storageProviders;
         this.jdbc = jdbc;
-        this.reservationFeasibilityQuery = reservationFeasibilityQuery;
-        this.registrationBoundary = registrationBoundary;
-        this.admissionEvidenceProducer = admissionEvidenceProducer;
-        this.clock = clock;
     }
-
 
     private static final String TENANT = "tenant-fr-e2e";
     private static final String PROJECT = "project-fr-e2e";
@@ -291,6 +226,7 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
                 .load()
                 .migrate();
 
+        installWorkerFixture();
         Files.createDirectory(WORK);
         Path plugins = Files.createDirectory(WORK.resolve("plugins"));
         Path workspace = Files.createDirectories(WORK.resolve("workspace"));
@@ -317,6 +253,34 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
         registry.add("app.storage.local-root", () -> WORK.resolve("local-storage").toString());
         registry.add("app.cover-image.work-root", () -> WORK.resolve("cover-work").toString());
         registry.add("platform.ffmpeg-worker.materialization-root", () -> WORK.resolve("materialized").toString());
+    }
+
+    /** The same reviewed CPU policy as the packaged local test, never learned from this Worker. */
+    private static void installWorkerFixture() throws Exception {
+        String policy = Files.readString(Path.of(System.getProperty("project.root.dir"),
+                "scripts/dev/_local_validation/reviewed-test-cpu-5.json"));
+        try (var connection = PROVIDER.openConnection()) {
+            connection.setAutoCommit(false);
+            var db = new JdbcTemplate(new org.springframework.jdbc.datasource.SingleConnectionDataSource(
+                    connection, true));
+            db.update("insert into identity.tenant(id,name,created_at) values (?,'FR-E2E',now())", TENANT);
+            db.update("""
+                    insert into identity.workspace(id,tenant_id,name,created_at,updated_at)
+                    values ('workspace-fr-e2e',?,'FR-E2E',now(),now())
+                    """, TENANT);
+            db.update("""
+                    insert into identity.project(id,tenant_id,workspace_id,name,created_at)
+                    values (?,?,'workspace-fr-e2e','FR-E2E',now())
+                    """, PROJECT, TENANT);
+            db.update("insert into worker_fabric.wf_native_host values ('local',1)");
+            db.update("""
+                    insert into worker_fabric.wf_native_enrollment
+                    (node_id,login_name,host_id,tenant_id,workspace_id,label,preset_version,policy_version,desired)
+                    values ('local-ffmpeg',session_user,'local',?,'workspace-fr-e2e','FR-E2E',
+                            'reviewed-test-cpu-5',1,?::jsonb)
+                    """, TENANT, policy);
+            connection.commit();
+        }
     }
 
     @TestConfiguration
@@ -352,23 +316,6 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
         com.fasterxml.jackson.databind.ObjectMapper objectMapper() {
             return new com.fasterxml.jackson.databind.ObjectMapper();
         }
-
-        /**
-         * Diagnostic only: decorates the real read model so the minter's ACTUAL reservation-feasibility
-         * inputs and result are observable. It does not change the value or bypass anything.
-         */
-        @Bean
-        @Primary
-        ReservationFeasibilityQuery loggingReservationFeasibilityQuery(
-                @org.springframework.beans.factory.annotation.Qualifier("jooqReservationFeasibilityQuery") ReservationFeasibilityQuery delegate) {
-            return (host, incarnation, generation, demand) -> {
-                ReservationFeasibility result = delegate.assess(host, incarnation, generation, demand);
-                System.out.println("[FR-E2E-DIAG] assess host=" + host.value()
-                        + " inc=" + incarnation.value() + " gen=" + generation.value()
-                        + " demand=" + demand + " -> " + result);
-                return result;
-            };
-        }
     }
 
     private final TimelineRevisionSaveService revisionSaveService;
@@ -384,18 +331,9 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
     private final StorageProvider storageProvider;
     private final List<StorageProvider> storageProviders;
     private final JdbcTemplate jdbc;
-    private final ReservationFeasibilityQuery reservationFeasibilityQuery;
-    private final WorkerFabricRegistrationBoundary registrationBoundary;
-    private final AdmissionEvidenceProducer admissionEvidenceProducer;
-    private final Clock clock;
 
     @Test
     void firstRenderRunsEndToEndAndProducesARealH264Artifact() throws Exception {
-        // ---- seed tenant/project (FK prerequisites) ----
-        jdbc.execute("insert into identity.tenant(id, name, created_at) values ('" + TENANT + "', 'FR-E2E', now()) on conflict (id) do nothing");
-        jdbc.execute("insert into identity.project(id, tenant_id, name, created_at) values ('" + PROJECT + "', '" + TENANT + "', 'FR-E2E', now()) on conflict (id) do nothing");
-        stage("seed tenant/project");
-
         // ---- 1. seed a real source Artifact (bytes = repo fixture) ----
         byte[] sourceBytes = Files.readAllBytes(
                 Path.of(getClass().getResource("/render-output-fixture.mp4").toURI()));
@@ -444,6 +382,7 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
                 sourceResolved ? RenderSourceResolutionState.RESOLVED : RenderSourceResolutionState.FAILED));
         CapabilityContext capabilityContext = new CapabilityContext(java.util.Set.of(
                 RenderCapabilityVocabulary.videoDecode().capabilityId(),
+                RenderCapabilityVocabulary.composite().capabilityId(),
                 RenderCapabilityVocabulary.outputEncode().capabilityId()));
         RenderPlanningResult renderPlanningResult = new RenderPlanningEntryService().plan(
                 hydrated, pinnedSnapshot, renderRequest, sourceResolution, capabilityContext);
@@ -481,6 +420,15 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
                 .toList());
         BoundGraphInputs inputs = new BoundGraphInputs(
                 physicalPlan, candidates, declarations, graph.digest());
+        // Supply the queued, revision-pinned job that the submission service normally owns.
+        assertThat(jdbc.update("""
+                insert into render.render_job
+                    (id,project_id,tenant_id,timeline_snapshot_id,timeline_revision_id,profile,status,
+                     initiator_type,initiator_id,initiator_tenant_id,created_at,
+                     graph_preparation_stage,graph_preparation_deadline)
+                values (?,?,?,?,?,'test','QUEUED','USER','actor-fr-e2e',?,now(),
+                        'BOUND_GRAPH_SAVE',clock_timestamp()+interval '10 minutes')
+                """, renderJobId, PROJECT, TENANT, payload.snapshotId(), revisionId, TENANT)).isOne();
         BoundGraphReference reference = boundGraphInputStore.save(inputs, TENANT, renderJobId);
         BoundGraphInputs reloaded = boundGraphInputStore.load(reference);
         assertThat(reloaded.expectedExecutableTaskGraphDigest().sha256Hex())
@@ -488,45 +436,15 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
         stage("persist + reload bound graph inputs");
 
         // ---- 8. real worker registration + readiness (produces the grant authority evidence) ----
-        registrationLoop.registerOnce();
-        stage("readiness=" + jdbc.queryForList(
-                "select environment_readiness, sandbox_readiness, snapshot_generation, "
-                        + "(valid_until > now()) as fresh from worker_fabric.wf_host_readiness"));
-        stage("host_registration=" + jdbc.queryForList(
-                "select physical_host_id, physical_host_incarnation_id, valid_until > now() as fresh "
-                        + "from worker_fabric.wf_host_registration"));
-        stage("worker registration + readiness written");
-        stage("authority=" + jdbc.queryForList(
-                "select physical_host_id, physical_host_incarnation_id, current_generation "
-                        + "from worker_fabric.wf_host_snapshot_generation_authority"));
-        stage("snapshot=" + jdbc.queryForList(
-                "select snapshot_generation, cpu_millicores, memory_bytes, temporary_storage_bytes, "
-                        + "safety_headroom_cpu_millicores, safety_headroom_memory_bytes, "
-                        + "safety_headroom_temporary_storage_bytes from worker_fabric.wf_host_resource_snapshot"));
-        stage("reservations=" + jdbc.queryForList(
-                "select count(*) as n_reservations, coalesce(sum(cpu_millicores),0) as cpu_from_"
-                        + "reservations from worker_fabric.wf_reservation"));
-        var diagContribution = providerPluginCatalog.find(
-                graph.tasks().getFirst().providerBindingPin()).orElseThrow();
-        var diagDemand = TaskResourceDemandDeriver.derive(diagContribution.resourceProfile())
-                .orElse(null);
-        var diagAuthority = jdbc.queryForMap(
-                "select physical_host_id, physical_host_incarnation_id, current_generation "
-                        + "from worker_fabric.wf_host_snapshot_generation_authority limit 1");
-        stage("direct-assess demand=" + diagDemand + " -> " + reservationFeasibilityQuery.assess(
-                PhysicalHostId.of((String) diagAuthority.get("physical_host_id")),
-                PhysicalHostIncarnationId.of(
-                        (String) diagAuthority.get("physical_host_incarnation_id")),
-                new HostResourceSnapshotGeneration(
-                        ((Number) diagAuthority.get("current_generation")).longValue()),
-                diagDemand));
-        try {
-            stage("eligibility[evidence-then-now]=" + diagnoseEligibility(graph, diagContribution, false));
-            stage("eligibility[minter-order: now-then-evidence]="
-                    + diagnoseEligibility(graph, diagContribution, true));
-        } catch (RuntimeException diagnosticFailure) {
-            stage("eligibility-diagnostic-failed: " + diagnosticFailure);
-        }
+        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(30))
+                .untilAsserted(() -> assertThat(jdbc.queryForObject("""
+                        select count(*) from worker_fabric.wf_native_observation o
+                        join worker_fabric.wf_native_enrollment n using(node_id)
+                        where n.login_name=session_user and n.tenant_id=? and n.workspace_id='workspace-fr-e2e'
+                          and n.policy_version=o.acknowledged and o.valid_until>clock_timestamp()
+                          and o.incarnation=? and o.inventory->>'localMode' <> 'PROBE_FAILED'
+                        """, Integer.class, TENANT, registrationLoop.workerRuntimeIncarnationId().value())).isOne());
+        stage("worker registration and policy acknowledgement");
 
         // ---- 9. run the real workflow on the in-process Temporal test server (real worker) ----
         MediaTaskWorkflow workflow = workflowClient.newWorkflowStub(
@@ -535,32 +453,34 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
                         .setWorkflowId("render:" + TENANT + ":" + renderJobId)
                         .setTaskQueue("media-platform-tasks")
                         .build());
-        MediaTaskWorkflowResult result;
-        try {
-            result = workflow.run(reference, TENANT);
-        } catch (RuntimeException workflowFailure) {
-            stage("workflow-failed: " + workflowFailure.getMessage());
-            stage("graph_task_ids=" + graph.tasks().stream()
-                    .map(t -> t.id().sha256Hex()).toList());
-            stage("wf_task_ownership=" + jdbc.queryForList("select * from worker_fabric.wf_task_ownership"));
-            stage("wf_reservation=" + jdbc.queryForList(
-                    "select reservation_id, task_id, state, cpu_millicores from worker_fabric.wf_reservation"));
-            stage("wf_execution_assignment=" + jdbc.queryForList(
-                    "select assignment_id, task_id from worker_fabric.wf_execution_assignment"));
-            stage("wf_resolution=" + jdbc.queryForList(
-                    "select request_work_id, result_kind, failure_reason, task_id, assignment_id "
-                            + "from worker_fabric.wf_request_work_resolution"));
-            throw workflowFailure;
-        }
+        MediaTaskWorkflowResult result = workflow.run(reference, TENANT);
         assertThat(result.status()).isEqualTo(MediaTaskWorkflowResult.STATUS_EXECUTED);
         stage("workflow EXECUTED tasks=" + result.executableTaskIds());
 
         // ---- 10. locate + read back the terminal render master artifact ----
-        ExecutableTaskId terminalTaskId = terminalTaskId(graph);
-        // P1-1A.11 (Option A2): matches TaskOutputPublicationPlanner's 64-char artifact id scheme.
-        String finalArtifactId = "render-task-" + terminalTaskId.sha256Hex().substring(0, 52);
+        ExecutableTaskId terminalTaskId = GraphFinalOutput.requireRenderMaster(graph).id();
+        assertThat(graph.taskDependencies()).noneMatch(edge -> edge.producerTaskId().equals(terminalTaskId));
+        assertThat(result.tenantId()).isEqualTo(TENANT);
+        assertThat(result.renderJobId()).isEqualTo(renderJobId);
+        assertThat(result.finalOutput()).isNotNull();
+        assertThat(result.finalOutput().taskId()).isEqualTo(terminalTaskId.sha256Hex());
+        String finalArtifactId = result.finalOutput().artifactId();
+        assertThat(jdbc.queryForObject("""
+                select count(*) from render.render_graph_execution e
+                join render.render_job j on j.id=e.job_id and j.project_id=e.project_id and j.tenant_id=e.tenant_id
+                where e.tenant_id=? and e.project_id=? and e.job_id=? and j.timeline_revision_id=?
+                  and j.status='COMPLETED' and e.final_task_id=? and e.expected_artifact_id=e.final_artifact_id
+                  and e.final_artifact_id=? and e.task_attempt_id=? and e.task_generation=?
+                """, Integer.class, TENANT, PROJECT, renderJobId, revisionId, terminalTaskId.sha256Hex(),
+                finalArtifactId, result.finalOutput().taskAttemptId(), result.finalOutput().taskGeneration())).isOne();
+        assertThat(jdbc.queryForObject("""
+                select count(*) from entitlement.quota_usage_operation
+                where tenant_id=? and idempotency_key=? and quota_key='render.job.create'
+                  and signed_delta=1 and operation_kind='CONSUMPTION' and outcome='APPLIED'
+                """, Integer.class, TENANT, "render-job:" + renderJobId + ":completion")).isOne();
         Artifact finalArtifact = artifactQueryService
                 .getArtifact(TENANT, new ArtifactId(finalArtifactId)).orElseThrow();
+        assertThat(finalArtifact.artifactKind()).isEqualTo(ArtifactKind.RENDER_MASTER);
         assertThat(finalArtifact.state()).isEqualTo(ArtifactState.AVAILABLE);
         assertThat(finalArtifact.byteLength()).isGreaterThan(0L);
         byte[] outputBytes = readBack(finalArtifact);
@@ -577,123 +497,6 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
         assertThat(probe.height()).isEqualTo(16);
         assertThat(probe.durationSeconds()).isGreaterThan(0.0);
         stage("ffprobe " + probe);
-    }
-
-    @SuppressWarnings("unchecked")
-    private <T> T canonical(Object row, String methodName) {
-        try {
-            Method method = MediaTaskGrantMinter.class.getDeclaredMethod(methodName, row.getClass());
-            method.setAccessible(true);
-            return (T) method.invoke(null, row);
-        } catch (ReflectiveOperationException failure) {
-            throw new IllegalStateException("diagnostic canonicalizer failed: " + methodName, failure);
-        }
-    }
-
-    /**
-     * Diagnostic only: reproduces CentralWorkMatcher.evaluateCanRun for the first task and reports the
-     * RuntimeEligibilityDecision so the exact eligibility reason list is visible. It only observes.
-     */
-    private String diagnoseEligibility(
-            ProviderBoundExecutableTaskGraph graph,
-            com.example.platform.providerplugin.ProviderPluginContribution contribution,
-            boolean minterOrdering) {
-        var hostReg = registrationBoundary.findActiveHostRegistration().orElseThrow();
-        var rtReg = registrationBoundary.findActiveRuntimeRegistration().orElseThrow();
-        PhysicalHostId hostId = hostReg.physicalHostId();
-        PhysicalHostIncarnationId hostInc = hostReg.physicalHostIncarnationId();
-        WorkerRuntimeId rtId = rtReg.workerRuntimeId();
-        WorkerRuntimeIncarnationId rtInc = rtReg.workerRuntimeIncarnationId();
-        HostResourceSnapshotGeneration gen = registrationBoundary
-                .currentSnapshotGeneration(hostId, hostInc).orElseThrow();
-        WorkerReadinessEvidence readiness = registrationBoundary
-                .findReadiness(hostId, hostInc).orElseThrow();
-        var descriptorRow = registrationBoundary.findHostDescriptor(hostId).orElseThrow();
-        var snapshotRow = registrationBoundary.findHostSnapshot(hostId, hostInc, gen).orElseThrow();
-
-        HostResourceSnapshot snapshot = canonical(snapshotRow, "canonicalSnapshot");
-        PhysicalHostDescriptor physicalHost = canonical(descriptorRow, "canonicalDescriptor");
-        SafetyHeadroom headroom = new SafetyHeadroom(new ReservedResources(
-                snapshotRow.safetyHeadroomCpuMillicores(),
-                snapshotRow.safetyHeadroomMemoryBytes(),
-                snapshotRow.safetyHeadroomTemporaryStorageBytes(), java.util.Map.of()));
-        PhysicalHostAvailability hostAvail = new PhysicalHostAvailability(
-                hostId, hostInc, AvailabilityState.REACHABLE);
-        WorkerRuntimeAvailability rtAvail = new WorkerRuntimeAvailability(
-                rtId, rtInc, AvailabilityState.REACHABLE);
-        LocalWorkerRuntimeIncarnationBinding binding = new LocalWorkerRuntimeIncarnationBinding(
-                rtId, rtInc, hostId, hostInc);
-        AdmissionEvidenceProducer.Evidence evidence;
-        java.time.Instant now;
-        if (minterOrdering) {
-            // Reproduce the minter's ordering: it captures `now` (line 149) BEFORE producing the
-            // admission evidence (line 257), so observation.observedAt > evaluatedAt(now).
-            now = clock.instant();
-            evidence = admissionEvidenceProducer.produce(
-                    rtId, hostId, contribution.providerBindingPin().providerImplementationId());
-        } else {
-            evidence = admissionEvidenceProducer.produce(
-                    rtId, hostId, contribution.providerBindingPin().providerImplementationId());
-            now = clock.instant();
-        }
-        WorkerRuntimeSupportAdvertisement adv = evidence.runtimeSupportAdvertisement().orElseThrow();
-        WorkerRuntimeDescriptor rtDescriptor = WorkerRuntimeDescriptor.local(
-                rtId, adv.runtimeKind(), hostId);
-        HostResourceSnapshotFreshnessPolicy policy = new HostResourceSnapshotFreshnessPolicy(
-                LocalHostRegistrationLoop.REGISTRATION_VALIDITY,
-                HostResourceSnapshotSchemaVersion.CURRENT);
-        SchedulableCapacity capacity = SchedulableCapacity.forLocalRuntime(
-                snapshot, List.of(), headroom, hostAvail, rtAvail, binding, rtDescriptor, policy, now);
-        RequestWork requestWork = new RequestWork(
-                com.example.platform.workerfabric.domain.RequestWorkId.of("diag-" + now.toEpochMilli()),
-                rtId, rtInc, hostId, hostInc, snapshot, rtAvail, java.util.Map.of(),
-                readiness.environmentReadiness(), readiness.sandboxReadiness(),
-                evidence.providerHardwareObservation(), evidence.runtimeDependencyObservation(),
-                evidence.runtimeSupportAdvertisement(), Optional.empty());
-        RequestWorkValidationContext context = new RequestWorkValidationContext(
-                rtDescriptor, rtAvail, binding, physicalHost, hostAvail, snapshot, policy, now, capacity);
-
-        ReservationFeasibility feasibility = reservationFeasibilityQuery.assess(
-                hostId, hostInc, gen,
-                TaskResourceDemandDeriver.derive(contribution.resourceProfile()).orElseThrow());
-        PendingNativeWorkCandidate candidate = PendingNativeWorkProjection.project(
-                graph.tasks().getFirst(), graph, contribution, feasibility);
-        ExecutionBackendEligibilityDecision backendDecision = ExecutionBackendEligibilityEvaluator
-                .evaluate(candidate.executableTask(), candidate.backendExecutionSupport(),
-                        ExecutionBackend.NATIVE_PULL_WORKER);
-        ExecutionBackendSelection backendSelection = ExecutionBackendSelection.select(
-                graph, candidate.executableTask(), backendDecision);
-        List<StaticProviderCompatibilityProof> proofs = candidate.executableTask().memberships().stream()
-                .map(membership -> graph.providerFeasibilityView().requireStaticallyFeasible(
-                        membership.physicalPlanUnit(),
-                        candidate.staticallyCompatibleProviderCandidate()))
-                .toList();
-        NativeRuntimeEligibilityRequest eligibilityRequest = new NativeRuntimeEligibilityRequest(
-                graph, candidate.executableTask(), candidate.staticallyCompatibleProviderCandidate(),
-                proofs, candidate.providerHardwareRequirement(), candidate.runtimeDependencyRequirements(),
-                evidence.providerHardwareObservation(), evidence.runtimeDependencyObservation(),
-                backendSelection, Optional.of(rtDescriptor), Optional.of(rtAvail),
-                Optional.of(binding), Optional.of(physicalHost), Optional.of(hostAvail),
-                Optional.of(snapshot), policy, now, Optional.empty(), Optional.empty(),
-                Optional.of(capacity), candidate.resourceDemand(),
-                candidate.authoritativeReservationFeasibility(), readiness.environmentReadiness(),
-                candidate.sandboxRequirement(), readiness.sandboxReadiness(),
-                evidence.runtimeSupportAdvertisement(), candidate.runtimeSupportRequirement(),
-                candidate.providerProbeRequirement(), candidate.providerProbeResult());
-        RuntimeEligibilityDecision decision = RuntimeEligibilityEvaluator.evaluate(eligibilityRequest);
-        return "backend=" + backendDecision.status() + " candidateReservationFeasibility=" + feasibility
-                + " eligibility=" + decision.status() + " reasons=" + decision.reasons();
-    }
-
-    private static ExecutableTaskId terminalTaskId(
-            com.example.platform.execution.taskgraph.ProviderBoundExecutableTaskGraph graph) {
-        java.util.Set<ExecutableTaskId> producers = new java.util.HashSet<>();
-        graph.taskDependencies().forEach(d -> producers.add(d.producerTaskId()));
-        return graph.tasks().stream()
-                .map(ExecutableTask::id)
-                .filter(id -> !producers.contains(id))
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException("no terminal task found"));
     }
 
     /**

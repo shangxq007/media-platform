@@ -17,14 +17,8 @@ login = "mp_worker" if mode == "WORKER" else "mp_combined"
 # installed build requires the test owner to qualify and update its preset.
 # FFmpeg 1.3.0 CPU preset. Keep the explicit binding even when all six capability names match.
 # Never learn an allowlist from the worker that is requesting admission.
-contracts = {
-    "8e46a8cb04c169e26b3170a2cf823b45fd31ab76ba681abb12a99e8be95f3f4c":
-        ["media.cover-image", "media.thumbnail", "media.transcode", "render.composite", "render.output", "video.decode"],
-    "19146570278caa42bf4141a478cd661f07f47568b06349017b7124376627ff98":
-        ["audio.decode", "media.transcode", "render.composite", "render.multitrack-composite", "render.output", "video.decode"],
-}
-policy = {"enabled": sorted(cap + "@" + pin for pin, caps in contracts.items() for cap in caps),
-          "devices": [], "slots": 1, "drain": False}
+profile = Path(__file__).with_name("reviewed-test-cpu-5.json")
+policy = json.dumps(json.loads(profile.read_text())).replace("'", "''")
 statement = f"""begin;
 insert into identity.tenant(id,name,created_at) values ('tenant-fr-e2e','Owned first render',now());
 insert into identity.workspace(id,tenant_id,name,created_at,updated_at)
@@ -32,7 +26,7 @@ values ('workspace-fr-e2e','tenant-fr-e2e','First render',now(),now());
 insert into worker_fabric.wf_native_host values ('local',1);
 insert into worker_fabric.wf_native_enrollment
 (node_id,login_name,host_id,tenant_id,workspace_id,label,preset_version,policy_version,desired)
-values ('local-ffmpeg','{login}','local','tenant-fr-e2e','workspace-fr-e2e','First render','reviewed-test-cpu-5',1,'{json.dumps(policy)}');
+values ('local-ffmpeg','{login}','local','tenant-fr-e2e','workspace-fr-e2e','First render','reviewed-test-cpu-5',1,'{policy}');
 commit;"""
 command = json.loads((root / "07-runtime/podman-base.json").read_text())
 environment = json.loads((root / "03-build/podman/environment.json").read_text())
