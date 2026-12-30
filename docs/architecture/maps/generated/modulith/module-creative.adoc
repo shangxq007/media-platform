@@ -1,0 +1,48 @@
+[%autowidth.stretch, cols="h,a"]
+|===
+|Base package
+|`com.example.platform.creative`
+|Spring components
+|_Services_
+
+* `c.e.p.c.BriefWorkflow`
+* `c.e.p.c.CameraLibrary`
+* `c.e.p.c.CreativeProcess`
+* `c.e.p.c.CreativeProposalService`
+* `c.e.p.c.CreativeWorkflowCatalog`
+* `c.e.p.c.IllustratedArticles`
+* `c.e.p.c.ProjectCreativeVersions`
+* `c.e.p.c.ProjectSources`
+* `c.e.p.c.RevisionDesk`
+* `c.e.p.c.SemanticSourceSearch`
+* `c.e.p.c.ShotDeliveries`
+* `c.e.p.c.SourceInterest`
+* `c.e.p.c.StoryboardLibrary`
+* `c.e.p.c.StoryboardUses`
+* `c.e.p.c.TimelineCandidateReview`
+* `c.e.p.c.WorkflowEvidence`
+* `c.e.p.c.WorkflowPackages`
+
+_Others_
+
+* `c.e.p.c.LocalSemanticQueryRunner`
+|Bean references
+|* `c.e.p.s.TimelineProjectAuthorizationService` (in Security)
+* `c.e.p.p.StagePromptPreview` (in Prompt)
+* `c.e.p.w.CreativeRuns` (in Workflow)
+* `c.e.p.w.CreativeProgress` (in Workflow)
+* `c.e.p.t.api.revision.TimelineRevisionCommands` (in Timeline)
+* `c.e.p.t.api.revision.TimelineRevisionQueries` (in Timeline)
+* `c.e.p.o.application.TimelineBatchCommandMapper` (in Operation)
+* `c.e.p.o.batch.BatchInvocationPort` (in Operation)
+* `c.e.p.w.CreativeDefinitions` (in Workflow)
+* `c.e.p.i.api.authorization.AuthorizationDecisionPort` (in Identity & Access)
+* `c.e.p.i.api.project.ProjectReadQuery` (in Identity & Access)
+* `c.e.p.a.app.ArtifactContentRead` (in Artifact)
+* `c.e.p.a.app.ArtifactSourceFactsQuery` (in Artifact)
+* `c.e.p.a.app.DocumentArtifacts` (in Artifact)
+* `c.e.p.r.app.sources.ProjectSourceIndex` (in Render)
+* `c.e.p.a.app.ArtifactSourceCatalog` (in Artifact)
+* `c.e.p.a.app.ArtifactProjectAuthorizationPort` (in Artifact)
+* `c.e.p.w.ShotProduction` (in Workflow)
+|===

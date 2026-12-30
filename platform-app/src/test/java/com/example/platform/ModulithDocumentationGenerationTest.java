@@ -60,6 +60,7 @@ class ModulithDocumentationGenerationTest {
 
         // Canonicalize: sort each contiguous Rel(...) block deterministically.
         canonicalizePlantUmlRelationOrdering(output);
+        normalizeModuleCanvases(output);
 
         // Verify output landed and is non-empty.
         try (Stream<Path> files = Files.list(output)) {
@@ -93,6 +94,15 @@ class ModulithDocumentationGenerationTest {
                 }
                 flushRelBlock(relBlock, out);
                 Files.write(p, out);
+            }
+        }
+    }
+
+    // Spring Modulith emits space padding on event rows, including on newly generated modules.
+    private static void normalizeModuleCanvases(Path output) throws IOException {
+        try (Stream<Path> files = Files.list(output)) {
+            for (Path p : files.filter(f -> f.getFileName().toString().endsWith(".adoc")).toList()) {
+                Files.write(p, Files.readAllLines(p).stream().map(String::stripTrailing).toList());
             }
         }
     }

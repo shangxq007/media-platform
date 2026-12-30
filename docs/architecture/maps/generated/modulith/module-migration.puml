@@ -1,0 +1,86 @@
+@startuml
+title <size:24>Migration</size>
+
+set separator none
+top to bottom direction
+
+<style>
+  root {
+    BackgroundColor: #ffffff
+    FontColor: #444444
+  }
+</style>
+
+!include <C4/C4>
+!include <C4/C4_Context>
+!include <C4/C4_Component>
+
+System_Boundary("PlatformApplication_boundary", "PlatformApplication", $tags="") {
+  Container_Boundary("PlatformApplication.PlatformApplication_boundary", "PlatformApplication", $tags="") {
+    Component(PlatformApplication.PlatformApplication.SharedKernel, "Shared Kernel", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Typedschema, "Typedschema", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Media, "Media", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.OutboxEvents, "Outbox & Events", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Artifact, "Artifact", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.IdentityAccess, "Identity & Access", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Timeline, "Timeline", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Operation, "Operation", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.AuditCompliance, "Audit & Compliance", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Notification, "Notification", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Workflow, "Workflow", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Migration, "Migration", $techn="Module", $descr="", $tags="", $link="")
+  }
+
+}
+
+Rel(PlatformApplication.PlatformApplication.Artifact, PlatformApplication.PlatformApplication.OutboxEvents, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Artifact, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Artifact, PlatformApplication.PlatformApplication.Typedschema, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.AuditCompliance, PlatformApplication.PlatformApplication.Artifact, "listens to", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.AuditCompliance, PlatformApplication.PlatformApplication.OutboxEvents, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.AuditCompliance, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.AuditCompliance, PlatformApplication.PlatformApplication.Timeline, "listens to", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.AuditCompliance, PlatformApplication.PlatformApplication.Typedschema, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.IdentityAccess, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.IdentityAccess, PlatformApplication.PlatformApplication.Typedschema, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Media, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Migration, PlatformApplication.PlatformApplication.Artifact, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Migration, PlatformApplication.PlatformApplication.AuditCompliance, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Migration, PlatformApplication.PlatformApplication.IdentityAccess, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Migration, PlatformApplication.PlatformApplication.Media, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Migration, PlatformApplication.PlatformApplication.Notification, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Migration, PlatformApplication.PlatformApplication.Operation, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Migration, PlatformApplication.PlatformApplication.OutboxEvents, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Migration, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Migration, PlatformApplication.PlatformApplication.Timeline, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Migration, PlatformApplication.PlatformApplication.Typedschema, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Migration, PlatformApplication.PlatformApplication.Workflow, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Notification, PlatformApplication.PlatformApplication.Artifact, "listens to", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Notification, PlatformApplication.PlatformApplication.AuditCompliance, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Notification, PlatformApplication.PlatformApplication.OutboxEvents, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Notification, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Notification, PlatformApplication.PlatformApplication.Timeline, "listens to", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Notification, PlatformApplication.PlatformApplication.Typedschema, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Operation, PlatformApplication.PlatformApplication.Artifact, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Operation, PlatformApplication.PlatformApplication.IdentityAccess, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Operation, PlatformApplication.PlatformApplication.Media, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Operation, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Operation, PlatformApplication.PlatformApplication.Timeline, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.OutboxEvents, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.OutboxEvents, PlatformApplication.PlatformApplication.Typedschema, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Timeline, PlatformApplication.PlatformApplication.Artifact, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Timeline, PlatformApplication.PlatformApplication.IdentityAccess, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Timeline, PlatformApplication.PlatformApplication.Media, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Timeline, PlatformApplication.PlatformApplication.OutboxEvents, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Timeline, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Timeline, PlatformApplication.PlatformApplication.Typedschema, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workflow, PlatformApplication.PlatformApplication.Artifact, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workflow, PlatformApplication.PlatformApplication.IdentityAccess, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workflow, PlatformApplication.PlatformApplication.Operation, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workflow, PlatformApplication.PlatformApplication.OutboxEvents, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workflow, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workflow, PlatformApplication.PlatformApplication.Timeline, "depends on", $techn="", $tags="", $link="")
+
+SHOW_LEGEND(true)
+hide stereotypes
+@enduml

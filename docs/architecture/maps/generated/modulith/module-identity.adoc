@@ -6,6 +6,8 @@
 |_Services_
 
 * `c.e.p.i.api.account.AccountIdentityQueries` (via `c.e.p.i.app.AccountMembershipService`)
+* `c.e.p.i.app.BoundedSharing`
+* `c.e.p.i.app.DevWorkspaceBootstrapService`
 * `c.e.p.i.app.IdentityAccessService`
 * `c.e.p.i.app.PermissionService`
 * `c.e.p.i.app.ProjectExportService`
@@ -15,9 +17,10 @@
 * `c.e.p.i.app.ProjectImportMetadataReadService`
 * `c.e.p.i.app.ProjectImportPreviewService`
 * `c.e.p.i.app.ProjectImportService`
-* `c.e.p.i.api.project.ProjectScopeQueries` (via `c.e.p.i.app.ProjectScopeService`)
+* `c.e.p.i.api.project.ProjectScopeQueries`, `c.e.p.i.api.project.ProjectOwnership` (via `c.e.p.i.app.ProjectScopeService`)
 * `c.e.p.i.api.authorization.AuthorizationDecisionPort` (via `c.e.p.i.app.RbacAuthorizationDecisionPort`)
 * `c.e.p.i.app.RoleService`
+* `c.e.p.i.app.SharedResourceService`
 * `c.e.p.i.api.project.ProjectReadQuery` (via `c.e.p.i.app.TenantProjectService`)
 * `c.e.p.i.api.reads.TenantReadQuery` (via `c.e.p.i.app.TenantReadProjection`)
 * `c.e.p.i.api.reads.UserReadQuery` (via `c.e.p.i.app.UserReadProjection`)
@@ -29,11 +32,8 @@ _Repositories_
 * `c.e.p.i.app.ProjectImportMetadataRepository`
 * `c.e.p.i.app.ProjectRepository`
 * `c.e.p.i.app.TenantRepository`
-* `c.e.p.i.app.UserRepository`
+* `c.e.p.i.api.account.MembershipEligibility` (via `c.e.p.i.app.UserRepository`)
 * `c.e.p.i.infrastructure.RoleRepository`
-* `c.e.p.i.infrastructure.WorkspaceGroupRepository`
-* `c.e.p.i.infrastructure.WorkspaceMemberRepository`
-* `c.e.p.i.infrastructure.WorkspaceRepository`
 
 _Configuration properties_
 
@@ -42,12 +42,17 @@ _Configuration properties_
 _Others_
 
 * `c.e.p.i.app.BuiltinDataInitializer`
+* `c.e.p.i.app.IdentitySurfaceAuthorization`
 * `c.e.p.i.app.MetadataScrubber`
+* `c.e.p.i.app.SharedResourceCollaborationAccessAdapter`
 * `c.e.p.i.api.authorization.CanonicalActorResolver` (via `c.e.p.i.authorization.ApiKeyCanonicalActorResolver`)
 * `c.e.p.i.api.authorization.CanonicalActorResolver` (via `c.e.p.i.authorization.CompositeCanonicalActorResolver`)
 |Bean references
 |* `c.e.p.a.api.AdminAuditPublisher` (in Audit public contracts)
 * `c.e.p.e.app.WorkspaceEntitlementPoolService` (in Entitlement)
 * `c.e.p.e.api.EntitlementDecisionQuery` (in Entitlement)
+* `c.e.p.e.api.sharing.GrantLedger` (in Entitlement)
+* `c.e.p.e.app.EntitlementPolicyService` (in Entitlement)
 * `c.e.p.a.api.AuditPort` (in Audit public contracts)
+* `c.e.p.e.api.collaboration.SharingRelationships` (in Entitlement)
 |===

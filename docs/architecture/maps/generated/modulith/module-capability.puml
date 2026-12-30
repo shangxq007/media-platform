@@ -17,9 +17,9 @@ top to bottom direction
 
 System_Boundary("PlatformApplication_boundary", "PlatformApplication", $tags="") {
   Container_Boundary("PlatformApplication.PlatformApplication_boundary", "PlatformApplication", $tags="") {
-    Component(PlatformApplication.PlatformApplication.Capability, "Capability", $techn="Module", $descr="", $tags="", $link="")
-    Component(PlatformApplication.PlatformApplication.Entitlement, "Entitlement", $techn="Module", $descr="", $tags="", $link="")
     Component(PlatformApplication.PlatformApplication.SharedKernel, "Shared Kernel", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Entitlement, "Entitlement", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Capability, "Capability", $techn="Module", $descr="", $tags="", $link="")
   }
 
 }

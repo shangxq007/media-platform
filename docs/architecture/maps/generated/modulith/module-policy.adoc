@@ -6,7 +6,6 @@
 |_Controllers_
 
 * `c.e.p.p.api.PolicyController`
-* `c.e.p.p.featureflag.FeatureFlagController`
 
 _Services_
 
@@ -16,10 +15,7 @@ _Services_
 _Repositories_
 
 * `c.e.p.p.featureflag.FeatureFlagPersistence` (via `c.e.p.p.featureflag.FeatureFlagJdbcStore`)
-
-_Event listeners_
-
-* `c.e.p.p.featureflag.FeatureFlagStartupHydrator`
+* `c.e.p.p.featureflag.FeatureFlagSnapshotStore` (via `c.e.p.p.featureflag.JdbcFeatureFlagSnapshotStore`)
 
 _Configuration properties_
 
@@ -27,12 +23,13 @@ _Configuration properties_
 
 _Others_
 
-* `c.e.p.p.featureflag.LocalFeatureFlagProvider`
+* `c.e.p.p.featureflag.FeatureFlagSnapshotResolver`
+* `c.e.p.p.featureflag.PlatformFeatureProvider` (via `c.e.p.p.featureflag.LocalFeatureFlagProvider`)
 * `c.e.p.p.featureflag.OpenFeatureFlagEvaluator`
 * `c.e.p.p.featureflag.OpenFeatureFlagsConfiguration`
 * `c.e.p.p.featureflag.OpenFeatureLifecycle`
 |Bean references
 |* `c.e.p.a.api.AuditPort` (in Audit public contracts)
 |Events listened to
-|* `org.springframework.boot.context.event.ApplicationReadyEvent` 
+|* `org.springframework.boot.context.event.ApplicationReadyEvent`
 |===

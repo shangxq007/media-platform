@@ -29,10 +29,18 @@ _Services_
 * `c.e.p.e.app.QuotaUsageService`
 * `c.e.p.e.app.WorkspaceEntitlementPoolService`
 * `c.e.p.e.app.WorkspaceQuotaAllocationService`
+
+_Repositories_
+
+* `c.e.p.e.api.sharing.GrantLedger` (via `c.e.p.e.sharing.SharedResourceJdbcRepository`)
+
+_Others_
+
+* `c.e.p.e.api.commercial.QuotaRuntimeConfiguration`
 |Bean references
 |* `c.e.p.p.featureflag.FeatureFlagService` (in Policy Governance)
 * `c.e.p.p.featureflag.FeatureFlagAuditService` (in Policy Governance)
 * `c.e.p.a.api.AuditPort` (in Audit public contracts)
 |Events listened to
-|* `org.springframework.boot.context.event.ApplicationReadyEvent` 
+|* `org.springframework.boot.context.event.ApplicationReadyEvent`
 |===

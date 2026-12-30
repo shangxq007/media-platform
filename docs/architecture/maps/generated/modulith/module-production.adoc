@@ -26,5 +26,5 @@ _Others_
 |* `c.e.p.s.JwtProperties` (in Security)
 * `c.e.p.a.AppCorsProperties` (in App)
 |Events listened to
-|* `org.springframework.boot.context.event.ApplicationReadyEvent` 
+|* `org.springframework.boot.context.event.ApplicationReadyEvent`
 |===

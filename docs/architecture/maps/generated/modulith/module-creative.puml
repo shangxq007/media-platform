@@ -1,0 +1,79 @@
+@startuml
+title <size:24>Creative</size>
+
+set separator none
+top to bottom direction
+
+<style>
+  root {
+    BackgroundColor: #ffffff
+    FontColor: #444444
+  }
+</style>
+
+!include <C4/C4>
+!include <C4/C4_Context>
+!include <C4/C4_Component>
+
+System_Boundary("PlatformApplication_boundary", "PlatformApplication", $tags="") {
+  Container_Boundary("PlatformApplication.PlatformApplication_boundary", "PlatformApplication", $tags="") {
+    Component(PlatformApplication.PlatformApplication.SandboxIsolation, "Sandbox Isolation", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.SharedKernel, "Shared Kernel", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Typedschema, "Typedschema", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Prompt, "Prompt", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Artifact, "Artifact", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.IdentityAccess, "Identity & Access", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Timeline, "Timeline", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Operation, "Operation", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Security, "Security", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Render, "Render", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Workflow, "Workflow", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Creative, "Creative", $techn="Module", $descr="", $tags="", $link="")
+  }
+
+}
+
+Rel(PlatformApplication.PlatformApplication.Artifact, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Artifact, PlatformApplication.PlatformApplication.Typedschema, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Creative, PlatformApplication.PlatformApplication.Artifact, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Creative, PlatformApplication.PlatformApplication.IdentityAccess, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Creative, PlatformApplication.PlatformApplication.Operation, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Creative, PlatformApplication.PlatformApplication.Prompt, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Creative, PlatformApplication.PlatformApplication.Render, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Creative, PlatformApplication.PlatformApplication.SandboxIsolation, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Creative, PlatformApplication.PlatformApplication.Security, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Creative, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Creative, PlatformApplication.PlatformApplication.Timeline, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Creative, PlatformApplication.PlatformApplication.Typedschema, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Creative, PlatformApplication.PlatformApplication.Workflow, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.IdentityAccess, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.IdentityAccess, PlatformApplication.PlatformApplication.Typedschema, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Operation, PlatformApplication.PlatformApplication.Artifact, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Operation, PlatformApplication.PlatformApplication.IdentityAccess, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Operation, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Operation, PlatformApplication.PlatformApplication.Timeline, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Prompt, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Render, PlatformApplication.PlatformApplication.Artifact, "listens to", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Render, PlatformApplication.PlatformApplication.Artifact, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Render, PlatformApplication.PlatformApplication.IdentityAccess, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Render, PlatformApplication.PlatformApplication.Operation, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Render, PlatformApplication.PlatformApplication.SandboxIsolation, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Render, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Render, PlatformApplication.PlatformApplication.Timeline, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Render, PlatformApplication.PlatformApplication.Typedschema, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Security, PlatformApplication.PlatformApplication.IdentityAccess, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Security, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Timeline, PlatformApplication.PlatformApplication.Artifact, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Timeline, PlatformApplication.PlatformApplication.IdentityAccess, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Timeline, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Timeline, PlatformApplication.PlatformApplication.Typedschema, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workflow, PlatformApplication.PlatformApplication.Artifact, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workflow, PlatformApplication.PlatformApplication.IdentityAccess, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workflow, PlatformApplication.PlatformApplication.Operation, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workflow, PlatformApplication.PlatformApplication.Render, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workflow, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workflow, PlatformApplication.PlatformApplication.Timeline, "depends on", $techn="", $tags="", $link="")
+
+SHOW_LEGEND(true)
+hide stereotypes
+@enduml

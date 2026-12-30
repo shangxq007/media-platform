@@ -12,5 +12,4 @@ _Others_
 * `c.e.p.d.DataSourceConfiguration`
 * `c.e.p.d.DslContextRegistry`
 * `c.e.p.d.NamedDataSourceRegistry`
-* `c.e.p.d.FederatedQueryGateway` (via `c.e.p.d.NoopFederatedQueryGateway`)
 |===

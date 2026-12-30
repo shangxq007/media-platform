@@ -1,0 +1,63 @@
+@startuml
+title <size:24>Composition</size>
+
+set separator none
+top to bottom direction
+
+<style>
+  root {
+    BackgroundColor: #ffffff
+    FontColor: #444444
+  }
+</style>
+
+!include <C4/C4>
+!include <C4/C4_Context>
+!include <C4/C4_Component>
+
+System_Boundary("PlatformApplication_boundary", "PlatformApplication", $tags="") {
+  Container_Boundary("PlatformApplication.PlatformApplication_boundary", "PlatformApplication", $tags="") {
+    Component(PlatformApplication.PlatformApplication.SharedKernel, "Shared Kernel", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Extension, "Extension", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Storage, "Storage", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Artifact, "Artifact", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Entitlement, "Entitlement", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.IdentityAccess, "Identity & Access", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Execution, "Execution", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Workerfabric, "Workerfabric", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Composition, "Composition", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Graph, "Graph", $techn="Module", $descr="", $tags="", $link="")
+  }
+
+}
+
+Rel(PlatformApplication.PlatformApplication.Artifact, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Artifact, PlatformApplication.PlatformApplication.Storage, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Composition, PlatformApplication.PlatformApplication.Artifact, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Composition, PlatformApplication.PlatformApplication.Entitlement, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Composition, PlatformApplication.PlatformApplication.Execution, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Composition, PlatformApplication.PlatformApplication.Extension, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Composition, PlatformApplication.PlatformApplication.Graph, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Composition, PlatformApplication.PlatformApplication.IdentityAccess, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Composition, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Composition, PlatformApplication.PlatformApplication.Storage, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Composition, PlatformApplication.PlatformApplication.Workerfabric, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Entitlement, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Execution, PlatformApplication.PlatformApplication.Artifact, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Execution, PlatformApplication.PlatformApplication.Extension, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Execution, PlatformApplication.PlatformApplication.Graph, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Execution, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Extension, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.IdentityAccess, PlatformApplication.PlatformApplication.Entitlement, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.IdentityAccess, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.IdentityAccess, PlatformApplication.PlatformApplication.Storage, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Storage, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workerfabric, PlatformApplication.PlatformApplication.Artifact, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workerfabric, PlatformApplication.PlatformApplication.Entitlement, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workerfabric, PlatformApplication.PlatformApplication.Execution, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workerfabric, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workerfabric, PlatformApplication.PlatformApplication.Storage, "depends on", $techn="", $tags="", $link="")
+
+SHOW_LEGEND(true)
+hide stereotypes
+@enduml

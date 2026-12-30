@@ -4,6 +4,5 @@
 |`com.example.platform.observability`
 |Spring components
 |* `c.e.p.o.context.ObservationContext` (via `c.e.p.o.app.MdcObservationContext`)
-|Bean references
-|* `c.e.p.a.api.AuditPort` (in Audit public contracts)
+* `c.e.p.o.monitoring.SentryMonitoringSpringBean`
 |===

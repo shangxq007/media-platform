@@ -11,16 +11,20 @@
 * `c.e.p.a.app.ArtifactGcService`
 * `c.e.p.a.app.ArtifactLifecycleService`
 * `c.e.p.a.app.ArtifactPinService`
-* `c.e.p.a.app.ArtifactOutputCommit` (via `c.e.p.a.infrastructure.ArtifactOutputCommitService`)
+* `c.e.p.a.app.ArtifactSourcePinAuthority` (via `c.e.p.a.app.ArtifactSourcePinAuthorityService`)
+* `c.e.p.a.app.ArtifactContentRead` (via `c.e.p.a.infrastructure.ArtifactContentReadService`)
 * `c.e.p.a.app.ArtifactOutputRead` (via `c.e.p.a.infrastructure.ArtifactOutputReadService`)
 * `c.e.p.a.app.ArtifactOutputReferenceIndex` (via `c.e.p.a.infrastructure.ArtifactOutputReferenceIndexService`)
+* `c.e.p.a.contract.ArtifactUploadAdmissionPort` (via `c.e.p.a.infrastructure.ArtifactUploadAdmissionService`)
+* `c.e.p.a.app.DocumentArtifacts` (via `c.e.p.a.infrastructure.DocumentArtifactService`)
 * `c.e.p.a.domain.ArtifactCommitService` (via `c.e.p.a.infrastructure.JooqArtifactCommitService`)
-* `c.e.p.a.domain.ArtifactQueryService` (via `c.e.p.a.infrastructure.JooqArtifactQueryService`)
+* `c.e.p.a.domain.ArtifactQueryService`, `c.e.p.a.app.ArtifactWorkspaceAccessQuery` (via `c.e.p.a.infrastructure.JooqArtifactQueryService`)
 
 _Repositories_
 
 * `c.e.p.a.app.ArtifactCatalogRepository`
 * `c.e.p.a.app.ArtifactRelationRepository`
+* `c.e.p.a.app.ArtifactSourceFactsQuery`, `c.e.p.a.app.ArtifactSourceCatalog`, `c.e.p.a.app.ArtifactRepresentationEvidence` (via `c.e.p.a.infrastructure.ArtifactSourceFactsStore`)
 * `c.e.p.a.app.ArtifactApplicationQuery` (via `c.e.p.a.infrastructure.JooqArtifactApplicationQuery`)
 
 _Others_
@@ -30,5 +34,7 @@ _Others_
 |Bean references
 |* `c.e.p.o.app.OutboxEventService` (in Outbox & Events)
 * `c.e.p.a.api.AuditPort` (in Audit public contracts)
+* `c.e.p.s.api.VerifiedStorageRead` (in Storage)
 * `c.e.p.s.api.StoragePlacementQuery` (in Storage)
+* `c.e.p.s.api.DocumentStorage` (in Storage)
 |===

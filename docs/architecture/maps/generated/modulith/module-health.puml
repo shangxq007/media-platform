@@ -17,16 +17,29 @@ top to bottom direction
 
 System_Boundary("PlatformApplication_boundary", "PlatformApplication", $tags="") {
   Container_Boundary("PlatformApplication.PlatformApplication_boundary", "PlatformApplication", $tags="") {
-    Component(PlatformApplication.PlatformApplication.Health, "Health", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.SharedKernel, "Shared Kernel", $techn="Module", $descr="", $tags="", $link="")
     Component(PlatformApplication.PlatformApplication.OutboxEvents, "Outbox & Events", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.IdentityAccess, "Identity & Access", $techn="Module", $descr="", $tags="", $link="")
     Component(PlatformApplication.PlatformApplication.Render, "Render", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Config, "Config", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Health, "Health", $techn="Module", $descr="", $tags="", $link="")
   }
 
 }
 
+Rel(PlatformApplication.PlatformApplication.Config, PlatformApplication.PlatformApplication.IdentityAccess, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Config, PlatformApplication.PlatformApplication.Render, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Config, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Health, PlatformApplication.PlatformApplication.Config, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Health, PlatformApplication.PlatformApplication.IdentityAccess, "depends on", $techn="", $tags="", $link="")
 Rel(PlatformApplication.PlatformApplication.Health, PlatformApplication.PlatformApplication.OutboxEvents, "uses", $techn="", $tags="", $link="")
 Rel(PlatformApplication.PlatformApplication.Health, PlatformApplication.PlatformApplication.Render, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Health, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.IdentityAccess, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.OutboxEvents, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Render, PlatformApplication.PlatformApplication.IdentityAccess, "uses", $techn="", $tags="", $link="")
 Rel(PlatformApplication.PlatformApplication.Render, PlatformApplication.PlatformApplication.OutboxEvents, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Render, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
 
 SHOW_LEGEND(true)
 hide stereotypes

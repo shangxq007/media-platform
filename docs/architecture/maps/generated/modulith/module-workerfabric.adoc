@@ -2,4 +2,28 @@
 |===
 |Base package
 |`com.example.platform.workerfabric`
+|Spring components
+|_Services_
+
+* `c.e.p.w.domain.CapabilityExecutionCompletionPort` (via `c.e.p.w.admission.PlatformCapabilityExecutionService`)
+
+_Repositories_
+
+* `c.e.p.w.reuse.ArtifactReuseIndexPort` (via `c.e.p.w.infrastructure.JooqArtifactReuseIndex`)
+* `c.e.p.w.domain.AtomicAssignmentGrantBoundary` (via `c.e.p.w.infrastructure.JooqAtomicAssignmentGrantBoundary`)
+* `c.e.p.w.domain.CompletedTaskOutputQuery` (via `c.e.p.w.infrastructure.JooqCompletedTaskOutputQuery`)
+* `c.e.p.w.domain.ExecutionObservationIngestionPort`, `c.e.p.w.domain.CompletionAuthorityPort` (via `c.e.p.w.infrastructure.JooqExecutionAuthorityBoundary`)
+* `c.e.p.w.domain.ExecutionBackendSelectionAuthority` (via `c.e.p.w.infrastructure.JooqExecutionBackendSelectionAuthority`)
+* `c.e.p.w.domain.ExecutionLifecycleBoundary` (via `c.e.p.w.infrastructure.JooqExecutionLifecycleBoundary`)
+* `c.e.p.w.domain.ReservationFeasibilityQuery` (via `c.e.p.w.infrastructure.JooqReservationFeasibilityQuery`)
+* `c.e.p.w.domain.WorkerFabricRegistrationBoundary` (via `c.e.p.w.infrastructure.JooqWorkerFabricRegistrationBoundary`)
+
+_Others_
+
+* `c.e.p.w.admission.ExecutionOutboxEvents`
+* `c.e.p.w.reuse.RuntimePublicationTransaction` (via `c.e.p.w.infrastructure.NativeOutputPublicationTransaction`)
+|Bean references
+|* `c.e.p.o.app.OutboxEventService` (in Outbox & Events)
+* `c.e.p.e.api.commercial.QuotaConsumptionPort` (in Entitlement)
+* `c.e.p.a.app.ArtifactApplicationQuery` (in Artifact)
 |===

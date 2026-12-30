@@ -6,6 +6,7 @@
 |_Services_
 
 * `c.e.p.u.api.ObservedRuntimeUsageEmissionPort` (via `c.e.p.u.app.ObservedRuntimeUsageEmissionService`)
+* `c.e.p.u.app.ObservedRuntimeUsageOutboxPublisher`
 
 _Repositories_
 

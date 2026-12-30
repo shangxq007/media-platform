@@ -1,0 +1,43 @@
+[%autowidth.stretch, cols="h,a"]
+|===
+|Base package
+|`com.example.platform.runtime`
+|Spring components
+|_Event listeners_
+
+* `c.e.p.r.mediatask.CapabilityExecutionDispatcher`
+
+_Others_
+
+* `c.e.p.r.ArtifactMaterializationConfiguration`
+* `c.e.p.r.FfmpegWorkerPluginConfiguration`
+* `c.e.p.r.FfmpegWorkerRuntimeConfiguration`
+* `c.e.p.r.FlywayConfiguration`
+* `c.e.p.r.PlatformFfmpegWorkerApplication`
+* `c.e.p.r.PlatformRuntimeRoleGuard`
+* `c.e.p.r.WorkerRegistrationConfiguration`
+* `c.e.p.r.WorkerRegistrationConfiguration.LocalHostRegistrationScheduler`
+* `c.e.p.r.mediatask.CapabilityExecutionActivity`
+* `c.e.p.r.mediatask.MediaTaskActivitiesAdapter`
+* `c.e.p.r.mediatask.MediaTaskActivity`
+* `c.e.p.r.mediatask.AdmissionEvidenceProducer` (via `c.e.p.r.mediatask.MediaTaskAdmissionEvidenceFactory`)
+* `c.e.p.r.mediatask.MediaTaskGrantMinter`
+* `c.e.p.r.mediatask.MediaTaskPublicationSettings`
+* `c.e.p.r.admin.WorkerAdministration` (via `c.e.p.r.nodes.WorkerNodeStore`)
+|Bean references
+|* `c.e.p.w.domain.LocalHostRegistrationLoop` (in Workerfabric)
+* `c.e.p.e.admission.PlatformExecutionAdmissionPort.ArtifactCapabilities` (in Execution)
+* `c.e.p.w.domain.CapabilityExecutionCompletionPort` (in Workerfabric)
+* `c.e.p.p.ProviderPluginCatalog` (in Providerplugin)
+* `c.e.p.w.reuse.RuntimeClosedLoopOrchestrator` (in Workerfabric)
+* `c.e.p.w.domain.ExecutionLifecycleBoundary` (in Workerfabric)
+* `c.e.p.c.mediaexecution.SourceRepresentationVerifier` (in Config)
+* `c.e.p.r.api.GraphRenderLifecycle` (in Render)
+* `c.e.p.w.domain.CompletedTaskOutputQuery` (in Workerfabric)
+* `c.e.p.a.app.ArtifactApplicationQuery` (in Artifact)
+* `c.e.p.a.domain.ArtifactMediaType` (in Artifact)
+* `c.e.p.a.domain.ArtifactKind` (in Artifact)
+* `c.e.p.w.domain.DefaultHostResourceProbe` (in Workerfabric)
+|Events listened to
+|* `c.e.p.w.admission.CapabilityExecutionRequested`
+|===

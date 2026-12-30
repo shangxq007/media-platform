@@ -2,4 +2,33 @@
 |===
 |Base package
 |`com.example.platform.operation`
+|Spring components
+|_Services_
+
+* `c.e.p.o.application.AlignmentOperationService`
+* `c.e.p.o.batch.BatchInvocationPort` (via `c.e.p.o.application.CanonicalBatchInvocationService`)
+* `c.e.p.o.invocation.OperationInvocationPort` (via `c.e.p.o.application.CanonicalOperationInvocationService`)
+* `c.e.p.o.application.EditorialTemplatePlanner`
+* `c.e.p.o.application.OperationPlanApplyService`
+* `c.e.p.o.application.PortraitCompositionRecipe`
+* `c.e.p.o.application.SubtitleFontPolicy`
+* `c.e.p.o.application.TemporalHoldPlan`
+* `c.e.p.o.application.TextOperationService`
+* `c.e.p.o.batch.BatchTargetDomain` (via `c.e.p.o.application.TimelineBatchTargetDomain`)
+* `c.e.p.o.application.TimelineMediaClipOperationService`
+* `c.e.p.o.application.TimelineSourcePreflight`
+* `c.e.p.o.application.TransitionCompositionRecipe`
+
+_Others_
+
+* `c.e.p.o.application.TimelineBatchCommandMapper`
+|Bean references
+|* `c.e.p.t.api.revision.TimelineRevisionCommands` (in Timeline)
+* `c.e.p.i.api.authorization.AuthorizationDecisionPort` (in Identity & Access)
+* `c.e.p.t.api.composition.TimelineValidation` (in Timeline)
+* `c.e.p.t.api.shotlabels.TimelineShotLabels` (in Timeline)
+* `c.e.p.t.semantics.effect.EffectSemanticSnapshotAuthority` (in Timeline)
+* `c.e.p.a.app.ArtifactSourceFactsQuery` (in Artifact)
+* `c.e.p.t.api.revision.TimelineRevisionQueries` (in Timeline)
+* `c.e.p.t.api.composition.TimelineSourceValidation` (in Timeline)
 |===

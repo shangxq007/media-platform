@@ -14,5 +14,5 @@ _Others_
 |* `c.e.p.o.app.OutboxEventDispatcher` (in Outbox & Events)
 * `c.e.p.w.temporal.AppTemporalProperties` (in Workflow)
 |Events listened to
-|* `org.springframework.context.event.ContextClosedEvent` 
+|* `org.springframework.context.event.ContextClosedEvent`
 |===

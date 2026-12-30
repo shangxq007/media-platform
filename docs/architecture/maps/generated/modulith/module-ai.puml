@@ -17,8 +17,8 @@ top to bottom direction
 
 System_Boundary("PlatformApplication_boundary", "PlatformApplication", $tags="") {
   Container_Boundary("PlatformApplication.PlatformApplication_boundary", "PlatformApplication", $tags="") {
-    Component(PlatformApplication.PlatformApplication.AI, "AI", $techn="Module", $descr="", $tags="", $link="")
     Component(PlatformApplication.PlatformApplication.Usage, "Usage", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.AI, "AI", $techn="Module", $descr="", $tags="", $link="")
   }
 
 }

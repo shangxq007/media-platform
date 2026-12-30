@@ -20,4 +20,5 @@ _Others_
 * `c.e.p.o.operations.OutboxOperationalQuery` (via `c.e.p.o.app.JdbcOutboxOperationalQuery`)
 * `c.e.p.o.app.OutboxEventDispatcher`
 * `c.e.p.o.app.OutboxEventRouter`
+* `c.e.p.o.coordination.TaskHandlerRegistry`
 |===

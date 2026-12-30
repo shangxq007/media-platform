@@ -11,6 +11,10 @@
 * `c.e.p.s.app.SocialAccountReadService`
 * `c.e.p.s.app.SocialPostReadService`
 * `c.e.p.s.app.SocialPublishService`
+
+_Others_
+
+* `c.e.p.s.PlatformAdapterAssembly`
 |Bean references
 |* `c.e.p.i.api.authorization.CanonicalActorResolver` (in Identity & Access)
 * `c.e.p.i.api.authorization.AuthorizationDecisionPort` (in Identity & Access)

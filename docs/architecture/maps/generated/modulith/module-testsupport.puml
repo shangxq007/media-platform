@@ -1,5 +1,5 @@
 @startuml
-title <size:24>Scheduler</size>
+title <size:24>Testsupport</size>
 
 set separator none
 top to bottom direction
@@ -17,7 +17,7 @@ top to bottom direction
 
 System_Boundary("PlatformApplication_boundary", "PlatformApplication", $tags="") {
   Container_Boundary("PlatformApplication.PlatformApplication_boundary", "PlatformApplication", $tags="") {
-    Component(PlatformApplication.PlatformApplication.Scheduler, "Scheduler", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Testsupport, "Testsupport", $techn="Module", $descr="", $tags="", $link="")
   }
 
 }

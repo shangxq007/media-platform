@@ -1,0 +1,116 @@
+@startuml
+title <size:24>Worker Render Tests</size>
+
+set separator none
+top to bottom direction
+
+<style>
+  root {
+    BackgroundColor: #ffffff
+    FontColor: #444444
+  }
+</style>
+
+!include <C4/C4>
+!include <C4/C4_Context>
+!include <C4/C4_Component>
+
+System_Boundary("PlatformApplication_boundary", "PlatformApplication", $tags="") {
+  Container_Boundary("PlatformApplication.PlatformApplication_boundary", "PlatformApplication", $tags="") {
+    Component(PlatformApplication.PlatformApplication.SharedKernel, "Shared Kernel", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Extension, "Extension", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Storage, "Storage", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Artifact, "Artifact", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.IdentityAccess, "Identity & Access", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Timeline, "Timeline", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Audio, "Audio", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Render, "Render", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Execution, "Execution", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Workerfabric, "Workerfabric", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Workflow, "Workflow", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Providerplugin, "Providerplugin", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Config, "Config", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Runtime, "Runtime", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.WorkerRenderTests, "Worker Render Tests", $techn="Module", $descr="", $tags="", $link="")
+  }
+
+}
+
+Rel(PlatformApplication.PlatformApplication.Artifact, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Artifact, PlatformApplication.PlatformApplication.Storage, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Config, PlatformApplication.PlatformApplication.Artifact, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Config, PlatformApplication.PlatformApplication.Audio, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Config, PlatformApplication.PlatformApplication.Execution, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Config, PlatformApplication.PlatformApplication.Extension, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Config, PlatformApplication.PlatformApplication.IdentityAccess, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Config, PlatformApplication.PlatformApplication.Providerplugin, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Config, PlatformApplication.PlatformApplication.Render, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Config, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Config, PlatformApplication.PlatformApplication.Storage, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Config, PlatformApplication.PlatformApplication.Timeline, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Config, PlatformApplication.PlatformApplication.Workflow, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Execution, PlatformApplication.PlatformApplication.Artifact, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Execution, PlatformApplication.PlatformApplication.Audio, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Execution, PlatformApplication.PlatformApplication.Extension, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Execution, PlatformApplication.PlatformApplication.Render, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Execution, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Execution, PlatformApplication.PlatformApplication.Timeline, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Extension, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.IdentityAccess, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.IdentityAccess, PlatformApplication.PlatformApplication.Storage, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Providerplugin, PlatformApplication.PlatformApplication.Execution, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Providerplugin, PlatformApplication.PlatformApplication.Extension, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Providerplugin, PlatformApplication.PlatformApplication.Workerfabric, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Render, PlatformApplication.PlatformApplication.Artifact, "listens to", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Render, PlatformApplication.PlatformApplication.Artifact, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Render, PlatformApplication.PlatformApplication.Audio, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Render, PlatformApplication.PlatformApplication.Extension, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Render, PlatformApplication.PlatformApplication.IdentityAccess, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Render, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Render, PlatformApplication.PlatformApplication.Timeline, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Runtime, PlatformApplication.PlatformApplication.Artifact, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Runtime, PlatformApplication.PlatformApplication.Config, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Runtime, PlatformApplication.PlatformApplication.Execution, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Runtime, PlatformApplication.PlatformApplication.Extension, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Runtime, PlatformApplication.PlatformApplication.Providerplugin, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Runtime, PlatformApplication.PlatformApplication.Render, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Runtime, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Runtime, PlatformApplication.PlatformApplication.Storage, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Runtime, PlatformApplication.PlatformApplication.Workerfabric, "listens to", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Runtime, PlatformApplication.PlatformApplication.Workerfabric, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Runtime, PlatformApplication.PlatformApplication.Workflow, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Storage, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Timeline, PlatformApplication.PlatformApplication.Artifact, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Timeline, PlatformApplication.PlatformApplication.Audio, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Timeline, PlatformApplication.PlatformApplication.IdentityAccess, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Timeline, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.WorkerRenderTests, PlatformApplication.PlatformApplication.Artifact, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.WorkerRenderTests, PlatformApplication.PlatformApplication.Audio, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.WorkerRenderTests, PlatformApplication.PlatformApplication.Config, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.WorkerRenderTests, PlatformApplication.PlatformApplication.Execution, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.WorkerRenderTests, PlatformApplication.PlatformApplication.Extension, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.WorkerRenderTests, PlatformApplication.PlatformApplication.IdentityAccess, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.WorkerRenderTests, PlatformApplication.PlatformApplication.Providerplugin, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.WorkerRenderTests, PlatformApplication.PlatformApplication.Render, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.WorkerRenderTests, PlatformApplication.PlatformApplication.Runtime, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.WorkerRenderTests, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.WorkerRenderTests, PlatformApplication.PlatformApplication.Storage, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.WorkerRenderTests, PlatformApplication.PlatformApplication.Timeline, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.WorkerRenderTests, PlatformApplication.PlatformApplication.Workerfabric, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.WorkerRenderTests, PlatformApplication.PlatformApplication.Workflow, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workerfabric, PlatformApplication.PlatformApplication.Artifact, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workerfabric, PlatformApplication.PlatformApplication.Execution, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workerfabric, PlatformApplication.PlatformApplication.Render, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workerfabric, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workerfabric, PlatformApplication.PlatformApplication.Storage, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workflow, PlatformApplication.PlatformApplication.Artifact, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workflow, PlatformApplication.PlatformApplication.Execution, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workflow, PlatformApplication.PlatformApplication.Extension, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workflow, PlatformApplication.PlatformApplication.IdentityAccess, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workflow, PlatformApplication.PlatformApplication.Render, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workflow, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Workflow, PlatformApplication.PlatformApplication.Timeline, "depends on", $techn="", $tags="", $link="")
+
+SHOW_LEGEND(true)
+hide stereotypes
+@enduml

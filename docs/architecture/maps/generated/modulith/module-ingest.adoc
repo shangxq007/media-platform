@@ -2,8 +2,22 @@
 |===
 |Base package
 |`com.example.platform.ingest`
+|Spring components
+|_Services_
+
+* `c.e.p.i.preflight.policy.diagnostics.IngestPreflightPolicyDiagnosticsService`
+
+_Configuration properties_
+
+* `c.e.p.i.experimental.tika.TikaExperimentalProperties`
+* `c.e.p.i.preflight.persistence.contract.SafePreflightPersistenceContractProperties`
+* `c.e.p.i.preflight.policy.config.IngestPreflightPolicyProperties`
+
+_Others_
+
+* `c.e.p.i.experimental.tika.TikaDetectorProvider`
+* `c.e.p.i.preflight.persistence.contract.SafePreflightPersistenceContractValidator`
+* `c.e.p.i.preflight.policy.config.IngestPreflightPolicyConfigValidator`
 |Bean references
-|* `c.e.p.s.domain.BlobStorage` (in Storage)
-* `c.e.p.m.api.MediaAssets` (in Media)
-* `c.e.p.r.api.rawmedia.RawMediaProductRegistrationFacade` (in Render)
+|* `c.e.p.i.api.project.ProjectReadQuery` (in Identity & Access)
 |===

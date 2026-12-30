@@ -2,6 +2,4 @@
 |===
 |Base package
 |`com.example.platform.shared`
-|Spring components
-|* `c.e.p.s.monitoring.SentryMonitoringSpringBean`
 |===

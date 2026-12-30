@@ -31,5 +31,5 @@ _Others_
 * `c.e.p.s.api.port.SecretRefRegistryPort` (in Secrets & Config Access)
 * `c.e.p.s.api.port.SecretsConfigPort` (in Secrets & Config Access)
 |Events listened to
-|* `org.springframework.boot.context.event.SpringApplicationEvent` 
+|* `org.springframework.boot.context.event.SpringApplicationEvent`
 |===

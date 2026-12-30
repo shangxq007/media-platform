@@ -17,21 +17,16 @@ top to bottom direction
 
 System_Boundary("PlatformApplication_boundary", "PlatformApplication", $tags="") {
   Container_Boundary("PlatformApplication.PlatformApplication_boundary", "PlatformApplication", $tags="") {
-    Component(PlatformApplication.PlatformApplication.Bmf, "Bmf", $techn="Module", $descr="", $tags="", $link="")
-    Component(PlatformApplication.PlatformApplication.Execution, "Execution", $techn="Module", $descr="", $tags="", $link="")
-    Component(PlatformApplication.PlatformApplication.Extension, "Extension", $techn="Module", $descr="", $tags="", $link="")
-    Component(PlatformApplication.PlatformApplication.Providerplugin, "Providerplugin", $techn="Module", $descr="", $tags="", $link="")
     Component(PlatformApplication.PlatformApplication.SandboxIsolation, "Sandbox Isolation", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Extension, "Extension", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Execution, "Execution", $techn="Module", $descr="", $tags="", $link="")
     Component(PlatformApplication.PlatformApplication.Workerfabric, "Workerfabric", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Providerplugin, "Providerplugin", $techn="Module", $descr="", $tags="", $link="")
   }
 
 }
 
-Rel(PlatformApplication.PlatformApplication.Bmf, PlatformApplication.PlatformApplication.Execution, "depends on", $techn="", $tags="", $link="")
-Rel(PlatformApplication.PlatformApplication.Bmf, PlatformApplication.PlatformApplication.SandboxIsolation, "depends on", $techn="", $tags="", $link="")
-Rel(PlatformApplication.PlatformApplication.Bmf, PlatformApplication.PlatformApplication.Workerfabric, "depends on", $techn="", $tags="", $link="")
 Rel(PlatformApplication.PlatformApplication.Execution, PlatformApplication.PlatformApplication.Extension, "depends on", $techn="", $tags="", $link="")
-Rel(PlatformApplication.PlatformApplication.Providerplugin, PlatformApplication.PlatformApplication.Bmf, "depends on", $techn="", $tags="", $link="")
 Rel(PlatformApplication.PlatformApplication.Providerplugin, PlatformApplication.PlatformApplication.Execution, "depends on", $techn="", $tags="", $link="")
 Rel(PlatformApplication.PlatformApplication.Providerplugin, PlatformApplication.PlatformApplication.Extension, "depends on", $techn="", $tags="", $link="")
 Rel(PlatformApplication.PlatformApplication.Providerplugin, PlatformApplication.PlatformApplication.SandboxIsolation, "depends on", $techn="", $tags="", $link="")

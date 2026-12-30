@@ -2,6 +2,12 @@
 |===
 |Base package
 |`com.example.platform.analytics`
-|Spring components
-|* `c.e.p.a.AnalyticsConfiguration`
+|Bean references
+|* `c.e.p.p.featureflag.FeatureFlagService` (in Policy Governance)
+* `c.e.p.i.api.authorization.CanonicalActorResolver` (in Identity & Access)
+* `c.e.p.i.api.authorization.AuthorizationDecisionPort` (in Identity & Access)
+* `c.e.p.i.api.workspace.WorkspaceQueries` (in Identity & Access)
+* `c.e.p.a.api.AdminAuditPublisher` (in Audit public contracts)
+* `c.e.p.a.api.AuditPort` (in Audit public contracts)
+* `c.e.p.a.api.AiGatewayPort` (in AI)
 |===

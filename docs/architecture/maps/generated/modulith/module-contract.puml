@@ -1,5 +1,5 @@
 @startuml
-title <size:24>Cloud Resource</size>
+title <size:24>Contract</size>
 
 set separator none
 top to bottom direction
@@ -17,10 +17,13 @@ top to bottom direction
 
 System_Boundary("PlatformApplication_boundary", "PlatformApplication", $tags="") {
   Container_Boundary("PlatformApplication.PlatformApplication_boundary", "PlatformApplication", $tags="") {
-    Component(PlatformApplication.PlatformApplication.CloudResource, "Cloud Resource", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.SharedKernel, "Shared Kernel", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Contract, "Contract", $techn="Module", $descr="", $tags="", $link="")
   }
 
 }
+
+Rel(PlatformApplication.PlatformApplication.Contract, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
 
 SHOW_LEGEND(true)
 hide stereotypes

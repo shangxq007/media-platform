@@ -3,9 +3,60 @@
 |Base package
 |`com.example.platform.config`
 |Spring components
-|* `c.e.p.c.OutboxBackedNotificationEventPublisher`
+|_Controllers_
+
+* `c.e.p.c.render.IncrementalRenderController`
+* `c.e.p.c.render.RenderJobLifecycleController`
+* `c.e.p.c.render.RenderJobSubmissionController`
+
+_Services_
+
+* `c.e.p.c.mediaexecution.ArtifactCapabilityApplicationService`
+* `c.e.p.c.mediaexecution.RepresentationService`
+* `c.e.p.c.render.RenderBoundGraphService`
+* `c.e.p.c.render.RenderJobDispatchService`
+* `c.e.p.c.render.RenderQualityReceipts`
+* `c.e.p.c.render.RenderSubmissionIdempotencyService`
+* `c.e.p.c.render.RevisionRenderPlanningAndBindingService`
+* `c.e.p.c.render.RevisionRenderPlanningApplicationService`
+* `c.e.p.c.render.RevisionRenderSubmissionService`
+* `c.e.p.c.render.ShotLabelModelTrial`
+* `c.e.p.c.render.ShotRepresentativeFrames`
+* `c.e.p.c.render.SourceCutCandidates`
+
+_Others_
+
+* `c.e.p.c.CompositionMaterializationConfiguration`
 * `c.e.p.c.PlatformClockConfiguration`
 * `c.e.p.c.ProviderPluginManagerConfiguration`
+* `c.e.p.c.mediaexecution.SourceRepresentationVerifier`
+* `c.e.p.c.providerinteroperability.ProviderInteroperabilityAuthority`
+* `c.e.p.c.render.RevisionRenderPlanningAndBindingConfiguration`
+* `c.e.p.c.render.RenderJobWorkflowStarter` (via `c.e.p.c.render.TemporalRenderJobWorkflowStarter`)
 |Bean references
-|* `c.e.p.o.app.OutboxEventService` (in Outbox & Events)
+|* `c.e.p.a.app.ArtifactProjectAuthorizationPort` (in Artifact)
+* `c.e.p.i.api.authorization.CanonicalActorResolver` (in Identity & Access)
+* `c.e.p.i.api.authorization.AuthorizationDecisionPort` (in Identity & Access)
+* `c.e.p.i.api.project.ProjectScopeQueries` (in Identity & Access)
+* `c.e.p.a.app.ArtifactApplicationQuery` (in Artifact)
+* `c.e.p.e.planning.PhysicalPlanningEntryService` (in Execution)
+* `c.e.p.e.binding.ProviderBindingEntryService` (in Execution)
+* `c.e.p.p.ProviderPluginCatalog` (in Providerplugin)
+* `c.e.p.e.admission.PlatformExecutionAdmissionPort.ArtifactCapabilities` (in Execution)
+* `c.e.p.s.TimelineProjectAuthorizationService` (in Security)
+* `c.e.p.a.app.ArtifactSourceFactsQuery` (in Artifact)
+* `c.e.p.e.admission.PlatformExecutionAdmissionPort.SourceRepresentationHistory` (in Execution)
+* `c.e.p.a.app.ArtifactContentRead` (in Artifact)
+* `c.e.p.a.app.ArtifactRepresentationEvidence` (in Artifact)
+* `c.e.p.a.contract.ArtifactSourceProbePort` (in Artifact)
+* `c.e.p.e.binding.BoundGraphInputStore` (in Execution)
+* `c.e.p.r.api.GraphRenderLifecycle` (in Render)
+* `c.e.p.r.app.RenderJobService` (in Render)
+* `c.e.p.r.app.timeline.RenderJobRevisionPinningService` (in Render)
+* `c.e.p.t.api.revision.TimelineRevisionQueries` (in Timeline)
+* `c.e.p.t.api.revision.TimelineRevisionCommands` (in Timeline)
+* `c.e.p.t.semantics.effect.EffectSemanticSnapshotStore` (in Timeline)
+* `c.e.p.r.app.renderplan.RenderPlanningEntryService` (in Render)
+* `c.e.p.a.domain.ArtifactQueryService` (in Artifact)
+* `c.e.p.r.app.RenderAcceptanceContextService` (in Render)
 |===

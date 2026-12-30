@@ -1,0 +1,11 @@
+[%autowidth.stretch, cols="h,a"]
+|===
+|Base package
+|`com.example.platform.coverimage`
+|Spring components
+|_Controllers_
+
+* `c.e.p.c.CoverImageController`
+|Bean references
+|* `c.e.p.c.mediaexecution.ArtifactCapabilityApplicationService` (in Config)
+|===

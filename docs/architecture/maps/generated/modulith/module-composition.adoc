@@ -1,0 +1,34 @@
+[%autowidth.stretch, cols="h,a"]
+|===
+|Base package
+|`com.example.platform.composition`
+|Spring components
+|_Services_
+
+* `c.e.p.c.app.CompositionQuotaChargePort` (via `c.e.p.c.app.CanonicalCompositionQuotaChargeAdapter`)
+* `c.e.p.c.app.CompositionAdmissionService`
+* `c.e.p.c.app.CompositionService`
+
+_Repositories_
+
+* `c.e.p.c.app.CompositionRepository`
+* `c.e.p.c.app.CompositionAdmissionRepository` (via `c.e.p.c.app.JdbcCompositionAdmissionRepository`)
+* `c.e.p.c.app.CompositionPublishedRevisionAuthority` (via `c.e.p.c.app.JdbcCompositionPublishedRevisionResolver`)
+* `c.e.p.c.app.CompositionResultRepository` (via `c.e.p.c.app.JdbcCompositionResultRepository`)
+
+_Others_
+
+* `c.e.p.c.app.CompositionEntitlementQuotaResolver` (via `c.e.p.c.app.CanonicalCompositionEntitlementQuotaResolver`)
+* `c.e.p.c.app.CompositionResourceResolver` (via `c.e.p.c.app.CanonicalCompositionResourceResolver`)
+* `c.e.p.c.app.CompositionAccess`
+* `c.e.p.c.app.CompositionResourceAuthority`
+* `c.e.p.c.app.CompositionProviderBoundCapabilityAuthority` (via `c.e.p.c.app.RegistryAvailabilityProjection`)
+|Bean references
+|* `c.e.p.e.api.EntitlementDecisionQuery` (in Entitlement)
+* `c.e.p.e.api.commercial.QuotaConsumptionPort` (in Entitlement)
+* `c.e.p.a.app.ArtifactWorkspaceAccessQuery` (in Artifact)
+* `c.e.p.i.api.authorization.CanonicalActorResolver` (in Identity & Access)
+* `c.e.p.i.api.workspace.WorkspaceQueries` (in Identity & Access)
+* `c.e.p.a.domain.ArtifactQueryService` (in Artifact)
+* `c.e.p.e.api.port.CompatibleRegistration` (in Extension)
+|===

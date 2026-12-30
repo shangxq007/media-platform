@@ -10,7 +10,7 @@
 
 _Services_
 
-* `c.e.p.s.DevWorkspaceBootstrapService`
+* `c.e.p.s.TimelineProjectAuthorizationService`
 
 _Configuration properties_
 
@@ -20,6 +20,7 @@ _Configuration properties_
 _Others_
 
 * `c.e.p.s.AdminAuditHelper`
+* `c.e.p.s.DevAuthSecretGuard`
 * `c.e.p.s.JwtAuthFilter`
 * `c.e.p.s.OAuth2RequestContextFilter`
 * `c.e.p.s.OAuth2ResourceServerSecurityConfiguration`
@@ -33,13 +34,9 @@ _Others_
 * `c.e.p.s.WebConfig`
 |Bean references
 |* `c.e.p.a.api.AdminAuditPublisher` (in Audit public contracts)
-* `c.e.p.i.app.TenantRepository` (in Identity & Access)
-* `c.e.p.i.app.UserRepository` (in Identity & Access)
-* `c.e.p.i.infrastructure.RoleRepository` (in Identity & Access)
-* `c.e.p.e.app.EntitlementPolicyService` (in Entitlement)
-* `c.e.p.i.app.BuiltinDataInitializer` (in Identity & Access)
-* `c.e.p.i.app.AccountMembershipService` (in Identity & Access)
 * `c.e.p.i.api.authorization.CanonicalActorResolver` (in Identity & Access)
 * `c.e.p.i.api.account.AccountIdentityQueries` (in Identity & Access)
+* `c.e.p.i.app.DevWorkspaceBootstrapService` (in Identity & Access)
 * `c.e.p.a.api.AuditPort` (in Audit public contracts)
+* `c.e.p.i.api.authorization.AuthorizationDecisionPort` (in Identity & Access)
 |===

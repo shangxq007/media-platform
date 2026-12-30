@@ -1,0 +1,42 @@
+@startuml
+title <size:24>Coverimage</size>
+
+set separator none
+top to bottom direction
+
+<style>
+  root {
+    BackgroundColor: #ffffff
+    FontColor: #444444
+  }
+</style>
+
+!include <C4/C4>
+!include <C4/C4_Context>
+!include <C4/C4_Component>
+
+System_Boundary("PlatformApplication_boundary", "PlatformApplication", $tags="") {
+  Container_Boundary("PlatformApplication.PlatformApplication_boundary", "PlatformApplication", $tags="") {
+    Component(PlatformApplication.PlatformApplication.SharedKernel, "Shared Kernel", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Contract, "Contract", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Execution, "Execution", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Config, "Config", $techn="Module", $descr="", $tags="", $link="")
+    Component(PlatformApplication.PlatformApplication.Coverimage, "Coverimage", $techn="Module", $descr="", $tags="", $link="")
+  }
+
+}
+
+Rel(PlatformApplication.PlatformApplication.Config, PlatformApplication.PlatformApplication.Contract, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Config, PlatformApplication.PlatformApplication.Execution, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Config, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Contract, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Coverimage, PlatformApplication.PlatformApplication.Config, "uses", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Coverimage, PlatformApplication.PlatformApplication.Contract, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Coverimage, PlatformApplication.PlatformApplication.Execution, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Coverimage, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Execution, PlatformApplication.PlatformApplication.Contract, "depends on", $techn="", $tags="", $link="")
+Rel(PlatformApplication.PlatformApplication.Execution, PlatformApplication.PlatformApplication.SharedKernel, "depends on", $techn="", $tags="", $link="")
+
+SHOW_LEGEND(true)
+hide stereotypes
+@enduml
