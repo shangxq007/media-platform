@@ -102,21 +102,6 @@ public class EntitlementController {
         return result;
     }
 
-    @PostMapping("/entitlements/policies/refresh")
-    public Map<String, Object> refreshPolicies() {
-        entitlementPolicyService.refreshPolicies();
-        return Map.of("status", "refreshed");
-    }
-
-    @PutMapping("/tenants/{tenantId}/tier")
-    public Map<String, Object> setTenantTier(@PathVariable String tenantId, @RequestBody TierUpdateRequest body) {
-        entitlementPolicyService.setTier(tenantId, body.tier());
-        return Map.of(
-                "tenantId", tenantId,
-                "tier", entitlementPolicyService.getTier(tenantId),
-                "decisionSource", entitlementPolicyService.getDecisionSource(tenantId));
-    }
-
     @PostMapping("/entitlements/access-check")
     public Map<String, Object> accessCheck(
             @RequestAttribute(name = "jwt.subject", required = false) String userId,
@@ -176,8 +161,6 @@ public class EntitlementController {
             Long estimatedDurationSeconds,
             List<String> effectKeys,
             String timelineJson) {}
-
-    public record TierUpdateRequest(String tier) {}
 
     public record AccessCheckBody(
             String tenantId,

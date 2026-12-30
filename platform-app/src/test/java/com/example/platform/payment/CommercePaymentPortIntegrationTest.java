@@ -235,7 +235,7 @@ class CommercePaymentPortIntegrationTest extends PostgresTestContainerSupport {
         assertFulfillment(tenant, 1);
         assertEquals(java.util.List.of(prior), checkout.getRecentEvents(tenant, 10));
         assertEquals(9999, checkout.getTotalRevenueForTenant(tenant));
-        assertThrows(IllegalStateException.class, () -> checkout.cancelCheckout(sessionId));
+        assertThrows(IllegalStateException.class, () -> checkout.cancelCheckout(sessionId, "persisted-actor"));
         verifyNoInteractions(fulfillment);
         TenantContext.set("foreign");
         assertThrows(IllegalArgumentException.class, () -> orders.confirmCheckout(payment));
@@ -271,8 +271,16 @@ class CommercePaymentPortIntegrationTest extends PostgresTestContainerSupport {
         assertThrows(IllegalStateException.class, () -> orders.confirmCheckout(new Settlement(missing, payer, null, captured)));
         assertEquals(0,jdbc.queryForObject("select count(*) from commerce.purchase_order where checkout_session_id=?",Integer.class,missing));
         String cancelled=pending(tenant,"owner");
-        var receipt=checkout.cancelCheckout(cancelled);
-        assertEquals(receipt, checkout.cancelCheckout(cancelled));
+        assertThrows(com.example.platform.shared.web.PlatformException.class,
+                () -> checkout.cancelCheckout(missing, "owner"));
+        assertThrows(com.example.platform.shared.web.PlatformException.class,
+                () -> checkout.cancelCheckout(cancelled, "other"));
+        assertEquals(2, checkout.getActiveSessionsCount(tenant));
+        assertEquals(0, checkout.getRecentEvents(tenant, 10).size());
+        var receipt=checkout.cancelCheckout(cancelled, "owner");
+        assertEquals(receipt, checkout.cancelCheckout(cancelled, "owner"));
+        assertThrows(com.example.platform.shared.web.PlatformException.class,
+                () -> checkout.cancelCheckout(cancelled, "other"));
         assertEquals(0,receipt.orderValueMinor());
         assertEquals(0,checkout.getTotalRevenueForTenant(tenant));
         assertThrows(IllegalStateException.class, () -> orders.confirmCheckout(new Settlement(cancelled, payer, null, captured)));

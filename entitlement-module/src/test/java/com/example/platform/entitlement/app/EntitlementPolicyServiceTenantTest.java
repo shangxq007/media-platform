@@ -26,10 +26,8 @@ class EntitlementPolicyServiceTenantTest {
         // getTier returns FREE via getOrDefault, not because "tenant-1" was explicitly put.
         String tier = service.getTier("tenant-1");
         assertEquals("FREE", tier, "tenant-1 should get FREE via default, not via seed data");
-        // The tier was never explicitly set via setTier, so decision source should not exist
-        // (getTier does NOT write to decisionSources; only getPolicy does)
         assertNull(service.getDecisionSource("tenant-1"),
-                "tenant-1 should not have a decision source since getPolicy was never called");
+                "Absent metadata has no source");
     }
 
     @Test
@@ -57,11 +55,9 @@ class EntitlementPolicyServiceTenantTest {
 
     @Test
     void unknownTenantsDoNotCreateSideEffects() {
-        // Query many unknown tenants via getTier — none should create entries in decisionSources
         for (int i = 0; i < 100; i++) {
             service.getTier("unknown-" + i);
         }
-        // getTier does NOT write to decisionSources, so none should exist
         for (int i = 0; i < 100; i++) {
             assertNull(service.getDecisionSource("unknown-" + i),
                     "Unknown tenant should not have a decision source from getTier");

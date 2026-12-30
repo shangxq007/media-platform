@@ -37,8 +37,9 @@ public class CommerceController {
     }
 
     @PostMapping("/checkout-sessions/{sessionId}/cancel")
-    public PurchaseOrderCreatedEvent cancelCheckout(@PathVariable String sessionId) {
+    public PurchaseOrderCreatedEvent cancelCheckout(@PathVariable String sessionId,
+            @RequestAttribute(name = "jwt.subject", required = false) String member) {
         TenantGuard.requireTenantId();
-        return checkoutOrchestrator.cancelCheckout(sessionId);
+        return checkoutOrchestrator.cancelCheckout(sessionId, member);
     }
 }

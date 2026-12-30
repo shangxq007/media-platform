@@ -2,6 +2,7 @@ package com.example.platform.entitlement.app;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -29,6 +30,10 @@ class EntitlementPolicyServiceTest {
 
         verify(repository).upsert("tenant-1", "PRO");
         assertEquals("PRO", service.getTier("tenant-1"));
+        assertEquals("durable-tier-metadata", service.getDecisionSource("tenant-1"));
+        service.hydrateTier("tenant-2", "team");
+        assertEquals("TEAM", service.getTier("tenant-2"));
+        assertEquals("durable-tier-metadata", service.getDecisionSource("tenant-2"));
     }
 
     @Test
@@ -40,6 +45,7 @@ class EntitlementPolicyServiceTest {
 
         assertThrows(IllegalStateException.class, () -> service.setTier("tenant-1", "TEAM"));
         assertEquals("FREE", service.getTier("tenant-1"));
+        assertNull(service.getDecisionSource("tenant-1"));
     }
 
     @Test
@@ -48,7 +54,7 @@ class EntitlementPolicyServiceTest {
                 .map(java.lang.reflect.Method::getName).toList();
         for (String retired : java.util.List.of(
                 "validateExport", "isFeatureEnabled", "getFeatureFlags",
-                "getExportCapabilities", "getProviderAccess")) {
+                "getExportCapabilities", "getProviderAccess", "refreshPolicies")) {
             assertFalse(names.contains(retired));
         }
     }

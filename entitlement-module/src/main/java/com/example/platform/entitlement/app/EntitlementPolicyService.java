@@ -20,7 +20,6 @@ public class EntitlementPolicyService {
     private static final Logger log = LoggerFactory.getLogger(EntitlementPolicyService.class);
 
     private final ConcurrentHashMap<String, String> tierMetadata = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, String> decisionSources = new ConcurrentHashMap<>();
     private final TenantTierJdbcRepository tierRepository;
 
     public EntitlementPolicyService(Optional<TenantTierJdbcRepository> tierRepository) {
@@ -31,7 +30,6 @@ public class EntitlementPolicyService {
     public void hydrateTier(String tenantId, String tier) {
         if (tenantId != null && !tenantId.isBlank() && tier != null && !tier.isBlank()) {
             tierMetadata.put(tenantId, normalize(tier));
-            decisionSources.put(tenantId, "durable-tier-metadata");
         }
     }
 
@@ -48,16 +46,11 @@ public class EntitlementPolicyService {
         String normalized = normalize(tier);
         if (tierRepository != null) tierRepository.upsert(tenantId, normalized);
         tierMetadata.put(tenantId, normalized);
-        decisionSources.put(tenantId, "durable-tier-metadata");
         log.info("Commercial tier metadata updated: tier={} tenant={}", normalized, tenantId);
     }
 
     public String getDecisionSource(String tenantId) {
-        return decisionSources.get(tenantId);
-    }
-
-    public void refreshPolicies() {
-        decisionSources.clear();
+        return tierMetadata.containsKey(tenantId) ? "durable-tier-metadata" : null;
     }
 
     private static String normalize(String tier) {

@@ -25,7 +25,7 @@ class CatalogReadScopeTest {
             assertThrows(PlatformException.class, () -> api.getActiveSessionsCount("foreign"));
             TenantContext.clear();
             assertThrows(PlatformException.class, () -> api.getRecentEvents("t", 10));
-            assertThrows(PlatformException.class, () -> api.cancelCheckout("x"));
+            assertThrows(PlatformException.class, () -> api.cancelCheckout("x", "owner"));
             verifyNoMoreInteractions(orders);
         } finally {
             TenantContext.clear();

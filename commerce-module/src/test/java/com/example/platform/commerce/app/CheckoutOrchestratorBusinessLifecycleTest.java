@@ -28,10 +28,15 @@ class CheckoutOrchestratorBusinessLifecycleTest {
                 "owner", null, "PENDING");
         when(sessions.lockForSettlement("session")).thenReturn(Optional.of(session));
         TenantContext.set("tenant-2");
-        assertThrows(PlatformException.class, () -> service.cancelCheckout("session"));
+        assertThrows(PlatformException.class, () -> service.cancelCheckout("session", "owner"));
         verifyNoInteractions(orders);
         TenantContext.set("tenant-1");
-        var event = service.cancelCheckout("session");
+        assertThrows(PlatformException.class, () -> service.cancelCheckout("session", null));
+        assertThrows(PlatformException.class, () -> service.cancelCheckout("session", "  "));
+        assertThrows(PlatformException.class, () -> service.cancelCheckout("session", "other"));
+        verifyNoInteractions(orders, fulfillment);
+        verify(sessions, never()).closePending(anyString(), anyString());
+        var event = service.cancelCheckout("session", "owner");
         assertNotNull(event.orderId());
         assertEquals("CANCELLED", event.orderStatus());
         assertEquals(0, event.orderValueMinor());

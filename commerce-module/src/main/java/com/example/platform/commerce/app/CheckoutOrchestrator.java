@@ -8,6 +8,8 @@ import com.example.platform.commerce.domain.*;
 import com.example.platform.commerce.infrastructure.CheckoutSessionRepository;
 import com.example.platform.commerce.infrastructure.PurchaseOrderRepository;
 import com.example.platform.commerce.infrastructure.PurchaseOrderRepository.PurchaseOrderRecord;
+import com.example.platform.shared.web.CommonErrorCode;
+import com.example.platform.shared.web.PlatformException;
 import com.example.platform.shared.web.TenantGuard;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -102,12 +104,19 @@ public class CheckoutOrchestrator implements CheckoutOrderPort {
     }
 
     @Transactional
-    public PurchaseOrderCreatedEvent cancelCheckout(String sessionId) {
+    public PurchaseOrderCreatedEvent cancelCheckout(String sessionId, String member) {
+        if (member == null || member.isBlank()) {
+            throw new PlatformException(CommonErrorCode.AUTHENTICATION_REQUIRED);
+        }
         var session = lockSession(sessionId);
+        if (!member.equals(session.userId())) {
+            throw new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION);
+        }
         var existing = orders.findByCheckoutSessionId(sessionId);
         if (existing.isPresent()) {
             var prior = event(session.tenantId(), existing.get());
-            if (prior.equals(receipt(session, prior.orderId(), "CANCELLED", 0))) return prior;
+            if ("CANCELLED".equals(session.status())
+                    && prior.equals(receipt(session, prior.orderId(), "CANCELLED", 0))) return prior;
             throw new IllegalStateException("Conflicting checkout history");
         }
         var order = recordOrder(session, "CANCELLED", 0);
