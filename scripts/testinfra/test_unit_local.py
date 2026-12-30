@@ -62,8 +62,8 @@ class LocalAdmission(unittest.TestCase):
             slot = entries.index('local com.example.platform.runtime.render.WorkerRenderIntegrationIT')
             registration = entries.index('local com.example.platform.runtime.P0_5WorkflowActivityRegistrationTest')
             role = entries.index('local com.example.platform.runtime.PlatformFfmpegWorkerApplicationTemporalRoleContextTest')
-            workflows = {entries.index('local com.example.platform.workflow.' + name) for name in
-                         ('WorkflowFoundationIntegrationTest', 'WorkflowProductionAssemblyTest')}
+            workflows = {entries.index('local com.example.platform.workflow.WorkflowFoundationIntegrationTest'),
+                         entries.index('local com.example.platform.runtime.WorkflowProductionAssemblyTest')}
             root = Path(tmp).resolve()
             binding = dict(run='pgsuite', attempt='s' + str(slot), source=str(source), runtime_dirs=[str(root)])
             self.assertEqual([], local_test_options(dict(binding, run='canon')))

@@ -68,7 +68,7 @@ def needs_temporal(targets):
     external = {
         'com.example.platform.runtime.PlatformFfmpegWorkerApplicationTemporalRoleContextTest',
         'com.example.platform.workflow.WorkflowFoundationIntegrationTest',
-        'com.example.platform.workflow.WorkflowProductionAssemblyTest',
+        'com.example.platform.runtime.WorkflowProductionAssemblyTest',
     }
     return any(target.partition('#')[0] in external for target in targets)
 

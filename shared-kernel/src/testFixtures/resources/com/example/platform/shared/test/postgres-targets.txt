@@ -199,5 +199,5 @@ local com.example.platform.timeline.app.RevisionCreatedEventTest
 local com.example.platform.workerfabric.infrastructure.WorkerFabricApplicationContextTest
 local com.example.platform.workflow.UserWorkflowDefinitionApiTest
 local com.example.platform.workflow.WorkflowFoundationIntegrationTest
-local com.example.platform.workflow.WorkflowProductionAssemblyTest
+local com.example.platform.runtime.WorkflowProductionAssemblyTest
 local com.example.platform.security.DevPreflightReportAccessTest

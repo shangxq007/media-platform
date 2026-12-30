@@ -31,7 +31,7 @@ def local_test_options(binding):
     # These tests read EP07_TEMPORAL_TARGET. The FFmpeg role already defaults to the private loopback.
     if target in {
         'local com.example.platform.workflow.WorkflowFoundationIntegrationTest',
-        'local com.example.platform.workflow.WorkflowProductionAssemblyTest',
+        'local com.example.platform.runtime.WorkflowProductionAssemblyTest',
     }:
         return ['--setenv', 'EP07_TEMPORAL_TARGET', '127.0.0.1:7233']
     role = 'local com.example.platform.runtime.PlatformFfmpegWorkerApplicationTemporalRoleContextTest'

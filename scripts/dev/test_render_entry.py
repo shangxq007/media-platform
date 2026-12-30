@@ -122,7 +122,7 @@ class PgDecisionTest(unittest.TestCase):
             'PlatformFfmpegWorkerApplicationTemporalRoleContextTest',
             'WorkflowFoundationIntegrationTest', 'WorkflowProductionAssemblyTest',
         })
-        both = [self.targets[0], 'com.example.platform.workflow.WorkflowProductionAssemblyTest']
+        both = [self.targets[0], 'com.example.platform.runtime.WorkflowProductionAssemblyTest']
         self.assertTrue(needs(both))
         self.assertTrue(needs(reversed(both)))
 
