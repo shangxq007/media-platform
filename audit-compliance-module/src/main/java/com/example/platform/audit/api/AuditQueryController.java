@@ -19,7 +19,7 @@ import java.util.Map;
  * Admin-only audit query API.
  *
  * <p>Provides paginated, filtered access to audit_records and CSV export.
- * Requires ADMIN role (OAuth2 ROLE_ADMIN or Legacy JWT roles containing ADMIN).
+ * Requires the authenticated account’s active tenant administrator membership.
  */
 @RestController
 @RequestMapping("/api/audit/admin")
@@ -31,8 +31,11 @@ public class AuditQueryController {
 
     private final AuditQueryService queryService;
 
-    public AuditQueryController(AuditQueryService queryService) {
+    private final AuditAccess access;
+
+    public AuditQueryController(AuditQueryService queryService, AuditAccess access) {
         this.queryService = queryService;
+        this.access = access;
     }
 
     @GetMapping("/records")
@@ -49,6 +52,7 @@ public class AuditQueryController {
             @RequestParam(required = false) String result,
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to) {
+        access.requireAdministrator();
         AuditRecordQuery query = new AuditRecordQuery(
                 page, size, category, action, actorType, actorId,
                 resourceType, resourceId, targetTenantId, result, from, to);
@@ -61,6 +65,7 @@ public class AuditQueryController {
 
     @GetMapping("/records/{id}")
     public ResponseEntity<AuditRecordDetail> getRecord(@PathVariable String id) {
+        access.requireAdministrator();
         log.debug("Audit detail: id={}", id);
 
         return queryService.findById(id)
@@ -70,6 +75,7 @@ public class AuditQueryController {
 
     @GetMapping("/categories")
     public ResponseEntity<List<String>> listCategories() {
+        access.requireAdministrator();
         return ResponseEntity.ok(
                 java.util.Arrays.stream(AuditCategory.values())
                         .map(Enum::name)
@@ -101,6 +107,7 @@ public class AuditQueryController {
             @RequestParam(required = false) String to,
             HttpServletResponse response) {
 
+        access.requireAdministrator();
         int effectiveLimit = Math.min(Math.max(limit, 1), MAX_EXPORT_LIMIT);
         AuditRecordQuery query = new AuditRecordQuery(
                 0, effectiveLimit, category, action, actorType, actorId,

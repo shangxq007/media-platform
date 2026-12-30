@@ -14,15 +14,11 @@ import org.springframework.web.bind.annotation.RestController;
 import com.example.platform.shared.authorization.CanonicalActor;
 import com.example.platform.shared.web.CommonErrorCode;
 import com.example.platform.shared.web.PlatformException;
-import com.example.platform.shared.web.TenantContext;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 
-import java.util.Optional;
-import java.util.function.Supplier;
 import java.util.List;
 import java.util.Map;
 
@@ -31,12 +27,11 @@ import java.util.Map;
 public class AuditController {
     private final AuditService service;
 
-    private final Supplier<Optional<CanonicalActor>> caller;
+    private final AuditAccess access;
 
-    public AuditController(AuditService service,
-            @Qualifier("auditRequestActor") Supplier<Optional<CanonicalActor>> caller) {
+    public AuditController(AuditService service, AuditAccess access) {
         this.service = service;
-        this.caller = caller;
+        this.access = access;
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
@@ -46,14 +41,15 @@ public class AuditController {
 
     @GetMapping("/overview")
     public Map<String, Object> overview() {
+        access.requireAdministrator();
         return service.overview();
     }
 
     @PostMapping("/records")
     public Map<String, String> create(@RequestBody CreateAuditRecordRequest request) {
-        CanonicalActor actor = caller.get().orElseThrow(() ->
-                new PlatformException(CommonErrorCode.AUTHENTICATION_REQUIRED, "Authentication required"));
-        if (actor.tenantId() == null || !actor.tenantId().equals(TenantContext.get())
+        CanonicalActor actor = access.requireActor();
+        // Only server-side policy decisions can produce administrative audit events and alerts.
+        if (request.category() == AuditCategory.ADMIN_AUDIT
                 || !actor.actorId().equals(request.actorId())
                 || !actor.actorType().name().equals(request.actorType())) {
             throw new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Invalid audit attribution");
@@ -72,6 +68,7 @@ public class AuditController {
 
     @GetMapping("/records")
     public List<Map<String, Object>> recent(@RequestParam(defaultValue = "50") int limit) {
+        access.requireAdministrator();
         return service.recent(Math.max(1, Math.min(limit, 200)));
     }
 
@@ -79,6 +76,7 @@ public class AuditController {
     public List<Map<String, Object>> byCategory(
             @PathVariable AuditCategory category,
             @RequestParam(defaultValue = "50") int limit) {
+        access.requireAdministrator();
         return service.findByCategory(category, Math.max(1, Math.min(limit, 200)));
     }
 
@@ -86,6 +84,7 @@ public class AuditController {
     public List<Map<String, Object>> byResource(
             @RequestParam String resourceType,
             @RequestParam String resourceId) {
+        access.requireAdministrator();
         return service.findByResource(resourceType, resourceId);
     }
 }

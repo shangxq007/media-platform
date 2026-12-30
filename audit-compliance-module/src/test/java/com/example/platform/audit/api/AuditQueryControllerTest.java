@@ -5,6 +5,10 @@ import static org.mockito.Mockito.*;
 
 import com.example.platform.audit.api.dto.*;
 import com.example.platform.audit.app.AuditQueryService;
+import com.example.platform.shared.authorization.ActorType;
+import com.example.platform.shared.authorization.CanonicalActor;
+import com.example.platform.shared.web.TenantContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -22,7 +26,15 @@ class AuditQueryControllerTest {
 
     @BeforeEach
     void setUp() {
-        controller = new AuditQueryController(queryService);
+        TenantContext.set("tenant-a");
+        var admin = new CanonicalActor("admin-1", ActorType.USER, "tenant-a",
+                java.util.Set.of("ADMIN"), "test", "account");
+        controller = new AuditQueryController(queryService, new AuditAccess(() -> java.util.Optional.of(admin)));
+    }
+
+    @AfterEach
+    void clearScope() {
+        TenantContext.clear();
     }
 
     @Test

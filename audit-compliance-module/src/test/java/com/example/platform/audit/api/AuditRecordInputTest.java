@@ -19,7 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AuditRecordInputTest {
     private final AuditService service = mock(AuditService.class);
     private final AuditController controller = new AuditController(service,
-            () -> Optional.of(CanonicalActor.user("a", "t", Set.of(), "test")));
+            new AuditAccess(() -> Optional.of(CanonicalActor.user("a", "t", Set.of(), "test"))));
 
     @Test void invalidCategoryIsRejectedBeforeRecording() throws Exception {
         MockMvcBuilders.standaloneSetup(controller).build()
@@ -38,6 +38,25 @@ class AuditRecordInputTest {
             when(service.record("USER", "a", "read", "fixture", "id", Map.of(), AuditCategory.SANDBOX))
                     .thenReturn("event");
             assertEquals(Map.of("id", "event"), controller.create(ok));
+        } finally {
+            TenantContext.clear();
+        }
+    }
+
+    @Test
+    void manualInputCannotPublishAdministrativeDecisionsOrReadTheTenantLog() {
+        TenantContext.set("t");
+        try {
+            var event = new CreateAuditRecordRequest("USER", "a", "role", "user", "b",
+                    Map.of("result", "DENIED"), AuditCategory.ADMIN_AUDIT);
+            assertThrows(PlatformException.class, () -> controller.create(event));
+            assertThrows(PlatformException.class, controller::overview);
+            assertThrows(PlatformException.class, () -> controller.recent(20));
+            assertThrows(PlatformException.class, () -> controller.byCategory(AuditCategory.ADMIN_AUDIT, 20));
+            assertThrows(PlatformException.class, () -> controller.byResource("user", "b"));
+            TenantContext.set("other");
+            assertThrows(PlatformException.class, () -> controller.create(request("a")));
+            verifyNoInteractions(service);
         } finally {
             TenantContext.clear();
         }

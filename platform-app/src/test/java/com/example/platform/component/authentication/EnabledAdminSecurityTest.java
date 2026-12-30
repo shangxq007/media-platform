@@ -212,6 +212,23 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void auditReadsRequireThePersistedTenantAdministratorRole() throws Exception {
+        String admin = jwtHelper.createToken("tenant-admin", "tenant-1", java.util.List.of("MEMBER"));
+        String member = jwtHelper.createToken("test-user", "tenant-1", java.util.List.of("ADMIN"));
+        for (String endpoint : java.util.List.of("/api/audit/admin/categories", "/api/audit/compliance/overview")) {
+            Assertions.assertEquals(401, httpGet(endpoint, null).statusCode());
+            Assertions.assertEquals(403, httpGet(endpoint, member).statusCode());
+            Assertions.assertEquals(200, httpGet(endpoint, admin).statusCode());
+        }
+        for (String endpoint : java.util.List.of("/api/audit/admin/records", "/api/audit/admin/records/one",
+                "/api/audit/admin/records/export", "/api/audit/compliance/records",
+                "/api/audit/compliance/records/category/ADMIN_AUDIT",
+                "/api/audit/compliance/records/resource?resourceType=user&resourceId=u")) {
+            Assertions.assertEquals(403, httpGet(endpoint, member).statusCode(), endpoint);
+        }
+    }
+
+    @Test
     void signedRoleCannotReplaceAccountOrMembership() throws Exception {
         String tenantAdmin = jwtHelper.createToken("tenant-admin", "tenant-1", java.util.List.of("ADMIN"));
         Assertions.assertEquals(403, httpGet("/api/identity/admin/tenants", tenantAdmin).statusCode());
