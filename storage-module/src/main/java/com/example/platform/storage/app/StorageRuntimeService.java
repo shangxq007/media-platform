@@ -42,7 +42,7 @@ public class StorageRuntimeService implements com.example.platform.storage.api.S
     @Transactional
     public StorageReference register(StorageReference ref) {
         var saved = repo.save(ref);
-        log.info("Storage reference registered: id={} path={}", saved.storageReferenceId(), saved.absolutePath());
+        log.info("Storage reference registered: id={}", saved.storageReferenceId());
         return saved;
     }
 
@@ -64,10 +64,9 @@ public class StorageRuntimeService implements com.example.platform.storage.api.S
         }
 
         var storageRef = ref.get();
-        
-        // Try S3 materialization if available and provider is S3-compatible
-        if (s3Materializer != null && storageRef.providerType() != null 
-                && storageRef.providerType().contains("S3")) {
+        String type = storageRef.providerType();
+        if (s3Materializer != null && ("S3".equals(type) || "S3_COMPATIBLE".equals(type)
+                || "OBJECT_STORAGE".equals(type))) {
             var result = s3Materializer.materialize(
                 storageRef.rootPath(),
                 storageRef.relativePath(),
@@ -85,7 +84,7 @@ public class StorageRuntimeService implements com.example.platform.storage.api.S
             return Optional.of(localPath.toString());
         }
 
-        log.warn("Local file does not exist: {}", localPath);
+        log.warn("Local file unavailable for reference {}", storageReferenceId);
         return Optional.empty();
     }
 
@@ -98,6 +97,9 @@ public class StorageRuntimeService implements com.example.platform.storage.api.S
             return false;
         }
         var storageRef = ref.get();
+        if (!"LOCAL".equals(storageRef.providerType()) && !"localFsStorageProvider".equals(storageRef.providerType())) {
+            return false;
+        }
         if (storageRef.checksum() == null || storageRef.checksum().isBlank()) {
             return true; // No checksum to verify
         }
@@ -105,18 +107,14 @@ public class StorageRuntimeService implements com.example.platform.storage.api.S
         if (!java.nio.file.Files.exists(localPath)) {
             return false;
         }
-        try {
-            var bytes = java.nio.file.Files.readAllBytes(localPath);
+        try (var input = java.nio.file.Files.newInputStream(localPath)) {
             var digest = java.security.MessageDigest.getInstance("SHA-256");
-            var hash = digest.digest(bytes);
-            var hexString = new java.math.BigInteger(1, hash).toString(16);
-            // Pad with leading zeros
-            while (hexString.length() < 64) {
-                hexString = "0" + hexString;
-            }
-            return hexString.equals(storageRef.checksum());
+            var buffer = new byte[65536];
+            int count;
+            while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+            return java.util.HexFormat.of().formatHex(digest.digest()).equals(storageRef.checksum());
         } catch (Exception e) {
-            log.error("Checksum verification failed: {}", e.getMessage());
+            log.error("Checksum verification failed for reference {}", storageReferenceId);
             return false;
         }
     }

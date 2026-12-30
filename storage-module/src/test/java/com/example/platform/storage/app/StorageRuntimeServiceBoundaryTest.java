@@ -199,35 +199,29 @@ class StorageRuntimeServiceBoundaryTest {
     class ProviderTypeDetection {
 
         @Test
-        @DisplayName("S3 provider type is S3-compatible")
-        void s3IsCompatible() {
-            StorageReference ref = s3RefWithProvider("stor-1", "S3", "bucket", "key.mp4");
-            when(repo.findById("stor-1")).thenReturn(Optional.of(ref));
-
-            // Returns empty because S3ObjectMaterializer not available (null),
-            // which means it correctly identified as S3-compatible
-            Optional<String> result = service.materialize("stor-1");
-            assertTrue(result.isEmpty(), "materialize() should return empty for S3 without materializer");
+        void exactRemoteTypesReachOnlyTheConfiguredMaterializer() {
+            for (String type : java.util.List.of("S3", "S3_COMPATIBLE", "OBJECT_STORAGE")) {
+                var adapter = mock(com.example.platform.storage.infrastructure.S3ObjectMaterializer.class);
+                var ref = s3RefWithProvider("stor-1", type, "bucket", "key.mp4");
+                when(repo.findById("stor-1")).thenReturn(Optional.of(ref));
+                assertTrue(service.materialize("stor-1").isEmpty());
+                var configured = new StorageRuntimeService(repo, mockProvider(adapter));
+                assertTrue(configured.materialize("stor-1").isEmpty());
+                verify(adapter).materialize(ref.rootPath(), ref.relativePath(), ref.checksum());
+            }
         }
 
         @Test
-        @DisplayName("S3_COMPATIBLE provider type is S3-compatible")
-        void s3CompatibleIsCompatible() {
-            StorageReference ref = s3RefWithProvider("stor-1", "S3_COMPATIBLE", "bucket", "key.mp4");
-            when(repo.findById("stor-1")).thenReturn(Optional.of(ref));
-
-            Optional<String> result = service.materialize("stor-1");
-            assertTrue(result.isEmpty(), "materialize() should return empty for S3 without materializer");
-        }
-
-        @Test
-        @DisplayName("OBJECT_STORAGE provider type is S3-compatible")
-        void objectStorageIsCompatible() {
-            StorageReference ref = s3RefWithProvider("stor-1", "OBJECT_STORAGE", "bucket", "key.mp4");
-            when(repo.findById("stor-1")).thenReturn(Optional.of(ref));
-
-            Optional<String> result = service.materialize("stor-1");
-            assertTrue(result.isEmpty(), "materialize() should return empty for S3 without materializer");
+        void retiredAndUnknownKeysCannotSelectS3OrFallBackToLocal() {
+            var adapter = mock(com.example.platform.storage.infrastructure.S3ObjectMaterializer.class);
+            var configured = new StorageRuntimeService(repo, mockProvider(adapter));
+            for (String type : java.util.List.of("OPENDAL_S3", "opendal", "NEW_S3", "S3_UNKNOWN")) {
+                when(repo.findById("stor-1")).thenReturn(Optional.of(s3RefWithProvider(
+                        "stor-1", type, "bucket", "key.mp4")));
+                assertTrue(configured.materialize("stor-1").isEmpty());
+                assertFalse(configured.verifyChecksum("stor-1"));
+            }
+            verifyNoInteractions(adapter);
         }
     }
 
