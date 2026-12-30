@@ -1,12 +1,13 @@
 package com.example.platform.runtime;
 
+import static com.example.platform.runtime.PlatformFfmpegWorkerQueueSetTest.registeredQueues;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.example.platform.runtime.nodes.WorkerNodeStore;
+import com.example.platform.workerfabric.domain.LocalHostRegistrationLoop;
 import io.temporal.client.WorkflowClient;
 import io.temporal.spring.boot.autoconfigure.template.WorkersTemplate;
 import io.temporal.worker.WorkerFactory;
-import java.lang.reflect.Field;
-import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -23,7 +24,8 @@ import org.springframework.web.bind.annotation.RestController;
  * {@code CoverImageWorkerApplicationTemporalRoleContextTest} and
  * {@code ThumbnailWorkerApplicationTemporalRoleContextTest}: one worker process hosts both ffmpeg
  * capabilities, exposes no controller bean, is web-disabled, owns exactly one {@link WorkerFactory}
- * on the canonical shared queue and never polls {@code workflow-process}.
+ * with the shared media queue and its own enrolled process queue. It must never poll
+ * {@code workflow-process} or any other process queue.
  *
  * <p>The worker role also imports {@code PlatformRuntimeRoleGuard}, which fails closed unless the
  * discovery packages are the ffmpeg capability packages, the queue stays canonical, HTTP is disabled
@@ -42,7 +44,7 @@ class PlatformFfmpegWorkerApplicationTemporalRoleContextTest extends ControlledW
     @Autowired ApplicationContext context;
 
     @Test
-    void workerContextHasNoControllerBeansAndOnlyTheCanonicalQueue() {
+    void workerContextHasNoControllersAndOnlyTheSharedAndEnrolledQueues() {
         assertThat(context.getBeansWithAnnotation(RestController.class)).isEmpty();
         assertThat(context.getBeansWithAnnotation(Controller.class)).isEmpty();
         assertThat(context.getBeansOfType(WorkflowClient.class)).hasSize(1);
@@ -53,7 +55,21 @@ class PlatformFfmpegWorkerApplicationTemporalRoleContextTest extends ControlledW
 
         WorkerFactory factory = context.getBean(WorkerFactory.class);
         assertThat(factory.isStarted()).isTrue();
-        assertThat(registeredQueues(factory)).isEqualTo(Set.of("media-platform-tasks"));
+        var loop = context.getBean(LocalHostRegistrationLoop.class);
+        String queue = context.getEnvironment().getRequiredProperty("platform.worker.process-queue");
+        assertThat(queue).isEqualTo(loop.workerRuntimeIncarnationId().value()).startsWith("native-");
+        var store = context.getBean(WorkerNodeStore.class);
+        var own = store.ownEnrollment().orElseThrow();
+        assertThat(own.id()).isEqualTo(loop.workerRuntimeId().value()).isEqualTo("local-ffmpeg");
+        assertThat(own.tenant()).isEqualTo(TENANT);
+        assertThat(own.workspace()).isEqualTo("workspace-fr-e2e");
+        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(30)).untilAsserted(() -> {
+            var node = store.find(own.tenant(), own.workspace(), own.id()).orElseThrow();
+            assertThat(node.applied()).isTrue();
+            assertThat(node.incarnation()).isEqualTo(queue);
+        });
+        assertThat(registeredQueues(factory)).isEqualTo(Set.of("media-platform-tasks", queue));
+        assertThat(factory.tryGetWorker(queue)).isNotNull();
         assertThat(factory.tryGetWorker("media-platform-tasks")).isNotNull();
         assertThat(factory.tryGetWorker("workflow-process")).isNull();
     }
@@ -68,16 +84,5 @@ class PlatformFfmpegWorkerApplicationTemporalRoleContextTest extends ControlledW
         assertThat(context.getBeansOfType(com.example.platform.workerfabric.reuse.ArtifactMaterializerPort.class)).hasSize(1);
         assertThat(context.getBeansOfType(com.example.platform.runtime.mediatask.CapabilityExecutionActivity.class)).hasSize(1);
         assertThat(context.getBeansOfType(com.example.platform.runtime.mediatask.MediaTaskActivitiesAdapter.class)).hasSize(1);
-    }
-
-    // tryGetWorker alone cannot rule out other polling queues in this SDK.
-    private static Set<?> registeredQueues(WorkerFactory factory) {
-        try {
-            Field workers = WorkerFactory.class.getDeclaredField("workers");
-            workers.setAccessible(true);
-            return Set.copyOf(((Map<?, ?>) workers.get(factory)).keySet());
-        } catch (ReflectiveOperationException e) {
-            throw new AssertionError("Unable to inspect the real WorkerFactory registration graph", e);
-        }
     }
 }

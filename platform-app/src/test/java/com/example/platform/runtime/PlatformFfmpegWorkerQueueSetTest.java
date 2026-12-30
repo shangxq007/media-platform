@@ -19,8 +19,8 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 /**
  * Queue-set proof for the runtime-grouped ffmpeg worker (COVER-THUMBNAIL-REBUILD-001, action 3).
  * Merges the retired {@code CoverImageWorkerQueueSetTest} and {@code ThumbnailWorkerQueueSetTest}:
- * the single worker owns exactly the canonical shared queue {@code media-platform-tasks} and never
- * polls the workflow engine's {@code workflow-process} queue.
+ * the profile alone declares the shared queue {@code media-platform-tasks}. The full role also
+ * registers a private queue for its current incarnation. Neither polls {@code workflow-process}.
  *
  * <p>The <em>real</em> profile resources are loaded ({@code application-temporal.yml} plus
  * {@code application-ffmpeg-worker.yml}) so the profile-precedence override of the shared worker list
@@ -56,8 +56,8 @@ class PlatformFfmpegWorkerQueueSetTest {
             assertThat(context).hasNotFailed();
             assertThat(context).hasSingleBean(WorkerFactory.class);
             WorkerFactory factory = context.getBean(WorkerFactory.class);
-            assertThat(registeredQueues(factory)).containsExactly("media-platform-tasks");
-            assertThat(registeredQueues(factory)).doesNotContain("workflow-process");
+            assertThat(registeredQueues(factory)).containsExactly("media-platform-tasks")
+                    .doesNotContain("workflow-process");
             assertThat(factory.getWorker("media-platform-tasks")).isNotNull();
             assertThat(factory.tryGetWorker("workflow-process")).isNull();
         });
@@ -89,12 +89,11 @@ class PlatformFfmpegWorkerQueueSetTest {
     }
 
     /** Reflects the real {@code WorkerFactory.workers} registration map — no proxy, no fake. */
-    @SuppressWarnings("unchecked")
-    private static Set<String> registeredQueues(WorkerFactory factory) {
+    static Set<String> registeredQueues(WorkerFactory factory) {
         try {
             Field workers = WorkerFactory.class.getDeclaredField("workers");
             workers.setAccessible(true);
-            return ((Map<String, ?>) workers.get(factory)).keySet().stream()
+            return ((Map<?, ?>) workers.get(factory)).keySet().stream().map(String.class::cast)
                     .collect(Collectors.toUnmodifiableSet());
         } catch (ReflectiveOperationException e) {
             throw new AssertionError("Unable to inspect the real WorkerFactory registration graph", e);
