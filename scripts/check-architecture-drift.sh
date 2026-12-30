@@ -339,7 +339,7 @@ for class in StorageDeliveryProfileRegistry StorageDeliveryProfileCatalog Storag
              ReportOnlyPreflightPolicyEvaluator PreflightPolicyEvaluationResult \
              SafePreflightReportSummary SourceMediaUploadController SafePreflightReportReadService \
              SafePreflightReportRetentionDryRunService; do
-    if [[ -n "$(find platform-app/src/main/java -name "${class}.java" -print -quit)" ]]; then
+    if path=$(find platform-app/src/main/java -type f -name "${class}.java" -print -quit) && [[ -n "$path" ]]; then
         pass "Required class exists: $class"
     else
         fail "Required class missing: $class"
@@ -404,7 +404,7 @@ echo ""
 echo "--- Safe Preflight Report Persistence Guard ---"
 
 # Historical migration bytes and project-scoped reads remain. A placeholder writer must not return.
-for pattern in UploadReportOnlyPreflightHook SafePreflightReportPersistenceWriter PersistedPreflightReport \\
+for pattern in UploadReportOnlyPreflightHook SafePreflightReportPersistenceWriter PersistedPreflightReport \
                PreflightSafeReportEntity PreflightPolicyResultEntity; do
     if matches=$(find . -path './.git' -prune -o -path "*/src/main/*/${pattern}.java" -print -quit) && [[ -z "$matches" ]]; then
         pass "No production preflight writer or hook: $pattern"
