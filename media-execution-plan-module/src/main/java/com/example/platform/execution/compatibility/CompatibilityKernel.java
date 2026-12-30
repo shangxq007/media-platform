@@ -9,9 +9,7 @@ import com.example.platform.execution.compatibility.StaticCompatibilityConstrain
 import com.example.platform.execution.compatibility.StaticCompatibilityConstraint.ProviderRuntime;
 import com.example.platform.execution.domain.provider.ProviderCapabilityContractReference;
 import com.example.platform.execution.domain.provider.ProviderCapabilitySupport;
-import com.example.platform.shared.identity.CapabilityId;
 import com.example.platform.extension.domain.CapabilityRequirement;
-import com.example.platform.shared.identity.ContractVersion;
 import com.example.platform.shared.identity.ContractVersionRange;
 import com.example.platform.render.domain.renderplan.RenderExecutionRequirement;
 import java.util.ArrayList;
@@ -162,14 +160,10 @@ public final class CompatibilityKernel {
             if (!requirement.required()) {
                 continue;
             }
-            List<CapabilityId> acceptableIds = new ArrayList<>();
-            acceptableIds.add(requirement.capabilityId());
-            acceptableIds.addAll(requirement.alternatives());
-            acceptableIds.sort(java.util.Comparator.comparing(CapabilityId::value));
-
             List<ProviderCapabilitySupport> identityMatches = candidate.capabilityProfile()
                     .supportDeclarations().stream()
-                    .filter(support -> acceptableIds.contains(support.capabilityId()))
+                    .filter(support -> requirement.capabilityId().equals(support.capabilityId())
+                            || requirement.alternatives().contains(support.capabilityId()))
                     .toList();
             if (identityMatches.isEmpty()) {
                 add(failures, evidence,
@@ -191,18 +185,14 @@ public final class CompatibilityKernel {
                 continue;
             }
 
-            boolean contractMatch = versionMatches.stream().anyMatch(support ->
-                    candidate.executionContract().capabilityContractReferences().stream()
-                            .anyMatch(contractReference -> sameCapabilityAndOverlappingRange(
-                                    support, contractReference)
-                                    && rangesOverlap(
-                                            requirement.contractRange(),
-                                            contractReference.contractVersionRange())));
-            boolean bindingPinMatch = versionMatches.stream().anyMatch(support ->
-                    support.capabilityImplementationPin().isEmpty()
-                            || candidate.bindingPin().capabilityImplementationPins()
-                                    .contains(support.capabilityImplementationPin().orElseThrow()));
-            if (!contractMatch || !bindingPinMatch) {
+            // One declaration must cover the requested version, contract and bound implementation.
+            boolean supported = versionMatches.stream()
+                    .filter(support -> support.capabilityImplementationPin()
+                            .map(candidate.bindingPin().capabilityImplementationPins()::contains).orElse(true))
+                    .anyMatch(support -> candidate.executionContract().capabilityContractReferences().stream()
+                            .anyMatch(contract -> sameCapabilityAndOverlappingRange(support, contract)
+                                    && rangesOverlap(requirement.contractRange(), contract.contractVersionRange())));
+            if (!supported) {
                 add(failures, evidence,
                         StaticCompatibilityFailure.PROVIDER_CONTRACT_INCOMPATIBLE,
                         ReferenceKind.PROVIDER_CONTRACT,
@@ -216,22 +206,21 @@ public final class CompatibilityKernel {
             ProviderCandidate candidate,
             EnumSet<StaticCompatibilityFailure> failures,
             List<CompatibilityEvidence> evidence) {
-        List<ArtifactRequirementKind> required = new ArrayList<>();
+        var required = EnumSet.noneOf(ArtifactRequirementKind.class);
         request.physicalPlanUnit().typedInputs().stream()
                 .filter(input -> input.sourceArtifact() != null)
-                .forEach(ignored -> addIfAbsent(required, ArtifactRequirementKind.PINNED_SOURCE_INPUT));
+                .forEach(ignored -> required.add(ArtifactRequirementKind.PINNED_SOURCE_INPUT));
         request.physicalPlanUnit().typedOutputs().forEach(output -> {
             if (!output.materializationRequirements().isEmpty()) {
-                addIfAbsent(required, ArtifactRequirementKind.MANDATORY_MATERIALIZATION);
+                required.add(ArtifactRequirementKind.MANDATORY_MATERIALIZATION);
             }
             if (!output.intermediateArtifactExpectations().isEmpty()) {
-                addIfAbsent(required, ArtifactRequirementKind.INTERMEDIATE_OUTPUT);
+                required.add(ArtifactRequirementKind.INTERMEDIATE_OUTPUT);
             }
             if (!output.finalArtifactExpectations().isEmpty()) {
-                addIfAbsent(required, ArtifactRequirementKind.FINAL_OUTPUT);
+                required.add(ArtifactRequirementKind.FINAL_OUTPUT);
             }
         });
-        required.sort(java.util.Comparator.naturalOrder());
 
         for (ArtifactRequirementKind artifactRequirement : required) {
             if (!candidate.staticCompatibility().supportedArtifactRequirements()
@@ -334,14 +323,7 @@ public final class CompatibilityKernel {
     }
 
     private static boolean rangesOverlap(ContractVersionRange first, ContractVersionRange second) {
-        if (first.min().major() != second.min().major()) {
-            return false;
-        }
-        return compare(first.min(), second.max()) <= 0 && compare(second.min(), first.max()) <= 0;
-    }
-
-    private static int compare(ContractVersion first, ContractVersion second) {
-        return first.compareTo(second);
+        return first.contains(second.min()) || second.contains(first.min());
     }
 
     private static String capabilityReference(CapabilityRequirement requirement) {
@@ -369,11 +351,5 @@ public final class CompatibilityKernel {
             ReferenceKind referenceKind,
             String canonicalReference) {
         return new CompatibilityEvidence(failure, referenceKind, canonicalReference);
-    }
-
-    private static <T> void addIfAbsent(List<T> values, T value) {
-        if (!values.contains(value)) {
-            values.add(value);
-        }
     }
 }

@@ -32,6 +32,7 @@ import com.example.platform.execution.planning.ExecutionIoProjection.ExecutionIn
 import com.example.platform.execution.planning.ExecutionIoProjection.InputBinding;
 import com.example.platform.execution.planning.PhysicalExecutionPlan.PhysicalPlanUnit;
 import com.example.platform.shared.identity.CapabilityId;
+import com.example.platform.extension.domain.CapabilityImplementationId;
 import com.example.platform.extension.domain.CapabilityRequirement;
 import com.example.platform.shared.identity.ContractVersion;
 import com.example.platform.shared.identity.ContractVersionRange;
@@ -88,6 +89,38 @@ class CompatibilityKernelTest {
                 CompatibilityRequest.forUnit(unitWithCapability("u1", V1)),
                 candidate("ffmpeg", profile(v2), contract(v2), fullySupported()),
                 StaticCompatibilityFailure.CONTRACT_VERSION_UNSUPPORTED);
+    }
+
+    @Test
+    void contractAndImplementationMustMatchTheSameDeclaration() {
+        var first = CapabilityImplementationId.of("decode.first");
+        var second = CapabilityImplementationId.of("decode.second");
+        var v11 = ContractVersion.of(1, 1);
+        var v12 = ContractVersion.of(1, 2);
+        var profile = new ProviderCapabilityProfile(profileReference(), List.of(
+                ProviderCapabilitySupport.pinned(DECODE, V1, first),
+                ProviderCapabilitySupport.pinned(DECODE, ContractVersionRange.between(v11, v12), second)));
+        var contract = new ProviderExecutionContract(ProviderExecutionContractSchemaVersion.of(1),
+                ProviderExecutionContractVersion.of(1, 0), List.of(
+                        new ProviderCapabilityContractReference(DECODE, V1),
+                        new ProviderCapabilityContractReference(DECODE, ContractVersionRange.exactly(v12))));
+        var provider = candidate("ffmpeg", profile, contract, fullySupported());
+        var request = CompatibilityRequest.forUnit(unitWithCapability("u1",
+                ContractVersionRange.between(V1.min(), v11)));
+        // First has the only contract in range. Second only backs 1.2.
+        assertFailure(request, boundTo(provider, second), StaticCompatibilityFailure.PROVIDER_CONTRACT_INCOMPATIBLE);
+        assertTrue(CompatibilityKernel.evaluate(request, boundTo(provider, first)).kernelProvenCompatible());
+        var upper = CompatibilityRequest.forUnit(unitWithCapability("u1", ContractVersionRange.exactly(v12)));
+        assertTrue(CompatibilityKernel.evaluate(upper, boundTo(provider, second)).kernelProvenCompatible());
+    }
+
+    private static ProviderCandidate boundTo(ProviderCandidate provider, CapabilityImplementationId pin) {
+        var original = provider.bindingPin();
+        var binding = new ProviderBindingPin(original.providerId(), original.providerImplementationId(),
+                original.providerVersion(), original.providerExecutionContractVersion(),
+                original.providerCapabilityProfileVersionOrDigest(), List.of(pin));
+        return new ProviderCandidate(binding, provider.descriptor(), provider.executionContract(),
+                provider.capabilityProfile(), provider.staticCompatibility());
     }
 
     @Test
