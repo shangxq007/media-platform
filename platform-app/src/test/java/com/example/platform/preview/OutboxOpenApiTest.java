@@ -43,6 +43,16 @@ class OutboxOpenApiTest extends PostgresTestContainerSupport {
             assertEquals(128, config.path(key).path("maxLength").asInt());
         }
         var paths = schema.path("paths");
+        for (String path : Set.of("/api/projects/{projectId}/dashboard",
+                "/api/projects/{projectId}/dashboard/health", "/api/projects/{projectId}/dashboard/activity",
+                "/api/projects/{projectId}/dashboard/pending", "/api/render/presets", "/api/render/profiles",
+                "/api/admin/billing/pricing-rules", "/api/admin/billing/pricing-rules/{ruleKey}/archive",
+                "/api/admin/billing/pricing-preview", "/api/admin/billing/custom-pricing",
+                "/api/admin/billing/discount-policies")) {
+            assertFalse(paths.has(path), path);
+        }
+        assertTrue(paths.has("/api/billing/quote"));
+        assertTrue(paths.has("/api/timelines/{projectId}/{timelineId}/reviews/workspace"));
         var access = paths.path("/api/tenants/{tenantId}/projects/{projectId}/source-artifacts/{artifactId}/content");
         assertFalse(access.path("get").path("operationId").asText().isBlank());
         assertEquals(dispatch, paths.has("/api/outbox/overview"));

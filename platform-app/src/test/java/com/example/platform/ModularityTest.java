@@ -19,7 +19,6 @@ class ModularityTest {
         // identity -> storage: required for project asset storage during import/export
         // render -> outbox: render module records delivery coordination intents for marketplace/search
         // web -> render: web controllers delegate to render app/domain services
-        // web -> outbox: ProjectDashboardController uses OutboxEventService
         // web -> ingest: DevIngestPreflightPolicyDiagnosticsController uses ingest diagnostics
         // web -> storage: DevStorageDeliveryProfileDiagnosticsController uses storage diagnostics
         // root -> ingest non-exposed types: PlatformBeanConfiguration references ingest config properties

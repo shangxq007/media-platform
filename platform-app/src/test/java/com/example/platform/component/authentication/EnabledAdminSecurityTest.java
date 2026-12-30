@@ -196,6 +196,22 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void retainedReviewSummaryCannotReadOtherProjectsOrTenants() throws Exception {
+        String admin = jwtHelper.adminToken();
+        var owned = httpGet("/api/timelines/owned/t/reviews/workspace", admin);
+        Assertions.assertEquals(200, owned.statusCode());
+        var body = new com.fasterxml.jackson.databind.ObjectMapper().readTree(owned.body());
+        Assertions.assertEquals(5, body.size());
+        for (String key : java.util.List.of("open", "approved", "changesRequested", "merged", "total")) {
+            Assertions.assertEquals(0, body.required(key).intValue());
+        }
+        for (String other : java.util.List.of("unassigned", "foreign")) {
+            var denied = httpGet("/api/timelines/" + other + "/t/reviews/workspace", admin);
+            Assertions.assertEquals(403, denied.statusCode());
+        }
+    }
+
+    @Test
     void signedRoleCannotReplaceAccountOrMembership() throws Exception {
         String tenantAdmin = jwtHelper.createToken("tenant-admin", "tenant-1", java.util.List.of("ADMIN"));
         Assertions.assertEquals(403, httpGet("/api/identity/admin/tenants", tenantAdmin).statusCode());
@@ -225,6 +241,12 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
             {"POST", "/api/admin/billing/custom-pricing"},
             {"POST", "/api/admin/billing/discount-policies"},
             {"GET", "/api/admin/billing/discount-policies"},
+            {"GET", "/api/projects/owned/dashboard"},
+            {"GET", "/api/projects/owned/dashboard/activity"},
+            {"GET", "/api/projects/owned/dashboard/pending"},
+            {"GET", "/api/projects/owned/dashboard/health"},
+            {"GET", "/api/render/presets"},
+            {"GET", "/api/render/profiles"},
             {"GET", "/api/render/jobs/rj1"},
             {"GET", "/api/render/jobs"},
             {"POST", "/api/render/jobs"},
@@ -269,6 +291,7 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
         String[][] mutations = {
             {"POST", "/api/admin/feature-flags"},
             {"PUT", "/api/admin/notifications/events/test"},
+            {"POST", "/api/admin/notifications/events/test"},
             {"POST", "/api/admin/notifications/deliveries/d1/retry"},
         };
         for (String[] mutation : mutations) {
