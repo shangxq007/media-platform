@@ -138,7 +138,7 @@ class WorkflowProductionAssemblyTest extends PostgresTestContainerSupport {
         var published = definitions.publish(actor.tenant(), id, definition.version(), 2, actor.user());
         var plan = new WorkflowPlanCompiler().compile(published);
         var started = runs.start(actor.tenant(), new WorkflowRunService.Start(
-                id.value(), published.version(), actor.project(), UUID.randomUUID().toString(), "{}"));
+                id.value(), published.version().versionNumber(), actor.project(), UUID.randomUUID().toString(), "{}"));
         assertThat(store.require(started.id()).workflowPlanDigest()).isEqualTo(new WorkflowPlanCodec().digest(plan));
         return started.id();
     }
