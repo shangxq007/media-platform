@@ -46,12 +46,11 @@ public class StorageOutputService implements StorageOutputPort, StoragePlacement
     @Override
     @Transactional(propagation=Propagation.NOT_SUPPORTED)
     public WrittenOutput write(OutputCommand command) {
-        return writeWithNamespace(command, NamespaceClass.DERIVED);
+        TenantGuard.assertSameTenant(command.owner().tenantId());
+        return writeWithNamespace(command, NamespaceClass.DERIVED, providerType());
     }
 
-    private WrittenOutput writeWithNamespace(OutputCommand command, NamespaceClass namespaceClass) {
-        TenantGuard.assertSameTenant(command.owner().tenantId());
-        String providerType = providerType(); // reject unsupported configuration before any write
+    private WrittenOutput writeWithNamespace(OutputCommand command, NamespaceClass namespaceClass, String providerType) {
         try {
             Path relative = Path.of(command.relativePath());
             if (relative.isAbsolute() || relative.normalize().startsWith("..")) throw new IllegalArgumentException("output path traversal is forbidden");
@@ -122,6 +121,7 @@ public class StorageOutputService implements StorageOutputPort, StoragePlacement
                 || content == null || declaredLength <= 0 || declaredLength > MAX_SOURCE_BYTES) {
             throw new IllegalArgumentException("bounded project-scoped source bytes required");
         }
+        String selected = providerType();
         try {
             Path stagingRoot = stagingDirectory(".source-upload-staging");
             Path staged = Files.createTempFile(stagingRoot, "upload-", ".bin");
@@ -129,7 +129,7 @@ public class StorageOutputService implements StorageOutputPort, StoragePlacement
                 long copied=copyBounded(content,staged,MAX_SOURCE_BYTES);
                 if (copied != declaredLength) throw new IllegalArgumentException("source length differs from declaration");
                 return writeWithNamespace(new OutputCommand(owner, key,
-                        root.relativize(staged).toString(), contentType), namespace);
+                        root.relativize(staged).toString(), contentType), namespace, selected);
             } finally {
                 Files.deleteIfExists(staged);
             }

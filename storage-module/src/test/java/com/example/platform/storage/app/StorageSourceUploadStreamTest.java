@@ -43,6 +43,24 @@ class StorageSourceUploadStreamTest {
         }
     }
 
+    @Test void retiredProviderIsRejectedBeforeAnyUploadOrStaging() {
+        TenantContext.set("tenant-a");
+        var recovery = mock(StorageWriteIntentRecovery.class);
+        var backend = mock(BlobStorage.class);
+        var props = new OutputStorageProperties();
+        props.setProvider("opendal");
+        var storage = new StorageOutputService(backend, recovery, mock(StorageObjectAuthorityRepository.class),
+                mock(StorageReferenceStore.class), root.toString(), props, new StorageS3Properties());
+        InputStream unreadable = new InputStream() {
+            @Override public int read() { throw new AssertionError("must not consume bytes"); }
+        };
+        assertThrows(IllegalArgumentException.class, () -> storage.writeSource(
+                new StorageOwnershipScope("tenant-a", "project-a"), new IssuanceIdempotencyKey("upload-a"),
+                unreadable, 1, "video/mp4"));
+        verifyNoInteractions(backend, recovery);
+        assertFalse(Files.exists(root.resolve(".source-upload-staging")));
+    }
+
     @Test void oversizedDeclarationIsRejectedBeforeReading() {
         TenantContext.set("tenant-a");
         var recovery = mock(StorageWriteIntentRecovery.class);
@@ -143,7 +161,9 @@ class StorageSourceUploadStreamTest {
     }
 
     private StorageOutputService service(StorageWriteIntentRecovery recovery) {
-        return new StorageOutputService(mock(BlobStorage.class), recovery,
+        var backend = mock(BlobStorage.class);
+        when(backend.code()).thenReturn("localFsStorageProvider");
+        return new StorageOutputService(backend, recovery,
                 mock(StorageObjectAuthorityRepository.class), mock(StorageReferenceStore.class),
                 root.toString(), new OutputStorageProperties(), new StorageS3Properties());
     }

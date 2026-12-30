@@ -28,6 +28,35 @@ class LocalObjectReadBoundaryTest {
                 java.security.MessageDigest.getInstance("SHA-256").digest(bytes)));
     }
 
+    @Test void independentRangeReadersIncludeTheEndAndDistinguishEmptyFromMissing() throws Exception {
+        var p = store();
+        var session = p.beginWrite("ranges", SCOPE, digest(BYTES), BYTES.length);
+        p.write(session, BYTES, 0, BYTES.length);
+        var id = p.completeWrite(session, digest(BYTES)).objectId();
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var ready = new CyclicBarrier(2);
+            var left = pool.submit(() -> range(p, id, 0, 1, ready));
+            var right = pool.submit(() -> range(p, id, 1, Long.MAX_VALUE, ready));
+            assertArrayEquals(new byte[]{1,2}, left.get(10, TimeUnit.SECONDS));
+            assertArrayEquals(new byte[]{2,3}, right.get(10, TimeUnit.SECONDS));
+        }
+        assertEquals(0, range(p, id, 3, 5, new CyclicBarrier(1)).length);
+        var emptyDigest = digest(new byte[0]);
+        var empty = p.completeWrite(p.beginWrite("empty", SCOPE, emptyDigest, 0), emptyDigest);
+        assertEquals(0, range(p, empty.objectId(), 0, 1, new CyclicBarrier(1)).length);
+        assertTrue(p.openRead(new StorageReadRequest(new StorageObjectId("missing"),
+                Optional.of(new ByteRange(0, 1)), IntegrityRequirement.VERIFY_DIGEST)).isEmpty());
+    }
+
+    private byte[] range(LocalObjectStoreStorageProvider p, StorageObjectId id, long start, long end,
+                         CyclicBarrier ready) throws Exception {
+        var request = new StorageReadRequest(id, Optional.of(new ByteRange(start, end)), IntegrityRequirement.VERIFY_DIGEST);
+        try (var in = p.openRead(request).orElseThrow()) {
+            ready.await(5, TimeUnit.SECONDS);
+            return in.readAllBytes();
+        }
+    }
+
     @Test void firstCommitValidatesLengthReportedAndExpectedDigestsBeforePublication() throws Exception {
         var p = store();
         var actual = digest(BYTES);
