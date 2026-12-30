@@ -68,7 +68,6 @@ import com.example.platform.timeline.app.TimelineRevisionQueryService;
 import com.example.platform.timeline.app.TimelineRevisionSaveService;
 import com.example.platform.timeline.api.revision.TimelineMutationContext;
 import com.example.platform.timeline.api.revision.TimelineRevisionQueries.RevisionSnapshotPayload;
-import com.example.platform.timeline.canonical.CompositionAspectRatio;
 import com.example.platform.timeline.canonical.TimelineClip;
 import com.example.platform.timeline.canonical.TimelineDocument;
 import com.example.platform.timeline.canonical.TimelineMetadata;
@@ -345,8 +344,14 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
     @Test
     void firstRenderRunsEndToEndAndProducesARealH264Artifact() throws Exception {
         // ---- 1. seed a real source Artifact (bytes = repo fixture) ----
-        byte[] sourceBytes = Files.readAllBytes(
-                Path.of(getClass().getResource("/render-output-fixture.mp4").toURI()));
+        Path source = Path.of(getClass().getResource("/render-output-fixture.mp4").toURI());
+        Probe input = ffprobe(source);
+        assertThat(input.codecName()).isEqualTo("h264");
+        assertThat(input.width()).isEqualTo(16);
+        assertThat(input.height()).isEqualTo(16);
+        assertThat(input.decodedFrames()).isPositive();
+        stage("source " + input);
+        byte[] sourceBytes = Files.readAllBytes(source);
         String sourceDigestHex = sha256Hex(sourceBytes);
         ContentDigest sourceDigest = ContentDigest.sha256(sourceDigestHex);
         String sourceArtifactId = "art-" + UUID.randomUUID();
@@ -384,7 +389,7 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
         RenderRequest renderRequest = new RenderRequest(
                 new RenderRequestId(UUID.randomUUID().toString()),
                 new RenderExtent(MediaTime.ofMillis(0), MediaTime.ofMillis(1000),
-                        FrameRate.of(1, 1), new RenderRaster(16, 16)),
+                        FrameRate.of(1, 1), new RenderRaster(320, 240)),
                 List.of(RenderOutputRequirement.of(RenderOutputRole.RENDER_MASTER)));
         boolean sourceResolved = artifactQueryService
                 .getArtifact(TENANT, new ArtifactId(sourceArtifactId)).isPresent();
@@ -417,6 +422,13 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
                                 + "/lowering=" + c.staticCompatibility().loweringSupport())
                         .toList());
         assertThat(candidates).as("provider catalog candidates").isNotEmpty();
+        // This FFmpeg profile admits the default delivery raster only. Source dimensions
+        // are not a request to keep the input size or permission to silently resize output.
+        assertThat(candidates).singleElement().satisfies(candidate -> {
+            var envelope = candidate.staticCompatibility().mediaLowering();
+            assertThat(envelope.supportsRaster(new RenderRaster(input.width(), input.height()))).isFalse();
+            assertThat(envelope.supportsRaster(renderRequest.extent().raster())).isTrue();
+        });
         List<ProviderBoundaryCompatibilityDeclaration> declarations = interoperabilityAuthority.declarations();
         ProviderBindingEntryService.ProviderBindingOutcome binding =
                 new ProviderBindingEntryService().bind(physicalPlan, candidates, declarations);
@@ -504,8 +516,8 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
         Path output = Files.write(WORK.resolve("verified-output.mp4"), outputBytes);
         Probe probe = ffprobe(output);
         assertThat(probe.codecName()).isEqualTo("h264");
-        assertThat(probe.width()).isEqualTo(16);
-        assertThat(probe.height()).isEqualTo(16);
+        assertThat(probe.width()).isEqualTo(renderRequest.extent().raster().width());
+        assertThat(probe.height()).isEqualTo(renderRequest.extent().raster().height());
         assertThat(probe.durationSeconds()).isGreaterThan(0.0);
         assertThat(probe.decodedFrames()).isOne();
         stage("ffprobe " + probe);
@@ -582,8 +594,7 @@ class WorkerRenderIntegrationIT extends PostgresTestContainerSupport {
         return new TimelineDocument(
                 TimelineDocument.CURRENT_SCHEMA_VERSION,
                 List.of(new TimelineTrack("track-1", "v1", TrackType.VIDEO, List.of(clip))),
-                new TimelineMetadata("", "", java.util.Map.of(), new CompositionAspectRatio(1, 1)),
-                AudioMix.EMPTY, List.of(), List.of());
+                TimelineMetadata.empty(), AudioMix.EMPTY, List.of(), List.of());
     }
 
     private static StorageNamespace sourceNamespace() {
