@@ -7,33 +7,23 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import com.example.platform.outbox.app.OutboxEventRouter;
 import com.example.platform.outbox.app.OutboxEventService;
 import com.example.platform.outbox.app.PostgresNotificationService;
-import com.example.platform.shared.authorization.CanonicalActor;
-import com.example.platform.shared.test.FixturePath;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
-import com.example.platform.shared.time.MediaTime;
 import com.example.platform.shared.web.TenantContext;
 import com.example.platform.timeline.adapter.JdbcEffectDefinitionVersionRegistry;
 import com.example.platform.timeline.adapter.JdbcEffectSemanticSnapshotStore;
 import com.example.platform.timeline.adapter.JdbcTimelineRevisionSemanticContextStore;
 import com.example.platform.timeline.adapter.TimelineSnapshotService;
 import com.example.platform.timeline.api.event.TimelineOutboxEvents;
-import com.example.platform.timeline.api.revision.TimelineMutationContext;
-import com.example.platform.timeline.canonical.TimelineClip;
+import com.example.platform.timeline.api.event.TimelineRevisionCreatedEvent;
+import com.example.platform.timeline.revisioncommand.RevisionRef;
 import com.example.platform.timeline.canonical.TimelineContentDigester;
 import com.example.platform.timeline.canonical.TimelineDocument;
 import com.example.platform.timeline.canonical.TimelineMetadata;
-import com.example.platform.timeline.canonical.TimelineTrack;
-import com.example.platform.timeline.canonical.TrackType;
 import com.example.platform.timeline.semantics.effect.EffectSemanticSnapshotAuthority;
 import com.example.platform.timeline.version.TimelineConflictException;
 import com.example.platform.timeline.version.TimelineRevision;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.sql.Connection;
-import java.sql.Statement;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import javax.sql.DataSource;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
@@ -50,8 +40,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * {@code REVISION_CREATED} outbox event in the SAME physical transaction as the
  * revision/ref/HEAD write.
  *
- * <p>Real PostgreSQL (Testcontainers) with the single canonical {@code V1}
- * baseline applied from the repository, and a real
+ * <p>Use the PG18 launcher's migrated database and the real
  * {@link OutboxEventService} + {@link OutboxEventRouter}; the assertions read the
  * actual {@code outbox_events} rows.
  */
@@ -62,18 +51,14 @@ class RevisionCreatedEventTest extends PostgresTestContainerSupport {
 
     private static DataSource dataSource;
     private static DSLContext dsl;
-    private static OutboxEventService outbox;
+    private OutboxEventService outbox;
 
     private TimelineRevisionSaveService service;
 
     @BeforeAll
-    static void setUpDatabase() throws Exception {
+    static void setUpDatabase() {
         dataSource = createDataSource();
-        applyMigration("V1__baseline.sql");
         dsl = DSL.using(dataSource, org.jooq.SQLDialect.POSTGRES);
-        outbox = new OutboxEventService(dsl, 3,
-                new PostgresNotificationService(new JdbcTemplate(dataSource)),
-                new OutboxEventRouter(List.of(new TimelineOutboxEvents())));
     }
 
     @AfterAll
@@ -83,7 +68,9 @@ class RevisionCreatedEventTest extends PostgresTestContainerSupport {
 
     @BeforeEach
     void setUp() {
-        dsl.execute("truncate table infrastructure.outbox_events, identity.project, render.product cascade");
+        outbox = org.mockito.Mockito.spy(new OutboxEventService(dsl, 3,
+                new PostgresNotificationService(new JdbcTemplate(dataSource)),
+                new OutboxEventRouter(List.of(new TimelineOutboxEvents()))));
         TenantContext.set(TENANT);
         service = new TimelineRevisionSaveService(
                 dsl,
@@ -123,13 +110,41 @@ class RevisionCreatedEventTest extends PostgresTestContainerSupport {
         TimelineRevision first = save(productId, null, sampleDocument());
         assertEquals(1, revisionCreatedCount(first.revisionId()));
 
+        long committed = totalRevisionCreatedCount();
         // Second save with a stale expected head (null again) fails inside the
         // canonical transaction (HEAD CAS) and rolls the whole write back.
         assertThrows(TimelineConflictException.class,
                 () -> save(productId, null, sampleDocument()));
 
-        assertEquals(0, totalRevisionCreatedCount() - 1,
-                "the rolled-back attempt must not leave an additional REVISION_CREATED row");
+        assertUnchanged(productId, first, committed);
+    }
+
+    @Test
+    void failureAfterAppendRollsBackEventAndRevisionTogether() {
+        String productId = seedProduct();
+        TimelineRevision first = save(productId, null, sampleDocument());
+        long committed = totalRevisionCreatedCount();
+        var failure = new IllegalStateException("after outbox insert");
+        org.mockito.Mockito.doAnswer(call -> {
+            String eventId = (String) call.callRealMethod();
+            DSLContext tx = call.getArgument(1);
+            assertEquals(EVENT_TYPE, tx.fetchSingle(
+                    "select event_type from infrastructure.outbox_events where id = ?", eventId)
+                    .get(0, String.class));
+            throw failure;
+        }).when(outbox).appendInTransaction(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+        org.junit.jupiter.api.Assertions.assertSame(failure, assertThrows(IllegalStateException.class,
+                () -> save(productId, first.revisionId(), sampleDocument())));
+        assertUnchanged(productId, first, committed);
+    }
+
+    private void assertUnchanged(String projectId, TimelineRevision first, long committed) {
+        assertEquals(committed, totalRevisionCreatedCount(), "rolled back event must not be visible");
+        assertEquals(1, revisionCreatedCount(first.revisionId()));
+        assertEquals(first.revisionId(), service.findEditingRefHead(RevisionRef.main(TENANT, projectId)));
+        assertEquals(first.revisionId(), dsl.fetchSingle(
+                "select id from timeline.timeline_revision where tenant_id = ? and project_id = ?",
+                TENANT, projectId).get(0, String.class));
     }
 
     @Test
@@ -138,35 +153,29 @@ class RevisionCreatedEventTest extends PostgresTestContainerSupport {
 
         TimelineRevision revision = save(productId, null, sampleDocument());
 
-        Map<String, Object> row = dsl.fetchOne(
+        var row = dsl.fetchSingle(
                 "select aggregate_type, aggregate_id, event_type, event_version, payload "
                         + "from infrastructure.outbox_events where event_type = ? and aggregate_id = ?",
-                EVENT_TYPE, revision.revisionId()).intoMap();
-        assertNotNull(row, "REVISION_CREATED row present");
+                EVENT_TYPE, revision.revisionId());
         assertEquals("timeline_revision", row.get("aggregate_type"));
+        assertEquals(revision.revisionId(), row.get("aggregate_id"));
         assertEquals(EVENT_TYPE, row.get("event_type"));
+        assertEquals(2, row.get("event_version"));
 
-        Object decoded = new OutboxEventRouter(List.of(new TimelineOutboxEvents())).decode(
-                EVENT_TYPE, 2, "timeline_revision", revision.revisionId(),
-                (String) row.get("payload"));
-        assertNotNull(decoded);
-        String payload = (String) row.get("payload");
-        org.junit.jupiter.api.Assertions.assertTrue(payload.contains(revision.revisionId()),
-                "payload must carry the new revisionId: " + payload);
-        org.junit.jupiter.api.Assertions.assertTrue(payload.contains(TENANT),
-                "payload must carry the tenant scope");
-    }
-
-    // ---- helpers ----
-
-    private static void applyMigration(String fileName) throws Exception {
-        Path dir = FixturePath.platformRoot()
-                .resolve("platform-app/src/main/resources/db/migration");
-        String script = Files.readString(dir.resolve(fileName));
-        try (Connection connection = dataSource.getConnection();
-             Statement statement = connection.createStatement()) {
-            statement.execute(script);
-        }
+        var decoded = new OutboxEventRouter(List.of(new TimelineOutboxEvents())).decode(
+                row.get("event_type", String.class), row.get("event_version", Integer.class),
+                row.get("aggregate_type", String.class), row.get("aggregate_id", String.class),
+                row.get("payload", String.class));
+        assertEquals(TENANT, decoded.tenantId());
+        var fact = org.junit.jupiter.api.Assertions.assertInstanceOf(TimelineRevisionCreatedEvent.class, decoded.payload());
+        assertEquals(TENANT, fact.tenantId());
+        assertEquals(productId, fact.projectId());
+        assertEquals(revision.revisionId(), fact.revisionId());
+        assertEquals(1, fact.revisionNumber());
+        assertEquals("actor-rce", fact.author());
+        assertEquals("api", fact.source());
+        assertEquals(false, fact.isMerge());
+        assertNotNull(fact.occurredAt());
     }
 
     private String seedProduct() {
@@ -185,9 +194,8 @@ class RevisionCreatedEventTest extends PostgresTestContainerSupport {
     }
 
     private TimelineRevision save(String productId, String expectedHead, TimelineDocument document) {
-        CanonicalActor actor = CanonicalActor.user("actor-rce", TENANT, Set.of(), "test");
-        return service.saveRevision(
-                new TimelineMutationContext(TENANT, productId, actor), expectedHead, document);
+        return service.saveRevision(TestTimelineMutationContexts.user(TENANT, productId, "actor-rce"),
+                expectedHead, document);
     }
 
     private long revisionCreatedCount(String revisionId) {
@@ -205,11 +213,7 @@ class RevisionCreatedEventTest extends PostgresTestContainerSupport {
     }
 
     private static TimelineDocument sampleDocument() {
-        TimelineClip clip = new TimelineClip("clip-1", null, null, null,
-                MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1),
-                MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
-        TimelineTrack track = new TimelineTrack("track-1", "Main", TrackType.VIDEO, List.of(clip));
         return new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
-                List.of(track), new TimelineMetadata("Test", "", Map.of()));
+                List.of(), new TimelineMetadata("Test", "", Map.of()));
     }
 }

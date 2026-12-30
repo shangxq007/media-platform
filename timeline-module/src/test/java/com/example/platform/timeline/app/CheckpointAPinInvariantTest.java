@@ -1,6 +1,7 @@
 package com.example.platform.timeline.app;
 import com.example.platform.timeline.api.composition.TimelineCanonicalRejectionException;
 
+import static com.example.platform.typedschema.jooq.generated.timeline.tables.ProjectRevisionCounter.PROJECT_REVISION_COUNTER;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -188,7 +189,8 @@ class CheckpointAPinInvariantTest {
         when(query.getArtifact(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(Optional.of(artifact));
         ArtifactPinService pinService = mock(ArtifactPinService.class);
-        org.mockito.Mockito.doThrow(new IllegalStateException("pin registration failure"))
+        var failure = new IllegalStateException("pin registration failure");
+        org.mockito.Mockito.doThrow(failure)
                 .when(pinService).registerRevisionPinsTx(
                         org.mockito.ArgumentMatchers.any(),
                         org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
@@ -197,18 +199,32 @@ class CheckpointAPinInvariantTest {
         // registration failure to fire inside the save flow.
         org.jooq.DSLContext txDsl = org.mockito.Mockito.mock(org.jooq.DSLContext.class,
                 org.mockito.Answers.RETURNS_DEEP_STUBS);
-        org.jooq.DSLContext dslMock = org.mockito.Mockito.mock(org.jooq.DSLContext.class);
+        org.jooq.DSLContext dslMock = ownedProjectDsl();
+        var counter = PROJECT_REVISION_COUNTER;
+        when(txDsl.update(counter)
+                .set(counter.NEXT_REVISION_NUMBER, counter.NEXT_REVISION_NUMBER.add(1L))
+                .where(counter.PROJECT_ID.eq("p1"))
+                .returning(counter.NEXT_REVISION_NUMBER)
+                .fetchOne(counter.NEXT_REVISION_NUMBER)).thenReturn(1L);
         org.mockito.Mockito.when(dslMock.transactionResult(org.mockito.ArgumentMatchers.<org.jooq.TransactionalCallable<Object>>any()))
                 .thenAnswer(inv -> {
                     org.jooq.TransactionalCallable<Object> callable = inv.getArgument(0);
-                    return callable.run(txDsl.configuration());
+                    var tx = mock(org.jooq.Configuration.class);
+                    when(tx.dsl()).thenReturn(txDsl);
+                    return callable.run(tx);
                 });
         TimelineRevisionSaveService svc = saveService(query, pinService, dslMock);
-        assertThrows(Exception.class,
+        var thrown = assertThrows(IllegalStateException.class,
                 () -> svc.saveRevision(
                         TestTimelineMutationContexts.user(TENANT, "p1", "user"),
                         null, pinnedDoc("art-1", "a".repeat(64))),
                 "pin registration failure must fail the whole save (no visible dangling revision)");
+        org.junit.jupiter.api.Assertions.assertSame(failure, thrown);
+        org.mockito.Mockito.verify(pinService).registerRevisionPinsTx(
+                org.mockito.ArgumentMatchers.same(txDsl), org.mockito.ArgumentMatchers.eq("p1"),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq(TENANT),
+                org.mockito.ArgumentMatchers.eq(List.of(new ArtifactPinService.ArtifactPin(
+                        new ArtifactId("art-1"), digest("a".repeat(64))))));
     }
 
     @Test
@@ -219,13 +235,8 @@ class CheckpointAPinInvariantTest {
         when(query.getArtifact(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(Optional.of(artifact));
         TimelineArtifactPinValidator validator = new TimelineArtifactPinValidator(query);
-        // typed document-level pin extraction: exactly one pin for the pinned clip
         TimelineDocument doc = pinnedDoc("art-1", "a".repeat(64));
-        var extracted = TimelineArtifactPinExtractor.extract(
-                TimelineDocumentJsonSerializer.serializeWithCaptions(doc));
-        // the internal-1.0 extractor reads composition JSON; the document-level
-        // path used by saveRevision is exercised through the validator contract:
-        // valid pins must validate cleanly.
+        // The typed save path is exercised above. This case isolates pin validation.
         TimelineArtifactPinValidator.ValidationResult result = validator.validate(TENANT,
                 java.util.List.of(new TimelineArtifactPinExtractor.ArtifactPin(
                         new ArtifactId("art-1"), digest("a".repeat(64)))));
