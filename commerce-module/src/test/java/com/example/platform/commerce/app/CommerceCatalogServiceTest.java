@@ -22,6 +22,7 @@ class CommerceCatalogServiceTest {
             context.refresh();
             var reader = context.getBean(ProductCatalogJdbcRepository.class);
             assertNotNull(reader);
+            org.mockito.Mockito.verify(jdbc).afterPropertiesSet();
             assertThrows(ClassNotFoundException.class,
                     () -> Class.forName("com.example.platform.commerce.app.CommerceCatalogService"));
             var scope = com.example.platform.commerce.domain.CatalogReadScope.tenant("tenant-1");
@@ -29,7 +30,7 @@ class CommerceCatalogServiceTest {
                 com.example.platform.shared.web.TenantContext.set("other");
                 assertThrows(com.example.platform.shared.web.PlatformException.class,
                         () -> reader.requireHistorical(scope, "offer", 1));
-                org.mockito.Mockito.verifyNoInteractions(jdbc);
+                org.mockito.Mockito.verifyNoMoreInteractions(jdbc);
             } finally {
                 com.example.platform.shared.web.TenantContext.clear();
             }
