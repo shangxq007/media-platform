@@ -65,6 +65,7 @@ REQUIRED_CONTRACT_TOKENS = {
 }
 
 CATALOG_READER = "commerce-module/src/main/java/com/example/platform/commerce/infrastructure/ProductCatalogJdbcRepository.java"
+RETIRED_CONTRACT_WRITER = "billing-module/src/main/java/com/example/platform/billing/infrastructure/SubscriptionJdbcRepository.java"
 READ_ONLY_CATALOG = ("commerce_product", "commercial_offering", "provider_product_mapping", "product_catalog_command")
 
 REQUIRED_PRODUCTION_PATHS = {
@@ -82,15 +83,16 @@ REQUIRED_PRODUCTION_PATHS = {
     "billing-module/src/main/java/com/example/platform/usage/infrastructure/ObservedRuntimeUsageJdbcRepository.java",
     "billing-module/src/main/java/com/example/platform/billing/usage/BillableUsage.java",
     "billing-module/src/main/java/com/example/platform/billing/infrastructure/BillableUsageJdbcRepository.java",
-    "billing-module/src/main/java/com/example/platform/billing/infrastructure/BillingInvoiceRepository.java",
-    "billing-module/src/main/java/com/example/platform/billing/infrastructure/BillingLedgerJdbcRepository.java",
-    "payment-module/src/main/java/com/example/platform/payment/infrastructure/PaymentTransactionJdbcRepository.java",
-    CATALOG_READER,
     "platform-app/src/main/java/com/example/platform/capability/effective/EffectiveCapabilityView.java",
     "platform-app/src/main/java/com/example/platform/capability/effective/EffectiveCapabilityInputs.java",
 }
 
 RETIRED_JAVA_SHADOW_PATHS = {
+    "billing-module/src/main/java/com/example/platform/billing/infrastructure/BillingInvoiceRepository.java",
+    "billing-module/src/main/java/com/example/platform/billing/infrastructure/BillingLedgerJdbcRepository.java",
+    "payment-module/src/main/java/com/example/platform/payment/infrastructure/PaymentTransactionJdbcRepository.java",
+    CATALOG_READER,
+    RETIRED_CONTRACT_WRITER,
     "shared-kernel/src/main/java/com/example/platform/shared/commercial/ExecutionCostProjection.java",
     "render-module/src/main/java/com/example/platform/render/app/QuotaUsageRepository.java",
     "render-module/src/main/java/com/example/platform/render/app/RenderQuotaService.java",
@@ -115,8 +117,8 @@ RETIRED_JAVA_SHADOW_PATHS = {
 TABLE_WRITERS = {
     "quota_usage": "entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/QuotaUsageJdbcRepository.java",
     "quota_usage_operation": "entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/QuotaUsageJdbcRepository.java",
-    "subscription_contract": "billing-module/src/main/java/com/example/platform/billing/infrastructure/SubscriptionJdbcRepository.java",
-    "subscription_command": "billing-module/src/main/java/com/example/platform/billing/infrastructure/SubscriptionJdbcRepository.java",
+    "subscription_contract": None,
+    "subscription_command": None,
     "subscription_plan": None,
     "entitlement_grant": "entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/EntitlementGrantRepository.java",
     "entitlement_command_audit": "entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/EntitlementCommandAuditRepository.java",
@@ -126,23 +128,23 @@ TABLE_WRITERS = {
     "workspace_member_entitlement_grant": "entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/WorkspaceMemberEntitlementGrantRepository.java",
     "observed_runtime_usage": "billing-module/src/main/java/com/example/platform/usage/infrastructure/ObservedRuntimeUsageJdbcRepository.java",
     "billable_usage": "billing-module/src/main/java/com/example/platform/billing/infrastructure/BillableUsageJdbcRepository.java",
-    "pricing_rule": "billing-module/src/main/java/com/example/platform/billing/infrastructure/CommercialPricingJdbcRepository.java",
-    "custom_pricing_rule": "billing-module/src/main/java/com/example/platform/billing/infrastructure/CommercialPricingJdbcRepository.java",
-    "discount_policy": "billing-module/src/main/java/com/example/platform/billing/infrastructure/CommercialPricingJdbcRepository.java",
-    "rated_usage_record": "billing-module/src/main/java/com/example/platform/billing/infrastructure/RatedUsageJdbcRepository.java",
-    "billing_invoice": "billing-module/src/main/java/com/example/platform/billing/infrastructure/BillingInvoiceRepository.java",
-    "billing_invoice_command": "billing-module/src/main/java/com/example/platform/billing/infrastructure/BillingInvoiceRepository.java",
-    "invoice_line_item": "billing-module/src/main/java/com/example/platform/billing/infrastructure/BillingInvoiceRepository.java",
-    "billing_ledger_entry": "billing-module/src/main/java/com/example/platform/billing/infrastructure/BillingLedgerJdbcRepository.java",
-    "credit_wallet": "billing-module/src/main/java/com/example/platform/billing/infrastructure/CreditWalletJdbcRepository.java",
-    "credit_transaction": "billing-module/src/main/java/com/example/platform/billing/infrastructure/CreditWalletJdbcRepository.java",
-    "credit_reservation": "billing-module/src/main/java/com/example/platform/billing/infrastructure/CreditWalletJdbcRepository.java",
-    "credit_wallet_command": "billing-module/src/main/java/com/example/platform/billing/infrastructure/CreditWalletJdbcRepository.java",
-    "payment_transaction": "payment-module/src/main/java/com/example/platform/payment/infrastructure/PaymentTransactionJdbcRepository.java",
-    "payment_command": "payment-module/src/main/java/com/example/platform/payment/infrastructure/PaymentTransactionJdbcRepository.java",
-    "provider_webhook_receipt": "payment-module/src/main/java/com/example/platform/payment/infrastructure/PaymentTransactionJdbcRepository.java",
-    "payment_refund": "payment-module/src/main/java/com/example/platform/payment/infrastructure/PaymentTransactionJdbcRepository.java",
-    "payment_outbox": "payment-module/src/main/java/com/example/platform/payment/infrastructure/PaymentTransactionJdbcRepository.java",
+    "pricing_rule": None,
+    "custom_pricing_rule": None,
+    "discount_policy": None,
+    "rated_usage_record": None,
+    "billing_invoice": None,
+    "billing_invoice_command": None,
+    "invoice_line_item": None,
+    "billing_ledger_entry": None,
+    "credit_wallet": None,
+    "credit_transaction": None,
+    "credit_reservation": None,
+    "credit_wallet_command": None,
+    "payment_transaction": None,
+    "payment_command": None,
+    "provider_webhook_receipt": None,
+    "payment_refund": None,
+    "payment_outbox": None,
     **dict.fromkeys(READ_ONLY_CATALOG),
 }
 
@@ -557,7 +559,7 @@ def mutation_self_test(files: dict[str, str]) -> list[str]:
         controls.append((f"retired_{table}_writer", mutated(
             CATALOG_READER, files.get(CATALOG_READER, "") + f'\nclass X {{ String s = "INSERT INTO commerce.{table} VALUES (?)"; }}'),
             f"WRITER_{table}"))
-    contracts = TABLE_WRITERS["subscription_contract"]
+    contracts = RETIRED_CONTRACT_WRITER
     controls.append(("retired_subscription_plan_writer", mutated(contracts,
         files.get(contracts, "") + '\nclass X { String sql="INSERT INTO billing.subscription_plan VALUES (?)"; }'),
         "WRITER_subscription_plan"))

@@ -75,6 +75,8 @@ class NavigationDecisionServiceReasonCodeTest {
     void meDashboardRegisteredInCanonicalRoutes() {
         assertTrue(registry.getRouteByKey("me-dashboard").isPresent());
         assertTrue(registry.getRouteByKey("me-billing").isEmpty());
+        assertTrue(registry.getRouteByKey("me-credits").isEmpty());
+        assertTrue(registry.getRouteByKey("me-usage").isPresent());
         assertTrue(registry.getRouteByKey("admin-billing-plans").isEmpty());
         assertTrue(registry.getRouteByKey("admin-quota-billing").isPresent());
     }

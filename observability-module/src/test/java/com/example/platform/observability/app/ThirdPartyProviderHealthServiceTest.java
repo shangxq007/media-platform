@@ -20,6 +20,9 @@ class ThirdPartyProviderHealthServiceTest {
 
     @Test
     void shouldInitializeAllMonitoredProviders() {
+        assertFalse(service.getHealthSummary().containsKey("payment-provider"));
+        assertNull(service.getSlaMetric("payment-provider"));
+        assertNotNull(service.getSlaMetric("notification-provider"));
         for (String provider : ThirdPartyProviderHealthService.MONITORED_PROVIDERS) {
             ProviderSlaMetric sla = service.getSlaMetric(provider);
             assertNotNull(sla, "SLA metric should exist for " + provider);

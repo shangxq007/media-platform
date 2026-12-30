@@ -29,7 +29,7 @@ public class ThirdPartyProviderHealthService {
     public static final List<String> MONITORED_PROVIDERS = List.of(
             "ai-provider", "s3", "minio", "temporal", "redis", "postgresql",
             "remote-render-worker", "javacv", "ofx", "gpac", "mlt", "gstreamer",
-            "payment-provider", "notification-provider");
+            "notification-provider");
 
     public ThirdPartyProviderHealthService(AuditPort auditPort) {
         this.auditPort = auditPort;
@@ -60,7 +60,6 @@ public class ThirdPartyProviderHealthService {
             case "postgresql" -> "DATABASE";
             case "remote-render-worker" -> "COMPUTE";
             case "javacv", "ofx", "gpac", "mlt", "gstreamer" -> "RENDER";
-            case "payment-provider" -> "PAYMENT";
             case "notification-provider" -> "NOTIFICATION";
             default -> "UNKNOWN";
         };

@@ -45,9 +45,30 @@ class NotificationEventCatalogServiceTest extends PostgresTestContainerSupport {
         assertFalse(allEvents.isEmpty(), "Built-in events should be seeded on init");
 
         List<String> eventKeys = allEvents.stream().map(NotificationEventDefinition::eventKey).toList();
+        for (String key : List.of("credits.low", "billing.invoice.generated", "billing.payment.failed")) {
+            assertFalse(eventKeys.contains(key), key);
+            assertTrue(service.findByKey(key).isEmpty(), key);
+        }
+        assertTrue(eventKeys.contains("quota.usage.warning"));
+        assertTrue(eventKeys.contains("entitlement.revoked"));
         assertTrue(eventKeys.contains("render.job.completed"), "Should contain render.job.completed");
         assertTrue(eventKeys.contains("security.suspicious_activity"), "Should contain security.suspicious_activity");
         assertTrue(eventKeys.contains("system.announcement"), "Should contain system.announcement");
+    }
+
+    @Test
+    void persistedSalesEventCannotReappearOrAuthorizeSubscriptions() {
+        String key = "credits.low";
+        var table = com.example.platform.typedschema.jooq.generated.notification.tables.NotificationEventDefinition
+                .NOTIFICATION_EVENT_DEFINITION;
+        assertEquals(1, dsl.update(table).set(table.EVENT_KEY, key)
+                .where(table.EVENT_KEY.eq("quota.usage.warning")).execute());
+        assertTrue(service.findByKey(key).isEmpty());
+        assertFalse(service.isSubscribable(key));
+        assertFalse(service.listAllEvents().stream().anyMatch(event -> key.equals(event.eventKey())));
+        assertTrue(service.lockDefinitions(dsl, List.of(key)).isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> service.update(key, service.getRequired("quota.exceeded")));
+        assertEquals(1, dsl.fetchCount(table, table.EVENT_KEY.eq(key)));
     }
 
     @Test

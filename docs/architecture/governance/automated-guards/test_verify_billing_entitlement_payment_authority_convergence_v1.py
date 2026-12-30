@@ -35,7 +35,7 @@ class ImplementationGuardMutationTest(unittest.TestCase):
     def test_historical_catalog_rejects_writes_even_at_the_old_owner(self) -> None:
         tables = {"commerce_product", "commercial_offering", "provider_product_mapping", "product_catalog_command"}
         self.assertEqual(tables, set(guard.READ_ONLY_CATALOG))
-        self.assertIn(guard.CATALOG_READER, guard.REQUIRED_PRODUCTION_PATHS)
+        self.assertIn(guard.CATALOG_READER, guard.RETIRED_JAVA_SHADOW_PATHS)
         for table in tables:
             self.assertIsNone(guard.TABLE_WRITERS[table])
             for mutation in (f'UPDATE "commerce"."{table}" SET version = 1',
@@ -51,7 +51,7 @@ class ImplementationGuardMutationTest(unittest.TestCase):
         )
 
     def test_subscription_plan_is_read_only_even_for_the_contract_writer(self) -> None:
-        owner = guard.TABLE_WRITERS["subscription_contract"]
+        owner = guard.RETIRED_CONTRACT_WRITER
         self.assertIsNone(guard.TABLE_WRITERS["subscription_plan"])
         for operation in ('UPDATE "billing"."subscription_plan" SET status = ?',
                           'MERGE INTO billing.subscription_plan USING source',
@@ -61,9 +61,25 @@ class ImplementationGuardMutationTest(unittest.TestCase):
                 writers, _ = guard._writers({owner: operation})
                 self.assertEqual({owner}, writers["subscription_plan"])
         self.assert_mutation_rejected(
-            owner, self.files[owner] + '\nclass X { void write() { dsl.insertInto(Tables.SUBSCRIPTION_PLAN); } }',
+            owner, '\nclass X { void write() { dsl.insertInto(Tables.SUBSCRIPTION_PLAN); } }',
             "WRITER_subscription_plan",
         )
+
+    def test_retired_sales_tables_reject_sql_and_dsl_writes(self) -> None:
+        tables = (
+            "subscription_contract", "subscription_command", "pricing_rule", "custom_pricing_rule",
+            "discount_policy", "rated_usage_record", "billing_invoice", "billing_invoice_command",
+            "invoice_line_item", "billing_ledger_entry", "credit_wallet", "credit_transaction",
+            "credit_reservation", "credit_wallet_command", "payment_transaction", "payment_command",
+            "provider_webhook_receipt", "payment_refund", "payment_outbox",
+        )
+        path = "platform-app/src/main/java/example/UnexpectedWriter.java"
+        for table in tables:
+            self.assertIsNone(guard.TABLE_WRITERS[table])
+            for operation in (f"UPDATE {table} SET version = 2", f"dsl.insertInto(Tables.{table.upper()})"):
+                with self.subTest(table=table, operation=operation):
+                    writers, _ = guard._writers({path: operation})
+                    self.assertEqual({path}, writers[table])
 
     def test_added_quota_writer_is_rejected(self) -> None:
         self.assert_mutation_rejected(

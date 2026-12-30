@@ -13,6 +13,8 @@ import static com.example.platform.typedschema.jooq.generated.notification.table
 
 @Service
 public class NotificationEventCatalogService {
+    private static final List<String> RETIRED_EVENTS = List.of(
+            "credits.low", "billing.invoice.generated", "billing.payment.failed");
     private static final List<String> ALL_CHANNELS = List.of("IN_APP", "EMAIL", "SMS", "WEBHOOK");
 
     private final DSLContext dsl;
@@ -36,6 +38,7 @@ public class NotificationEventCatalogService {
         return dsl.select()
                 .from(NOTIFICATION_EVENT_DEFINITION)
                 .where(NOTIFICATION_EVENT_DEFINITION.ARCHIVED.eq(false))
+                .and(NOTIFICATION_EVENT_DEFINITION.EVENT_KEY.notIn(RETIRED_EVENTS))
                 .orderBy(NOTIFICATION_EVENT_DEFINITION.CATEGORY, NOTIFICATION_EVENT_DEFINITION.NAME)
                 .fetch(this::mapRecord);
     }
@@ -46,6 +49,7 @@ public class NotificationEventCatalogService {
 
     public Optional<NotificationEventDefinition> findByKey(String eventKey) {
         if (!seeded) init();
+        if (eventKey != null && RETIRED_EVENTS.contains(eventKey)) return Optional.empty();
         var rec = dsl.select()
                 .from(NOTIFICATION_EVENT_DEFINITION)
                 .where(NOTIFICATION_EVENT_DEFINITION.EVENT_KEY.eq(eventKey))
@@ -56,6 +60,7 @@ public class NotificationEventCatalogService {
     java.util.Map<String, NotificationEventDefinition> lockDefinitions(DSLContext tx, List<String> keys) {
         return tx.selectFrom(NOTIFICATION_EVENT_DEFINITION)
                 .where(NOTIFICATION_EVENT_DEFINITION.EVENT_KEY.in(keys))
+                .and(NOTIFICATION_EVENT_DEFINITION.EVENT_KEY.notIn(RETIRED_EVENTS))
                 .orderBy(NOTIFICATION_EVENT_DEFINITION.EVENT_KEY)
                 .forShare()
                 .fetchMap(NOTIFICATION_EVENT_DEFINITION.EVENT_KEY, this::mapRecord);
@@ -67,6 +72,7 @@ public class NotificationEventCatalogService {
     }
 
     public NotificationEventDefinition create(NotificationEventDefinition definition) {
+        requireSupported(definition.eventKey());
         return insert(definition).returning().fetchSingle(this::mapRecord);
     }
 
@@ -90,7 +96,12 @@ public class NotificationEventCatalogService {
                         false, now, now);
     }
 
+    private static void requireSupported(String key) {
+        if (RETIRED_EVENTS.contains(key)) throw new IllegalArgumentException("Retired notification event");
+    }
+
     public NotificationEventDefinition update(String eventKey, NotificationEventDefinition definition) {
+        requireSupported(eventKey);
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
         return dsl.update(NOTIFICATION_EVENT_DEFINITION)
                 .set(NOTIFICATION_EVENT_DEFINITION.NAME, definition.name())
@@ -156,12 +167,6 @@ public class NotificationEventCatalogService {
                         "QUOTA", "WARNING", "USER_CONFIGURABLE", true, false, true),
                 builtin("quota.exceeded", "Quota Exceeded", "Quota limit has been exceeded",
                         "QUOTA", "ERROR", "CRITICAL", false, true, true),
-                builtin("credits.low", "Low Credits", "Account credits are running low",
-                        "BILLING", "WARNING", "USER_CONFIGURABLE", true, false, true),
-                builtin("billing.invoice.generated", "Invoice Generated", "A new invoice has been generated",
-                        "BILLING", "INFO", "USER_CONFIGURABLE", true, false, true),
-                builtin("billing.payment.failed", "Payment Failed", "A payment attempt has failed",
-                        "BILLING", "ERROR", "CRITICAL", false, true, true),
                 builtin("entitlement.granted", "Entitlement Granted", "An entitlement has been granted",
                         "ENTITLEMENT", "INFO", "USER_CONFIGURABLE", true, false, true),
                 builtin("entitlement.revoked", "Entitlement Revoked", "An entitlement has been revoked",

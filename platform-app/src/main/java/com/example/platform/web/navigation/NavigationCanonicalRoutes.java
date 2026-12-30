@@ -25,7 +25,6 @@ final class NavigationCanonicalRoutes {
                 route("me-reports", "/me/reports", "MyReportsPage", "Reports", "content", "📊", 90),
                 route("me-capabilities", "/me/capabilities", "UserMyCapabilitiesPage", "Capabilities", "account", "🛡️", 50),
                 route("me-usage", "/me/usage", "MyUsagePage", "Usage", "account", "📈", 60),
-                route("me-credits", "/me/credits", "MyCreditsPage", "Credits", "account", "💰", 80),
                 route("me-delivery-destinations", "/me/delivery-destinations", "DeliveryDestinationsPage", "Delivery", "account", "📦", 85),
                 route("me-settings", "/me/settings", "MySettingsPage", "Settings", "account", "⚙️", 120),
                 route("me-feedback", "/me/feedback", "MyFeedbackPage", "Feedback", "support", "💬", 100),
