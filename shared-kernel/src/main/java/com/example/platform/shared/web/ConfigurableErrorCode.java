@@ -14,13 +14,7 @@ public record ConfigurableErrorCode(
 ) implements ErrorCode {
 
     @Override
-    public String code() { return code; }
-
-    @Override
-    public String title() { return message("en"); }
-
-    @Override
-    public int status() { return status; }
+    public String title() { return message(); }
 
     public String message(String locale) {
         if (messages == null) return code;

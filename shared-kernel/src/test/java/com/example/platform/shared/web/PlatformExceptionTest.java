@@ -27,6 +27,8 @@ class PlatformExceptionTest {
 
         assertEquals("Subtitle parsing failed", code.message("en"));
         assertEquals("字幕解析失败", code.message("zh"));
+        assertEquals("Subtitle parsing failed", code.message("fr"));
+        assertEquals(code.title(), code.message());
         assertEquals("Subtitle parsing failed", code.message()); // default en
     }
 

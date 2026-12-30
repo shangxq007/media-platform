@@ -1,7 +1,5 @@
 package com.example.platform.colorimage;
 
-import java.util.Objects;
-
 /**
  * ROADMAP_18 (CI15/CI17): exact encoded raster storage extent. width/height
  * positive bounded integers. Source storage geometry; Timeline presentation

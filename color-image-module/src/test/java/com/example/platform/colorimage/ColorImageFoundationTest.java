@@ -16,6 +16,30 @@ class ColorImageFoundationTest {
     }
 
     @Test
+    void signedDecimalsAndFractionsKeepTheWholeSign() {
+        assertEquals(Rational.of(-1, 2), Rational.of(" -0.5000 "));
+        assertEquals(Rational.of(-5, 4), Rational.of("-1.25"));
+        assertEquals(Rational.of(1, 4), Rational.of(".25"));
+        assertEquals(Rational.of(1, 4), Rational.of(" -2 / -8 "));
+        assertEquals(Rational.of(0, 1), Rational.of("-0.00"));
+        assertThrows(IllegalArgumentException.class, () -> Chromaticity.of("-0.5", "0.5"));
+        assertThrows(IllegalArgumentException.class, () -> Chromaticity.of("0.5", "-0.5"));
+        for (String malformed : java.util.List.of("1/2/3", "1/2/", "/2", "1/", "1/0", ".", "1.2.3", "1e9")) {
+            assertThrows(IllegalArgumentException.class, () -> Rational.of(malformed), malformed);
+        }
+    }
+
+    @Test
+    void storageBoundsAndKnownProfileBytes() {
+        int max = EncodedRasterExtent.MAX_DIMENSION;
+        assertEquals(max, new EncodedRasterExtent(max, max).height());
+        assertThrows(IllegalArgumentException.class, () -> new EncodedRasterExtent(max + 1, max));
+        assertThrows(IllegalArgumentException.class, () -> new EncodedRasterExtent(max, max + 1));
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                ColorProfileContentDigest.ofText("abc").sha256Hex());
+    }
+
+    @Test
     void chromaticityExactEquality() {
         assertEquals(Chromaticity.of(3127, 10000, 3290, 10000),
                 Chromaticity.of("0.3127", "0.3290"));

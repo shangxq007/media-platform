@@ -37,10 +37,5 @@ public record SourceVisualDescription(
             throw new IllegalArgumentException(
                     "INCONSISTENT_ALPHA_DESCRIPTION: alpha component present cannot pair NO_ALPHA");
         }
-        // CIC2: absent static HDR metadata is the single canonical representation
-        if (staticHdrMetadata.isPresent() && staticHdrMetadata.get().masteringDisplay().isEmpty()
-                && staticHdrMetadata.get().contentLight().isEmpty()) {
-            throw new IllegalArgumentException("INVALID_STATIC_HDR_METADATA: empty instance");
-        }
     }
 }

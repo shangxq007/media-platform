@@ -28,13 +28,9 @@ class ContentDigestTest {
     }
     @Test void digest_doesNotMatchDifferentContent() {
         ContentDigest d1 = ContentDigest.sha256(SHA256_HEX);
-        String otherSha = Sha256TestAssets.EMPTY_TEXT_HASH;
-        ContentDigest d2 = ContentDigest.sha256(otherSha);
-        if (!d1.canonicalValue().equals(d2.canonicalValue())) {
-            assertFalse(d1.matches(d2));
-        }
+        ContentDigest d2 = ContentDigest.sha256("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assertNotEquals(d1.canonicalValue(), d2.canonicalValue());
+        assertFalse(d1.matches(d2));
+        assertFalse(d2.matches(d1));
     }
-}
-class Sha256TestAssets {
-    static final String EMPTY_TEXT_HASH = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 }

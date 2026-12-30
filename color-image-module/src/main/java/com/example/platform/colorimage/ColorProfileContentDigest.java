@@ -26,12 +26,7 @@ public record ColorProfileContentDigest(String sha256Hex) {
     public static ColorProfileContentDigest of(byte[] profileBytes) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] d = md.digest(profileBytes);
-            StringBuilder sb = new StringBuilder();
-            for (byte b : d) {
-                sb.append(String.format("%02x", b));
-            }
-            return new ColorProfileContentDigest(sb.toString());
+            return new ColorProfileContentDigest(java.util.HexFormat.of().formatHex(md.digest(profileBytes)));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }

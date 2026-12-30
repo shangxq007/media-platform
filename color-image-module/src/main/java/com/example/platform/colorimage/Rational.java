@@ -1,5 +1,6 @@
 package com.example.platform.colorimage;
 
+import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.Objects;
 
@@ -24,12 +25,8 @@ public final class Rational implements Comparable<Rational> {
             denominator = denominator.negate();
         }
         BigInteger gcd = numerator.gcd(denominator);
-        if (gcd.signum() != 0) {
-            numerator = numerator.divide(gcd);
-            denominator = denominator.divide(gcd);
-        }
-        this.numerator = numerator;
-        this.denominator = denominator;
+        this.numerator = numerator.divide(gcd);
+        this.denominator = denominator.divide(gcd);
     }
 
     public static Rational of(long numerator, long denominator) {
@@ -39,19 +36,16 @@ public final class Rational implements Comparable<Rational> {
     /** Exact decimal parsing: "0.3127" -> 3127/10000; no binary float conversion. */
     public static Rational of(String decimal) {
         String s = decimal.trim();
-        if (s.contains("/")) {
-            String[] parts = s.split("/");
-            return new Rational(new BigInteger(parts[0].trim()), new BigInteger(parts[1].trim()));
+        int slash = s.indexOf('/');
+        if (slash >= 0) {
+            return new Rational(new BigInteger(s.substring(0, slash).trim()),
+                    new BigInteger(s.substring(slash + 1).trim()));
         }
-        if (s.contains(".")) {
-            String[] parts = s.split("\\.");
-            BigInteger whole = new BigInteger(parts[0].isEmpty() ? "0" : parts[0]);
-            String frac = parts.length > 1 ? parts[1] : "";
-            BigInteger num = whole.multiply(BigInteger.TEN.pow(frac.length()))
-                    .add(frac.isEmpty() ? BigInteger.ZERO : new BigInteger(frac));
-            return new Rational(num, BigInteger.TEN.pow(frac.length()));
+        if (s.indexOf('e') >= 0 || s.indexOf('E') >= 0) {
+            throw new IllegalArgumentException("Expected a plain decimal or fraction");
         }
-        return new Rational(new BigInteger(s), BigInteger.ONE);
+        BigDecimal exact = new BigDecimal(s);
+        return new Rational(exact.unscaledValue(), BigInteger.TEN.pow(exact.scale()));
     }
 
     public BigInteger numerator() {

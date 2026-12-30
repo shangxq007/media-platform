@@ -20,6 +20,6 @@ public record PixelAspectRatio(Rational value) {
     }
 
     public static PixelAspectRatio square() {
-        return new PixelAspectRatio(Rational.of(1, 1));
+        return of(1, 1);
     }
 }
