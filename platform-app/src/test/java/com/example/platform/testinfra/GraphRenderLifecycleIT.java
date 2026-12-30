@@ -103,10 +103,15 @@ class GraphRenderLifecycleIT {
             }
             var edges = new com.example.platform.artifact.app.ArtifactRelationRepository(w.db);
             var target = new com.example.platform.shared.identity.ArtifactId("mix");
+            // The derived artifact is the source of GENERATED_FROM, each input is a target.
             for (String id : List.of("one","two","three","foreign")) {
                 edges.save(new com.example.platform.artifact.domain.ArtifactRelation(
-                        "rel-" + id, id, "mix", "GENERATED_FROM"));
+                        "rel-" + id, "mix", id, "GENERATED_FROM"));
             }
+            assertEquals(4, edges.findOutgoingForOwnedArtifact("tenant-a", "mix").size());
+            assertTrue(queries.listParents("tenant-b", target).isEmpty());
+            assertTrue(queries.listChildren("tenant-b",
+                    new com.example.platform.shared.identity.ArtifactId("foreign")).isEmpty());
             var upstream = queries.boundedAncestorTraversal("tenant-a", target, 2);
             assertEquals(3, upstream.size());
             assertEquals(Set.of("one","two","three"), upstream.stream()

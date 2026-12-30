@@ -655,6 +655,14 @@ class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
     // ========== SPA fallback under security ==========
 
     @Test
+    void retiredOptimizationSubmitHasNoHandlerAfterBearerAuthentication() throws Exception {
+        for (String token : java.util.List.of(jwtHelper.nonAdminToken(), jwtHelper.adminToken())) {
+            var response = httpPost("/api/product/optimization/analyze", token, "[]");
+            Assertions.assertEquals(404, response.statusCode());
+        }
+    }
+
+    @Test
     void spaFallback_notBackend() throws Exception {
         String admin = jwtHelper.adminToken();
         String[] paths = {

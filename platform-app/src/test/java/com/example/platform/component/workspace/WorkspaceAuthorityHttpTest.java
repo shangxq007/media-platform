@@ -90,8 +90,10 @@ class WorkspaceAuthorityHttpTest extends PostgresTestContainerSupport {
         asActor(member,()->assertThrows(RuntimeException.class,()->reads.getWorkspace(ws)));
         assertEquals(1,members(ws));
     }
-    @Test void optimizationTraceSubmissionHasNoHandlerForAuthenticatedMembers() throws Exception {
-        assertEquals(404,call("POST","/api/product/optimization/analyze",List.of(),creator).statusCode());
+    @Test void retiredOptimizationPathIsOutsideTheWorkspaceHmacAllowlist() throws Exception {
+        String ws = create();
+        assertEquals(200,call("GET",path(ws),null,creator).statusCode());
+        assertEquals(403,call("POST","/api/product/optimization/analyze",List.of(),creator).statusCode());
     }
     @Test void noIdentityOrForgedOwnerCannotCreate() throws Exception {
         assertEquals(401,call("POST","/api/product/workspace",Map.of("name","bad"),null).statusCode());
