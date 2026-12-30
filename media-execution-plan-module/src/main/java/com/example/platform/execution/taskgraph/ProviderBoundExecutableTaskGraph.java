@@ -214,30 +214,8 @@ public final class ProviderBoundExecutableTaskGraph {
 
     /** Returns the canonical dependency order using this module's GraphAlgorithms authority. */
     public List<ExecutableTaskId> topologicalTaskOrder() {
-        Map<ExecutableTaskId, Set<ExecutableTaskId>> successors = new HashMap<>();
-        Map<ExecutableTaskId, Set<ExecutableTaskId>> predecessors = new HashMap<>();
-        tasks.forEach(task -> {
-            successors.put(task.id(), new TreeSet<>());
-            predecessors.put(task.id(), new TreeSet<>());
-        });
-        taskDependencies.forEach(dependency -> {
-            successors.get(dependency.producerTaskId()).add(dependency.consumerTaskId());
-            predecessors.get(dependency.consumerTaskId()).add(dependency.producerTaskId());
-        });
         TopologicalOrderResult<ExecutableTaskId> result = GraphAlgorithms.topologicalOrder(
-                new DirectedGraphView<ExecutableTaskId>() {
-                    @Override public Set<ExecutableTaskId> nodes() { return successors.keySet(); }
-                    @Override public Set<ExecutableTaskId> successors(ExecutableTaskId node) {
-                        return successors.get(node);
-                    }
-                    @Override public Set<ExecutableTaskId> predecessors(ExecutableTaskId node) {
-                        return predecessors.get(node);
-                    }
-                    @Override public int nodeCount() { return successors.size(); }
-                    @Override public int edgeCount() {
-                        return successors.values().stream().mapToInt(Set::size).sum();
-                    }
-                }, Comparator.naturalOrder());
+                new TaskGraphView(tasks, taskDependencies), Comparator.naturalOrder());
         if (result instanceof TopologicalOrderResult.CycleDetected<ExecutableTaskId>) {
             throw new IllegalStateException("provider-bound executable task graph is cyclic");
         }
@@ -789,7 +767,7 @@ public final class ProviderBoundExecutableTaskGraph {
             List<LogicalDependencyEdge> externalDependencies) {
     }
 
-    static final class TaskGraphView implements DirectedGraphView<ExecutableTaskId> {
+    private static final class TaskGraphView implements DirectedGraphView<ExecutableTaskId> {
 
         private final Set<ExecutableTaskId> nodes;
         private final Map<ExecutableTaskId, Set<ExecutableTaskId>> successors;

@@ -1,6 +1,7 @@
 package com.example.platform.execution.taskgraph;
 
 import com.example.platform.render.domain.renderplan.RenderExecutionCoverage;
+import com.example.platform.render.domain.renderplan.RenderNodeKind;
 import java.util.*;
 
 /** Planning-owned comparison of real bound computations, including provider and predecessor semantics.
@@ -39,7 +40,7 @@ public record IncrementalExecutionImpact(Map<ExecutableTaskId, Decision> decisio
     }
     private static void addSourceRegions(ExecutableTask task, Set<RenderExecutionCoverage> regions) {
         task.memberships().stream().map(m -> m.physicalPlanUnit())
-                .filter(u -> "decode".equals(u.operationKey()))
+                .filter(u -> u.sourceRenderNodeKind() instanceof RenderNodeKind.Decode)
                 .map(u -> u.executionCoverage()).filter(Objects::nonNull).forEach(regions::add);
     }
 }

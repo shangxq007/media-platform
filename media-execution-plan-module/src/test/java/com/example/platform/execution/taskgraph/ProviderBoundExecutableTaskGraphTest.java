@@ -1,6 +1,13 @@
 package com.example.platform.execution.taskgraph;
 
+import com.example.platform.execution.binding.PhysicalExecutionPlanCanonicalCodec;
 import com.example.platform.execution.compatibility.CompatibilityRequest;
+import com.example.platform.render.domain.renderplan.RenderArtifactReference.FinalArtifactExpectation;
+import com.example.platform.render.domain.renderplan.RenderExecutionCoverage;
+import com.example.platform.render.domain.renderplan.RenderSampleWindow;
+import com.example.platform.shared.time.FrameRate;
+import com.example.platform.shared.time.MediaTime;
+import com.example.platform.timeline.semantics.temporal.PlaybackDirection;
 import com.example.platform.execution.compatibility.CompatibilityKernel;
 import com.example.platform.execution.compatibility.ProviderBoundaryCompatibilityDeclaration;
 import com.example.platform.execution.compatibility.ProviderBoundaryCompatibilityDeclaration.Declaration;
@@ -164,6 +171,89 @@ class ProviderBoundExecutableTaskGraphTest {
             assertTrue(key.canonicalSerialization().startsWith(
                     "roadmap22.execution-reuse-key.v1"));
         });
+    }
+
+    @Test
+    void reuseDiscriminatesPresentationWithoutRewritingStoredTaskOrGraphIdentities() {
+        var end = MediaTime.ofMillis(500);
+        var rate = FrameRate.of(24, 1);
+        var forward = new RenderSampleWindow(MediaTime.ZERO, end, rate);
+        var reverse = new RenderSampleWindow(MediaTime.ZERO, end, rate, forward.sourceRate(),
+                Optional.empty(), PlaybackDirection.REVERSE, Optional.empty());
+        var trim = new RenderSampleWindow(MediaTime.ZERO, end, rate, forward.sourceRate(),
+                Optional.of(new RenderSampleWindow.AudioTrim(MediaTime.ZERO, MediaTime.ofMillis(700))),
+                PlaybackDirection.REVERSE, Optional.empty());
+        var shortHold = new RenderSampleWindow(end, end, rate, forward.sourceRate(),
+                Optional.empty(), PlaybackDirection.FORWARD, Optional.of(end));
+        var longHold = new RenderSampleWindow(end, end, rate, forward.sourceRate(),
+                Optional.empty(), PlaybackDirection.FORWARD, Optional.of(MediaTime.ofMillis(750)));
+        assertDifferentComputation(presented(forward, null, null), presented(reverse, null, null));
+        assertDifferentComputation(presented(null, forward, null), presented(null, reverse, null));
+        assertDifferentComputation(presented(null, reverse, null), presented(null, trim, null));
+        assertDifferentComputation(presented(shortHold, null, null), presented(longHold, null, null));
+        var source = PictureProcessing.parse("0:428:180:unknown:unknown:source:0:1");
+        var mapped = PictureProcessing.parse("0:428:180:limited:bt601:sdr1:0:1");
+        assertDifferentComputation(presented(null, null, null), presented(null, null, source));
+        assertDifferentComputation(presented(null, null, source), presented(null, null, mapped));
+    }
+
+    private static ProviderBoundExecutableTaskGraph presented(RenderSampleWindow window,
+            RenderSampleWindow inputWindow, PictureProcessing picture) {
+        var pair = dependentPairWithSourceDigest("a".repeat(64));
+        var p = pair.producer();
+        var item = p.typedInputs().getFirst();
+        var input = new InputBinding(item.inputId(), item.consumerLogicalNodeId(), item.consumerStepId(),
+                item.consumerRenderNodeId(), null, null, null, null, item.sourceArtifact(), inputWindow);
+        var producer = new PhysicalPlanUnit(p.stepId(), p.logicalNodeId(), p.sourceRenderNodeId(),
+                p.sourceRenderNodeKind(), p.operationKey(), List.of(input), p.typedOutputs(), p.typedDependencies(),
+                window, null, List.of(), List.of(), null, true).withPicture(picture);
+        var saved = plan(producer, pair.consumer());
+        var restored = PhysicalExecutionPlanCanonicalCodec.decode(PhysicalExecutionPlanCanonicalCodec.encode(saved));
+        assertEquals(saved.units(), restored.units());
+        return separateGraph(new UnitPair(restored.units().getFirst(), pair.consumer(), pair.edge()));
+    }
+
+    private static void assertDifferentComputation(ProviderBoundExecutableTaskGraph first,
+            ProviderBoundExecutableTaskGraph second) {
+        assertEquals(first.digest(), second.digest());
+        assertEquals(first.topologicalTaskOrder(), second.topologicalTaskOrder());
+        var before = ExecutionReuseKeyDeriver.derive(first);
+        var after = ExecutionReuseKeyDeriver.derive(second);
+        assertEquals(2, before.size());
+        assertEquals(before.keySet(), after.keySet());
+        before.forEach((id, key) -> assertNotEquals(key, after.get(id)));
+        var source = first.taskDependencies().getFirst().producerTaskId();
+        assertTrue(before.get(source).canonicalSerialization().contains("roadmap22.reuse-presentation.v1"));
+    }
+
+    @Test
+    void mixedEditsReportAudioAndVideoCoverage() {
+        var rate = FrameRate.of(24, 1);
+        var audio = new RenderExecutionCoverage(MediaTime.ZERO, MediaTime.ofMillis(500), rate);
+        var video = new RenderExecutionCoverage(MediaTime.ofMillis(750), MediaTime.ofMillis(1000), rate);
+        var impact = IncrementalExecutionImpact.analyze(
+                mixed("a".repeat(64), audio, video), mixed("b".repeat(64), audio, video));
+        assertEquals(Set.of(audio, video), Set.copyOf(impact.affectedRegions()));
+    }
+
+    private static ProviderBoundExecutableTaskGraph mixed(String digest,
+            RenderExecutionCoverage audio, RenderExecutionCoverage video) {
+        var a = sourcePinnedUnitWithDigest("sound", digest);
+        var v = sourcePinnedUnitWithDigest("image", digest);
+        var sound = new PhysicalPlanUnit(a.stepId(), a.logicalNodeId(), a.sourceRenderNodeId(),
+                a.sourceRenderNodeKind(), "audio-decode", a.typedInputs(), a.typedOutputs(),
+                List.of(), null, audio, List.of(), List.of(), null, true);
+        var output = v.typedOutputs().getFirst();
+        var master = new OutputDeclaration(output.outputId(), output.logicalNodeId(), output.sourceRenderNodeId(),
+                List.of(), List.of(), List.of(), List.of(new FinalArtifactExpectation(RenderOutputRole.RENDER_MASTER)));
+        var image = new PhysicalPlanUnit(v.stepId(), v.logicalNodeId(), v.sourceRenderNodeId(),
+                v.sourceRenderNodeKind(), v.operationKey(), v.typedInputs(), List.of(master),
+                List.of(), null, video, List.of(), List.of(), null, true);
+        var plan = plan(sound, image);
+        var ctx = context(plan, "provider-a");
+        return ProviderBoundExecutableTaskGraph.derive(plan, ctx.feasibilityView(),
+                plan.units().stream().map(unit -> task(ctx, "provider-a", List.of(unit),
+                        TerminalOutputDeriver.terminalActionsFor(unit))).toList(), List.of());
     }
 
     @Test

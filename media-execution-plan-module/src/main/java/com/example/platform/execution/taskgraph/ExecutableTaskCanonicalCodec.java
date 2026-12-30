@@ -53,6 +53,39 @@ final class ExecutableTaskCanonicalCodec {
                 .build();
     }
 
+    // Keep stored task and graph identities byte-stable. Both sides of a formerly
+    // ambiguous pair must miss the old index, including forward and unscaled input.
+    static String reuseSemantics(ExecutableTask task) {
+        String identity = taskSemantics(task.compositionDecision(), task.boundaryActions(),
+                task.requiredInputArtifactPins());
+        var presentation = new java.util.ArrayList<String>();
+        for (var member : task.memberships()) {
+            var unit = member.physicalPlanUnit();
+            var inputs = unit.typedInputs().stream()
+                    .filter(input -> needsPlaybackMapping(input.requiredSampleWindow()))
+                    .map(input -> new CanonicalWriter()
+                            .field("inputId", input.inputId().value())
+                            .field("window", sampleWindow(input.requiredSampleWindow(), true)).build())
+                    .sorted().toList();
+            boolean pictureStage = "decode".equals(unit.operationKey()) || "encode".equals(unit.operationKey())
+                    || "encode-multitrack".equals(unit.operationKey());
+            if (!pictureStage && !needsPlaybackMapping(unit.temporalWindow()) && inputs.isEmpty()) continue;
+            var picture = unit.pictureProcessing();
+            presentation.add(new CanonicalWriter().field("stepId", unit.stepId().value())
+                    .field("picture", optional("PictureProcessing", picture == null ? null : picture.canonical()))
+                    .field("window", sampleWindow(unit.temporalWindow(), true))
+                    .field("inputs", list(inputs)).build());
+        }
+        if (presentation.isEmpty()) return identity;
+        return new CanonicalWriter().tag("roadmap22.reuse-presentation.v1")
+                .field("task", identity).field("members", list(presentation)).build();
+    }
+
+    private static boolean needsPlaybackMapping(RenderSampleWindow window) {
+        // Non-unit speeds already include direction and trim in the historical encoding.
+        return window != null && !window.retimed();
+    }
+
     static String taskWithIdentity(ExecutableTask task) {
         return new CanonicalWriter()
                 .tag("roadmap22.executable-task-with-identity.v1")
@@ -414,6 +447,10 @@ final class ExecutableTaskCanonicalCodec {
     }
 
     private static String sampleWindow(RenderSampleWindow window) {
+        return sampleWindow(window, false);
+    }
+
+    private static String sampleWindow(RenderSampleWindow window, boolean forReuse) {
         if (window == null) {
             return optional("RenderSampleWindow", null);
         }
@@ -421,7 +458,7 @@ final class ExecutableTaskCanonicalCodec {
                 .field("start", mediaTime(window.start()))
                 .field("end", mediaTime(window.end()))
                 .field("frameRate", frameRate(window.frameRate()));
-        if (window.retimed()) {
+        if (window.retimed() || forReuse && window.mappedPresentation()) {
             writer.field("sourceRateNumerator", Long.toString(window.sourceRate().numerator()))
                   .field("sourceRateDenominator", Long.toString(window.sourceRate().denominator()));
             if (window.mappedPresentation()) writer.field("direction", window.direction().name());

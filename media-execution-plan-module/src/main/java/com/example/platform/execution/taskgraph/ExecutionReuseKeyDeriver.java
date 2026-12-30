@@ -2,12 +2,7 @@ package com.example.platform.execution.taskgraph;
 
 import com.example.platform.execution.planning.CanonicalWriter;
 import com.example.platform.execution.planning.ExecutionIoProjection.OutputDeclaration;
-import com.example.platform.graph.api.DirectedGraphView;
-import com.example.platform.graph.api.GraphAlgorithms;
-import com.example.platform.graph.result.TopologicalOrderResult;
 import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -17,9 +12,7 @@ import java.util.Objects;
 /**
  * Pure deterministic Merkle derivation for {@link ExecutionReuseKey} V1.
  *
- * <p>Task ordering reuses the platform graph-algorithms topological ordering authority
- * ({@link GraphAlgorithms#topologicalOrder}); this derivation defines no competing
- * scheduling or ordering algorithm.
+ * <p>The bound graph owns dependency ordering, including the stable tie break.
  */
 public final class ExecutionReuseKeyDeriver {
 
@@ -34,18 +27,6 @@ public final class ExecutionReuseKeyDeriver {
         Map<ExecutableTaskId, ExecutableTask> tasks = new HashMap<>();
         graph.tasks().forEach(task -> tasks.put(task.id(), task));
 
-        DirectedGraphView<ExecutableTaskId> topology =
-                new ProviderBoundExecutableTaskGraph.TaskGraphView(
-                        graph.tasks(), graph.taskDependencies());
-        TopologicalOrderResult<ExecutableTaskId> orderResult =
-                GraphAlgorithms.topologicalOrder(topology, Comparator.naturalOrder());
-        if (orderResult instanceof TopologicalOrderResult.CycleDetected<ExecutableTaskId> cycle) {
-            throw new IllegalArgumentException(
-                    "ExecutionReuseKey derivation requires an acyclic graph: " + cycle.cycleNodes());
-        }
-        List<ExecutableTaskId> order =
-                ((TopologicalOrderResult.Ordered<ExecutableTaskId>) orderResult).order();
-
         Map<ExecutableTaskId, List<ExecutableTaskDependency>> incoming = new HashMap<>();
         for (ExecutableTaskDependency dependency : graph.taskDependencies()) {
             incoming.computeIfAbsent(dependency.consumerTaskId(), ignored -> new ArrayList<>())
@@ -53,7 +34,7 @@ public final class ExecutionReuseKeyDeriver {
         }
 
         Map<ExecutableTaskId, ExecutionReuseKey> derived = new LinkedHashMap<>();
-        for (ExecutableTaskId taskId : order) {
+        for (ExecutableTaskId taskId : graph.topologicalTaskOrder()) {
             ExecutableTask task = tasks.get(taskId);
             List<String> predecessorInputs = incoming.getOrDefault(taskId, List.of()).stream()
                     .map(dependency -> predecessorContribution(graph, tasks, derived, dependency))
@@ -63,11 +44,8 @@ public final class ExecutionReuseKeyDeriver {
                     .tag(CANONICAL_TAG)
                     .field("schemaVersion", ExecutionReuseKey.VERSION)
                     .field("executableTaskId", task.id().sha256Hex())
-                    .field("localTaskSemantics", ExecutableTaskCanonicalCodec.taskSemantics(
-                            task.compositionDecision(),
-                            task.boundaryActions(),
-                            task.requiredInputArtifactPins()))
-                    .field("computedPredecessorInputs", canonicalList(predecessorInputs))
+                    .field("localTaskSemantics", ExecutableTaskCanonicalCodec.reuseSemantics(task))
+                    .field("computedPredecessorInputs", new CanonicalWriter().list(predecessorInputs).build())
                     .build();
             derived.put(taskId, ExecutionReuseKey.fromCanonical(CANONICAL_TAG + payload));
         }
@@ -118,11 +96,5 @@ public final class ExecutionReuseKeyDeriver {
             throw new IllegalArgumentException("dependency must resolve one exact producer output");
         }
         return matches.getFirst();
-    }
-
-    private static String canonicalList(Collection<String> values) {
-        List<String> canonical = new ArrayList<>(values);
-        canonical.sort(Comparator.naturalOrder());
-        return new CanonicalWriter().list(canonical).build();
     }
 }
