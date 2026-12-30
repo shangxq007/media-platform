@@ -50,6 +50,21 @@ class ImplementationGuardMutationTest(unittest.TestCase):
             "WRITER_commercial_offering",
         )
 
+    def test_subscription_plan_is_read_only_even_for_the_contract_writer(self) -> None:
+        owner = guard.TABLE_WRITERS["subscription_contract"]
+        self.assertIsNone(guard.TABLE_WRITERS["subscription_plan"])
+        for operation in ('UPDATE "billing"."subscription_plan" SET status = ?',
+                          'MERGE INTO billing.subscription_plan USING source',
+                          'TRUNCATE TABLE billing.subscription_plan',
+                          'dsl.deleteFrom(Tables.SUBSCRIPTION_PLAN)'):
+            with self.subTest(operation=operation):
+                writers, _ = guard._writers({owner: operation})
+                self.assertEqual({owner}, writers["subscription_plan"])
+        self.assert_mutation_rejected(
+            owner, self.files[owner] + '\nclass X { void write() { dsl.insertInto(Tables.SUBSCRIPTION_PLAN); } }',
+            "WRITER_subscription_plan",
+        )
+
     def test_added_quota_writer_is_rejected(self) -> None:
         self.assert_mutation_rejected(
             "render-module/src/main/java/example/InjectedQuotaWriter.java",

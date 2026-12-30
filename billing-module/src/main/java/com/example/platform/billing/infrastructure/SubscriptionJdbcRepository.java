@@ -27,26 +27,6 @@ public class SubscriptionJdbcRepository {
 
     public SubscriptionJdbcRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
-    public void savePlan(SubscriptionPlan plan) {
-        String quotaJson = plan.includedQuota() == null ? null : BillingPersistenceJson.toJson(plan.includedQuota());
-        int updated = jdbc.update("""
-                UPDATE billing.subscription_plan SET name = ?, description = ?, billing_interval = ?,
-                    base_price_minor = ?, currency_code = ?, included_quota = ?, status = ?, updated_at = ?
-                WHERE plan_key = ?
-                """, plan.name(), plan.description(), plan.billingInterval(), plan.basePriceMinor(),
-                plan.currencyCode(), quotaJson, plan.status(), Timestamp.from(plan.updatedAt()), plan.planKey());
-        if (updated == 0) {
-            jdbc.update("""
-                    INSERT INTO billing.subscription_plan
-                        (id, plan_key, name, description, billing_interval, base_price_minor,
-                         currency_code, included_quota, status, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, plan.planId(), plan.planKey(), plan.name(), plan.description(),
-                    plan.billingInterval(), plan.basePriceMinor(), plan.currencyCode(), quotaJson,
-                    plan.status(), Timestamp.from(plan.createdAt()), Timestamp.from(plan.updatedAt()));
-        }
-    }
-
     public boolean claim(String commandId, SubscriptionCommand command, Instant now) {
         return jdbc.update("""
                 INSERT INTO billing.subscription_command

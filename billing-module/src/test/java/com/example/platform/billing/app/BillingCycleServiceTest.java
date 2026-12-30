@@ -54,8 +54,11 @@ class BillingCycleServiceTest extends PostgresTestContainerSupport {
         new PricingRuleService(new CommercialPricingJdbcRepository(jdbc)).createPricingRule(
                 "render_overage", "Render", "", PricingModel.USAGE_BASED,
                 "DURATION", 10L, "USD", null, null, null);
-        new SubscriptionBillingService(new SubscriptionJdbcRepository(jdbc)).createPlan(
-                "cycle-plan", "Pro", "", "MONTHLY", 9999, "USD", Map.of("DURATION", 100L));
+        assertEquals(1, jdbc.update("""
+                INSERT INTO billing.subscription_plan
+                    (id, plan_key, name, description, billing_interval, base_price_minor, currency_code, included_quota)
+                VALUES ('cycle-id', 'cycle-plan', 'Pro', '', 'MONTHLY', 9999, 'USD', '{"DURATION":100}')
+                """));
     }
 
     @AfterAll

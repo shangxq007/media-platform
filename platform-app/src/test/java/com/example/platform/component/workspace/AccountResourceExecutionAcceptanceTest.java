@@ -358,7 +358,8 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
 
     @Test void subscriptionBeneficiaryIsTenantAndBillingManagementDoesNotGrantContent() throws Exception {
         var billing=context.getBean(com.example.platform.billing.app.SubscriptionBillingService.class);
-        String plan="plan-"+UUID.randomUUID();billing.createPlan(plan,"Scoped",null,"MONTHLY",100,"USD",Map.of());
+        String plan = "basic_monthly";
+        assertEquals("seed-plan-basic", billing.getPlan(plan).planId());
         var request=new HashMap<String,Object>();request.put("tenantId",tenant);request.put("userId",creator);request.put("contractId","sub-"+UUID.randomUUID());
         request.put("planKey",plan);request.put("periodDays",30);request.put("idempotencyKey",UUID.randomUUID().toString());request.put("actor",creator);request.put("reason","test");request.put("traceId","test");request.put("effectiveAt",Instant.now().toString());
         // The withdrawn purchase route cannot grant an entitlement to either role.

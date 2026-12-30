@@ -11,7 +11,6 @@ import com.example.platform.shared.test.PostgresTestContainerSupport;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -58,8 +57,12 @@ class SubscriptionCommandAuthorityPostgresTest extends PostgresTestContainerSupp
                 WHERE schemaname = 'billing' AND indexname = 'uq_subscription_contract_active_base'
                 AND indexdef LIKE 'CREATE UNIQUE INDEX%')
                 """, Boolean.class));
-        authority.createPlan("fixture-basic", "Basic", "", "MONTHLY", 1000, "USD", Map.of());
-        authority.createPlan("fixture-pro", "Pro", "", "MONTHLY", 3000, "USD", Map.of());
+        assertEquals(2, jdbc.update("""
+                INSERT INTO billing.subscription_plan
+                    (id, plan_key, name, description, billing_interval, base_price_minor, currency_code, included_quota)
+                VALUES ('basic-id', 'fixture-basic', 'Basic', '', 'MONTHLY', 1000, 'USD', '{}'),
+                       ('pro-id', 'fixture-pro', 'Pro', '', 'MONTHLY', 3000, 'USD', '{}')
+                """));
     }
 
     @AfterAll
@@ -167,6 +170,21 @@ class SubscriptionCommandAuthorityPostgresTest extends PostgresTestContainerSupp
                 .filter(c -> c.contractRole() == SubscriptionContractRole.BASE).count());
         assertEquals(0L, jdbc.queryForObject(
                 "SELECT count(*) FROM billing.subscription_command WHERE idempotency_key = 'replace-fails'", Long.class));
+    }
+
+    @Test
+    void missingPlanCannotReplaceTheCurrentContractOrLeaveAClaim() {
+        var owner = principal("tenant-a", "user-a");
+        var existing = authority.execute(create(owner, "old-base", "fixture-basic", "create-old"));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> authority.execute(create(owner, "replacement", "missing-plan", "replace-missing")));
+
+        assertNull(authority.getPlan("missing-plan"));
+        assertEquals(existing.contract(), authority.getCurrentSubscription(owner));
+        assertNull(authority.getContract(owner, "replacement"));
+        assertEquals(1L, count("billing.subscription_command"));
+        assertEquals(existing, authority.execute(create(owner, "old-base", "fixture-basic", "create-old")));
     }
 
     @Test

@@ -117,7 +117,7 @@ TABLE_WRITERS = {
     "quota_usage_operation": "entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/QuotaUsageJdbcRepository.java",
     "subscription_contract": "billing-module/src/main/java/com/example/platform/billing/infrastructure/SubscriptionJdbcRepository.java",
     "subscription_command": "billing-module/src/main/java/com/example/platform/billing/infrastructure/SubscriptionJdbcRepository.java",
-    "subscription_plan": "billing-module/src/main/java/com/example/platform/billing/infrastructure/SubscriptionJdbcRepository.java",
+    "subscription_plan": None,
     "entitlement_grant": "entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/EntitlementGrantRepository.java",
     "entitlement_command_audit": "entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/EntitlementCommandAuditRepository.java",
     "entitlement_override": "entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/EntitlementOverrideRepository.java",
@@ -557,6 +557,10 @@ def mutation_self_test(files: dict[str, str]) -> list[str]:
         controls.append((f"retired_{table}_writer", mutated(
             CATALOG_READER, files.get(CATALOG_READER, "") + f'\nclass X {{ String s = "INSERT INTO commerce.{table} VALUES (?)"; }}'),
             f"WRITER_{table}"))
+    contracts = TABLE_WRITERS["subscription_contract"]
+    controls.append(("retired_subscription_plan_writer", mutated(contracts,
+        files.get(contracts, "") + '\nclass X { String sql="INSERT INTO billing.subscription_plan VALUES (?)"; }'),
+        "WRITER_subscription_plan"))
     controls.append(("qualified_quota_writer", mutated(
         "render-module/src/main/java/example/UnexpectedWriter.java",
         'class X { String s = "INSERT INTO entitlement.quota_usage VALUES (?)"; }'), "WRITER_quota_usage"))

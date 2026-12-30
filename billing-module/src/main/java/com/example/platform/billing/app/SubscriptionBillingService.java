@@ -24,17 +24,6 @@ public class SubscriptionBillingService {
 
     public SubscriptionBillingService(SubscriptionJdbcRepository repository) { this.repository = repository; }
 
-    @Transactional
-    public SubscriptionPlan createPlan(String planKey, String name, String description,
-            String billingInterval, long basePriceMinor, String currencyCode,
-            Map<String, Long> includedQuota) {
-        Instant now = Instant.now();
-        SubscriptionPlan plan = new SubscriptionPlan(("plan_" + java.util.UUID.randomUUID().toString().replace("-", "")), planKey, name, description,
-                billingInterval, basePriceMinor, currencyCode, includedQuota, "ACTIVE", now, now);
-        repository.savePlan(plan);
-        return plan;
-    }
-
     @Transactional(readOnly = true)
     public SubscriptionPlan getPlan(String planKey) {
         return repository.findPlanByKey(planKey).orElse(null);
