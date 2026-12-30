@@ -90,31 +90,7 @@ This runs:
 
 ## 3. Docker Compose (Optional)
 
-To run with PostgreSQL instead of H2:
-
-```bash
-docker compose up --build
-```
-
-This starts:
-- `platform-app` on port 8080
-- `postgres:16` on port 5432 with persistent volume
-
-To stop:
-
-```bash
-docker compose down
-```
-
-To reset data:
-
-```bash
-docker compose down -v
-```
-
-See [docker-external-config.md](./docker-external-config.md) for production-grade configuration.
-
----
+Follow the [local Compose guide](../DEPLOY.md) for PostgreSQL 18, private inputs, roles, port conflicts and volume preservation.
 
 ## 4. API Documentation
 
@@ -240,10 +216,10 @@ A standalone smoke test script is provided:
 
 ```bash
 ./scripts/smoke-local.sh              # tests http://localhost:8080
-./scripts/smoke-local.sh http://host:port   # custom base URL
+./scripts/smoke-local.sh http://127.0.0.1:8088  # local API
 ```
 
-Requirements: `curl` only. No other dependencies.
+Requires Bash, curl and Python 3. Checks liveness, readiness and anonymous API denial. It never creates a job.
 
 ---
 

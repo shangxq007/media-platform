@@ -37,7 +37,7 @@ check_fail() {
 
 # ─── 1. Docker Compose validation ──────────────────────────────────────────
 log_info "Step 1: Validating docker compose config..."
-if docker compose config > /dev/null 2>&1; then
+if docker compose -f "$PROJECT_ROOT/docker-compose.yml" config --quiet; then
     check_pass "docker compose config is valid"
 else
     check_fail "docker compose config is invalid"
@@ -105,7 +105,7 @@ fi
 
 # ─── 6. Scripts validation ─────────────────────────────────────────────────
 log_info "Step 6: Checking scripts..."
-for script in scripts/local-docker-test.sh scripts/infra-validate.sh; do
+for script in scripts/local-docker-test.sh scripts/infra-validate.sh scripts/smoke-local.sh; do
     if [ -f "$script" ]; then
         if bash -n "$script" 2>/dev/null; then
             check_pass "${script} syntax OK"
