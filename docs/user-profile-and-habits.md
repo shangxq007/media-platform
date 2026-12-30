@@ -1,20 +1,23 @@
 # User Profile & Habits
 
-> **Last updated**: 2026-05-11
-> **Module**: `user-analytics-module`
-> **Phase**: 20 — Added scheduler, default segments, frontend SDK, enhanced security
+[HTTP endpoints](user-analytics-api.md) · [Developer guide](architecture/current/current-module-status.md#11-审计可观测性与分析)
 
 ## Overview
 
-The user analytics module provides privacy-respecting user profiling and behavior analysis. It collects behavior events, aggregates them into user profiles, computes usage habits, and supports user segmentation.
+The optional analytics module records member events and derives profiles, habits and
+segment snapshots. Start with the [controller](../user-analytics-module/src/main/java/com/example/platform/analytics/api/AnalyticsController.java)
+to check the authenticated tenant, the member who submitted the event and the privilege
+required to read the result.
 
 ## Privacy Principles
 
-1. **No sensitive data collection** — Passwords, tokens, API keys, and credentials are never stored.
-2. **Metadata sanitization** — Event metadata is stripped of sensitive keys before persistence.
-3. **Tenant isolation** — All data is scoped by `tenantId`. No cross-tenant queries.
-4. **No PII by default** — Email addresses, phone numbers, and precise locations are not collected.
-5. **Aggregated profiles** — Profiles show usage patterns, not individual event details.
+- Submit events only for your own authenticated membership. A user name, a tenant hint
+  or an API key cannot substitute for this identity.
+- Reading another user's profile or habits and accessing a tenant-wide list require
+  platform administration in the current tenant.
+- [BehaviorEventService](../user-analytics-module/src/main/java/com/example/platform/analytics/app/BehaviorEventService.java)
+  filters known sensitive metadata keys. It cannot identify arbitrary sensitive values.
+  Keep secrets, personal contact details and private locations out of the event.
 
 ## Architecture
 
@@ -65,26 +68,16 @@ The user analytics module provides privacy-respecting user profiling and behavio
 
 ## Integration Points
 
-### With `identity-access-module`
-
-- Uses `tenantId` from `X-Tenant-ID` header
-- User IDs are validated against the identity module
-- API key authentication is respected
-
-### With `outbox-event-module`
-
-- Critical analytics events can be published via Outbox for downstream consumers
-- Segment computation results can trigger notifications
-
-### With `audit-compliance-module`
-
-- Profile aggregation and segment computation are auditable
-- Event ingestion is logged for compliance
-
-### With `commerce-module`
-
-- Purchase events can be ingested as behavior events
-- Revenue segments can be computed based on commerce data
+- Identity resolves the signed-in membership and account. The optional tenant hint must
+  match the active context.
+- [UserProfileService](../user-analytics-module/src/main/java/com/example/platform/analytics/app/UserProfileService.java)
+  aggregates up to 1,000 events while preserving the profile ID and display name.
+  Both count fields currently reflect the events in that window.
+- [UserHabitsService](../user-analytics-module/src/main/java/com/example/platform/analytics/app/UserHabitsService.java)
+  reads up to 5,000 events. The average uses the number of active dates as its denominator.
+- [UserSegmentService](../user-analytics-module/src/main/java/com/example/platform/analytics/app/UserSegmentService.java)
+  computes snapshots from up to 10,000 profiles or matching events per query.
+  Segment membership does not grant access to resources or authorize a notification.
 
 ## Configuration
 
@@ -93,19 +86,20 @@ The user analytics module provides privacy-respecting user profiling and behavio
 | `app.analytics.enabled` | `false` | Explicitly assemble analytics API and processing |
 | `app.analytics.persistence` | `jdbc` | Required JDBC backend; `memory` only in explicit dev/test without prod |
 | `app.analytics.scheduler.enabled` | `false` | Enable timed rebuilds when analytics is enabled |
-| `app.analytics.max-events-per-profile` | `1000` | Max events to aggregate per profile |
-| `app.analytics.max-events-for-habits` | `5000` | Max events for habits computation |
+
+[AnalyticsConfiguration](../user-analytics-module/src/main/java/com/example/platform/analytics/AnalyticsConfiguration.java)
+checks for one repository per data type and verifies the four physical tables in the
+`analytics` schema before accepting JDBC operation. A missing table prevents startup.
+The event limits above are fixed in the services.
 
 ## Limitations (Current Implementation)
 
-- In-memory storage only (no persistence across restarts)
-- No real-time streaming aggregation
-- No ML-based anomaly detection
-- Segmentation is rule-based only
+- New profiles are created on demand. A rebuild selects existing profile rows.
+- Analytics counts are windowed. Use the usage and settlement services for billing.
+- The development memory backend loses its data on restart.
 
 ## Future Enhancements
 
-- Database-backed persistence (jOOQ entities)
 - Real-time event streaming (Kafka/Pulsar)
 - ML-based user clustering
 - Cohort analysis and funnel visualization
@@ -115,50 +109,34 @@ The user analytics module provides privacy-respecting user profiling and behavio
 
 ## Scheduler Integration (Phase 20)
 
-The `AnalyticsRebuildJob` in `user-analytics-module` provides automated profile and segment rebuild:
-
-### Scheduled Jobs
-
-| Job | Cron | Description |
-|-----|------|-------------|
-| Profile rebuild | `0 0 2 * * ?` (2 AM daily) | Aggregates all user profiles from behavior events |
-| Segment rebuild | `0 0 3 * * ?` (3 AM daily) | Recomputes all 6 default segments |
-
-### Idempotency
-
-Both scheduled jobs include idempotency guards:
-- Skip if already run within the last hour
-- Manual triggers via internal API bypass the guard
+With scheduling enabled, [AnalyticsSchedule](../user-analytics-module/src/main/java/com/example/platform/analytics/scheduler/AnalyticsSchedule.java)
+runs the profile task at 02:00 and the segment task at 03:00 by default.
+[AnalyticsRebuildJob](../user-analytics-module/src/main/java/com/example/platform/analytics/scheduler/AnalyticsRebuildJob.java)
+uses the configured tenant list or distinct tenants with profiles.
+A successful scheduled run suppresses another run of that task in the same process for
+one hour. Restart clears this local state. A failed run leaves the previous success time.
 
 ### Manual Triggers
 
-```bash
-# Rebuild all profiles
-curl -X POST http://localhost:8080/api/v1/analytics/internal/rebuild-profiles \
-  -H "X-Tenant-ID: tenant-1"
+The [internal operations](user-analytics-api.md#internal-endpoints) require a platform
+administrator and process the current tenant only. They do not advance scheduling
+timestamps. A failure can leave completed rows in place. Inspect the current profiles
+and segment snapshots before deciding whether to repeat work.
 
-# Rebuild all segments
-curl -X POST http://localhost:8080/api/v1/analytics/internal/rebuild-segments \
-  -H "X-Tenant-ID: tenant-1"
-
-# Check scheduler status
-curl http://localhost:8080/api/v1/analytics/internal/scheduler-status \
-  -H "X-Tenant-ID: tenant-1"
-```
-
----
+See the [PostgreSQL composition tests](../platform-app/src/test/java/com/example/platform/analytics/AnalyticsCompositionPostgresTest.java)
+for rollback, backend selection and scheduling coverage.
 
 ## Default Segments (Phase 20)
 
-Six pre-configured segments are computed daily:
+The default segment run computes these six groups.
 
 | Segment | Definition |
 |---------|------------|
-| **new_users** | Users whose first event was within the last 7 days |
-| **active_users** | Users with at least one event in the last 30 days |
+| **new_users** | Profiles first seen in the past 7 days |
+| **active_last_30d** | Users with at least one event in the last 30 days |
 | **power_users** | Users with 100+ total recorded actions |
-| **at_risk_users** | Users with 10+ actions who were active 30+ days ago but not in last 7 days |
-| **dormant_users** | Users with no recorded activity in 60+ days |
+| **at_risk_users** | Profiles with more than 10 actions and last activity over 30 days ago |
+| **dormant_users** | Profiles with no activity timestamp or last activity over 60 days ago |
 | **failed_render_users** | Users with 3+ render job failures |
 
 ---
@@ -178,22 +156,6 @@ The following metadata keys are now automatically stripped from all behavior eve
 
 ## Frontend SDK (Phase 20)
 
-A TypeScript SDK (`analyticsClient.ts`) provides typed client-side methods:
-
-```typescript
-import { AnalyticsClient } from './analyticsClient';
-
-const client = new AnalyticsClient({
-  baseUrl: '/api/v1',
-  tenantId: 'tenant-1',
-});
-
-// Track events
-await client.trackPageView('user-123', '/dashboard');
-await client.trackRenderJob('user-123', 'job_abc', 'created');
-
-// Query analytics
-const profile = await client.getProfile('user-123');
-const habits = await client.getHabits('user-123');
-const segments = await client.listSegments();
-```
+For current authentication and route requirements, use the
+[endpoint reference](user-analytics-api.md#authentication). Historical SDK examples
+use a retired path prefix and cannot establish the caller's identity.
