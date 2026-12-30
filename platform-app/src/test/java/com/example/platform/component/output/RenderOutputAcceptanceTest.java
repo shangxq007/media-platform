@@ -163,9 +163,13 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
 
     @Test void corruptReadbackCannotIssueReceiptOrCommitArtifact() throws Exception {
         String path=file("corrupt.mp4"); var c=command("corrupt-key",path);
-        doReturn(Optional.of(new byte[]{1,2,3})).when(backend).get(anyString(),anyString());
+        doReturn(Optional.empty(), Optional.of(new java.io.ByteArrayInputStream(new byte[]{1,2,3})))
+                .when(backend).open(anyString(),anyString());
         assertThrows(IllegalStateException.class,()->output.write(c));assertTrue(placements.find(c.owner(),c.key()).isEmpty());
-        reset(backend);assertNotNull(output.write(c));
+        verify(backend).put(any());
+        reset(backend);
+        assertNotNull(output.write(c));
+        verify(backend,never()).put(any());
     }
 
     @Test void missingEmptyTraversalAndSymlinkSourceRejectedBeforeWrite() throws Exception {
@@ -337,8 +341,7 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
             com.example.platform.storage.OutputRecoveryFixture.local(root).put(new PutObjectCommand(command.bucket(),command.objectKey(),new byte[]{1},command.contentType()));
             throw new IllegalStateException("partial write fixture");}).when(backend).put(any());
         assertThrows(IllegalStateException.class,()->source("preview-partial",previewBytes()));assertEquals(products,count("render.product"));
-        reset(backend);
-        source("preview-partial",previewBytes());
+        verifyConflictAndRestoreFixture("preview-partial", new byte[]{1});
         assertArrayEquals(previewBytes(),placements.read(PROJECT,new IssuanceIdempotencyKey("preview-partial")));
         assertEquals(products,count("render.product"));
     }
@@ -351,7 +354,32 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
             return com.example.platform.storage.OutputRecoveryFixture.local(root).put(new PutObjectCommand(command.bucket(),command.objectKey(),new byte[]{7,8},command.contentType()));
         }).when(backend).put(any());
         assertThrows(IllegalStateException.class,()->source("preview-bad-digest",previewBytes()));assertEquals(products,count("render.product"));
-        reset(backend);source("preview-bad-placement",previewBytes());source("preview-bad-digest",previewBytes());assertEquals(products,count("render.product"));
+        verifyConflictAndRestoreFixture("preview-bad-digest", new byte[]{7,8});
+        source("preview-bad-placement",previewBytes());
+        verify(backend,never()).put(any());
+        assertEquals(products,count("render.product"));
+    }
+
+    private void verifyConflictAndRestoreFixture(String key, byte[] damaged) throws Exception {
+        var captured = org.mockito.ArgumentCaptor.forClass(PutObjectCommand.class);
+        verify(backend).put(captured.capture());
+        var command = captured.getValue();
+        var issuance = new IssuanceIdempotencyKey(key);
+        assertTrue(placements.find(PROJECT, issuance).isEmpty());
+        reset(backend);
+        assertThrows(IllegalStateException.class, () -> source(key, previewBytes()));
+        verify(backend, never()).put(any());
+        assertTrue(placements.find(PROJECT, issuance).isEmpty());
+        var local = com.example.platform.storage.OutputRecoveryFixture.local(root);
+        assertArrayEquals(damaged, local.get(command.bucket(), command.objectKey()).orElseThrow());
+
+        // Simulate separate repair in this disposable test store. Replay itself must never replace bytes.
+        byte[] original = previewBytes();
+        local.put(new PutObjectCommand(command.bucket(), command.objectKey(), original, command.contentType()));
+        var accepted = source(key, original).issuance();
+        assertEquals("sources/" + accepted.objectId().value() + "/output", command.objectKey());
+        assertArrayEquals(original, placements.read(PROJECT, issuance));
+        verify(backend, never()).put(any());
     }
 
     @Test void conflictingSourceRetryAndQuarantinedReadAreRefused() throws Exception {
