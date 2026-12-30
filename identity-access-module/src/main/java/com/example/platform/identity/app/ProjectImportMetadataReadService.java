@@ -3,11 +3,7 @@ package com.example.platform.identity.app;
 import com.example.platform.identity.api.dto.ProjectImportedMetadataDetailDto;
 import com.example.platform.identity.api.dto.ProjectImportedMetadataDetailDto.AssetMappingEntry;
 import com.example.platform.identity.api.dto.ProjectImportedMetadataSummaryDto;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import tools.jackson.databind.JsonNode;
 import org.springframework.stereotype.Service;
 
 import java.time.ZoneOffset;
@@ -21,9 +17,6 @@ import java.util.*;
  */
 @Service
 public class ProjectImportMetadataReadService {
-
-    private static final Logger log = LoggerFactory.getLogger(ProjectImportMetadataReadService.class);
-    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final ProjectImportMetadataRepository repository;
     private final MetadataScrubber scrubber;
@@ -128,25 +121,18 @@ public class ProjectImportMetadataReadService {
     }
 
     private Map<String, AssetMappingEntry> parseAssetMapping(String json) {
-        if (json == null || json.isBlank()) {
+        JsonNode raw = scrubber.scrubAsNode(json);
+        if (raw == null || !raw.isObject()) {
             return null;
         }
-        try {
-            String scrubbed = scrubber.scrub(json);
-            if (scrubbed == null || scrubbed.isBlank()) {
+        Map<String, AssetMappingEntry> result = new LinkedHashMap<>();
+        for (var entry : raw.properties()) {
+            if (!entry.getValue().isString()) {
                 return null;
             }
-            Map<String, String> raw = MAPPER.readValue(scrubbed,
-                    MAPPER.getTypeFactory().constructMapType(Map.class, String.class, String.class));
-            Map<String, AssetMappingEntry> result = new LinkedHashMap<>();
-            for (Map.Entry<String, String> entry : raw.entrySet()) {
-                result.put(entry.getKey(), new AssetMappingEntry(null, entry.getValue()));
-            }
-            return result;
-        } catch (JsonProcessingException e) {
-            log.warn("Invalid import asset mapping");
-            return null;
+            result.put(entry.getKey(), new AssetMappingEntry(null, entry.getValue().stringValue()));
         }
+        return result;
     }
 
     private boolean isPresent(String value) {

@@ -92,6 +92,7 @@ class RenderReadHttpTest extends PostgresTestContainerSupport {
                 assertEquals("visible", body.path("importId").asText());
                 assertFalse(body.has("timeline"));
             } else {
+                assertTrue(body.path("timeline").isArray(), body::toString);
                 assertEquals(11, body.at("/timeline/0/0/x").asInt());
                 assertFalse(found.body().contains("omit"));
             }

@@ -1,7 +1,7 @@
 package com.example.platform.identity.app;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -37,7 +37,7 @@ import java.util.Set;
 public class MetadataScrubber {
 
     private static final Logger log = LoggerFactory.getLogger(MetadataScrubber.class);
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
     private static final Set<String> SENSITIVE_KEYS = Set.of(
             "downloadurl", "storageuri", "storageref", "bucket", "key",
@@ -70,7 +70,7 @@ public class MetadataScrubber {
             JsonNode root = MAPPER.readTree(json);
             scrubFields(root);
             return root;
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             log.warn("Invalid import metadata JSON");
             return null;
         }
@@ -80,7 +80,7 @@ public class MetadataScrubber {
         if (node.isArray()) {
             node.forEach(this::scrubFields);
         } else if (node.isObject()) {
-            var fields = node.fields();
+            var fields = node.properties().iterator();
             while (fields.hasNext()) {
                 var field = fields.next();
                 String key = field.getKey().replace("_", "").toLowerCase(Locale.ROOT);
