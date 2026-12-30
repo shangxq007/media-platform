@@ -27,7 +27,7 @@ import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 /**
- * JDBC persistence for prompt templates, versions, and execution runs (Flyway V3).
+ * JDBC persistence for prompt templates, versions, and execution runs.
  */
 @Repository
 
@@ -202,54 +202,47 @@ public class PromptJdbcRepository {
                 version.deprecated());
     }
 
-    public void saveExecution(PromptExecutionRun run) {
-        int updated = jdbc.update("""
-                UPDATE prompt.prompt_execution_run SET
-                status = ?, risk_level = ?, token_estimate = ?, cost_estimate = ?,
-                output_summary = ?, finished_at = ?, error_code = ?, error_details_json = ?
-                WHERE execution_id = ?
+    public void insertExecution(PromptExecutionRun run) {
+        jdbc.update("""
+                INSERT INTO prompt.prompt_execution_run
+                (execution_id, template_id, prompt_version, tenant_id, user_id,
+                 model_provider, model_name, rendered_prompt_hash, redacted_prompt_preview,
+                 input_variables_redacted_json, output_summary, status, risk_level,
+                 token_estimate, cost_estimate, started_at, finished_at,
+                 error_code, error_details_json, related_prompt_file, related_manifest_entry)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
+                run.executionId(),
+                run.templateId(),
+                run.promptVersion(),
+                run.tenantId(),
+                run.userId(),
+                run.modelProvider(),
+                run.modelName(),
+                run.renderedPromptHash(),
+                run.redactedPromptPreview(),
+                run.inputVariablesRedactedJson(),
+                run.outputSummary(),
                 run.status().name(),
                 run.riskLevel().name(),
                 run.tokenEstimate(),
                 run.costEstimate(),
-                run.outputSummary(),
+                Timestamp.from(run.startedAt().toInstant()),
                 run.finishedAt() != null ? Timestamp.from(run.finishedAt().toInstant()) : null,
                 run.errorCode(),
                 run.errorDetailsJson(),
-                run.executionId());
-        if (updated == 0) {
-            jdbc.update("""
-                    INSERT INTO prompt.prompt_execution_run
-                    (execution_id, template_id, prompt_version, tenant_id, user_id,
-                     model_provider, model_name, rendered_prompt_hash, redacted_prompt_preview,
-                     input_variables_redacted_json, output_summary, status, risk_level,
-                     token_estimate, cost_estimate, started_at, finished_at,
-                     error_code, error_details_json, related_prompt_file, related_manifest_entry)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    run.executionId(),
-                    run.templateId(),
-                    run.promptVersion(),
-                    run.tenantId(),
-                    run.userId(),
-                    run.modelProvider(),
-                    run.modelName(),
-                    run.renderedPromptHash(),
-                    run.redactedPromptPreview(),
-                    run.inputVariablesRedactedJson(),
-                    run.outputSummary(),
-                    run.status().name(),
-                    run.riskLevel().name(),
-                    run.tokenEstimate(),
-                    run.costEstimate(),
-                    Timestamp.from(run.startedAt().toInstant()),
-                    run.finishedAt() != null ? Timestamp.from(run.finishedAt().toInstant()) : null,
-                    run.errorCode(),
-                    run.errorDetailsJson(),
-                    run.relatedPromptFile(),
-                    run.relatedManifestEntry());
-        }
+                run.relatedPromptFile(),
+                run.relatedManifestEntry());
+    }
+
+    public boolean finishExecution(PromptExecutionStatus expected, PromptExecutionRun run) {
+        return jdbc.update("""
+                UPDATE prompt.prompt_execution_run
+                SET status = ?, output_summary = ?, finished_at = ?, error_code = ?, error_details_json = ?
+                WHERE tenant_id = ? AND user_id = ? AND execution_id = ? AND status = ?
+                """, run.status().name(), run.outputSummary(), Timestamp.from(run.finishedAt().toInstant()),
+                run.errorCode(), run.errorDetailsJson(), run.tenantId(), run.userId(), run.executionId(),
+                expected.name()) == 1;
     }
 
     public boolean existsByDerivedCode(String code) {
@@ -271,8 +264,15 @@ public class PromptJdbcRepository {
                 templateId);
     }
 
-    public List<PromptExecutionRun> loadAllExecutions() {
-        return jdbc.query("SELECT * FROM prompt.prompt_execution_run ORDER BY started_at", this::mapExecution);
+    public List<PromptExecutionRun> executions(String tenant, String owner, String template, String id) {
+        return jdbc.query("""
+                SELECT * FROM prompt.prompt_execution_run
+                WHERE tenant_id = ?
+                  AND (CAST(? AS varchar) IS NULL OR user_id = ?)
+                  AND (CAST(? AS varchar) IS NULL OR template_id = ?)
+                  AND (CAST(? AS varchar) IS NULL OR execution_id = ?)
+                ORDER BY started_at, execution_id
+                """, this::mapExecution, Objects.requireNonNull(tenant), owner, owner, template, template, id, id);
     }
 
     public Optional<PromptTemplate> findTemplateById(String templateId) {

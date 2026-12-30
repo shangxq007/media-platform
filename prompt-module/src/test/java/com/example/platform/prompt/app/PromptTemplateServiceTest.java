@@ -4,6 +4,8 @@ import com.example.platform.prompt.domain.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.example.platform.shared.authorization.CanonicalActor;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 
@@ -11,6 +13,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PromptTemplateServiceTest {
 
+    private final CanonicalActor owner = CanonicalActor.user("user-1", "tenant-1", Set.of("MEMBER"), "test");
+    private final CanonicalActor reviewer = CanonicalActor.user("reviewer-1", "tenant-1", Set.of("ADMIN"), "test");
     private PromptTemplateService service;
 
     @BeforeEach
@@ -140,8 +144,7 @@ class PromptTemplateServiceTest {
         PromptTemplate template = service.createTemplate("Test", "Desc", "cat", List.of(), "user-1", "1.0.0");
         service.createVersion(template.templateId(), "Hello {{name}}", "{}", "V1", "user-1", service.snapshot(template.templateId()).revision());
         service.activateTemplate(template.templateId(), "editor", service.snapshot(template.templateId()).revision());
-        PromptExecutionRun run = service.startExecution(template.templateId(), null,
-                "tenant-1", "user-1", "openai", "gpt-4",
+        PromptExecutionRun run = service.startExecution(owner, template.templateId(), null, "openai", "gpt-4",
                 Map.of("name", "World"), null, null);
         assertNotNull(run);
         assertEquals(PromptExecutionStatus.PENDING, run.status());
@@ -154,9 +157,8 @@ class PromptTemplateServiceTest {
         PromptTemplate template = service.createTemplate("Test", "Desc", "cat", List.of(), "user-1", "1.0.0");
         service.createVersion(template.templateId(), "Hello", "{}", "V1", "user-1", service.snapshot(template.templateId()).revision());
         service.activateTemplate(template.templateId(), "editor", service.snapshot(template.templateId()).revision());
-        PromptExecutionRun run = service.startExecution(template.templateId(), null,
-                "tenant-1", "user-1", "openai", "gpt-4", Map.of(), null, null);
-        PromptExecutionRun completed = service.completeExecution(run.executionId(), "Success");
+        PromptExecutionRun run = service.startExecution(owner, template.templateId(), null, "openai", "gpt-4", Map.of(), null, null);
+        PromptExecutionRun completed = service.completeExecution(owner, run.executionId(), "Success");
         assertEquals(PromptExecutionStatus.SUCCEEDED, completed.status());
         assertNotNull(completed.finishedAt());
     }
@@ -203,11 +205,31 @@ class PromptTemplateServiceTest {
         PromptTemplate template = service.createTemplate("Test", "Desc", "cat", List.of(), "user-1", "1.0.0");
         service.createVersion(template.templateId(), "Hello", "{}", "V1", "user-1", service.snapshot(template.templateId()).revision());
         service.activateTemplate(template.templateId(), "editor", service.snapshot(template.templateId()).revision());
-        PromptExecutionRun run = service.startExecution(template.templateId(), null,
-                "tenant-1", "user-1", "openai", "gpt-4", Map.of(), null, null);
-        PromptEvaluationResult result = service.evaluateExecution(run.executionId(), "reviewer-1",
+        PromptExecutionRun run = service.startExecution(owner, template.templateId(), null, "openai", "gpt-4", Map.of(), null, null);
+        PromptEvaluationResult result = service.evaluateExecution(reviewer, run.executionId(),
                 true, true, true, true, false, false, false, false);
         assertNotNull(result);
         assertEquals("PASS", result.overallVerdict());
+        assertEquals(reviewer.actorId(), result.evaluatorUserId());
+        var peer = CanonicalActor.user("user-2", "tenant-1", Set.of("MEMBER"), "test");
+        var other = CanonicalActor.user("user-1", "other", Set.of("ADMIN"), "test");
+        for (var actor : List.of(peer, other)) {
+            assertTrue(service.listExecutions(actor, template.templateId()).isEmpty());
+            assertThrows(com.example.platform.shared.web.PlatformException.class,
+                    () -> service.getExecution(actor, run.executionId()));
+        }
+        assertThrows(com.example.platform.shared.web.PlatformException.class,
+                () -> service.failExecution(reviewer, run.executionId(), "failed", null));
+        assertThrows(com.example.platform.shared.web.PlatformException.class,
+                () -> service.markReviewed(owner, run.executionId()));
+        assertThrows(com.example.platform.shared.web.PlatformException.class,
+                () -> service.markReviewed(reviewer, run.executionId()));
+        assertThrows(com.example.platform.shared.web.PlatformException.class,
+                () -> service.failExecution(owner, run.executionId(), null, null));
+        var failed = service.failExecution(owner, run.executionId(), "failed", "detail");
+        assertEquals(PromptExecutionStatus.FAILED, failed.status());
+        assertThrows(com.example.platform.shared.web.PlatformException.class,
+                () -> service.completeExecution(owner, run.executionId(), "late"));
+        assertEquals(failed, service.getExecution(owner, run.executionId()));
     }
 }

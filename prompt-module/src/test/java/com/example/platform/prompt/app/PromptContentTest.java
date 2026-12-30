@@ -4,6 +4,8 @@ import com.example.platform.auditcontract.api.AuditPort;
 import com.example.platform.prompt.domain.PromptTemplateVersion;
 import com.example.platform.prompt.infrastructure.PromptJdbcRepository;
 import com.example.platform.shared.web.PlatformException;
+import com.example.platform.shared.authorization.CanonicalActor;
+import java.util.Set;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -26,7 +28,7 @@ class PromptContentTest {
         verify(policy).evaluate("approved", "tenant", "actor", "production", "example");
         service.hydrateTemplate(pinned.withCurrentVersion(other.promptVersion()));
         assertFalse(service.validateTemplate(id).valid());
-        assertTrue(service.listExecutions(id).isEmpty());
+        assertTrue(service.listExecutions(CanonicalActor.user("one", "tenant", Set.of(), "test"), id).isEmpty());
     }
 
     @Test

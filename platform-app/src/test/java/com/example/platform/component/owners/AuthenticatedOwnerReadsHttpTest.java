@@ -35,8 +35,13 @@ class AuthenticatedOwnerReadsHttpTest extends PostgresTestContainerSupport {
  private final PromptTemplateService prompts;
  final HttpClient client=HttpClient.newHttpClient();final com.fasterxml.jackson.databind.ObjectMapper json=new com.fasterxml.jackson.databind.ObjectMapper();
  record Actor(String id,String tenant,String token){}
- Actor actor(){String id=UUID.randomUUID().toString(),tenant="t-"+id;
+ Actor actor(){
+  String tenant="t-"+UUID.randomUUID();
   db.update("insert into identity.tenant(id,name,status,created_at) values (?,?,'ACTIVE',now())",tenant,tenant);
+  return member(tenant);
+ }
+ Actor member(String tenant){
+  String id=UUID.randomUUID().toString();
   db.update("insert into identity.\"user\"(id,tenant_id,username,email,role,status,created_at) values (?,?,?,?,'MEMBER','ACTIVE',now())",id,tenant,id,id+"@test.invalid");
   var op=CanonicalActor.system("system:identity-provisioning",tenant);String account=accounts.provisionVerifiedAccount(op,"urn:media-platform:local-hmac",id);accounts.linkMembership(op,account,tenant,id);
   String token=io.jsonwebtoken.Jwts.builder().subject(id).claim("tenantId",tenant).claim("roles",List.of("ADMIN")).expiration(new Date(System.currentTimeMillis()+600000)).signWith(io.jsonwebtoken.security.Keys.hmacShaKeyFor("owner-scope-http-key-at-least-256-bits".getBytes(StandardCharsets.UTF_8))).compact();return new Actor(id,tenant,token);
@@ -130,14 +135,22 @@ class AuthenticatedOwnerReadsHttpTest extends PostgresTestContainerSupport {
           """);
  }
  @Test void sameTemplateAcrossTenantsFiltersExecutionIdentityAndRecoversAfterMissing() throws Exception {
-  var a=actor();var b=actor();var now=java.time.OffsetDateTime.now();
+  var a=actor();var b=actor();
   String id=prompts.createTemplate("Shared catalog "+UUID.randomUUID(),"description","general",List.of(),a.id(),"1.0.0").templateId();
-  for(var actor:List.of(a,b))prompts.saveExecution(new PromptExecutionRun("execution-"+actor.id(),id,"v1",actor.tenant(),actor.id(),"test","test","hash","redacted","{}",null,PromptExecutionStatus.SUCCEEDED,PromptRiskLevel.LOW,0,0,now,now,null,null,null,null));
+  prompts.createVersion(id, "shared", null, "initial", a.id(), prompts.snapshot(id).revision());
+  var ids = new HashMap<String,String>();
+  for (var user : List.of(a,b)) {
+   var owner = CanonicalActor.user(user.id(), user.tenant(), Set.of("MEMBER"), "verified-test");
+   var run = prompts.startExecution(owner, id, null, "test", "test", Map.of(), null, null);
+   prompts.completeExecution(owner, run.executionId(), "complete");
+   ids.put(user.id(), run.executionId());
+  }
+  assertNotEquals(ids.get(a.id()),ids.get(b.id()));
   for(var user:List.of(a,b)){
    var principal=CanonicalActor.user(user.id(),user.tenant(),Set.of("MEMBER"),"verified-test");
    com.example.platform.shared.web.TenantContext.set(user.tenant());
    try {
-    assertEquals(List.of("execution-"+user.id()),reads.executions(principal,id).stream()
+    assertEquals(List.of(ids.get(user.id())),reads.executions(principal,id).stream()
            .map(x->x.executionId()).toList());
     assertThrows(RuntimeException.class,()->reads.template(principal,"missing"));
     assertEquals(id,reads.template(principal,id).templateId());
@@ -145,6 +158,60 @@ class AuthenticatedOwnerReadsHttpTest extends PostgresTestContainerSupport {
    assertNull(com.example.platform.shared.web.TenantContext.get());
   }
  }
+ private HttpResponse<String> promptPost(Actor actor, String path, Map<String,?> body) throws Exception {
+  var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+          .header("Authorization", "Bearer " + actor.token())
+          .header("Content-Type", "application/json")
+          .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build();
+  return client.send(request, HttpResponse.BodyHandlers.ofString());
+ }
+
+ @Test void executionRoutesUseCurrentMembershipForEveryReadAndOutcome() throws Exception {
+  var a = actor();
+  var id = prompts.createTemplate("Execution " + UUID.randomUUID(), "description", "general",
+          List.of(), a.id(), "1.0.0").templateId();
+  prompts.createVersion(id, "body", null, "initial", a.id(), prompts.snapshot(id).revision());
+  String path = "/api/prompts/executions";
+  var other = actor();
+  var peer = member(a.tenant());
+  assertEquals(403, promptPost(a, path, Map.of("templateId",id,"tenantId",other.tenant())).statusCode());
+  assertEquals(403, promptPost(a, path, Map.of("templateId",id,"userId",peer.id())).statusCode());
+  var posted = promptPost(a, path, Map.of("templateId",id,"modelName","local"));
+  assertEquals(200, posted.statusCode());
+  var run = json.readTree(posted.body());
+  assertEquals(a.id(), run.path("userId").asText());
+  assertEquals(a.tenant(), run.path("tenantId").asText());
+  var detail = path + "/" + run.path("executionId").asText();
+  assertEquals(401, read(null, detail, false).statusCode());
+  for (var list : List.of(path, path + "?templateId=" + id)) {
+   var response = read(a, list, false);
+   assertEquals(200, response.statusCode());
+   assertEquals(1, json.readTree(response.body()).size());
+   for (var stranger : List.of(peer, other)) {
+    var hidden = read(stranger, list, false);
+    assertEquals(200, hidden.statusCode());
+    assertEquals("[]", json.readTree(hidden.body()).toString());
+   }
+  }
+  for (var stranger : List.of(peer, other)) {
+   assertEquals(404, read(stranger, detail, false).statusCode());
+   for (var action : List.of("complete", "fail", "evaluate", "mark-reviewed")) {
+    assertEquals(404, promptPost(stranger, detail + "/" + action, Map.of()).statusCode(), action);
+   }
+  }
+  assertEquals(403, promptPost(a, detail + "/evaluate", Map.of("evaluatorUserId",peer.id())).statusCode());
+  assertEquals(403, promptPost(a, detail + "/mark-reviewed", Map.of("reviewerUserId",peer.id())).statusCode());
+  assertEquals(403, promptPost(a, detail + "/mark-reviewed", Map.of()).statusCode());
+  var evaluation = promptPost(a, detail + "/evaluate", Map.of());
+  assertEquals(200, evaluation.statusCode());
+  assertEquals(a.id(), json.readTree(evaluation.body()).path("evaluatorUserId").asText());
+  assertEquals(200, promptPost(a, detail + "/complete", Map.of("outputSummary","done")).statusCode());
+  assertEquals(409, promptPost(a, detail + "/fail", Map.of("errorCode","late")).statusCode());
+  var loaded = json.readTree(read(a, detail, false).body());
+  assertEquals("SUCCEEDED", loaded.path("status").asText());
+  assertEquals("done", loaded.path("outputSummary").asText());
+ }
+
  @Test void sourceBoundaryHasNoPrivateOwnerImports() throws Exception {
   var root=java.nio.file.Path.of("").toAbsolutePath();while(!java.nio.file.Files.exists(root.resolve("AGENTS.md")))root=root.getParent();
   String health=java.nio.file.Files.readString(root.resolve("platform-app/src/main/java/com/example/platform/health/HealthController.java"));

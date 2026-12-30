@@ -16,7 +16,8 @@ import java.time.OffsetDateTime;
 import com.example.platform.shared.web.CommonErrorCode;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
+import com.example.platform.shared.authorization.CanonicalActor;
+import org.springframework.transaction.annotation.Transactional;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
@@ -42,7 +43,6 @@ public class PromptTemplateService {
     private final Map<String, PromptTemplateVersion> versionsById = new ConcurrentHashMap<>();
     private final Map<String, List<PromptTemplateVersion>> versionsByTemplateId = new ConcurrentHashMap<>();
     private final Map<String, PromptExecutionRun> executionsById = new ConcurrentHashMap<>();
-    private final AtomicLong executionSeq = new AtomicLong(0);
     private final Optional<PromptJdbcRepository> jdbcRepository;
     private final AuditPort auditPort;
 
@@ -83,11 +83,6 @@ public class PromptTemplateService {
             versions.add(version);
             versionsByTemplateId.put(version.templateId(), List.copyOf(versions));
         }
-    }
-
-    public void hydrateExecution(PromptExecutionRun run) {
-        executionsById.put(run.executionId(), run);
-        bumpSeq(run.executionId(), "pe-", executionSeq);
     }
 
     // -------------------------------------------------------------------------
@@ -487,13 +482,15 @@ public class PromptTemplateService {
     // Execution
     // -------------------------------------------------------------------------
 
-    public PromptExecutionRun startExecution(String templateId, String promptVersion,
-            String tenantId, String userId, String modelProvider, String modelName,
+    @Transactional
+    public PromptExecutionRun startExecution(CanonicalActor actor, String templateId, String promptVersion,
+            String modelProvider, String modelName,
             Map<String, Object> inputVariables, String relatedPromptFile,
             String relatedManifestEntry) {
+        requireMember(actor);
         PromptTemplateVersion version = selectVersion(templateId, promptVersion);
 
-        String executionId = "pe-" + executionSeq.incrementAndGet();
+        String executionId = "pe-" + UUID.randomUUID();
         String renderedPromptHash = computeChecksum(version.templateBody());
         String redactedPreview = version.templateBody().length() > 200
                 ? version.templateBody().substring(0, 200) + "..."
@@ -521,67 +518,106 @@ public class PromptTemplateService {
         PromptRiskLevel riskLevel = analyzeRisk(version.templateBody(), inputVariables);
 
         PromptExecutionRun run = new PromptExecutionRun(
-                executionId, templateId, version.promptVersion(), tenantId, userId,
+                executionId, templateId, version.promptVersion(), actor.tenantId(), actor.actorId(),
                 modelProvider, modelName, renderedPromptHash, redactedPreview,
                 redactedVars, null, PromptExecutionStatus.PENDING, riskLevel,
                 estimateTokens(version.templateBody()), estimateCost(version.templateBody(), modelProvider),
                 OffsetDateTime.now(), null, null, null,
                 relatedPromptFile, relatedManifestEntry);
 
-        storeExecution(run);
-        audit("EXECUTION_START", executionId, Map.of("templateId", templateId, "riskLevel", riskLevel.name()));
+        if (jdbcRepository.isPresent()) jdbcRepository.get().insertExecution(run);
+        else if (executionsById.putIfAbsent(executionId, run) != null) throw executionConflict();
+        auditExecution(actor, "EXECUTION_START", executionId, Map.of("templateId", templateId, "riskLevel", riskLevel.name()));
         log.info("PromptTemplateService: started execution {} for template {}", executionId, templateId);
         return run;
     }
 
-    public PromptExecutionRun completeExecution(String executionId, String outputSummary) {
-        PromptExecutionRun existing = executionsById.get(executionId);
-        if (existing == null) throw notFound("Execution: " + executionId);
-        PromptExecutionRun completed = new PromptExecutionRun(
-                existing.executionId(), existing.templateId(), existing.promptVersion(),
-                existing.tenantId(), existing.userId(), existing.modelProvider(), existing.modelName(),
-                existing.renderedPromptHash(), existing.redactedPromptPreview(),
-                existing.inputVariablesRedactedJson(), outputSummary,
-                PromptExecutionStatus.SUCCEEDED, existing.riskLevel(),
-                existing.tokenEstimate(), existing.costEstimate(),
-                existing.startedAt(), OffsetDateTime.now(), null, null,
-                existing.relatedPromptFile(), existing.relatedManifestEntry());
-        storeExecution(completed);
-        audit("EXECUTION_COMPLETE", executionId, Map.of());
-        return completed;
+    @Transactional
+    public PromptExecutionRun completeExecution(CanonicalActor actor, String id, String summary) {
+        return finish(actor, unfinished(actor, id), PromptExecutionStatus.SUCCEEDED,
+                summary, null, null, "EXECUTION_COMPLETE");
     }
 
-    public PromptExecutionRun failExecution(String executionId, String errorCode, String errorDetails) {
-        PromptExecutionRun existing = executionsById.get(executionId);
-        if (existing == null) throw notFound("Execution: " + executionId);
-        PromptExecutionRun failed = new PromptExecutionRun(
-                existing.executionId(), existing.templateId(), existing.promptVersion(),
-                existing.tenantId(), existing.userId(), existing.modelProvider(), existing.modelName(),
-                existing.renderedPromptHash(), existing.redactedPromptPreview(),
-                existing.inputVariablesRedactedJson(), null,
-                PromptExecutionStatus.FAILED, existing.riskLevel(),
-                existing.tokenEstimate(), existing.costEstimate(),
-                existing.startedAt(), OffsetDateTime.now(), errorCode, errorDetails,
-                existing.relatedPromptFile(), existing.relatedManifestEntry());
-        storeExecution(failed);
-        audit("EXECUTION_FAIL", executionId, Map.of("errorCode", errorCode));
-        return failed;
+    @Transactional
+    public PromptExecutionRun failExecution(CanonicalActor actor, String id, String code, String details) {
+        var run = unfinished(actor, id);
+        if (code == null || code.isBlank()) {
+            throw new PlatformException(CommonErrorCode.INVALID_REQUEST, "Error code required");
+        }
+        return finish(actor, run, PromptExecutionStatus.FAILED, null, code, details, "EXECUTION_FAIL");
     }
 
-    public PromptExecutionRun getExecution(String executionId) {
-        PromptExecutionRun run = executionsById.get(executionId);
-        if (run == null) throw notFound("Execution: " + executionId);
+    private PromptExecutionRun unfinished(CanonicalActor actor, String id) {
+        var run = getExecution(actor, id);
+        if (!actor.actorId().equals(run.userId())) throw denied();
+        if (run.status() != PromptExecutionStatus.PENDING && run.status() != PromptExecutionStatus.RUNNING) {
+            throw executionConflict();
+        }
         return run;
     }
 
-    public List<PromptExecutionRun> listExecutions(String templateId) {
+    @Transactional
+    public void markReviewed(CanonicalActor actor, String id) {
+        var run = getExecution(actor, id);
+        if (!actor.roles().contains("ADMIN") || actor.actorId().equals(run.userId())) throw denied();
+        if (run.status() != PromptExecutionStatus.REQUIRE_REVIEW) throw executionConflict();
+        finish(actor, run, PromptExecutionStatus.SUCCEEDED, run.outputSummary(), null, null, "EXECUTION_REVIEW");
+    }
+
+    private PromptExecutionRun finish(CanonicalActor actor, PromptExecutionRun run, PromptExecutionStatus status,
+            String summary, String code, String details, String action) {
+        var next = new PromptExecutionRun(
+                run.executionId(), run.templateId(), run.promptVersion(), run.tenantId(), run.userId(),
+                run.modelProvider(), run.modelName(), run.renderedPromptHash(), run.redactedPromptPreview(),
+                run.inputVariablesRedactedJson(), summary, status, run.riskLevel(), run.tokenEstimate(),
+                run.costEstimate(), run.startedAt(), OffsetDateTime.now(), code, details,
+                run.relatedPromptFile(), run.relatedManifestEntry());
+        boolean changed = jdbcRepository.isPresent()
+                ? jdbcRepository.get().finishExecution(run.status(), next)
+                : executionsById.replace(run.executionId(), run, next);
+        if (!changed) throw executionConflict();
+        auditExecution(actor, action, run.executionId(), code == null ? Map.of() : Map.of("errorCode", code));
+        return next;
+    }
+
+    public PromptExecutionRun getExecution(CanonicalActor actor, String id) {
+        if (id == null || id.isBlank()) throw notFound("execution");
+        return executions(actor, null, id).stream().findFirst().orElseThrow(() -> notFound("execution"));
+    }
+
+    public List<PromptExecutionRun> listExecutions(CanonicalActor actor, String templateId) {
+        return executions(actor, templateId, null);
+    }
+
+    private List<PromptExecutionRun> executions(CanonicalActor actor, String template, String id) {
+        requireMember(actor);
+        String owner = actor.roles().contains("ADMIN") ? null : actor.actorId();
+        if (jdbcRepository.isPresent()) {
+            return jdbcRepository.get().executions(actor.tenantId(), owner, template, id);
+        }
         return executionsById.values().stream()
-                .filter(e -> e.templateId().equals(templateId))
+                .filter(e -> actor.tenantId().equals(e.tenantId()) && (owner == null || owner.equals(e.userId())))
+                .filter(e -> template == null || template.equals(e.templateId()))
+                .filter(e -> id == null || id.equals(e.executionId()))
+                .sorted(Comparator.comparing(PromptExecutionRun::startedAt).thenComparing(PromptExecutionRun::executionId))
                 .toList();
     }
 
-    public List<PromptExecutionRun> listAllExecutions() {
-        return List.copyOf(executionsById.values());
+    private static void requireMember(CanonicalActor actor) {
+        if (actor == null || actor.actorType() != com.example.platform.shared.authorization.ActorType.USER
+                || actor.tenantId() == null || actor.tenantId().isBlank() || actor.actorId().isBlank()) throw denied();
+    }
+
+    private static PlatformException denied() {
+        return new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Prompt execution denied");
+    }
+
+    private static PlatformException executionConflict() {
+        return new PlatformException(CommonErrorCode.CONFLICT, "Prompt execution state changed");
+    }
+
+    private void auditExecution(CanonicalActor actor, String action, String id, Map<String, Object> details) {
+        if (auditPort != null) auditPort.record(actor.actorId(), action, "PROMPT", "prompt_execution_run", id, details);
     }
 
     // -------------------------------------------------------------------------
@@ -622,12 +658,11 @@ public class PromptTemplateService {
     // Evaluation
     // -------------------------------------------------------------------------
 
-    public PromptEvaluationResult evaluateExecution(String executionId, String evaluatorUserId,
+    public PromptEvaluationResult evaluateExecution(CanonicalActor actor, String executionId,
             boolean acceptanceCriteriaMet, boolean documentationUpdated, boolean manifestUpdated,
             boolean testsPass, boolean hasHighRiskChanges, boolean hasHumanReviewItems,
             boolean hasScopeCreep, boolean hasFalseClaims) {
-        PromptExecutionRun run = executionsById.get(executionId);
-        if (run == null) throw notFound("Execution: " + executionId);
+        PromptExecutionRun run = getExecution(actor, executionId);
 
         Map<String, String> scores = new LinkedHashMap<>();
         scores.put("acceptanceCriteria", acceptanceCriteriaMet ? "PASS" : "FAIL");
@@ -646,12 +681,12 @@ public class PromptTemplateService {
         else verdict = "FAIL";
 
         PromptEvaluationResult result = new PromptEvaluationResult(
-                "eval-" + executionSeq.incrementAndGet(), executionId, run.templateId(),
-                evaluatorUserId, acceptanceCriteriaMet, documentationUpdated, manifestUpdated,
+                "eval-" + UUID.randomUUID(), executionId, run.templateId(),
+                actor.actorId(), acceptanceCriteriaMet, documentationUpdated, manifestUpdated,
                 testsPass, hasHighRiskChanges, hasHumanReviewItems, hasScopeCreep, hasFalseClaims,
                 verdict, scores, OffsetDateTime.now());
 
-        audit("EVALUATE", executionId, Map.of("verdict", verdict));
+        auditExecution(actor, "EVALUATE", executionId, Map.of("verdict", verdict));
         return result;
     }
 
@@ -743,15 +778,6 @@ public class PromptTemplateService {
         return saved;
     }
 
-    private void storeExecution(PromptExecutionRun run) {
-        executionsById.put(run.executionId(), run);
-        jdbcRepository.ifPresent(r -> r.saveExecution(run));
-    }
-
-    public void saveExecution(PromptExecutionRun run) {
-        storeExecution(run);
-    }
-
     private boolean importConflict(PromptFileMetadata metadata) {
         String code = PromptTemplate.businessCode(metadata.name());
         return codeExists(code) || (!code.equals(metadata.code()) && codeExists(metadata.code()));
@@ -761,18 +787,6 @@ public class PromptTemplateService {
         return jdbcRepository.map(r -> r.existsByDerivedCode(code))
                 .orElseGet(() -> templatesByCode.containsKey(code));
     }
-
-    private static void bumpSeq(String id, String prefix, AtomicLong seq) {
-        if (id != null && id.startsWith(prefix)) {
-            try {
-                long n = Long.parseLong(id.substring(prefix.length()));
-                seq.updateAndGet(cur -> Math.max(cur, n));
-            } catch (NumberFormatException ignored) {
-                // keep sequence
-            }
-        }
-    }
-
 
     // Reading the confirmed body needs only its own integrity. Extending it needs a complete chain.
     private String nextLabel(Content pin) {

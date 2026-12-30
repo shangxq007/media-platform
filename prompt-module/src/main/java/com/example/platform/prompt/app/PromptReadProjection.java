@@ -14,7 +14,13 @@ public class PromptReadProjection implements PromptReadQuery {
  public List<Version> versions(CanonicalActor a,String id){scope(a);prompts.getTemplate(id);return prompts.listVersions(id).stream().map(this::version).toList();}
  public Version currentVersion(CanonicalActor a,String id){scope(a);return version(prompts.getCurrentVersion(id));}
  private Execution execution(com.example.platform.prompt.domain.PromptExecutionRun e){return new Execution(e.executionId(),e.status()==null?null:e.status().name(),e.riskLevel()==null?null:e.riskLevel().name(),e.costEstimate(),e.startedAt(),e.finishedAt());}
- private boolean visible(CanonicalActor a,com.example.platform.prompt.domain.PromptExecutionRun e){return a.tenantId().equals(e.tenantId()) && (a.actorId().equals(e.userId()) || a.roles().contains("ADMIN"));}
- public List<Execution> executions(CanonicalActor a,String id){scope(a);prompts.getTemplate(id);return prompts.listExecutions(id).stream().filter(e->visible(a,e)).map(this::execution).toList();}
- public List<Execution> executions(CanonicalActor a){scope(a);return prompts.listAllExecutions().stream().filter(e->visible(a,e)).map(this::execution).toList();}
+ public List<Execution> executions(CanonicalActor actor, String id) {
+     scope(actor);
+     prompts.getTemplate(id);
+     return prompts.listExecutions(actor, id).stream().map(this::execution).toList();
+ }
+ public List<Execution> executions(CanonicalActor actor) {
+     scope(actor);
+     return prompts.listExecutions(actor, null).stream().map(this::execution).toList();
+ }
 }

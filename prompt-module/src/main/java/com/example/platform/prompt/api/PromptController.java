@@ -149,9 +149,10 @@ public class PromptController {
 
     @PostMapping("/executions")
     public PromptExecutionRun startExecution(@RequestBody StartExecutionRequest request) {
-        return templateService.startExecution(
-                request.templateId(), request.promptVersion(),
-                request.tenantId(), request.userId(),
+        var actor = versions.requireReader();
+        matchIdentity(request.tenantId(), actor.tenantId());
+        matchIdentity(request.userId(), actor.actorId());
+        return templateService.startExecution(actor, request.templateId(), request.promptVersion(),
                 request.modelProvider(), request.modelName(),
                 request.inputVariables(), request.relatedPromptFile(),
                 request.relatedManifestEntry());
@@ -160,21 +161,27 @@ public class PromptController {
     @GetMapping("/executions")
     public List<PromptExecutionRun> listExecutions(
             @RequestParam(required = false) String templateId) {
-        if (templateId != null) {
-            return templateService.listExecutions(templateId);
+        return templateService.listExecutions(versions.requireReader(), templateId);
+    }
+
+    private static void matchIdentity(String supplied, String verified) {
+        if (supplied != null && !verified.equals(supplied)) {
+            throw new PlatformException(com.example.platform.shared.web.CommonErrorCode.INSUFFICIENT_PERMISSION,
+                    "Prompt identity mismatch");
         }
-        return templateService.listAllExecutions();
     }
 
     @GetMapping("/executions/{executionId}")
     public PromptExecutionRun getExecution(@PathVariable String executionId) {
-        return templateService.getExecution(executionId);
+        return templateService.getExecution(versions.requireReader(), executionId);
     }
 
     @PostMapping("/executions/{executionId}/evaluate")
     public PromptEvaluationResult evaluateExecution(@PathVariable String executionId,
             @RequestBody EvaluateRequest request) {
-        return templateService.evaluateExecution(executionId, request.evaluatorUserId(),
+        var actor = versions.requireReader();
+        matchIdentity(request.evaluatorUserId(), actor.actorId());
+        return templateService.evaluateExecution(actor, executionId,
                 request.acceptanceCriteriaMet(), request.documentationUpdated(),
                 request.manifestUpdated(), request.testsPass(),
                 request.hasHighRiskChanges(), request.hasHumanReviewItems(),
@@ -184,30 +191,22 @@ public class PromptController {
     @PostMapping("/executions/{executionId}/mark-reviewed")
     public Map<String, String> markReviewed(@PathVariable String executionId,
             @RequestBody MarkReviewedRequest request) {
-        PromptExecutionRun run = templateService.getExecution(executionId);
-        PromptExecutionRun reviewed = new PromptExecutionRun(
-                run.executionId(), run.templateId(), run.promptVersion(),
-                run.tenantId(), run.userId(), run.modelProvider(), run.modelName(),
-                run.renderedPromptHash(), run.redactedPromptPreview(),
-                run.inputVariablesRedactedJson(), run.outputSummary(),
-                PromptExecutionStatus.SUCCEEDED, run.riskLevel(),
-                run.tokenEstimate(), run.costEstimate(),
-                run.startedAt(), run.finishedAt(), null, null,
-                run.relatedPromptFile(), run.relatedManifestEntry());
-        templateService.saveExecution(reviewed);
-        return Map.of("executionId", executionId, "status", "REVIEWED", "reviewedBy", request.reviewerUserId());
+        var actor = versions.requireReader();
+        matchIdentity(request.reviewerUserId(), actor.actorId());
+        templateService.markReviewed(actor, executionId);
+        return Map.of("executionId", executionId, "status", "REVIEWED", "reviewedBy", actor.actorId());
     }
 
     @PostMapping("/executions/{executionId}/complete")
     public PromptExecutionRun completeExecution(@PathVariable String executionId,
             @RequestBody CompleteExecutionRequest request) {
-        return templateService.completeExecution(executionId, request.outputSummary());
+        return templateService.completeExecution(versions.requireReader(), executionId, request.outputSummary());
     }
 
     @PostMapping("/executions/{executionId}/fail")
     public PromptExecutionRun failExecution(@PathVariable String executionId,
             @RequestBody FailExecutionRequest request) {
-        return templateService.failExecution(executionId, request.errorCode(), request.errorDetails());
+        return templateService.failExecution(versions.requireReader(), executionId, request.errorCode(), request.errorDetails());
     }
 
     @PostMapping("/templates/{templateId}/archive")
