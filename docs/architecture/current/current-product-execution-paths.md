@@ -48,14 +48,15 @@ Project planning versions preserve narrative scenes, spatial setting references,
    queries, clip Operations, render submission, job reads, delivery and Artifact access. They never
    choose a provider, graph or backend.
 
-## First Render is an E2E scenario, not a product entry
+## First Render end-to-end scenario
 
 4. First Render exercises the production path end to end. It owns **no** production Controller,
    orchestration service, database table, workflow type or idempotency store. The retired
    `/api/first-render/**` probe route is absent from production source and is protected by
-   [scripts/check-architecture-drift.sh](../../../scripts/check-architecture-drift.sh); the scenario is
-   driven by [scripts/dev/first-render](../../../scripts/dev/first-render) and
-   [docs/testing/first-render.md](../../testing/first-render.md).
+   [the architecture guard](../../../scripts/check-architecture-drift.sh). The
+   [verification launcher](../../../scripts/dev/verify) delegates the scenario to the
+   [isolated render stack](../../../scripts/dev/_local_validation/render_stack.py).
+   Follow [First Render](../../testing/first-render.md) for prerequisites and output checks.
 
 ## Planning, binding and execution authority
 
@@ -66,11 +67,18 @@ Project planning versions preserve narrative scenes, spatial setting references,
    job transitions, history and final-output acceptance; native Execution owns fenced
    attempts/completions; Artifact owns commit and fencing; Storage owns bytes; Temporal owns scheduling,
    retry and cancellation. No compatibility or shadow execution adapter exists.
-7. **Subtitle burn-in is executed by the formal FFmpeg provider**
-   ([FfmpegCpuRenderLowerer](../../../ffmpeg-provider-module/src/main/java/com/example/platform/ffmpeg/FfmpegCpuRenderLowerer.java),
-   capability `subtitle.rasterize`). The worker must declare a font; a missing font fails closed. Only
-   hard-subtitle burn-in is implemented today; full multilingual subtitle management remains a future
-   product capability and is not claimed here.
+7. **Check the selected engine before diagnosing missing captions.** The
+   [repository architecture rules](../../../AGENTS.md) assign hard subtitle burn-in to the
+   formal FFmpeg provider. This responsibility is still open for the packaged runtime. The pinned
+   [FFmpeg provider](../../../ffmpeg-provider-module/src/main/java/com/example/platform/ffmpeg/FfmpegCpuProvider.java) does
+   not register `subtitle.rasterize` because the bundled binary lacks `drawtext`.
+   [The runtime test](../../../ffmpeg-provider-module/src/test/java/com/example/platform/ffmpeg/FfmpegClosedLoopIntegrationTest.java)
+   compares its filter inventory with registration. A font on the host cannot add that capability.
+   For editable captions follow the saved revision through
+   [materialization](../../../render-module/src/main/java/com/example/platform/render/domain/renderplan/DefaultRenderMaterializer.java),
+   [BMF lowering](../../../bmf-provider-module/src/main/java/com/example/platform/bmf/BmfCpuTranscodeLowerer.java) and
+   [multitrack composition](../../../bmf-provider-module/src/main/python/gbmf_v1/multitrack.py).
+   Check the [subtitle scenario](../../testing/first-render.md) against the downloaded master.
 8. **`render_submission_idempotency` is the single formal render-submission idempotency table**
    ([V1__baseline.sql](../../../platform-app/src/main/resources/db/migration/V1__baseline.sql)). The
    retired `first_render_idempotency` table and its generated jOOQ classes no longer exist.

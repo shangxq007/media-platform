@@ -27,9 +27,9 @@ C20 determinism, C21 cache hook and C22 incremental replanning are formal planni
 capabilities of the accepted roadmap-20 contract. They are implemented through the render
 planning/binding services and are not experimental side paths.
 
-Subtitle burn-in runs in the formal FFmpeg provider (capability `subtitle.rasterize`); the worker must
-declare a font and the render fails closed without one. Only hard-subtitle burn-in is implemented
-today; complete multilingual subtitle management remains a future product capability.
+For editable subtitles follow the [engine registration and planning path](../architecture/current/current-product-execution-paths.md)
+and the [First Render checks](first-render.md#editable-subtitle-verification). The bundled FFmpeg
+provider omits subtitle rasterization. Verify BMF multitrack output on the exact saved revision.
 
 `render_submission_idempotency` is the single formal render-submission idempotency table. Legacy
 Render create/start, pipeline-incremental, cache presign and outbound-copy APIs are removed. The old
@@ -37,11 +37,12 @@ direct `/api/timeline-git/render-jobs` creation path is removed. Legacy local Re
 queue/lease, Pipeline execution, alternative provider routing and receipt-based output fallback are
 retired. No compatibility execution adapter is provided.
 
-Independent Timeline queries/import through Operation, asset metadata, Product preview upload,
-client-produced export sessions, Cover/Thumbnail and Artifact Capability admission remain separate
-business capabilities. Client upload/export is not a server Render execution authority.
+Timeline queries, Operation-based import, asset metadata, cover images and Artifact admission
+retain their own checks. Historical product preview upload and client export sessions are retired.
+Consult the [mounted contract](../api/openapi-preview-current.json) for the current routes.
 
-Schema changes are folded into the current greenfield Flyway V1 and regenerated from a fresh PG18.
+Keep the published V1 baseline immutable. Apply the ordered migration chain described in the
+[Flyway baseline](../database/flyway-migration-baseline.md) on an isolated PostgreSQL 18 database.
 Formal `wf_artifact_reuse_index`, native attempt/generation fencing and immutable Delivery remain.
 Execution evidence and exact candidate/version identities belong to the owner task evidence package.
 

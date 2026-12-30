@@ -20,9 +20,12 @@ only media-platform-tasks; API is Temporal client-only. pg18-integration is an i
 with real OIDC/RBAC and explicit local storage reads, not production admission. Synthetic BWS stubs
 are permitted only in test evidence. Never pass real management credentials to Java/JUnit.
 
-The worker also needs an FFmpeg build with `drawtext`, `overlay`, `libx264` and `qtrle`, plus an
-explicit font: `FFMPEG_WORKER_FFMPEG_PATH` and `FFMPEG_WORKER_FONT` (see
-[runtime contract](../dev/ffmpeg-worker-runtime-contract.md)).
+Select the scenario before checking prerequisites in [the verification launcher](../../scripts/dev/verify).
+The FFmpeg L3 preflight checks the configured worker binary for `drawtext`, `overlay`, `libx264` and `qtrle`
+and requires a readable font. See [the worker environment](../dev/ffmpeg-worker-runtime-contract.md).
+The packaged FFmpeg distribution has a separate registration check. It lacks `drawtext` and does
+not advertise subtitle rasterization. For BMF the launcher checks the pinned runtime and rootless
+execution prerequisites. Keep the engine binding fixed across submission and retrieval.
 
 1. Authenticate normally and create the revision through the canonical Operation API
    (`/timeline-operations/initialize` then `/timeline-operations/add-media-clip/apply`); read it back
@@ -116,3 +119,13 @@ For a configured API and Worker, enable `platform.bmf-provider.enabled` and supp
 binding when the multitrack capability is required. The BMF Graph uses native decoder, filter and
 encoder nodes, backed by the BMF distribution's bundled libav libraries. When BMF is unavailable,
 the normal binding boundary reports the unsupported multitrack plan.
+
+### Editable subtitle verification
+
+The [render stack](../../scripts/dev/_local_validation/render_stack.py) selects the BMF multitrack
+scenario for `--provider bmf --n15-subtitle`. Run the original subtitle and correction cases with the verified
+runtime. Confirm the saved revision identity on reopen and on submission. Download the authorized
+master for that job and compare frames inside and outside the subtitle interval. Verify the changed
+text after correction and confirm the parent revision remains unchanged. Record unavailable
+dependencies separately from a visual mismatch. Registration and a saved revision alone cannot
+establish the resulting pixels.
