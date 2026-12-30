@@ -130,6 +130,49 @@ class TimelinePatchApplierTest {
     void clipMoved() {
         TimelinePatchApplicationResult r = applier.apply(snap("rev-1"), patchOf(TimelineChangeType.CLIP_MOVED, "timeline.tracks.track-1.clips.clip-1.startMs", "0", "2000"));
         assertTrue(r.isApplied());
+        assertEquals(MediaTime.ofMillis(2000), r.patchedSnapshot().tracks().getFirst().clips().getFirst().start());
+    }
+
+    @Test
+    void effectsAndRemovalPreserveTheEntireDottedId() {
+        var first = track("v.1", 0).clips().getFirst();
+        var effect = new com.example.platform.timeline.canonicalmodel.TimelineClipEffect(
+                "ef.1", "blur", Map.of("radius", 4));
+        var second = new CanonicalTimelineClipSnapshot("clip-1.effects", "asset-2", first.duration(),
+                first.duration(), first.sourceStart(), first.sourceDuration(), first.rate(),
+                List.of(), Map.of(), null, null);
+        var edited = new CanonicalTimelineClipSnapshot(second.clipId(), second.assetBindingId(),
+                second.start(), second.duration(), second.sourceStart(), second.sourceDuration(),
+                second.rate(), List.of(effect), Map.of(), null, null);
+        var original = snap("rev-1").withTracks(List.of(track("v.1", 0)));
+        var added = original.withTracks(List.of(new CanonicalTimelineTrackSnapshot(
+                "v.1", 0, "VIDEO", List.of(first, second), Map.of())));
+        var changed = original.withTracks(List.of(new CanonicalTimelineTrackSnapshot(
+                "v.1", 0, "VIDEO", List.of(first, edited), Map.of())));
+        var current = original;
+        for (var expected : List.of(added, changed, added, original)) {
+            var ops = diffCalculator.calculate(current, expected).diff().operations();
+            assertEquals(1, ops.size());
+            var result = applier.apply(current, new TimelinePatch(new TimelinePatchId("edit"),
+                    current.revisionId(), ops, TimelineMergePolicy.FAIL_FAST, Map.of()));
+            assertTrue(result.isApplied());
+            current = result.patchedSnapshot();
+            assertEquals(expected.tracks(), current.tracks());
+        }
+    }
+
+    @Test
+    void rejectAmbiguousOrMismatchedClipPathWithoutEditingThePrefix() {
+        var before = snap("rev-1");
+        for (String path : List.of("timeline.tracks.track-1.clips.clip-1.duration",
+                "timeline.tracks.track-1.clips.clip-1.clips.clip-2.start",
+                "timeline.tracks.track-1.clips..start", "timeline.tracks.track-1.start")) {
+            var result = applier.apply(before, patchOf(TimelineChangeType.CLIP_MOVED, path, "0", "1/2"));
+            assertEquals(TimelinePatchApplicationStatus.VALIDATION_FAILED, result.status());
+            assertEquals(TimelinePatchApplicationIssueCode.INVALID_CHANGE_PATH, result.issues().getFirst().code());
+            assertNull(result.patchedSnapshot());
+        }
+        assertEquals(MediaTime.ZERO, before.tracks().getFirst().clips().getFirst().start());
     }
 
     @Test @DisplayName("Watermark opacity changed")

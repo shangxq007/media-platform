@@ -58,30 +58,15 @@ public class TimelinePatchApplier {
             case TRACK_ADDED -> applyTrackAdded(s, op);
             case TRACK_REMOVED -> applyTrackRemoved(s, op);
             case TRACK_REORDERED -> applyTrackReordered(s, op);
-            case CLIP_ADDED -> applyClipAdded(s, op);
-            case CLIP_REMOVED -> applyClipRemoved(s, op);
-            case CLIP_MOVED -> applyClipField(s, op, "start");
-            case CLIP_TRIMMED -> applyClipField(s, op, "duration");
-            case CLIP_TRANSFORM_CHANGED -> applyClipField(s, op, "transform");
-            case CLIP_SPEED_CHANGED -> {
-                // R4-B: CLIP_SPEED_CHANGED carries two distinct path scopes —
-                // ".rate" (legacy playback-rate change) and ".temporalMapping"
-                // (typed TemporalMapping change). Dispatch on the path suffix.
-                if (op.path() != null && op.path().value().endsWith(".temporalMapping")) {
-                    yield applyClipField(s, op, "temporalMapping");
-                }
-                yield applyClipField(s, op, "rate");
-            }
-            case ASSET_BINDING_CHANGED -> {
-                // R4-B: ASSET_BINDING_CHANGED carries two distinct path scopes —
-                // ".assetBindingId" (legacy asset binding) and ".sourceSemantics"
-                // (typed TimelineSourceBinding change). Dispatch on the path
-                // suffix; never force both through the assetBindingId field.
-                if (op.path() != null && op.path().value().endsWith(".sourceSemantics")) {
-                    yield applyClipField(s, op, "sourceSemantics");
-                }
-                yield applyClipField(s, op, "assetBindingId");
-            }
+            case CLIP_ADDED, CLIP_REMOVED -> applyClip(s, op, "");
+            case CLIP_MOVED -> applyClip(s, op, op.path().value().endsWith(".startMs") ? "startMs" : "start");
+            case CLIP_TRIMMED -> applyClip(s, op, "duration");
+            case CLIP_TRANSFORM_CHANGED -> applyClip(s, op, "transform");
+            case CLIP_SPEED_CHANGED -> applyClip(s, op,
+                    op.path().value().endsWith(".temporalMapping") ? "temporalMapping" : "rate");
+            case ASSET_BINDING_CHANGED -> applyClip(s, op,
+                    op.path().value().endsWith(".sourceSemantics") ? "sourceSemantics" : "assetBindingId");
+            case EFFECT_CHANGED -> applyClip(s, op, "effects");
             case WATERMARK_CHANGED -> applyWatermark(s, op);
             case TEMPLATE_PARAMETER_CHANGED -> applyTemplateParam(s, op);
             case TEMPLATE_PROFILE_CHANGED -> applyTemplateProfile(s, op);
@@ -89,7 +74,6 @@ public class TimelinePatchApplier {
             case OUTPUT_PROFILE_CHANGED -> applyOutputProfile(s, op);
             case METADATA_CHANGED -> applyMetadata(s, op);
             case COMPOSITION_ASPECT_CHANGED -> applyAspect(s, op);
-            case EFFECT_CHANGED -> applyEffectChanged(s, op);
             case TRANSITION_CHANGED -> applyTransitionChanged(s, op);
             case AUTOMATION_CHANGED -> applyAutomationChanged(s, op);
             case TEXT_ELEMENT_CHANGED -> applyTextElementChanged(s, op);
@@ -249,7 +233,8 @@ public class TimelinePatchApplier {
     // --- Track ---
 
     private TimelinePatchApplicationResult applyTrackAdded(CanonicalTimelineSnapshot s, TimelineChangeOperation op) {
-        String id = extractId(op.path().value(), "timeline.tracks.");
+        String id = extractMiddleId(op.path().value(), TimelineChangePath.TRACKS, "");
+        if (id == null) return fail(TimelinePatchApplicationIssueCode.INVALID_CHANGE_PATH, op.path().value(), "Missing track id");
         if (s.tracks().stream().anyMatch(t -> t.trackId().equals(id))) {
             return fail(TimelinePatchApplicationIssueCode.TARGET_ALREADY_EXISTS, op.path().value(), "Track exists: " + id);
         }
@@ -294,7 +279,8 @@ public class TimelinePatchApplier {
     }
 
     private TimelinePatchApplicationResult applyTrackRemoved(CanonicalTimelineSnapshot s, TimelineChangeOperation op) {
-        String id = extractId(op.path().value(), "timeline.tracks.");
+        String id = extractMiddleId(op.path().value(), TimelineChangePath.TRACKS, "");
+        if (id == null) return fail(TimelinePatchApplicationIssueCode.INVALID_CHANGE_PATH, op.path().value(), "Missing track id");
         List<CanonicalTimelineTrackSnapshot> tracks = s.tracks().stream()
                 .filter(t -> !t.trackId().equals(id)).collect(Collectors.toList());
         if (tracks.size() == s.tracks().size()) {
@@ -304,7 +290,7 @@ public class TimelinePatchApplier {
     }
 
     private TimelinePatchApplicationResult applyTrackReordered(CanonicalTimelineSnapshot s, TimelineChangeOperation op) {
-        String trackId = extractMiddleId(op.path().value(), "timeline.tracks.", ".order");
+        String trackId = extractMiddleId(op.path().value(), TimelineChangePath.TRACKS, ".order");
         if (trackId == null) return fail(TimelinePatchApplicationIssueCode.INVALID_CHANGE_PATH, op.path().value(), "Bad path");
         int newOrder = parseInt(afterVal(op), 0);
         List<CanonicalTimelineTrackSnapshot> tracks = s.tracks().stream()
@@ -317,16 +303,50 @@ public class TimelinePatchApplier {
 
     // --- Clip ---
 
-    private TimelinePatchApplicationResult applyClipAdded(CanonicalTimelineSnapshot s, TimelineChangeOperation op) {
-        String trackId = extractTrackId(op.path().value());
-        String clipId = extractId(op.path().value(), "timeline.tracks." + trackId + ".clips.");
-        Optional<CanonicalTimelineTrackSnapshot> trackOpt = findTrack(s, trackId);
-        if (trackOpt.isEmpty()) return fail(TimelinePatchApplicationIssueCode.TARGET_NOT_FOUND, op.path().value(), "Track not found");
-        CanonicalTimelineTrackSnapshot track = trackOpt.get();
-        if (track.clips().stream().anyMatch(c -> c.clipId().equals(clipId))) {
-            return fail(TimelinePatchApplicationIssueCode.TARGET_ALREADY_EXISTS, op.path().value(), "Clip exists");
+    private TimelinePatchApplicationResult applyClip(
+            CanonicalTimelineSnapshot s, TimelineChangeOperation op, String field) {
+        String path = op.path().value();
+        String target = extractMiddleId(path, TimelineChangePath.TRACKS, field.isEmpty() ? "" : "." + field);
+        // A dot is legal inside either id. Strip only the field dictated by the operation.
+        int split = target == null ? -1 : target.indexOf(TimelineChangePath.CLIPS);
+        if (split <= 0 || split != target.lastIndexOf(TimelineChangePath.CLIPS)) {
+            return fail(TimelinePatchApplicationIssueCode.INVALID_CHANGE_PATH, path, "Missing or ambiguous clip path");
         }
-        List<CanonicalTimelineClipSnapshot> clips = new ArrayList<>(track.clips());
+        String trackId = target.substring(0, split);
+        String clipId = target.substring(split + TimelineChangePath.CLIPS.length());
+        if (trackId.isBlank() || clipId.isBlank()) {
+            return fail(TimelinePatchApplicationIssueCode.INVALID_CHANGE_PATH, path, "Missing track or clip id");
+        }
+        var tracks = s.tracks().stream().filter(t -> t.trackId().equals(trackId)).toList();
+        if (tracks.isEmpty()) return fail(TimelinePatchApplicationIssueCode.TARGET_NOT_FOUND, path, "Track not found");
+        if (tracks.size() != 1) return fail(TimelinePatchApplicationIssueCode.INVALID_CHANGE_PATH, path, "Ambiguous track");
+        var track = tracks.getFirst();
+        var clips = new ArrayList<>(track.clips());
+        int index = -1;
+        for (int i = 0; i < clips.size(); i++) {
+            if (!clips.get(i).clipId().equals(clipId)) continue;
+            if (index >= 0) return fail(TimelinePatchApplicationIssueCode.INVALID_CHANGE_PATH, path, "Ambiguous clip");
+            index = i;
+        }
+        if (op.type() == TimelineChangeType.CLIP_ADDED) {
+            if (index >= 0) return fail(TimelinePatchApplicationIssueCode.TARGET_ALREADY_EXISTS, path, "Clip exists");
+            return applyClipAdded(s, op, track, clipId, clips);
+        }
+        if (index < 0) return fail(TimelinePatchApplicationIssueCode.TARGET_NOT_FOUND, path, "Clip not found");
+        if (op.type() == TimelineChangeType.CLIP_REMOVED) {
+            clips.remove(index);
+        } else {
+            try {
+                clips.set(index, applyClipFieldOp(clips.get(index), field, afterVal(op), op));
+            } catch (IllegalArgumentException invalid) {
+                return fail(TimelinePatchApplicationIssueCode.INVALID_PAYLOAD, path, "Invalid clip field");
+            }
+        }
+        return ok(withUpdatedTrack(s, trackId, newTrackWithClips(track, clips)));
+    }
+
+    private TimelinePatchApplicationResult applyClipAdded(CanonicalTimelineSnapshot s, TimelineChangeOperation op,
+            CanonicalTimelineTrackSnapshot track, String clipId, List<CanonicalTimelineClipSnapshot> clips) {
         // C1-CNM1 SOURCE_BINDING/field-preservation correction: reconstruct the
         // added clip EXACTLY from the op's safeMetadata (asset binding, exact
         // times, exact rate, opaque effects). A clip added with no metadata is
@@ -365,43 +385,7 @@ public class TimelinePatchApplier {
                     meta.get("artifactId"), meta.get("contentDigest"),
                     parseTemporalMapping(meta.get("temporalMapping"), null)));
         }
-        return ok(withUpdatedTrack(s, trackId, newTrackWithClips(track, clips)));
-    }
-
-    private TimelinePatchApplicationResult applyClipRemoved(CanonicalTimelineSnapshot s, TimelineChangeOperation op) {
-        String trackId = extractTrackId(op.path().value());
-        String clipId = extractId(op.path().value(), "timeline.tracks." + trackId + ".clips.");
-        Optional<CanonicalTimelineTrackSnapshot> trackOpt = findTrack(s, trackId);
-        if (trackOpt.isEmpty()) return fail(TimelinePatchApplicationIssueCode.TARGET_NOT_FOUND, op.path().value(), "Track not found");
-        CanonicalTimelineTrackSnapshot track = trackOpt.get();
-        List<CanonicalTimelineClipSnapshot> clips = track.clips().stream()
-                .filter(c -> !c.clipId().equals(clipId)).collect(Collectors.toList());
-        if (clips.size() == track.clips().size()) {
-            return fail(TimelinePatchApplicationIssueCode.TARGET_NOT_FOUND, op.path().value(), "Clip not found");
-        }
-        return ok(withUpdatedTrack(s, trackId, newTrackWithClips(track, clips)));
-    }
-
-    private TimelinePatchApplicationResult applyClipField(CanonicalTimelineSnapshot s, TimelineChangeOperation op, String field) {
-        String trackId = extractTrackId(op.path().value());
-        String rawClipId = extractId(op.path().value(), "timeline.tracks." + trackId + ".clips.");
-        final String clipId = rawClipId.contains(".") ? rawClipId.split("\\.")[0] : rawClipId;
-        Optional<CanonicalTimelineTrackSnapshot> trackOpt = findTrack(s, trackId);
-        if (trackOpt.isEmpty()) return fail(TimelinePatchApplicationIssueCode.TARGET_NOT_FOUND, op.path().value(), "Track not found");
-        CanonicalTimelineTrackSnapshot track = trackOpt.get();
-        boolean found = track.clips().stream().anyMatch(c -> c.clipId().equals(clipId));
-        if (!found) return fail(TimelinePatchApplicationIssueCode.TARGET_NOT_FOUND, op.path().value(), "Clip not found");
-
-        String afterValue = afterVal(op);
-        List<CanonicalTimelineClipSnapshot> clips = new ArrayList<>();
-        for (CanonicalTimelineClipSnapshot c : track.clips()) {
-            if (!c.clipId().equals(clipId)) {
-                clips.add(c);
-            } else {
-                clips.add(applyClipFieldOp(c, field, afterValue, op));
-            }
-        }
-        return ok(withUpdatedTrack(s, trackId, newTrackWithClips(track, clips)));
+        return ok(withUpdatedTrack(s, track.trackId(), newTrackWithClips(track, clips)));
     }
 
     // --- Watermark ---
@@ -546,28 +530,6 @@ public class TimelinePatchApplier {
     // --- EFFECT / TRANSITION / AUTOMATION apply
     //     (EFFECT_TRANSITION_CANONICALIZATION_V1 second correction: production
     //     patch path materializes typed semantic changes from op safeMetadata.) ---
-
-    private TimelinePatchApplicationResult applyEffectChanged(CanonicalTimelineSnapshot s, TimelineChangeOperation op) {
-        String trackId = extractTrackId(op.path().value());
-        String clipId = extractId(op.path().value(), "timeline.tracks." + trackId + ".clips.");
-        Optional<CanonicalTimelineTrackSnapshot> trackOpt = findTrack(s, trackId);
-        if (trackOpt.isEmpty()) return fail(TimelinePatchApplicationIssueCode.TARGET_NOT_FOUND,
-                op.path().value(), "Track not found");
-        CanonicalTimelineTrackSnapshot track = trackOpt.get();
-        List<CanonicalTimelineClipSnapshot> clips = new ArrayList<>(track.clips());
-        for (int i = 0; i < clips.size(); i++) {
-            CanonicalTimelineClipSnapshot c = clips.get(i);
-            if (c.clipId().equals(clipId)) {
-                Map<String, String> meta = op.safeMetadata() != null ? op.safeMetadata() : Map.of();
-                clips.set(i, new CanonicalTimelineClipSnapshot(c.clipId(), c.assetBindingId(),
-                        c.start(), c.duration(), c.sourceStart(), c.sourceDuration(), c.rate(),
-                        parseEffects(meta.get("effects")), c.safeMetadata(),
-                        c.sourceBinding(), c.temporalMapping()));
-                return ok(withUpdatedTrack(s, trackId, newTrackWithClips(track, clips)));
-            }
-        }
-        return fail(TimelinePatchApplicationIssueCode.TARGET_NOT_FOUND, op.path().value(), "Clip not found");
-    }
 
     /**
      * ROADMAP #19 — TimedText change application. Delegates ALL TextElement
@@ -749,8 +711,16 @@ public class TimelinePatchApplier {
     private CanonicalTimelineClipSnapshot applyClipFieldOp(
             CanonicalTimelineClipSnapshot c, String field, String afterValue, TimelineChangeOperation op) {
         return switch (field) {
-            case "start" -> new CanonicalTimelineClipSnapshot(c.clipId(), c.assetBindingId(),
-                    parseMediaTime(afterValue, c.start()), c.duration(), c.sourceStart(), c.sourceDuration(),
+            case "effects" -> {
+                String encoded = op.safeMetadata() == null ? null : op.safeMetadata().get("effects");
+                if (encoded == null || encoded.isBlank()) throw new IllegalArgumentException("Missing effects");
+                yield new CanonicalTimelineClipSnapshot(c.clipId(), c.assetBindingId(),
+                        c.start(), c.duration(), c.sourceStart(), c.sourceDuration(), c.rate(),
+                        parseEffects(encoded), c.safeMetadata(), c.sourceBinding(), c.temporalMapping());
+            }
+            case "start", "startMs" -> new CanonicalTimelineClipSnapshot(c.clipId(), c.assetBindingId(),
+                    field.equals("startMs") ? MediaTime.ofMillis(Long.parseLong(afterValue)) : MediaTime.parse(afterValue),
+                    c.duration(), c.sourceStart(), c.sourceDuration(),
                     c.rate(), c.effects(), c.safeMetadata(), c.sourceBinding(), c.temporalMapping());
             case "duration" -> new CanonicalTimelineClipSnapshot(c.clipId(), c.assetBindingId(),
                     c.start(), parseMediaTime(afterValue, c.duration()), c.sourceStart(),
@@ -831,16 +801,11 @@ public class TimelinePatchApplier {
     }
 
     private String extractMiddleId(String path, String prefix, String suffix) {
-        if (path.startsWith(prefix) && path.endsWith(suffix)) {
-            return path.substring(prefix.length(), path.length() - suffix.length());
+        if (path.startsWith(prefix) && path.endsWith(suffix) && path.length() > prefix.length() + suffix.length()) {
+            String id = path.substring(prefix.length(), path.length() - suffix.length());
+            return id.isBlank() ? null : id;
         }
         return null;
-    }
-
-    private String extractTrackId(String path) {
-        String after = path.substring("timeline.tracks.".length());
-        int idx = after.indexOf(".clips.");
-        return idx > 0 ? after.substring(0, idx) : after;
     }
 
     private long parseLong(Object v, long def) {
@@ -880,10 +845,6 @@ public class TimelinePatchApplier {
     private int parseInt(Object v, int def) {
         if (v == null) return def;
         try { return Integer.parseInt(v.toString()); } catch (Exception e) { return def; }
-    }
-
-    private Optional<CanonicalTimelineTrackSnapshot> findTrack(CanonicalTimelineSnapshot s, String id) {
-        return s.tracks().stream().filter(t -> t.trackId().equals(id)).findFirst();
     }
 
     private CanonicalTimelineTrackSnapshot newTrackWithClips(CanonicalTimelineTrackSnapshot t, List<CanonicalTimelineClipSnapshot> clips) {

@@ -90,7 +90,7 @@ public class CanonicalTimelineDiffCalculator {
         for (String id : beforeTracks.keySet()) {
             if (!afterTracks.containsKey(id)) {
                 ops.add(change(seq, TimelineChangeType.TRACK_REMOVED,
-                        TimelineChangeScope.TRACK, "timeline.tracks." + id,
+                        TimelineChangeScope.TRACK, TimelineChangePath.TRACKS + id,
                         id, null));
             }
         }
@@ -117,7 +117,7 @@ public class CanonicalTimelineDiffCalculator {
                 // Track reordered
                 if (bt.order() != at.order()) {
                     ops.add(change(seq, TimelineChangeType.TRACK_REORDERED,
-                            TimelineChangeScope.TRACK, "timeline.tracks." + id + ".order",
+                            TimelineChangeScope.TRACK, TimelineChangePath.TRACKS + id + ".order",
                             String.valueOf(bt.order()), String.valueOf(at.order())));
                 }
 
@@ -134,13 +134,13 @@ public class CanonicalTimelineDiffCalculator {
                             List<TimelineChangeOperation> ops, int[] seq) {
         Map<String, CanonicalTimelineClipSnapshot> beforeClips = toClipMap(beforeTrack.clips());
         Map<String, CanonicalTimelineClipSnapshot> afterClips = toClipMap(afterTrack.clips());
-        String trackPath = "timeline.tracks." + beforeTrack.trackId() + ".clips";
+        String clipPrefix = TimelineChangePath.TRACKS + beforeTrack.trackId() + TimelineChangePath.CLIPS;
 
         // Removed
         for (String id : beforeClips.keySet()) {
             if (!afterClips.containsKey(id)) {
                 ops.add(change(seq, TimelineChangeType.CLIP_REMOVED,
-                        TimelineChangeScope.CLIP, trackPath + "." + id, id, null));
+                        TimelineChangeScope.CLIP, clipPrefix + id, id, null));
             }
         }
 
@@ -153,7 +153,7 @@ public class CanonicalTimelineDiffCalculator {
                 // the patch applier materializes the clip EXACTLY — never a
                 // blank-asset/timing stub (identity authority preserved).
                 CanonicalTimelineClipSnapshot ac = afterClips.get(id);
-                ops.add(clipAddedOp(seq, trackPath + "." + id, ac));
+                ops.add(clipAddedOp(seq, clipPrefix + id, ac));
             }
         }
 
@@ -162,7 +162,7 @@ public class CanonicalTimelineDiffCalculator {
             if (afterClips.containsKey(id)) {
                 CanonicalTimelineClipSnapshot bc = beforeClips.get(id);
                 CanonicalTimelineClipSnapshot ac = afterClips.get(id);
-                String clipPath = trackPath + "." + id;
+                String clipPath = clipPrefix + id;
 
                 if (!bc.start().isEqualTo(ac.start())) {
                     ops.add(change(seq, TimelineChangeType.CLIP_MOVED,
@@ -882,7 +882,7 @@ public class CanonicalTimelineDiffCalculator {
         return new TimelineChangeOperation(
                 new TimelineChangeOperationId("op-" + (++seq[0])),
                 TimelineChangeType.TRACK_ADDED, TimelineChangeScope.TRACK,
-                new TimelineChangePath("timeline.tracks." + trackId),
+                new TimelineChangePath(TimelineChangePath.TRACKS + trackId),
                 TimelineChangePayload.empty(),
                 TimelineChangePayload.ofString(trackId),
                 meta);

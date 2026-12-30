@@ -29,6 +29,10 @@ import com.example.platform.timeline.api.serialization.InternalTimelineJson;
 import com.example.platform.timeline.app.TimelineDocumentJsonSerializer;
 import com.example.platform.timeline.app.TimelineRevisionRefMutation;
 import com.example.platform.timeline.canonical.CompositionAspectRatio;
+import com.example.platform.shared.time.MediaTime;
+import com.example.platform.timeline.canonical.TimelineClip;
+import com.example.platform.timeline.canonical.TimelineTrack;
+import com.example.platform.timeline.canonical.TrackType;
 import com.example.platform.timeline.canonical.TimelineDocument;
 import com.example.platform.timeline.canonical.TimelineMetadata;
 import com.example.platform.timeline.app.TimelineArtifactPinValidator;
@@ -440,6 +444,43 @@ class CheckpointARound5PersistentMergePinIT extends PostgresTestContainerSupport
         assertEquals(0, dsl.fetchCount(DSL.selectFrom(ARTIFACT_PIN)
                 .where(ARTIFACT_PIN.PROJECT_ID.eq(productId))));
         assertEquals("target", currentRevisionService.currentHead(dsl, ref));
+    }
+
+    @Test
+    void persistentMergeMovesOnlyTheSecondClipWhenItsIdExtendsTheFirst() {
+        String project = "prod-dotted-" + java.util.UUID.randomUUID();
+        insertProduct(project);
+        insertArtifact("art-1", DIGEST_HEX);
+        buildServices(queryReturning(artifactFor("art-1", DIGEST_HEX)));
+        var first = new TimelineClip("clip", "stream-a", "art-1", DIGEST_HEX,
+                MediaTime.ZERO, MediaTime.ofMillis(1000), MediaTime.ZERO, MediaTime.ofMillis(1000), "MEDIA_STREAM");
+        java.util.function.LongFunction<String> payload = start -> {
+            var second = new TimelineClip("clip.1", "stream-b", "art-1", DIGEST_HEX,
+                    MediaTime.ofMillis(start), MediaTime.ofMillis(start + 1000),
+                    MediaTime.ZERO, MediaTime.ofMillis(1000), "MEDIA_STREAM");
+            return TimelineDocumentJsonSerializer.serialize(new TimelineDocument(
+                    TimelineDocument.CURRENT_SCHEMA_VERSION, List.of(new TimelineTrack(
+                            "video.1", "Video", TrackType.VIDEO, List.of(first, second))), TimelineMetadata.empty()));
+        };
+        persistDocument("base", project, null, 1, payload.apply(1000));
+        persistDocument("source", project, "base", 2, payload.apply(1500));
+        persistDocument("target", project, "base", 3, payload.apply(1000));
+        var ref = com.example.platform.timeline.revisioncommand.RevisionRef.main(TENANT, project);
+        assertTrue(currentRevisionService.bootstrap(dsl, ref, "target"));
+        var result = mergeEngine.merge(com.example.platform.render.testsupport.TimelineMutationTestSupport
+                .mergeRequest(project, TENANT, "base", "source", "target",
+                        RenderTestSchemaFixture.SERVER_ACTOR, "merge"));
+        assertEquals(TimelineMergeResult.MergeStatus.MERGED, result.status());
+        assertEquals(result.mergedRevisionId(), currentRevisionService.currentHead(dsl, ref));
+        var row = new TimelineRevisionRepository(dsl)
+                .findOwnedById(result.mergedRevisionId(), project, TENANT).orElseThrow();
+        var snapshot = snapshotService.findOwnedById(project, TENANT, row.snapshotId()).orElseThrow();
+        var clips = TimelineDocumentJsonSerializer.deserialize(snapshot.payloadJson()).getTracks().getFirst().clips();
+        assertEquals(List.of("clip", "clip.1"), clips.stream().map(c -> c.getClipId().value()).toList());
+        assertEquals(List.of(MediaTime.ZERO, MediaTime.ofMillis(1500)),
+                clips.stream().map(TimelineClip::getStartTime).toList());
+        assertEquals(List.of(MediaTime.ofMillis(1000), MediaTime.ofMillis(2500)),
+                clips.stream().map(TimelineClip::getEndTime).toList());
     }
 
     @Test
