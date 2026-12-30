@@ -1,4 +1,6 @@
-package com.example.platform.operation.applicationner;
+package com.example.platform.render.app.planner;
+
+import static com.example.platform.render.app.planner.PlanningSources.*;
 
 import org.junit.jupiter.api.Test;
 
@@ -7,10 +9,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import com.example.platform.render.domain.renderplan.*;
+import com.example.platform.shared.identity.ArtifactId;
+import com.example.platform.shared.identity.CapabilityId;
 
 /**
  * PRE-#21 structural guard — planner purity (C1/C2/C3).
@@ -29,39 +34,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class Pre21PlannerPurityGuardTest {
 
-    private static final String PLANNER_PACKAGE = "com.example.platform.operation.applicationner";
-
     private static final List<String> FORBIDDEN_RUNTIME_SYMBOLS = List.of(
             "ProductRuntimeService",
             "ProducerRuntimeService",
             "CapabilityResolutionService",
             "ExecutionBackendRegistry",
             "ServiceLocator");
-
-    private static Path repoRoot() {
-        Path p = Path.of(System.getProperty("user.dir"));
-        while (p != null && !Files.exists(p.resolve(".git"))) {
-            p = p.getParent();
-        }
-        return p;
-    }
-
-    private static List<Path> plannerProductionFiles() throws IOException {
-        Path root = repoRoot();
-        boolean rootIsWorktree = root.toString().contains("/.worktrees/");
-        Path worktreesDir = rootIsWorktree
-                ? root.getParent().getParent().resolve(".worktrees")
-                : root.resolve(".worktrees");
-        try (Stream<Path> walk = Files.walk(root)) {
-            return walk.filter(Files::isRegularFile)
-                    .filter(f -> f.toString().contains("/render-module/src/main/java/"))
-                    .filter(f -> f.toString().contains("/app/planner/"))
-                    .filter(f -> f.toString().endsWith(".java"))
-                    .filter(f -> !f.getFileName().toString().equals("CapabilityResolutionService.java"))
-                    .filter(f -> !f.startsWith(worktreesDir) || (rootIsWorktree && f.startsWith(root)))
-                    .toList();
-        }
-    }
 
     @Test
     void plannerHasNoMutableRuntimeDependency() throws IOException {
@@ -99,11 +77,28 @@ class Pre21PlannerPurityGuardTest {
     }
 
     @Test
-    void frozenPlanningContextExistsAndIsImmutable() throws IOException {
-        Path ctx = repoRoot().resolve("render-module/src/main/java/com/example/platform/render/app/planner/FrozenPlanningContext.java");
-        assertTrue(Files.exists(ctx), "FrozenPlanningContext must exist (C2)");
-        String c = Files.readString(ctx);
-        assertTrue(c.contains("public record FrozenPlanningContext("), "must be an immutable record");
-        assertTrue(c.contains("Map.copyOf"), "must freeze maps at construction");
+    void frozenPlanningContextExistsAndIsImmutable() {
+        assertTrue(RenderPlanningInput.class.isRecord());
+        assertEquals(List.of(VerifiedRenderSemanticSnapshot.class, RenderRequest.class,
+                        SourceResolutionInput.class, CapabilityContext.class),
+                java.util.Arrays.stream(RenderPlanningInput.class.getRecordComponents())
+                        .map(java.lang.reflect.RecordComponent::getType).toList());
+
+        var artifact = new ArtifactId("test-input");
+        var states = new java.util.HashMap<ArtifactId, RenderSourceResolutionState>();
+        states.put(artifact, RenderSourceResolutionState.RESOLVED);
+        var input = new SourceResolutionInput(states);
+        states.clear();
+        assertEquals(RenderSourceResolutionState.RESOLVED, input.states().get(artifact));
+        assertThrows(UnsupportedOperationException.class, input.states()::clear);
+
+        var capabilities = new java.util.HashSet<CapabilityId>();
+        var capability = CapabilityId.of("render.test");
+        capabilities.add(capability);
+        var context = new CapabilityContext(capabilities);
+        capabilities.clear();
+        assertTrue(context.supports(capability));
+        assertThrows(UnsupportedOperationException.class, context.availableCapabilities()::clear);
+        assertTrue(productionJavaFiles().stream().noneMatch(p -> p.endsWith("FrozenPlanningContext.java")));
     }
 }

@@ -1,4 +1,6 @@
-package com.example.platform.operation.applicationner;
+package com.example.platform.render.app.planner;
+
+import static com.example.platform.render.app.planner.PlanningSources.*;
 
 import org.junit.jupiter.api.Test;
 
@@ -19,37 +21,10 @@ import static org.junit.jupiter.api.Assertions.*;
  * - no silent duplicate overwrite in TaskHandlerRegistry (put → must be
  *   putIfAbsent with fail-closed duplicate rejection)
  * - no order-based authority (no @Order on TaskHandler beans, no sorting)
- * - exactly one production ASR handler; the render-owned PROBE handler is
- *   intentionally absent after the Phase 19 clean-forward migration
+ * - one speech port implementation, explicit unavailability when unbound, and no
+ *   independent legacy ASR or probe authority in the task handler registry.
  */
 class Roadmap21EntryResidualGuardTest {
-
-    private static Path repoRoot() {
-        Path p = Path.of(System.getProperty("user.dir"));
-        while (p != null && !Files.exists(p.resolve(".git"))) {
-            p = p.getParent();
-        }
-        if (p == null) {
-            throw new IllegalStateException("repo root not found from " + System.getProperty("user.dir"));
-        }
-        return p;
-    }
-
-    private static List<Path> productionJavaFiles() throws IOException {
-        List<Path> out = new ArrayList<>();
-        Path root = repoRoot();
-        boolean rootIsWorktree = root.toString().contains("/.worktrees/");
-        try (var walk = Files.walk(root)) {
-            walk.filter(Files::isRegularFile)
-                    .filter(f -> f.toString().contains("/src/main/java/"))
-                    .filter(f -> f.toString().endsWith(".java"))
-                    .filter(f -> !f.toString().contains("/.worktrees/")
-                            || (rootIsWorktree && f.toString().startsWith(root.toString())))
-                    .filter(f -> !f.toString().contains("/.git/"))
-                    .forEach(out::add);
-        }
-        return out;
-    }
 
     @Test
     void noProductionMockAsrOrProbeHandlerDefinitions() throws IOException {
@@ -66,11 +41,13 @@ class Roadmap21EntryResidualGuardTest {
     }
 
     @Test
-    void exactlyOneAsrAndNoRenderOwnedProbeProductionHandler() throws IOException {
+    void oneSpeechPortAndNoCompetingRenderOwnedHandlers() throws IOException {
+        List<Path> speech = new ArrayList<>();
         int asr = 0;
         int probe = 0;
         for (Path f : productionJavaFiles()) {
             String c = Files.readString(f);
+            if (c.contains("implements SpeechToTextPort")) speech.add(f);
             if (c.contains("implements TaskHandler")) {
                 if (c.contains("return TaskCapability.ASR;") || c.contains("return TaskCapability.ASR")) {
                     asr++;
@@ -80,7 +57,14 @@ class Roadmap21EntryResidualGuardTest {
                 }
             }
         }
-        assertEquals(1, asr, "ASR_ACTIVE_HANDLER_COUNT must be exactly 1");
+        assertEquals(1, speech.size(), "one authoritative SpeechToTextPort binding");
+        String provider = Files.readString(speech.getFirst());
+        assertTrue(provider.contains("@Component"));
+        assertTrue(provider.contains("throw new AiCapabilityUnavailable("));
+        String captions = Files.readString(repoRoot().resolve(
+                "render-module/src/main/java/com/example/platform/render/app/autocaptions/AutoCaptionsService.java"));
+        assertTrue(captions.contains("speechToText.transcribe("));
+        assertEquals(0, asr, "the retired fabricated ASR handler must not reappear");
         assertEquals(0, probe,
                 "PROBE_ACTIVE_HANDLER_COUNT must be 0 after render-owned media probe authority removal");
     }

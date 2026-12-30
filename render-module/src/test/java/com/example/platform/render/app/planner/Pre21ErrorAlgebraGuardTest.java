@@ -1,4 +1,6 @@
-package com.example.platform.operation.applicationner;
+package com.example.platform.render.app.planner;
+
+import static com.example.platform.render.app.planner.PlanningSources.*;
 
 import org.junit.jupiter.api.Test;
 
@@ -7,7 +9,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -25,29 +26,6 @@ import static org.junit.jupiter.api.Assertions.*;
  * provider-native code types stay in provider modules.
  */
 class Pre21ErrorAlgebraGuardTest {
-
-    private static Path repoRoot() {
-        Path p = Path.of(System.getProperty("user.dir"));
-        while (p != null && !Files.exists(p.resolve(".git"))) {
-            p = p.getParent();
-        }
-        return p;
-    }
-
-    private static List<Path> productionJavaFiles() throws IOException {
-        Path root = repoRoot();
-        boolean rootIsWorktree = root.toString().contains("/.worktrees/");
-        Path worktreesDir = rootIsWorktree
-                ? root.getParent().getParent().resolve(".worktrees")
-                : root.resolve(".worktrees");
-        try (Stream<Path> walk = Files.walk(root)) {
-            return walk.filter(Files::isRegularFile)
-                    .filter(f -> f.toString().contains("/src/main/java/"))
-                    .filter(f -> f.toString().endsWith(".java"))
-                    .filter(f -> !f.startsWith(worktreesDir) || (rootIsWorktree && f.startsWith(root)))
-                    .toList();
-        }
-    }
 
     @Test
     void noGlobalMegaErrorCodeAuthorityExists() throws IOException {
@@ -127,25 +105,23 @@ class Pre21ErrorAlgebraGuardTest {
 
     @Test
     void extentFailurePathUsesTypedReasonNotFreeTextAuthority() throws IOException {
-        // PRE-#21 final exactness: the extent fail-closed path must carry a
-        // typed RenderResultFailureReason; the legacy free-text-only
-        // failed(String) factory must not exist; hitReason is explanation only.
-        Path orchestrator = repoRoot().resolve(
-                "render-module/src/main/java/com/example/platform/render/infrastructure/RenderOrchestrator.java");
-        assertTrue(Files.exists(orchestrator));
-        String c = Files.readString(orchestrator);
-        assertTrue(c.contains("RenderResultFailureReason"), "typed failure reason required");
-        assertTrue(c.contains("RENDER_EXTENT_UNPROVEN"), "RENDER_EXTENT_UNPROVEN typed category required");
-        assertTrue(c.contains("RENDER_EXTENT_NOT_ACHIEVED"), "RENDER_EXTENT_NOT_ACHIEVED typed category required");
-        // legacy free-text-authority factory: failed(String jobId, String error)
-        // (2-arg form with both Strings) must be absent
-        assertFalse(c.contains("failed(String jobId, String error)"),
-                "LEGACY_STRING_FAILURE_FACTORY_DEFINITION_COUNT must be 0");
-        assertFalse(c.contains("failed(String jobId, String error, RenderExecutionTrace"),
-                "LEGACY_STRING_FAILURE_FACTORY_DEFINITION_COUNT must be 0 (trace overload)");
-        // no String semantic branching on failure detail
-        assertFalse(c.contains("hitReason.contains(") && c.contains("extent"),
-                "STRING_FAILURE_SEMANTIC_BRANCH_COUNT must be 0");
+        // The removed orchestrator no longer produces runtime facts. Keep the typed vocabulary
+        // and verify the actual planning refusal as well as absence of legacy string factories.
+        Path render = repoRoot().resolve("render-module/src/main/java/com/example/platform/render");
+        assertFalse(Files.exists(render.resolve("infrastructure/RenderOrchestrator.java")));
+        String reason = Files.readString(render.resolve("infrastructure/RenderResultFailureReason.java"));
+        assertTrue(reason.contains("enum RenderResultFailureReason"));
+        assertTrue(reason.contains("RENDER_EXTENT_UNPROVEN"));
+        assertTrue(reason.contains("RENDER_EXTENT_NOT_ACHIEVED"));
+        String planner = Files.readString(render.resolve("domain/renderplan/DefaultRenderPlanner.java"));
+        assertTrue(planner.contains("RenderPlanningDiagnosticCode.INVALID_RENDER_EXTENT"));
+        for (var path : productionJavaFiles()) {
+            if (!path.startsWith(render)) continue;
+            String code = Files.readString(path);
+            assertFalse(code.contains("failed(String jobId, String error)"), path::toString);
+            assertFalse(code.contains("failed(String jobId, String error, RenderExecutionTrace"), path::toString);
+            assertFalse(code.contains("hitReason.contains(") && code.contains("extent"), path::toString);
+        }
     }
 
     @Test

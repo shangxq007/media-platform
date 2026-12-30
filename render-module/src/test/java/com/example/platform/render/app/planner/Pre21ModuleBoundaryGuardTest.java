@@ -1,4 +1,6 @@
-package com.example.platform.operation.applicationner;
+package com.example.platform.render.app.planner;
+
+import static com.example.platform.render.app.planner.PlanningSources.*;
 
 import org.junit.jupiter.api.Test;
 
@@ -22,28 +24,6 @@ import static org.junit.jupiter.api.Assertions.*;
  * generated snapshot posing as verification authority).
  */
 class Pre21ModuleBoundaryGuardTest {
-
-    private static Path repoRoot() {
-        Path p = Path.of(System.getProperty("user.dir"));
-        while (p != null && !Files.exists(p.resolve(".git"))) {
-            p = p.getParent();
-        }
-        return p;
-    }
-
-    private static List<Path> allJavaFiles() throws IOException {
-        Path root = repoRoot();
-        boolean rootIsWorktree = root.toString().contains("/.worktrees/");
-        Path worktreesDir = rootIsWorktree
-                ? root.getParent().getParent().resolve(".worktrees")
-                : root.resolve(".worktrees");
-        try (Stream<Path> walk = Files.walk(root)) {
-            return walk.filter(Files::isRegularFile)
-                    .filter(f -> f.toString().endsWith(".java"))
-                    .filter(f -> !f.startsWith(worktreesDir) || (rootIsWorktree && f.startsWith(root)))
-                    .toList();
-        }
-    }
 
     @Test
     void noReferenceToRetiredTimelineInternalPackage() throws IOException {
@@ -73,30 +53,33 @@ class Pre21ModuleBoundaryGuardTest {
         // ModulithDocumentationGenerationTest regenerates the architecture map
         // at test time; the committed static snapshot (91 files) was retired.
         // Guard: no generated/modulith file may be git-tracked.
-        Path gen = repoRoot().resolve("platform-app/docs/architecture/maps/generated/modulith");
-        if (!Files.exists(gen)) {
-            return; // not generated in this run — fine
-        }
-        Process p;
-        try {
-            p = new ProcessBuilder("git", "-C", repoRoot().toString(), "ls-files",
-                    "platform-app/docs/architecture/maps/generated/modulith")
-                    .redirectErrorStream(true).start();
-        } catch (IOException e) {
-            return; // not a git checkout — skip
-        }
+        var process = new ProcessBuilder("git", "-C", repoRoot().toString(), "ls-files",
+                "platform-app/docs/architecture/maps/generated/modulith")
+                .redirectErrorStream(true).start();
         String out;
-        try (var is = p.getInputStream()) {
-            out = new String(is.readAllBytes());
+        try (var input = process.getInputStream()) {
+            out = new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
         }
-        assertTrue(out.isBlank(),
-                "static Modulith snapshot must not be committed (retired in W3): " + out);
+        try {
+            assertEquals(0, process.waitFor(), "Unable to inspect tracked snapshots");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException(e);
+        }
+        assertTrue(out.isBlank(), "Retired application-local snapshot is tracked " + out);
     }
 
     @Test
     void mergeSemanticSurfaceIsInDiffMergePackage() throws IOException {
         Path mergePkg = repoRoot().resolve("timeline-module/src/main/java/com/example/platform/timeline/diff/merge");
         assertTrue(Files.isDirectory(mergePkg), "timeline.diff.merge package must exist");
+        for (String type : List.of("EntityKind", "EntityRef", "ReviewDecision", "ReviewThread", "SemanticChange",
+                "SemanticChangeType", "SemanticDiffResult", "TimelineComment", "TimelineConflict",
+                "TimelineConflictType", "TimelineMergeRequest", "TimelineMergeResult", "TimelineMergeSide",
+                "TimelineMergeSummary", "TimelineResolutionIntent", "TimelineReview")) {
+            var file = mergePkg.resolve(type + ".java");
+            assertTrue(Files.readString(file).contains("package com.example.platform.timeline.diff.merge;"), type);
+        }
         try (Stream<Path> walk = Files.walk(mergePkg)) {
             long n = walk.filter(Files::isRegularFile).count();
             assertTrue(n >= 16, "expected the 16 semantic merge types, found " + n);
