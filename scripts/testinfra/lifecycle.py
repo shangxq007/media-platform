@@ -1,12 +1,36 @@
 #!/usr/bin/env python3
 """Single protected controller; fake adapters are explicit and never forward network calls."""
 from __future__ import annotations
+from contextlib import contextmanager
 from copy import deepcopy
+import json
 import os
 import re
 import secrets
 import time
 from state import API_FIELDS, IDENTITY_FIELDS, PolicyError, ResourceReceipt
+
+@contextmanager
+def controller_report(job, journal, path):
+    """Keep the ledger locked until the observer and both outcomes are accounted for."""
+    result = {}
+    try:
+        yield result
+    finally:
+        try:
+            try:
+                closed = job.close() is True
+            except Exception as error:
+                closed = False
+                result['observer_error'] = type(error).__name__
+            if 'report' in result:
+                report = result['report']
+                passed = closed and report['state'] == 'CLOSED' and report['outcome'] == 'PASSED'
+                result.update(observer_closed=closed, passed=passed)
+                path.write_text(json.dumps(result, indent=2) + '\n')
+        finally:
+            journal.release()
+
 
 class Supervisor:
     def __init__(self,policy,adapter,job,journal,credential_reader,host='single-controller',clock=time.monotonic,reconciled_closed=False):
@@ -222,7 +246,8 @@ class Supervisor:
         if self.state!='RUNNING':raise PolicyError('finish requires RUNNING')
         if not self._require_complete_job('FINISH'):return self.state
         proof=self._record()['last_job_proof']
-        self._record()['outcome']='PASSED' if proof.get('exit_code')==0 else 'FAILED'
+        code=proof.get('exit_code')
+        self._record()['outcome']='PASSED' if type(code) is int and code==0 else 'FAILED'
         return self.stop()
     def retry_delete(self):
         self._admit()
@@ -231,7 +256,8 @@ class Supervisor:
         if not self._require_complete_job('DELETE_RETRY'):return self.state
         return self._cleanup_ended()
     def report(self):
-        return dict(run=self.run_id,attempt=self.attempt_id,branch=self.branch_id,
+        record=self.doc['records'].get(self.branch_id,{})
+        return dict(run=self.run_id,attempt=self.attempt_id,branch=self.branch_id,outcome=record.get('outcome'),
                     known_ids=sorted(self.doc['records']),state=self.state,reason=self.failure,
                     last_operation=self.doc.get('failed_operation',self.doc['last_operation']) if self.state=='QUARANTINED' else self.doc['last_operation'],known_resources=len(self.doc['records']),
                     note='unknown create outcomes are retained and never adopted by name')

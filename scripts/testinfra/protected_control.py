@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Fixed protected synthetic control entry; no ordinary user target/URL/mode arguments."""
-import json
 import os
 from pathlib import Path
 import secrets
@@ -10,7 +9,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 from broker import BrokerJob
 from controlled_launch import LaunchPolicy,JAVA_ENTRY
 from fakes import FakeNeon
-from lifecycle import Supervisor
+from lifecycle import Supervisor, controller_report
 from protected_runtime import admin_json
 from state import DeploymentPolicy,Journal,PolicyError
 
@@ -28,7 +27,7 @@ def main():
     job=BrokerJob(policy,'/run/media-platform-executor/broker.sock')
     api=FakeNeon(dp.project_id,dp.seed_branch_id,dp.protected_ids,trace)
     journal=Journal(root/'ledger.json',root/'controller.lock').acquire()
-    try:
+    with controller_report(job, journal, root / 'last-report.json') as result:
         # Never initialize over existing or uncertain history. Restart always reconciles.
         reconciled=False
         if not journal.path.exists():journal.initialize(not api.resources and job.client.request(dict(op='NAMESPACE'))['empty'])
@@ -50,11 +49,8 @@ def main():
             if observation.get('exit_code') is not None:supervisor.finish();break
             time.sleep(.05)
         else:supervisor.stop()
-        result=dict(report=supervisor.report(),trace=trace,stdout=job.output,stderr=job.stderr_output,real_service_calls=0,deployment='DEPLOYMENT_ISOLATION_NOT_VERIFIED')
-        with (root/'last-report.json').open('w') as f:json.dump(result,f,indent=2)
-        return 0 if supervisor.state=='CLOSED' else 2
-    finally:
-        job.close();journal.release()
+        result.update(report=supervisor.report(),trace=trace,stdout=job.output,stderr=job.stderr_output,real_service_calls=0,deployment='DEPLOYMENT_ISOLATION_NOT_VERIFIED')
+    return 0 if result['passed'] else 2
 
 if __name__=='__main__':
     try:raise SystemExit(main())

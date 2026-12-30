@@ -9,7 +9,7 @@ from admission import require_phase
 from cli import main
 from controlled_launch import JAVA_ENTRY
 from fakes import FakeNeon,Job
-from lifecycle import Supervisor
+from lifecycle import Supervisor, controller_report
 from state import DeploymentPolicy,Journal,PolicyError
 from runner import validate_layout,audit_layout
 
@@ -24,6 +24,51 @@ class Admission(unittest.TestCase):
         self.initial_trace=list(self.trace)
     def tearDown(self):self.journal.release();self.temp.cleanup()
     def supervisor(self,adapter=None):return Supervisor(self.policy,adapter or self.api,self.job,self.journal,lambda *_:'synthetic-credential')
+    def closed_result(self, exit_code, observer=True, error=None):
+        path=self.root/'report.json'
+        with patch.object(self.job,'close',create=True,return_value=observer,side_effect=error) as close:
+            with controller_report(self.job,self.journal,path) as result:
+                supervisor=self.supervisor()
+                self.assertEqual('READY',supervisor.allocate('run','attempt'))
+                supervisor.start()
+                if exit_code is None:
+                    supervisor.stop()
+                else:
+                    self.job.running=False
+                    self.job.exited=True
+                    self.job.exit_code=exit_code
+                    supervisor.finish()
+                result.update(report=supervisor.report())
+            close.assert_called_once_with()
+        self.assertEqual('CLOSED',result['report']['state'])
+        self.assertEqual(result,json.loads(path.read_text()))
+        with self.assertRaises(PolicyError):
+            self.journal.require_lock()
+        return result
+
+    def test_confirmed_success_requires_closed_observer(self):
+        self.assertTrue(self.closed_result(0)['passed'])
+
+    def test_failed_job_is_not_reclassified_by_cleanup(self):
+        result=self.closed_result(2)
+        self.assertEqual('FAILED',result['report']['outcome'])
+        self.assertFalse(result['passed'])
+
+    def test_timeout_with_complete_cleanup_is_not_success(self):
+        self.assertFalse(self.closed_result(None)['passed'])
+
+    def test_missing_observer_close_is_not_success(self):
+        result=self.closed_result(0,observer=False)
+        self.assertFalse(result['observer_closed'])
+        self.assertFalse(result['passed'])
+
+    def test_observer_exception_releases_lock_and_preserves_outcome(self):
+        result=self.closed_result(0,error=OSError('withheld'))
+        self.assertEqual('OSError',result['observer_error'])
+        self.assertNotIn('withheld',json.dumps(result))
+        self.assertEqual('PASSED',result['report']['outcome'])
+        self.assertFalse(result['passed'])
+
     def test_nonfake_rejected_before_scope_or_recovery_or_credentials(self):
         class Trap:
             is_fake=True # A self-supplied flag must not authorize adapter IO.

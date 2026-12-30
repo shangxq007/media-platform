@@ -16,6 +16,15 @@ from reconciliation import validate_closed_history
 from state import Journal,PolicyError
 
 
+def attestation(ledger, jobs, terminal, jobs_hash):
+    snapshot={'ledger':ledger,'jobs':copy.deepcopy(jobs),'terminal':terminal}
+    raw=json.dumps(snapshot,sort_keys=True,separators=(',',':')).encode()
+    audit={'version':1,'ledger_hash':ledger['hash'],'jobs_hash':jobs_hash,
+           'boot':Path('/proc/sys/kernel/random/boot_id').read_text().strip(),
+           'jobs':sorted(jobs),'snapshot_hash':hashlib.sha256(raw).hexdigest()}
+    return audit,snapshot
+
+
 def fixture():
     launch='a'*32;observer={'pid':10,'boot':'boot','start':'1','launch_id':launch};main={'pid':11,'boot':'boot','start':'2'}
     domain={'path':'/protected/'+launch,'device':1,'inode':2,'empty':True}
@@ -88,10 +97,7 @@ class ReconciliationContracts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             broker=Broker(123,Path(folder)/'jobs.json',lambda _:None,lambda:True)
             ledger,jobs,terminal=fixture();broker.retained=jobs;ledger_hash=ledger['hash'];jobs_hash=broker.history_hash()
-            boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip()
-            snapshot={'ledger':ledger,'jobs':copy.deepcopy(jobs),'terminal':terminal}
-            snapshot_hash=hashlib.sha256(json.dumps(snapshot,sort_keys=True,separators=(',',':')).encode()).hexdigest()
-            audit={'version':1,'ledger_hash':ledger_hash,'jobs_hash':jobs_hash,'boot':boot,'jobs':sorted(jobs),'snapshot_hash':snapshot_hash}
+            audit,snapshot=attestation(ledger,jobs,terminal,jobs_hash)
             with patch('protected_runtime.admin_json',side_effect=[audit,snapshot]):
                 result=broker.claim_reconciliation(ledger_hash,jobs_hash)
                 self.assertEqual(hashlib.sha256((ledger_hash+jobs_hash).encode()).hexdigest(),result['audit_id'])
@@ -129,12 +135,17 @@ class ReconciliationContracts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             broker=Broker(123,Path(folder)/'jobs.json',lambda _:None,lambda:True)
             ledger,jobs,terminal=fixture();broker.retained=jobs
-            audit={'version':1,'ledger_hash':ledger['hash'],'jobs_hash':broker.history_hash(),
-                   'boot':Path('/proc/sys/kernel/random/boot_id').read_text().strip(),
-                   'jobs':sorted(jobs),'snapshot_hash':'0'*64,'correction_required':True}
-            with patch('protected_runtime.admin_json',return_value=audit),self.assertRaises(PolicyError):
+            audit,snapshot=attestation(ledger,jobs,terminal,broker.history_hash())
+            audit['correction_required']=True
+            with patch('protected_runtime.admin_json',side_effect=[dict(audit,snapshot_hash='0'*64),audit]), \
+                    self.assertRaisesRegex(PolicyError,'administrator history snapshot mismatch'):
                 broker.claim_reconciliation(ledger['hash'],broker.history_hash())
             self.assertIsNone(broker.start_authority)
+            with patch('protected_runtime.admin_json',side_effect=[audit,snapshot]), \
+                    self.assertRaisesRegex(PolicyError,'independent correction verifier unavailable'):
+                broker.claim_reconciliation(ledger['hash'],broker.history_hash())
+            self.assertIsNone(broker.start_authority)
+            self.assertEqual(snapshot['jobs'],broker.retained)
 
     def test_start_transition_rejects_changed_history_and_wrong_launch(self):
         prior,_,_=fixture();prior.update(generation=19,run_id='run',attempt_id='a1',branch_id='branch')
@@ -157,11 +168,8 @@ class ReconciliationContracts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             broker=Broker(123,Path(folder)/'jobs.json',lambda _:None,lambda:True)
             ledger,jobs,terminal=fixture();broker.retained=jobs
-            snapshot={'ledger':ledger,'jobs':copy.deepcopy(jobs),'terminal':terminal}
             lh=ledger['hash'];jh=broker.history_hash()
-            audit={'version':1,'ledger_hash':lh,'jobs_hash':jh,
-                   'boot':Path('/proc/sys/kernel/random/boot_id').read_text().strip(),'jobs':sorted(jobs),
-                   'snapshot_hash':hashlib.sha256(json.dumps(snapshot,sort_keys=True,separators=(',',':')).encode()).hexdigest()}
+            audit,snapshot=attestation(ledger,jobs,terminal,jh)
             def lookup(path):return snapshot if str(path).endswith('.snapshot.json') else audit
             barrier=threading.Barrier(2);results=[]
             def claim():
@@ -186,11 +194,8 @@ class ReconciliationContracts(unittest.TestCase):
                           (Path(folder)/'ledger',Path(folder)/'lock'),
                           lambda *args:(checks.append(args) or 'c'*64),lambda:version[0],store)
             broker.retained=jobs;lh=ledger['hash'];jh=broker.history_hash()
-            snapshot={'ledger':ledger,'jobs':copy.deepcopy(jobs),'terminal':terminal}
-            audit={'version':1,'ledger_hash':lh,'jobs_hash':jh,
-                   'boot':Path('/proc/sys/kernel/random/boot_id').read_text().strip(),'jobs':sorted(jobs),
-                   'snapshot_hash':hashlib.sha256(json.dumps(snapshot,sort_keys=True,separators=(',',':')).encode()).hexdigest(),
-                   'correction_required':True}
+            audit,snapshot=attestation(ledger,jobs,terminal,jh)
+            audit['correction_required']=True
             with patch('protected_runtime.admin_json',side_effect=[audit,snapshot]):
                 broker.claim_reconciliation(lh,jh,{'pid':1},ledger)
             self.assertEqual(1,len(checks))
