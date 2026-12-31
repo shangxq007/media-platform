@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
  * {@code CoverImageWorkerApplicationTemporalRoleContextTest} and
  * {@code ThumbnailWorkerApplicationTemporalRoleContextTest}: one worker process hosts both ffmpeg
  * capabilities, exposes no controller bean, is web-disabled, owns exactly one {@link WorkerFactory}
- * with the shared media queue and its own enrolled process queue. It must never poll
+ * with the shared media queue. It must never poll
  * {@code workflow-process} or any other process queue.
  *
  * <p>The worker role also imports {@code PlatformRuntimeRoleGuard}, which fails closed unless the
@@ -44,7 +44,7 @@ class PlatformFfmpegWorkerApplicationTemporalRoleContextTest extends ControlledW
     @Autowired ApplicationContext context;
 
     @Test
-    void workerContextHasNoControllersAndOnlyTheSharedAndEnrolledQueues() {
+    void workerContextHasNoControllersAndOnlyTheSharedQueue() {
         assertThat(context.getBeansWithAnnotation(RestController.class)).isEmpty();
         assertThat(context.getBeansWithAnnotation(Controller.class)).isEmpty();
         assertThat(context.getBeansOfType(WorkflowClient.class)).hasSize(1);
@@ -55,9 +55,19 @@ class PlatformFfmpegWorkerApplicationTemporalRoleContextTest extends ControlledW
 
         WorkerFactory factory = context.getBean(WorkerFactory.class);
         assertThat(factory.isStarted()).isTrue();
+        var client = context.getBean(WorkflowClient.class);
+        for (var type : Set.of(io.temporal.api.enums.v1.TaskQueueType.TASK_QUEUE_TYPE_WORKFLOW,
+                io.temporal.api.enums.v1.TaskQueueType.TASK_QUEUE_TYPE_ACTIVITY)) {
+            var request = io.temporal.api.workflowservice.v1.DescribeTaskQueueRequest.newBuilder()
+                    .setNamespace(client.getOptions().getNamespace()).setTaskQueueType(type)
+                    .setTaskQueue(io.temporal.api.taskqueue.v1.TaskQueue.newBuilder().setName("media-platform-tasks")).build();
+            org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(30)).untilAsserted(() ->
+                    assertThat(client.getWorkflowServiceStubs().blockingStub().describeTaskQueue(request).getPollersList())
+                            .anyMatch(poller -> poller.getIdentity().equals(client.getOptions().getIdentity())));
+        }
         var loop = context.getBean(LocalHostRegistrationLoop.class);
-        String queue = context.getEnvironment().getRequiredProperty("platform.worker.process-queue");
-        assertThat(queue).isEqualTo(loop.workerRuntimeIncarnationId().value()).startsWith("native-");
+        String incarnation = loop.workerRuntimeIncarnationId().value();
+        assertThat(incarnation).startsWith("native-");
         var store = context.getBean(WorkerNodeStore.class);
         var own = store.ownEnrollment().orElseThrow();
         assertThat(own.id()).isEqualTo(loop.workerRuntimeId().value()).isEqualTo("local-ffmpeg");
@@ -66,10 +76,10 @@ class PlatformFfmpegWorkerApplicationTemporalRoleContextTest extends ControlledW
         org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(30)).untilAsserted(() -> {
             var node = store.find(own.tenant(), own.workspace(), own.id()).orElseThrow();
             assertThat(node.applied()).isTrue();
-            assertThat(node.incarnation()).isEqualTo(queue);
+            assertThat(node.incarnation()).isEqualTo(incarnation);
         });
-        assertThat(registeredQueues(factory)).isEqualTo(Set.of("media-platform-tasks", queue));
-        assertThat(factory.tryGetWorker(queue)).isNotNull();
+        assertThat(registeredQueues(factory)).isEqualTo(Set.of("media-platform-tasks"));
+        assertThat(factory.tryGetWorker(incarnation)).isNull();
         assertThat(factory.tryGetWorker("media-platform-tasks")).isNotNull();
         assertThat(factory.tryGetWorker("workflow-process")).isNull();
     }

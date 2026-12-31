@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 @Component
 @ConditionalOnExpression(
         "'${platform.runtime.role:}' == 'WORKER' or '${platform.runtime.role:}' == 'COMBINED'")
-@ActivityImpl(taskQueues = {"media-platform-tasks","${platform.worker.process-queue}"})
+@ActivityImpl(taskQueues = com.example.platform.workflow.temporal.RenderTaskQueue.NAME)
 public class MediaTaskActivitiesAdapter implements MediaTaskActivities {
 
     private final org.springframework.transaction.support.TransactionTemplate transactions;
@@ -68,17 +68,17 @@ public class MediaTaskActivitiesAdapter implements MediaTaskActivities {
         return inTenant(tenant,()-> {
             if (recoveredFinal(prepared,tenant)!=null)
                 return new com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute(
-                        com.example.platform.workflow.temporal.RenderTaskQueue.NAME,"ALREADY_COMMITTED");
+                        null,"ALREADY_COMMITTED");
             return routing.select(demand(prepared,tenant));
         });
     }
-    @Override public MediaTaskWorkflowResult executeTask(PreparedTaskRef prepared,String tenant) {
+    @Override public MediaTaskWorkflowResult executeTask(PreparedTaskRef prepared,String tenant,String selected) {
         requirePrepared(prepared,tenant);
         return inTenant(tenant,()-> {
             var result=recoveredFinal(prepared,tenant);
             if(result!=null)return result;
             try {
-                return routing.admit(()->demand(prepared,tenant),()->executeAdmitted(prepared,tenant));
+                return routing.admit(selected,()->demand(prepared,tenant),()->executeAdmitted(prepared,tenant));
             } catch (ProviderNativeExecutionFailure failure) {
                 throw classifyExecutionFailure(failure);
             }

@@ -19,9 +19,6 @@ import com.example.platform.execution.domain.provider.ProviderBindingPin;
 import com.example.platform.workerfabric.domain.WorkerRuntimeId;
 import com.example.platform.workerfabric.domain.WorkerRuntimeIncarnationId;
 import com.example.platform.workerfabric.domain.providernative.ProviderNativeRuntimeBinding;
-import org.springframework.core.env.ConfigurableEnvironment;
-import org.springframework.core.env.MapPropertySource;
-import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.jooq.DSLContext;
@@ -55,15 +52,13 @@ public class WorkerRegistrationConfiguration {
     private static final Logger log = LoggerFactory.getLogger(WorkerRegistrationConfiguration.class);
 
     @Bean
-    public PhysicalHostId localPhysicalHostId(WorkerNodeStore store, @Value("${platform.worker.process-queue}") String process) {
-        return PhysicalHostId.of(store.ownEnrollment().map(e->e.host()).orElse(process));
+    public PhysicalHostId localPhysicalHostId(WorkerNodeStore store, WorkerRuntimeIncarnationId process) {
+        return PhysicalHostId.of(store.ownEnrollment().map(e->e.host()).orElse(process.value()));
     }
 
     @Bean
-    static BeanFactoryPostProcessor nativeProcessQueue(ConfigurableEnvironment environment) {
-        String queue="native-"+UUID.randomUUID();
-        environment.getPropertySources().addFirst(new MapPropertySource("nativeProcess",Map.of("platform.worker.process-queue",queue)));
-        return factory -> {};
+    WorkerRuntimeIncarnationId workerProcessIncarnation() {
+        return WorkerRuntimeIncarnationId.of("native-" + UUID.randomUUID());
     }
 
     @Bean
@@ -106,10 +101,10 @@ public class WorkerRegistrationConfiguration {
             WorkerFabricRegistrationBoundary registrationBoundary,
             Clock clock,
             PhysicalHostId localPhysicalHostId, WorkerNodeStore store,
-            @Value("${platform.worker.process-queue}") String process) {
+            WorkerRuntimeIncarnationId process) {
         return new LocalHostRegistrationLoop(
                 probe, workerReadinessProbe, registrationBoundary, clock, localPhysicalHostId,
-                WorkerRuntimeId.of(store.ownEnrollment().map(e->e.id()).orElse(process)),WorkerRuntimeIncarnationId.of(process));
+                WorkerRuntimeId.of(store.ownEnrollment().map(e->e.id()).orElse(process.value())),process);
     }
 
     @Bean

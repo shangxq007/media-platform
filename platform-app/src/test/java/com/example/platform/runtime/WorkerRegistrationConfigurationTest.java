@@ -78,11 +78,11 @@ class WorkerRegistrationConfigurationTest {
     }
 
     @Test
-    void eachApplicationContextCreatesAnIndependentProcessQueue() {
+    void eachApplicationContextCreatesAnIndependentProcessIncarnation() {
         runner.withPropertyValues("platform.runtime.role=WORKER").run(first ->
             runner.withPropertyValues("platform.runtime.role=WORKER").run(second ->
-                assertThat(first.getEnvironment().getProperty("platform.worker.process-queue"))
-                        .isNotEqualTo(second.getEnvironment().getProperty("platform.worker.process-queue"))));
+                assertThat(first.getBean(LocalHostRegistrationLoop.class).workerRuntimeIncarnationId())
+                        .isNotEqualTo(second.getBean(LocalHostRegistrationLoop.class).workerRuntimeIncarnationId())));
     }
 
     @Test

@@ -12,14 +12,31 @@ import java.util.function.Supplier;
 /** Only selection and stale/busy placement repeat here; native execution retains its activity retry contract. */
 final class NativeWorkerRouting {
     private NativeWorkerRouting() {}
+    // Only an explicit pre-admission refusal allows a legacy delivery to reselect.
+    static <T> T dispatch(int version, Supplier<T> legacy, Supplier<T> routed) {
+        if (version == Workflow.DEFAULT_VERSION) {
+            try {
+                return legacy.get();
+            } catch (ActivityFailure failure) {
+                if (!(failure.getCause() instanceof ApplicationFailure app)
+                        || !app.isNonRetryable() || !"NATIVE_ROUTE_CHANGED".equals(app.getType())
+                        || !"MISSING_SELECTION".equals(app.getOriginalMessage())
+                        || io.temporal.workflow.CancellationScope.current().isCancelRequested()
+                        || Workflow.getVersion("reselect-missing-process-v1", Workflow.DEFAULT_VERSION, 1) != 1)
+                    throw failure;
+            }
+        }
+        return routed.get();
+    }
+
     static <T> T run(Supplier<NativeWorkerRoute> select, Function<String,T> execute) {
         String last="NO_ENROLLED_NODE";
         for(int attempt=0;attempt<90;attempt++) {
             var route=select.get();last=route.reason();
-            if(route.queue()==null){
+            if(route.selectedIncarnationId()==null && !"ALREADY_COMMITTED".equals(last)){
                 if(!"BUSY".equals(last))throw ApplicationFailure.newNonRetryableFailure(last,"NATIVE_NO_ELIGIBLE_WORKER");
             }else{
-                try{return execute.apply(route.queue());}
+                try{return execute.apply(route.selectedIncarnationId());}
                 catch(ActivityFailure failure) {
                     Throwable cause=failure.getCause();
                     if(cause instanceof ApplicationFailure application && "NATIVE_ROUTE_CHANGED".equals(application.getType()))
@@ -42,8 +59,8 @@ final class NativeWorkerRouting {
             default -> null;
         };
     }
-    static ActivityOptions on(String queue,ActivityOptions options) {
-        return options.toBuilder().setTaskQueue(queue).setScheduleToStartTimeout(Duration.ofSeconds(10)).build();
+    static ActivityOptions onMediaQueue(ActivityOptions options) {
+        return options.toBuilder().setTaskQueue(com.example.platform.workflow.temporal.RenderTaskQueue.NAME).setScheduleToStartTimeout(Duration.ofSeconds(10)).build();
     }
 }
 

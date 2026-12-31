@@ -20,7 +20,7 @@ public interface MediaTaskActivities {
 
     /** Executes the whole graph with current native fencing and committed output identities. */
     @ActivityMethod
-    MediaTaskWorkflowResult executeTask(PreparedTaskRef prepared, String tenantId);
+    MediaTaskWorkflowResult executeTask(PreparedTaskRef prepared, String tenantId, String selectedIncarnationId);
 
     @ActivityMethod
     void completeTask(PreparedTaskRef prepared, MediaTaskWorkflowResult result, String tenantId);

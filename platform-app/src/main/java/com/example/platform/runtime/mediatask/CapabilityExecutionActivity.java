@@ -21,7 +21,7 @@ import java.util.*;
 /** Worker adapter to the existing #22/native runtime; all durable state writes use owner ports. */
 @Component
 @ConditionalOnExpression("'${platform.runtime.role:}' == 'WORKER' or '${platform.runtime.role:}' == 'COMBINED'")
-@ActivityImpl(taskQueues={"media-platform-tasks","${platform.worker.process-queue}"})
+@ActivityImpl(taskQueues=com.example.platform.workflow.temporal.RenderTaskQueue.NAME)
 public class CapabilityExecutionActivity implements CapabilityExecutionActivities {
     private final PlatformExecutionAdmissionPort.ArtifactCapabilities executions;
     private final CapabilityExecutionCompletionPort completion;
@@ -57,8 +57,8 @@ public class CapabilityExecutionActivity implements CapabilityExecutionActivitie
         var route=new java.util.concurrent.atomic.AtomicReference<com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute>();
         inTenant(tenant,()->route.set(routing.select(demand(tenant,project,execution,generation))));return route.get();
     }
-    @Override public void executeCapability(String tenant,String project,String execution,long generation) {
-        inTenant(tenant,()->routing.admit(()->demand(tenant,project,execution,generation),()->{execute(tenant,project,execution,generation);return null;}));
+    @Override public void executeCapability(String tenant,String project,String execution,long generation,String selected) {
+        inTenant(tenant,()->routing.admit(selected,()->demand(tenant,project,execution,generation),()->{execute(tenant,project,execution,generation);return null;}));
     }
     private void execute(String tenant,String project,String execution,long generation) {
         var accepted=executions.begin(tenant,project,execution,generation);

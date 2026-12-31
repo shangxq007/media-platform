@@ -1,5 +1,7 @@
 package com.example.platform.workflow.temporal.mediatask;
 
-/** A private Temporal activity destination for a freshly matched process. */
-public record NativeWorkerRoute(String queue,String reason) {}
+/** The historic wire field "queue" identifies a selected process, never a poll destination. */
+public record NativeWorkerRoute(String queue, String reason) {
+    public String selectedIncarnationId() { return queue; }
+}
 

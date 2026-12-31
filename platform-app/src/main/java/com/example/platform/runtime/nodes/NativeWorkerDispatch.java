@@ -65,12 +65,20 @@ public class NativeWorkerDispatch {
         }
         return new NativeWorkerRoute(null,reasons.contains("BUSY")?"BUSY":reasons.isEmpty()?"NO_ENROLLED_NODE":String.join(",",reasons));
     }
-    public <T> T admit(Supplier<Demand> boundGraph,Supplier<T> run) {
+    static void requireSelectedProcess(String taskQueue, String selected, String actual) {
+        if (!com.example.platform.workflow.temporal.RenderTaskQueue.NAME.equals(taskQueue))
+            throw closed("WRONG_ACTIVITY_QUEUE");
+        if (selected == null) throw closed("MISSING_SELECTION");
+        if (selected.isBlank() || !selected.equals(actual))
+            throw closed("SUPERSEDED_PROCESS");
+    }
+
+    public <T> T admit(String selected, Supplier<Demand> boundGraph, Supplier<T> run) {
+        var info = Activity.getExecutionContext().getInfo();
+        String incarnation = process.workerRuntimeIncarnationId().value();
+        requireSelectedProcess(info.getActivityTaskQueue(), selected, incarnation);
         Demand demand=boundGraph.get();
         var own=store.ownEnrollment().orElseThrow(()->closed("UNENROLLED"));
-        String queue=process.workerRuntimeIncarnationId().value();
-        var info=Activity.getExecutionContext().getInfo();
-        if(!queue.equals(info.getActivityTaskQueue()))throw closed("WRONG_ACTIVITY_QUEUE");
         String scope=workspace(demand);
         if(!own.tenant().equals(demand.tenant())||!own.workspace().equals(scope))throw closed("SCOPE_UNAVAILABLE");
         String attempt=info.getRunId()+"/"+info.getActivityId()+"/"+info.getAttempt();
@@ -79,9 +87,9 @@ public class NativeWorkerDispatch {
             tx.fetch("select pg_advisory_xact_lock(hashtextextended(?,19))",own.host());
             tx.fetch("select pg_advisory_xact_lock(hashtextextended(?,23))",own.id());
             var current=store.find(tx,demand.tenant(),scope,own.id()).orElseThrow(()->closed("UNKNOWN_NODE"));
-            if(!queue.equals(current.incarnation()))throw closed("SUPERSEDED_PROCESS");
+            if(!incarnation.equals(current.incarnation()))throw closed("SUPERSEDED_PROCESS");
             var inventory=local.sample(own);
-            var effective=new Node(own,current.version(),current.desired(),current.acknowledged(),current.generation(),queue,
+            var effective=new Node(own,current.version(),current.desired(),current.acknowledged(),current.generation(),incarnation,
                     current.observedAt(),current.online(),current.running(),current.hostRunning(),current.hostSlots(),current.reserved(),current.hostReserved(),inventory);
             String why=reason(effective,demand);if(why!=null)throw closed(why);
             var required=inventory.offers().stream().filter(o->demand.keys().contains(o.key())).toList();
@@ -92,14 +100,14 @@ public class NativeWorkerDispatch {
                     insert into worker_fabric.wf_native_activity_slot
                     (tenant_id,work_id,node_id,incarnation,policy_version,activity_run,cpu_millicores,memory_bytes,scratch_bytes)
                     values (?,?,?,?,?,?,?,?,?) on conflict do nothing
-                    """,demand.tenant(),demand.work(),own.id(),queue,current.version(),attempt,cpu,memory,scratch);
+                    """,demand.tenant(),demand.work(),own.id(),incarnation,current.version(),attempt,cpu,memory,scratch);
             if(inserted!=1)throw closed("BUSY");
         });
         try{return run.get();}
         finally{db.execute("""
                 update worker_fabric.wf_native_activity_slot set released_at=clock_timestamp()
                  where tenant_id=? and work_id=? and incarnation=? and activity_run=? and released_at is null
-                """,demand.tenant(),demand.work(),queue,attempt);}
+                """,demand.tenant(),demand.work(),incarnation,attempt);}
     }
     private static ApplicationFailure closed(String reason) {
         return ApplicationFailure.newNonRetryableFailure(reason,"NATIVE_ROUTE_CHANGED");

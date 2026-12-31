@@ -83,11 +83,12 @@ public class MediaTaskWorkflowImpl implements MediaTaskWorkflow {
         try {
             PreparedTaskRef prepared = activities.prepareTask(reference, tenantId);
             int routing=Workflow.getVersion("native-worker-routing-v1",Workflow.DEFAULT_VERSION,1);
-            MediaTaskWorkflowResult result=routing==Workflow.DEFAULT_VERSION ? activities.executeTask(prepared,tenantId) :
-                    NativeWorkerRouting.run(()->activities.locateRender(prepared,tenantId), queue->Workflow.newActivityStub(
-                            MediaTaskActivities.class,NativeWorkerRouting.on(queue,ActivityOptions.newBuilder()
+            MediaTaskWorkflowResult result = NativeWorkerRouting.dispatch(routing,
+                    () -> activities.executeTask(prepared, tenantId, null), () ->
+                    NativeWorkerRouting.run(()->activities.locateRender(prepared,tenantId), selected->Workflow.newActivityStub(
+                            MediaTaskActivities.class,NativeWorkerRouting.onMediaQueue(ActivityOptions.newBuilder()
                                 .setStartToCloseTimeout(Duration.ofHours(2)).setHeartbeatTimeout(Duration.ofMinutes(5))
-                                .setRetryOptions(mediaTaskActivityRetryOptions()).build())).executeTask(prepared,tenantId));
+                                .setRetryOptions(mediaTaskActivityRetryOptions()).build())).executeTask(prepared,tenantId,selected)));
             // Separate retriable projection: a database/outbox fault must not rerun FFmpeg.
             terminalActivities.completeTask(prepared,result,tenantId);
             return result;

@@ -38,8 +38,8 @@ class MediaTaskActivitiesAdapterTest {
     private final com.example.platform.runtime.nodes.NativeWorkerDispatch routing = mock(com.example.platform.runtime.nodes.NativeWorkerDispatch.class);
     @org.junit.jupiter.api.BeforeEach
     void provideAnAdmittedTestWorker() {
-        when(routing.admit(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any()))
-                .thenAnswer(invocation -> invocation.<java.util.function.Supplier<?>>getArgument(1).get());
+        when(routing.admit(org.mockito.ArgumentMatchers.eq("selected"),org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(invocation -> invocation.<java.util.function.Supplier<?>>getArgument(2).get());
     }
     @Test
     void prepareTaskReducesThePreparedGraphToAStableReference() {
@@ -81,7 +81,7 @@ class MediaTaskActivitiesAdapterTest {
                 MediaTaskWorkflowResult.STATUS_EXECUTED);
         when(activity.executeTask(org.mockito.ArgumentMatchers.eq(prepared),org.mockito.ArgumentMatchers.eq("tenant-1"),any(),any(),any(),any(),any())).thenReturn(result);
 
-        assertThat(adapter.executeTask(prepared, "tenant-1")).isSameAs(result);
+        assertThat(adapter.executeTask(prepared, "tenant-1","selected")).isSameAs(result);
         verify(activity).executeTask(org.mockito.ArgumentMatchers.eq(prepared),org.mockito.ArgumentMatchers.eq("tenant-1"),any(),any(),any(),any(),any());
     }
 
@@ -103,7 +103,7 @@ class MediaTaskActivitiesAdapterTest {
                 new CompletedTaskOutputQuery.Output(intermediate, "owner", 1, id.value())));
         when(artifacts.findArtifact(new com.example.platform.artifact.app.ArtifactScope("tenant-1", "project-1", "render-job-1"), id))
                 .thenReturn(java.util.Optional.of(available));
-        adapter.executeTask(prepared, "tenant-1");
+        adapter.executeTask(prepared, "tenant-1","selected");
         verify(activity).executeTask(org.mockito.ArgumentMatchers.eq(prepared), org.mockito.ArgumentMatchers.eq("tenant-1"),
                 any(), any(), any(), any(), org.mockito.ArgumentMatchers.eq(java.util.Map.of(
                         new com.example.platform.execution.taskgraph.ExecutableTaskId(intermediate),
@@ -131,14 +131,14 @@ class MediaTaskActivitiesAdapterTest {
         var finalArtifact=new com.example.platform.artifact.domain.Artifact(new com.example.platform.shared.identity.ArtifactId("current-final"),"tenant-1",com.example.platform.shared.digest.ContentDigest.sha256("d".repeat(64)),10,
                 com.example.platform.artifact.domain.ArtifactMediaType.VIDEO,com.example.platform.artifact.domain.ArtifactKind.RENDER_MASTER,com.example.platform.artifact.domain.ArtifactState.AVAILABLE,1,java.time.Instant.EPOCH);
         when(artifacts.findArtifact(new com.example.platform.artifact.app.ArtifactScope("tenant-1","project-1","render-job-1"),new com.example.platform.shared.identity.ArtifactId("current-final"))).thenReturn(java.util.Optional.of(finalArtifact));
-        assertThat(adapter.executeTask(prepared,"tenant-1").finalOutput()).isEqualTo(output);
+        assertThat(adapter.executeTask(prepared,"tenant-1","selected").finalOutput()).isEqualTo(output);
         org.mockito.Mockito.verifyNoInteractions(activity);
     }
 
     @Test void conflictingPlanReferenceOrTaskInventoryFailsBeforeOwnerOrNativeQueries() {
         var activity=mock(MediaTaskActivity.class);var adapter=new MediaTaskActivitiesAdapter(activity,lifecycle,completed,artifacts,mock(org.springframework.transaction.PlatformTransactionManager.class),routing);
         var p=new PreparedTaskRef("tenant-1","render-job-1","other-ref",DIGEST,DIGEST,List.of(DIGEST),EXECUTION);
-        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,()->adapter.executeTask(p,"tenant-1"));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,()->adapter.executeTask(p,"tenant-1","selected"));
         var correct=new PreparedTaskRef("tenant-1","render-job-1",REFERENCE.planRef(),DIGEST,DIGEST,List.of(DIGEST),EXECUTION);
         var badResult=new MediaTaskWorkflowResult("tenant-1","render-job-1",DIGEST,DIGEST,List.of(),MediaTaskWorkflowResult.STATUS_EXECUTED,new GraphRenderLifecycle.Output(DIGEST,"attempt",1,"artifact"));
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,()->adapter.completeTask(correct,badResult,"tenant-1"));

@@ -24,9 +24,13 @@ public class CapabilityExecutionWorkflowImpl implements CapabilityExecutionWorkf
     @Override public String run(String tenant,String project,String execution,long generation) {
         try {
             int routing=Workflow.getVersion("native-capability-routing-v1",Workflow.DEFAULT_VERSION,1);
-            if(routing==Workflow.DEFAULT_VERSION)activities.executeCapability(tenant,project,execution,generation);
-            else dispatch(tenant, project, execution, generation);
-            return execution;
+            return NativeWorkerRouting.dispatch(routing, () -> {
+                activities.executeCapability(tenant, project, execution, generation, null);
+                return execution;
+            }, () -> {
+                dispatch(tenant, project, execution, generation);
+                return execution;
+            });
         } catch(io.temporal.failure.TemporalFailure failure) {
             boolean cancelled=CancellationScope.current().isCancelRequested();
             Workflow.newDetachedCancellationScope(()->terminal.failCapability(tenant,project,execution,generation,
@@ -35,8 +39,7 @@ public class CapabilityExecutionWorkflowImpl implements CapabilityExecutionWorkf
         }
     }
 
-    // Native queues identify one process. A server-side retry to a dead queue cannot
-    // select its successor. Keep old histories replayable and retain the three tries.
+    // A retry after process loss needs a fresh placement. Keep the original history markers and attempt limit.
     private void dispatch(String tenant, String project, String execution, long generation) {
         boolean reselect = Workflow.getVersion("capability-reselect-v1", Workflow.DEFAULT_VERSION, 1) == 1;
         var options = ActivityOptions.newBuilder().setStartToCloseTimeout(Duration.ofMinutes(2))
@@ -45,9 +48,9 @@ public class CapabilityExecutionWorkflowImpl implements CapabilityExecutionWorkf
                         .setDoNotRetry(IllegalArgumentException.class.getName()).build()).build();
         for (int attempt = 1; ; attempt++) {
             try {
-                NativeWorkerRouting.run(() -> activities.locateCapability(tenant, project, execution, generation), queue -> {
-                    Workflow.newActivityStub(CapabilityExecutionActivities.class, NativeWorkerRouting.on(queue, options))
-                            .executeCapability(tenant, project, execution, generation);
+                NativeWorkerRouting.run(() -> activities.locateCapability(tenant, project, execution, generation), selected -> {
+                    Workflow.newActivityStub(CapabilityExecutionActivities.class, NativeWorkerRouting.onMediaQueue(options))
+                            .executeCapability(tenant, project, execution, generation, selected);
                     return execution;
                 });
                 return;

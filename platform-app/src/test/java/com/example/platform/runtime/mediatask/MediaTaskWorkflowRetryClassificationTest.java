@@ -113,7 +113,7 @@ class MediaTaskWorkflowRetryClassificationTest {
             public void failPlacement(BoundGraphReference reference,String tenantId,String code) { failTask(reference,tenantId,false); }
             @Override
             public com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute locateRender(PreparedTaskRef prepared, String tenantId) {
-                return new com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute(RenderTaskQueue.NAME, "READY");
+                return new com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute("selected", "READY");
             }
 
             @Override public void completeTask(PreparedTaskRef prepared, MediaTaskWorkflowResult result,String tenantId) {}
@@ -126,7 +126,7 @@ class MediaTaskWorkflowRetryClassificationTest {
             }
 
             @Override
-            public MediaTaskWorkflowResult executeTask(PreparedTaskRef prepared, String tenantId) {
+            public MediaTaskWorkflowResult executeTask(PreparedTaskRef prepared, String tenantId, String selected) {
                 throw new IllegalStateException("executeTask must not be reached");
             }
         };
@@ -202,7 +202,7 @@ class MediaTaskWorkflowRetryClassificationTest {
             public void failPlacement(BoundGraphReference reference,String tenantId,String code) { failTask(reference,tenantId,false); }
             @Override
             public com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute locateRender(PreparedTaskRef prepared, String tenantId) {
-                return new com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute(RenderTaskQueue.NAME, "READY");
+                return new com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute("selected", "READY");
             }
 
             @Override public void completeTask(PreparedTaskRef prepared, MediaTaskWorkflowResult result,String tenantId) {}
@@ -220,7 +220,7 @@ class MediaTaskWorkflowRetryClassificationTest {
             }
 
             @Override
-            public MediaTaskWorkflowResult executeTask(PreparedTaskRef prepared, String tenantId) {
+            public MediaTaskWorkflowResult executeTask(PreparedTaskRef prepared, String tenantId, String selected) {
                 executeAttempts.incrementAndGet();
                 throw failure;
             }

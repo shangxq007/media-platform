@@ -14,6 +14,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class WorkerNodePolicyTest {
+    @Test void onlyTheSelectedProcessOnTheMediaQueueMayAttemptAdmission() {
+        String media = com.example.platform.workflow.temporal.RenderTaskQueue.NAME;
+        NativeWorkerDispatch.requireSelectedProcess(media, "current", "current");
+        for (String selected : new String[]{null, "", "superseded"}) {
+            var failure = org.junit.jupiter.api.Assertions.assertThrows(io.temporal.failure.ApplicationFailure.class,
+                    () -> NativeWorkerDispatch.requireSelectedProcess(media, selected, "current"));
+            assertThat(failure.getType()).isEqualTo("NATIVE_ROUTE_CHANGED");
+            assertThat(failure.getOriginalMessage()).isEqualTo(selected == null ? "MISSING_SELECTION" : "SUPERSEDED_PROCESS");
+            assertThat(failure.isNonRetryable()).isTrue();
+        }
+        assertThatThrownBy(() -> NativeWorkerDispatch.requireSelectedProcess("current", "current", "current"))
+                .isInstanceOf(io.temporal.failure.ApplicationFailure.class).hasMessageContaining("WRONG_ACTIVITY_QUEUE");
+    }
+
     private static final String KEY="media.thumbnail@reviewed-pin";
     private static final Enrollment ENROLLMENT=new Enrollment("a","studio","t","w","Worker",null);
     private static final Offer VERIFIED=new Offer(KEY,"media.thumbnail","1.0","cpu","reviewed-pin",true,true,"VERIFIED",500,200,300,List.of(),java.util.Map.of());
