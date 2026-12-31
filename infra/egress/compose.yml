@@ -49,8 +49,8 @@ services:
     image: ubuntu/squid:6.6-22.04_stable
     user: "13:13"
     networks: [api-proxy, render-proxy, outbound]
-    entrypoint: ["/usr/sbin/squid"]
-    command: ["-N", "-f", "/etc/squid/squid.conf"]
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["/usr/sbin/squid -Nz -f /etc/squid/squid.conf && exec /usr/sbin/squid -N -f /etc/squid/squid.conf"]
     tmpfs:
       - /tmp:rw,nosuid,nodev,size=16m
       - /var/spool/squid:rw,nosuid,nodev,size=160m,uid=13,gid=13

@@ -146,8 +146,15 @@ def validate(root, env, strict=False):
         require(opts["EGRESS_PROXY_" + name] == expected, "probe configuration")
     squid = services["egress-proxy"]
     require(squid["image"] == "ubuntu/squid:6.6-22.04_stable" and squid["user"] == "13:13" and
-            squid["entrypoint"] == ["/usr/sbin/squid"] and squid["command"] == ["-N", "-f", "/etc/squid/squid.conf"]
-            and squid["healthcheck"]["test"] and "environment" not in squid, "unapproved proxy")
+            squid["entrypoint"] == ["/bin/sh", "-c"] and
+            squid["command"] == ["/usr/sbin/squid -Nz -f /etc/squid/squid.conf && "
+                                 "exec /usr/sbin/squid -N -f /etc/squid/squid.conf"] and
+            squid["tmpfs"] == ["/tmp:rw,nosuid,nodev,size=16m",
+                               "/var/spool/squid:rw,nosuid,nodev,size=160m,uid=13,gid=13",
+                               "/var/log/squid:rw,nosuid,nodev,size=32m,uid=13,gid=13",
+                               "/run/squid:rw,nosuid,nodev,size=4m,uid=13,gid=13"] and
+            squid["healthcheck"]["test"] == ["CMD", "/usr/sbin/squid", "-k", "check", "-f", "/etc/squid/squid.conf"]
+            and "environment" not in squid, "unapproved proxy")
     require(squid["volumes"] == [dict(type="bind", source="./infra/egress/" + n, target="/etc/squid/" + n,
                                       read_only=True, bind={"create_host_path": False})
                                   for n in ("squid.conf", "allowed-domains.txt")], "proxy policy mounts")
