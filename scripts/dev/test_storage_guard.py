@@ -178,6 +178,7 @@ from pathlib import Path
 root, guard = map(Path, sys.argv[1:])
 suite = runpy.run_path(str(guard.parent / '_local_validation/postgres_suite.py'))
 (root / '07-runtime/private-correction').mkdir(parents=True)
+(root / '04-tests').mkdir()
 target = 'com.example.platform.workflow.WorkflowProductionAssemblyTest'
 calls = []
 def controller(name, args, **kwargs):
