@@ -42,6 +42,7 @@ def run_postgres_suite(root, source, binding, admin, podenv, command, selection=
             receipt.touch(mode=0o600)
             receipt.write_text(json.dumps(dict(binding, run='pgsuite', attempt=attempt)))
             out = result_dir / attempt
+            command_ok = True
             try:
                 command('pg18-' + attempt, ['python3', '-I', '-B', str(source / 'scripts/test-infra'), 'pg18-local',
                         '--binding', str(receipt), '--password-file', str(password_file),
@@ -49,14 +50,14 @@ def run_postgres_suite(root, source, binding, admin, podenv, command, selection=
                         '--output', str(out)], environment=controller, timeout=360)
             except RuntimeError:
                 # Retain the failed result and complete independent classes only after proving job exit.
-                pass
+                command_ok = False
             if not (out / 'result.json').is_file():
                 raise RuntimeError('PostgreSQL suite executor receipt missing')
             evidence = json.loads((out / 'result.json').read_text())
             if evidence['state'] != 'COMPLETE' or not evidence['executor_closed']:
                 raise RuntimeError('PostgreSQL suite executor identity or completion uncertain')
             stdout = (out / 'stdout.log').read_text()
-            passed = (evidence['proof']['exit_code'] == 0 and
+            passed = (command_ok and evidence['proof']['exit_code'] == 0 and
                       'PG18_SUITE_SHARD ' + str(slot) + ' ' + target in stdout and
                       re.search(r'\[\s*[1-9][0-9]* tests successful\s*\]', stdout) is not None)
             outcomes.append(dict(target=target, passed=passed))

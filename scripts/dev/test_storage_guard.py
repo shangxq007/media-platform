@@ -170,6 +170,35 @@ class GuardTest(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             guard.load_record(self.state / "missing")
 
+    def test_failed_pg18_controller_cannot_pass_on_inner_success(self):
+        # A controller may fail after the executor has already written its receipt.
+        code = r"""
+import json, runpy, sys
+from pathlib import Path
+root, guard = map(Path, sys.argv[1:])
+suite = runpy.run_path(str(guard.parent / '_local_validation/postgres_suite.py'))
+(root / '07-runtime/private-correction').mkdir(parents=True)
+target = 'com.example.platform.workflow.WorkflowProductionAssemblyTest'
+calls = []
+def controller(name, args, **kwargs):
+    calls.append(name)
+    if name.startswith('pg18-'):
+        slot = name.split('-s')[-1]
+        out = Path(args[-1])
+        out.mkdir()
+        (out / 'result.json').write_text(json.dumps({
+            'state':'COMPLETE', 'executor_closed':True, 'proof':{'exit_code':0}}))
+        (out / 'stdout.log').write_text(f'PG18_SUITE_SHARD {slot} {target}\n[ 1 tests successful ]\n')
+        raise RuntimeError('injected controller failure after executor exit')
+passed = suite['run_postgres_suite'](root, guard.parents[2], {}, ['psql', 'db'], {}, controller, [target])
+assert not passed
+assert len([name for name in calls if name.startswith('suite-fence-')]) == 1
+"""
+        self.assertEqual(self.launch(code), 0)
+        result = json.loads((self.root / '04-tests/pg18/result.json').read_text())
+        self.assertFalse(result['passed'])
+        self.assertFalse(result['targets'][0]['passed'])
+
     def test_unmetered_first_render_cannot_create_output(self):
         target = self.root / "never"
         result = subprocess.run([sys.executable, "-IB", str(GUARD.with_name("first-render")),
