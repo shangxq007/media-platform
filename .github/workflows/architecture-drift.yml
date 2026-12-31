@@ -217,7 +217,14 @@ jobs:
           cmp "$JAVA_HOME/bin/java" "$jdk/bin/java"
           sudo update-alternatives --install /usr/bin/java java "$jdk/bin/java" 2500
           sudo update-alternatives --set java "$jdk/bin/java"
-          JAVA_HOME="$jdk" python3 -I -B scripts/ci/artifact-isolation.py "$RUNNER_TEMP/pg18" "$ISOLATION_CP" \
+          # Single-use runner. Refuse an existing state or scratch directory.
+          state="$RUNNER_TEMP/artifact-pg-state"
+          work="$RUNNER_TEMP/artifact-pg-work"
+          mkdir -m 700 "$state" "$work"
+          python3 -IB scripts/dev/storage_guard.py --state "$state" --initialize
+          JAVA_HOME="$jdk" python3 -IB scripts/dev/storage_guard.py --state "$state" --rootless \
+            --floor-gib 122 --margin-gib 6 --root "$work" 6144 8192 -- \
+            python3 -I -B scripts/ci/artifact-isolation.py "$work/pg18" "$ISOLATION_CP" \
             "$build" "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1"
 
       - name: Run permission-vocabulary consistency guard

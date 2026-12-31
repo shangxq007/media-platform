@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import runpy
 import secrets
 import subprocess
 import sys
@@ -21,6 +22,7 @@ os.umask(0o077)
 run = "isolation-" + secrets.token_hex(7)
 volume = "mp-f2-" + run
 label = "media-platform.f8-run"
+runpy.run_path(str(source / "scripts/dev/storage_guard.py"))["check"]([Path(sys.argv[1])])
 root.mkdir(mode=0o700)
 for folder in ["03-build", "04-tests", "07-runtime/private-correction", "home", "runtime"]:
     (root / folder).mkdir(mode=0o700, parents=True)
@@ -353,3 +355,5 @@ finally:
     )
     for item in [priv / "postgres-password", priv / "server.key", priv / "ca.key"]:
         item.unlink(missing_ok=True)
+    # Release the rootless pause only in this new, verified-empty private store.
+    command("close-private-namespace", B + ["system", "migrate"])

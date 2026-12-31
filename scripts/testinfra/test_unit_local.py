@@ -26,6 +26,18 @@ class LocalAdmission(unittest.TestCase):
                 secret.assert_not_called()
             self.assertFalse(output.exists())
 
+    def test_unreserved_output_refused_before_classpath_password_or_writes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);output=root/'not-created'
+            with patch.dict(os.environ,{},clear=True), \
+                    patch.object(local_pg18,'protected_json',return_value={'network_namespace':'net:[test]'}), \
+                    patch.object(local_pg18,'sandbox_prefix',return_value=[]), \
+                    patch.object(local_pg18,'private_file',side_effect=AssertionError('password read')) as secret:
+                with self.assertRaisesRegex(SystemExit,'Storage reservation required'):
+                    local_pg18.execute(root/'binding',root/'secret',root/'classpath',output)
+                secret.assert_not_called()
+            self.assertFalse(output.exists())
+
     def test_secret_input_requires_private_regular_file(self):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);p=root/'secret';p.write_text('synthetic');p.chmod(0o644)

@@ -8,7 +8,11 @@ operator's network authorization. Offline verification never downloads dependenc
 
 ## Entry points
 
-From the repository root, with a new external output directory:
+Use a new external output directory from the repository root. Run the local PostgreSQL
+command inside the existing [storage supervisor session](../../docs/dev/verify.md#storage-admission)
+with the output covered by its reservation. The suite checks admission before creating a
+database and the controller checks again before reading the password or writing evidence.
+A refused launch requires reconciliation by the supervisor. Keep its state private.
 
 ```sh
 python3 -I -B scripts/test-infra unit --output /external/new-unit

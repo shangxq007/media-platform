@@ -7,6 +7,7 @@ It cannot target the controller's host network or accept a caller-supplied JDBC 
 from pathlib import Path
 import json
 import os
+import runpy
 import secrets
 import stat
 import hashlib
@@ -28,7 +29,9 @@ def execute(binding_file,password_file,classpath_file,output):
     sandbox_prefix(binding_file)
     if binding['network_namespace']==os.readlink('/proc/self/ns/net'):
         raise PolicyError('host network is not an isolated local PG18 resource')
-    root=Path(output).resolve();source=EXECUTOR.parents[2]
+    source=EXECUTOR.parents[2]
+    runpy.run_path(str(source/'scripts/dev/storage_guard.py'))['check']([Path(output)])
+    root=Path(output).resolve()
     if root==source or source in root.parents:raise PolicyError('external evidence root required')
     if root.exists():raise PolicyError('new evidence directory required')
     cp=tuple(p for p in Path(classpath_file).read_text().strip().split(':') if Path(p).exists())
