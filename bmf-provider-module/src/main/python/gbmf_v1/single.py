@@ -155,6 +155,9 @@ def main():
             options['video_params']['x264-params'] = 'range=tv:colorprim=bt709:transfer=bt709:colormatrix=bt470bg'
             options['mux_params'] = {'movflags': '+write_colr'}
         audio = streams['audio'] if operation == 'encode-multitrack' else None
+        if operation == 'encode-multitrack' and len(sys.argv) == 9:
+            # The decoder returns whole AAC frames, including the final frame's padding.
+            audio = ff.atrim(audio, end_sample=str(math.ceil(Fraction(extent) * 48000)))
         video = editing_intermediate(video, options)
         video.encode(audio, options).run()
     if not os.path.isfile(output) or os.path.getsize(output) == 0:

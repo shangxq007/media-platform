@@ -371,6 +371,44 @@ class BmfCpuWorkerRuntimeIntegrationTest {
     }
 
     @Test
+    void delayedOverlayAndAacPaddingStayInsideTheAuthoredExtent() throws Exception {
+        Path runtime = configuredRuntime();
+        Path source = Files.copy(Path.of(System.getenv("BMF_TEST_SOURCE")), temp.resolve("base.mp4"));
+        Path sound = trimmedAudioFixture(48000, 0, "boundary");
+        var raster = new RenderRaster(320, 240);
+        var end = MediaTime.ofMillis(2000);
+        var rate = FrameRate.of(24, 1);
+        var overlayId = new ExecutionInputId("overlay");
+        var audioId = new ExecutionInputId("sound");
+        var plan = new BmfCpuTranscodePlan(TASK_ID, BmfCpuProvider.BINDING, BmfOperation.MULTITRACK_COMPOSITE,
+                INPUT_ID, OUTPUT_ID, Optional.empty(), List.of(
+                    new BmfCpuTranscodePlan.TimedInput(INPUT_ID, MediaTime.ZERO, end),
+                    new BmfCpuTranscodePlan.TimedInput(overlayId, MediaTime.ofMillis(500), MediaTime.ofMillis(1500), 1, false),
+                    new BmfCpuTranscodePlan.TimedInput(audioId, MediaTime.ZERO, end, 2, true)),
+                Optional.of(end), Optional.of(rate), raster);
+        var first = materialized(source);
+        var overlay = new MaterializedExecutionInput(overlayId, first.artifactPin(), first.materializedArtifact());
+        var audioPin = new ArtifactPin(new ArtifactId("sound"), ContentDigest.sha256(HexFormat.of().formatHex(
+                MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(sound)))));
+        var audio = new MaterializedExecutionInput(audioId, audioPin,
+                new MaterializedArtifact(audioPin, sound, Files.size(sound)));
+        Path mixed = executeVideo(runtime, "bounded-mix", plan, List.of(first, overlay, audio), Duration.ofSeconds(45));
+        assertDecodedFrames(mixed, raster, 48);
+        var encode = new BmfCpuTranscodePlan(TASK_ID, BmfCpuProvider.BINDING, BmfOperation.MULTITRACK_ENCODE,
+                INPUT_ID, OUTPUT_ID, Optional.empty(), List.of(), Optional.of(end), Optional.of(rate), raster);
+        Path encoded = executeVideo(runtime, "bounded-mux", encode, List.of(materialized(mixed)), Duration.ofSeconds(45));
+        assertDecodedFrames(encoded, raster, 48);
+        var tools = Path.of(System.getProperty("bmf.test.scoringRuntime"));
+        var probe = new ProcessBuilder(tools.resolve("ffprobe").toString(), "-v", "error", "-select_streams", "a:0",
+                "-show_entries", "stream=sample_rate,duration_ts,time_base", "-of", "default=nw=1", encoded.toString());
+        probe.environment().put("LD_LIBRARY_PATH", tools.toString());
+        var result = probe.redirectOutput(temp.resolve("duration").toFile()).start();
+        assertThat(result.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        assertThat(result.exitValue()).isZero();
+        assertThat(Files.readAllLines(temp.resolve("duration"))).contains("sample_rate=48000", "time_base=1/48000", "duration_ts=96000");
+    }
+
+    @Test
     void repeated_materialized_source_keeps_each_input_and_sandbox_runtime_addressable() throws Exception {
         Path runtime = configuredRuntime();
         Path source = Files.copy(Path.of(System.getenv("BMF_TEST_SOURCE")), temp.resolve("a-shared.mp4"));
