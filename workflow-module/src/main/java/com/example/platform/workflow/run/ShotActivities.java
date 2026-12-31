@@ -1,6 +1,7 @@
 package com.example.platform.workflow.run;
 
 import com.example.platform.workflow.plan.*;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.Set;
 import io.temporal.activity.ActivityInterface;
 import io.temporal.activity.ActivityMethod;
@@ -58,7 +59,7 @@ public class ShotActivities {
             if (step != null) {
                 var path = new ProjectionPath(run, step, waitKind);
                 if (!path.select(plan, plan.rootNodeId())
-                        || !path.matches(plan, plan.rootNodeId(), WorkflowStepIdentity.root(plan.rootNodeId())))
+                        || !path.matches(plan, plan.rootNodeId(), WorkflowStepIdentity.root(plan.rootNodeId()), null))
                     throw invalid();
             }
             return run;
@@ -90,6 +91,13 @@ public class ShotActivities {
             private final Set<WorkflowPlan.Node> path =
                     java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
             private Set<String> completed;
+            private java.util.Map<String, String> inputs;
+
+            @SuppressWarnings("unchecked")
+            private java.util.Map<String, String> inputs() {
+                if (inputs == null) inputs = RunJson.read(run.inputsJson(), java.util.Map.class);
+                return inputs;
+            }
 
             ProjectionPath(WorkflowRunStore.Run run, String step, String waitKind) {
                 this.run = run;
@@ -114,20 +122,20 @@ public class ShotActivities {
                 return found;
             }
 
-            boolean matches(WorkflowPlan plan, String id, String position) {
+            boolean matches(WorkflowPlan plan, String id, String position, JsonNode item) {
                 var current = node(plan, id);
                 if (position.equals(step))
                     return waitKind == null || current.waitSpec() != null && current.waitSpec().kind().name().equals(waitKind);
                 if (current.childPlan() != null) {
                     var sub = current.childPlan().plan();
                     String root = sub.rootNodeId();
-                    return matches(sub, root, WorkflowStepIdentity.child(position + "/child", root));
+                    return matches(sub, root, WorkflowStepIdentity.child(position + "/child", root), item);
                 }
                 for (var edge : plan.edges()) {
                     if (!edge.parentId().equals(id) || !path.contains(node(plan, edge.childId()))) continue;
                     String child = edge.childId();
                     if (current.bound() == 0) {
-                        if (matches(plan, child, WorkflowStepIdentity.child(position, child))) return true;
+                        if (matches(plan, child, WorkflowStepIdentity.child(position, child), item)) return true;
                         continue;
                     }
                     if (completed == null) completed = store.completedStepIds(run.id());
@@ -136,12 +144,10 @@ public class ShotActivities {
                     String prefix = position + (current.kind() == WorkflowPlan.Kind.LOOP ? "/iteration-" : "/item-");
                     boolean open = false;
                     int bound = current.bound();
-                    if (current.collection() != null && current.collection().source() == WorkflowPlan.Source.INPUT) {
-                        var input = RunJson.read(run.inputsJson(), com.fasterxml.jackson.databind.JsonNode.class);
-                        var value = input.path(current.collection().key());
-                        if (!value.isTextual()) return false;
-                        var items = RunJson.read(value.textValue(), com.fasterxml.jackson.databind.JsonNode.class);
-                        if (!items.isArray() || items.size() > bound) return false;
+                    JsonNode items = null;
+                    if (current.collection() != null) {
+                        items = RunJson.staticValue(current.collection(), inputs(), item);
+                        if (items == null || !items.isArray() || items.size() > bound) return false;
                         bound = items.size();
                     }
                     for (int i = 0; i < bound; i++) {
@@ -152,7 +158,7 @@ public class ShotActivities {
                             continue;
                         }
                         open = true;
-                        if (matches(plan, child, next)) return true;
+                        if (matches(plan, child, next, items == null ? item : items.get(i))) return true;
                     }
                 }
                 return false;

@@ -1,5 +1,6 @@
 package com.example.platform.workflow.run;
 
+import com.example.platform.workflow.plan.WorkflowPlan;
 import com.fasterxml.jackson.core.StreamReadFeature;
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.json.JsonMapper;
@@ -59,6 +60,19 @@ public final class RunJson {
             return result;
         }
         return node;
+    }
+
+    static JsonNode staticValue(
+            WorkflowPlan.ValueRef ref,
+            Map<String, String> inputs,
+            JsonNode item) {
+        if (ref.source() == WorkflowPlan.Source.INPUT)
+            return read(inputs.get(ref.key()), JsonNode.class);
+        if (ref.source() == WorkflowPlan.Source.ITEM)
+            return item == null || item.isMissingNode()
+                    ? com.fasterxml.jackson.databind.node.MissingNode.getInstance()
+                    : "item".equals(ref.key()) ? item : item.get(ref.key());
+        return null;
     }
 
     public static Map<String, String> inputs(String json) {

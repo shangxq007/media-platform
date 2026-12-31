@@ -139,7 +139,7 @@ public class WorkflowAdmission {
             String revision = base.baseRevisionId(), hash = base.baseContentHash();
             for (var binding : node.bindings().entrySet()) {
                 if (binding.getValue().source() == WorkflowPlan.Source.RESULT) continue;
-                var value = staticValue(binding.getValue(), inputs, item);
+                var value = RunJson.staticValue(binding.getValue(), inputs, item);
                 if (value == null || value.isMissingNode())
                     continue; // An empty foreach has no item, but its owner contract is still
                 // preflighted.
@@ -194,7 +194,7 @@ public class WorkflowAdmission {
         }
         var children = plan.edges().stream().filter(e -> e.parentId().equals(node.id())).toList();
         if (node.kind() == WorkflowPlan.Kind.FOREACH) {
-            var collection = staticValue(node.collection(), inputs, item);
+            var collection = RunJson.staticValue(node.collection(), inputs, item);
             if (collection == null || collection.isEmpty() || collection.isMissingNode()) {
                 for (var edge : children)
                     collectBindings(
@@ -211,19 +211,5 @@ public class WorkflowAdmission {
         } else
             for (var edge : children)
                 collectBindings(plan, actor, pins, inputs, edge.childId(), item);
-    }
-
-    private com.fasterxml.jackson.databind.JsonNode staticValue(
-            WorkflowPlan.ValueRef ref,
-            Map<String, String> inputs,
-            com.fasterxml.jackson.databind.JsonNode item) {
-        if (ref.source() == WorkflowPlan.Source.INPUT)
-            return RunJson.read(
-                    inputs.get(ref.key()), com.fasterxml.jackson.databind.JsonNode.class);
-        if (ref.source() == WorkflowPlan.Source.ITEM)
-            return item == null || item.isMissingNode()
-                    ? com.fasterxml.jackson.databind.node.MissingNode.getInstance()
-                    : "item".equals(ref.key()) ? item : item.get(ref.key());
-        return null;
     }
 }

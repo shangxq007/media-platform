@@ -123,7 +123,9 @@ class ShotProductionTest {
         when(context.getInfo()).thenReturn(info);
         when(info.getActivityTaskQueue()).thenReturn("workflow-process");
         when(info.getWorkflowId()).thenReturn(WorkflowDispatch.workflowId("run"));
-        when(store.lock("run")).thenReturn(pinned(plan, new WorkflowPlanCodec().digest(plan)));
+        String digest = new WorkflowPlanCodec().digest(plan);
+        when(store.lock("run")).thenReturn(pinned(plan, digest, "[]"), pinned(plan, digest, "[]"),
+                pinned(plan, digest, "[{\"items\":[]}]"), pinned(plan, digest, "[{\"items\":[1]}]"));
         String position = WorkflowStepIdentity.root("root");
         String done = WorkflowStepIdentity.child(position, "outer");
         String step = WorkflowStepIdentity.child(position, "next");
@@ -135,20 +137,28 @@ class ShotProductionTest {
             String first = WorkflowStepIdentity.child(done + "/item-0", "inner");
             String nested = WorkflowStepIdentity.child(first + "/item-0", "body");
             assertThrows(ApplicationFailure.class, () -> activities.waiting("run", nested, "TIMER", 1L));
+            assertThrows(ApplicationFailure.class, () -> activities.waiting("run", nested, "TIMER", 1L));
+            String outside = WorkflowStepIdentity.child(first + "/item-1", "body");
+            assertThrows(ApplicationFailure.class, () -> activities.waiting("run", outside, "TIMER", 1L));
             activities.waiting("run", nested, "TIMER", 1L);
-            verify(store, times(2)).completedStepIds("run");
+            verify(store, times(4)).completedStepIds("run");
             verify(store, never()).completed(anyString(), anyString());
         }
     }
 
     private static WorkflowPlan.Node foreach(String id) {
         return new WorkflowPlan.Node(id, WorkflowPlan.Kind.FOREACH, null, null, 1000, 32,
-                new WorkflowPlan.ValueRef(WorkflowPlan.Source.INPUT, "items"), null, null, null, null, null);
+                new WorkflowPlan.ValueRef(
+                        id.equals("outer") ? WorkflowPlan.Source.INPUT : WorkflowPlan.Source.ITEM, "items"), null, null, null, null, null);
     }
 
     private static WorkflowRunStore.Run pinned(WorkflowPlan plan, String digest) {
+        return pinned(plan, digest, "[]");
+    }
+
+    private static WorkflowRunStore.Run pinned(WorkflowPlan plan, String digest, String items) {
         return new WorkflowRunStore.Run("run", "t", "w", "p", "key", "request", "{}",
                 plan.definitionId(), plan.definitionVersion(), digest, new WorkflowPlanCodec().encode(plan),
-                RunJson.write(Map.of("items", "[1]")), "{}", "ACCEPTED", false, null);
+                RunJson.write(Map.of("items", items)), "{}", "ACCEPTED", false, null);
     }
 }
