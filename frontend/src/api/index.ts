@@ -127,19 +127,6 @@ export const EntitlementAPI = {
   }
 }
 
-export const CostAPI = {
-  async getBudgetStatus(tenantId: string) {
-    const { data } = await api.get(`/billing/tenants/${tenantId}/budget`)
-    return data
-  },
-  async estimateCost(providerKey: string, preset: string, outputFormat: string, durationSeconds: number) {
-    const { data } = await api.post('/billing/cost/estimate', {
-      providerKey, preset, outputFormat, durationSeconds
-    })
-    return data
-  }
-}
-
 export const UsageAlertAPI = {
   async getAlerts(tenantId: string, userId: string) {
     const { data } = await api.get(`/audit/usage-alerts`, {

@@ -95,6 +95,14 @@ describe('developer diagnostics transport contracts', () => {
       validation: { valid: true, errorCount: 0, warningCount: 0, errorCodes: [], warningCodes: [] },
       generatedAt: '2026-08-30T00:00:00Z',
     })
+    for (const providerType of ['S3_COMPATIBLE', 'LOCAL_FILESYSTEM', 'CUSTOMER_S3', 'EXPORT_BUNDLE', 'INTERNAL_CACHE', 'UNKNOWN']) {
+      expect(StorageDeliveryProfileDiagnosticsResponseSchema.safeParse({
+        ...parsed, profiles: [{ ...parsed.profiles[0], providerType }],
+      }).success).toBe(true)
+    }
+    expect(StorageDeliveryProfileDiagnosticsResponseSchema.safeParse({
+      ...parsed, profiles: [{ ...parsed.profiles[0], providerType: 'OPENDAL' }],
+    }).success).toBe(false)
     expect(parsed.defaultProfileId.value).toBe('preview-r2-signed-url')
   })
 

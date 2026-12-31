@@ -93,7 +93,7 @@ export const StorageDeliveryProfileDiagnosticsResponseSchema = z.object({
     status: z.enum(['DESIGN_ONLY', 'LAB_ONLY', 'EXPERIMENTAL', 'PREVIEW_VERIFIED', 'VERIFIED', 'DEPRECATED', 'DISABLED']),
     accessMode: z.enum(['SIGNED_URL', 'INTERNAL_STREAM', 'LOCAL_PATH', 'DIRECT_COPY', 'EXTERNAL_BUCKET', 'EXPORT_BUNDLE', 'NO_PUBLIC_ACCESS']),
     backendType: z.enum(['R2', 'AWS_S3', 'RUSTFS', 'MINIO', 'LOCAL_FS', 'EXTERNAL_S3', 'INTERNAL', 'UNKNOWN']),
-    providerType: z.enum(['S3_COMPATIBLE', 'OPENDAL', 'LOCAL_FILESYSTEM', 'CUSTOMER_S3', 'EXPORT_BUNDLE', 'INTERNAL_CACHE', 'UNKNOWN']),
+    providerType: z.enum(['S3_COMPATIBLE', 'LOCAL_FILESYSTEM', 'CUSTOMER_S3', 'EXPORT_BUNDLE', 'INTERNAL_CACHE', 'UNKNOWN']),
     enabled: z.boolean(),
     runtimeSelectable: z.boolean(),
     userFacingAllowed: z.boolean(),

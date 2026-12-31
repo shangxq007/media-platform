@@ -17,9 +17,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 @Controller
 public class SpaFallbackController {
 
-    /** The retained availability page explains why access cannot be inferred. */
-    @GetMapping(value = "/capabilities", produces = "text/html")
-    public String capabilityDocument() {
+    /** Only these exact HTML documents are served outside the workspace shell. */
+    @GetMapping(value = {"/capabilities", "/operations/renders"}, produces = "text/html")
+    public String standaloneDocument() {
         return "forward:/index.html";
     }
 

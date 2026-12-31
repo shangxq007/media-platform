@@ -4,7 +4,7 @@
 path	state	origin	rationale
 frontend/src/api/admin/analytics.ts	ACTIVE	H4_BASELINE	CURRENT_GOVERNED_IDENTITY
 frontend/src/api/admin/audit.ts	ACTIVE	H4_BASELINE	CURRENT_GOVERNED_IDENTITY
-frontend/src/api/admin/billing-admin.ts	ACTIVE	H4_BASELINE	CURRENT_GOVERNED_IDENTITY
+frontend/src/api/admin/billing-admin.ts	RETIRED	H4_BASELINE	POST_H4_ZERO_USE_RETIREMENT
 frontend/src/api/admin/config.ts	ACTIVE	H4_BASELINE	CURRENT_GOVERNED_IDENTITY
 frontend/src/api/admin/delivery.ts	ACTIVE	H4_BASELINE	CURRENT_GOVERNED_IDENTITY
 frontend/src/api/admin/entitlement-admin.ts	ACTIVE	H4_BASELINE	CURRENT_GOVERNED_IDENTITY
@@ -22,7 +22,7 @@ frontend/src/api/app/artifacts.client.ts	ACTIVE	H4_BASELINE	CURRENT_GOVERNED_IDE
 frontend/src/api/app/index.ts	ACTIVE	H4_BASELINE	CURRENT_GOVERNED_IDENTITY
 frontend/src/api/app/products.client.ts	ACTIVE	H4_BASELINE	CURRENT_GOVERNED_IDENTITY
 frontend/src/api/cache-boundaries.ts	ACTIVE	H4_BASELINE	CURRENT_GOVERNED_IDENTITY
-frontend/src/api/commerce.ts	ACTIVE	H4_BASELINE	CURRENT_GOVERNED_IDENTITY
+frontend/src/api/commerce.ts	RETIRED	H4_BASELINE	POST_H4_ZERO_USE_RETIREMENT
 frontend/src/api/core/api-client.ts	ACTIVE	H4_BASELINE	CURRENT_GOVERNED_IDENTITY
 frontend/src/api/core/endpoint-builder.ts	ACTIVE	H4_BASELINE	CURRENT_GOVERNED_IDENTITY
 frontend/src/api/delivery.ts	ACTIVE	H4_BASELINE	CURRENT_GOVERNED_IDENTITY

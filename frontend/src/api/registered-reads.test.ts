@@ -9,7 +9,6 @@ import { ImportMetadataAPI } from './import-metadata'
 import { NavigationClient } from './navigation'
 import { MeEntitlementAPI } from './me'
 import { EffectPackAPI, ProjectAPI, EntitlementAPI } from './index'
-import { CommerceAPI } from './commerce'
 import { NlqAPI, ReportAPI } from './analytics'
 
 afterEach(() => { vi.restoreAllMocks() })
@@ -81,11 +80,8 @@ it('binds the editor and discards retired workspace results', async () => {
 
 it('uses registered scoped lists and propagates read failures', async () => {
   const get = vi.spyOn(versionlessApi, 'get')
-  get.mockResolvedValueOnce({ data: [] })
-  await expect(CommerceAPI.listProducts('t')).resolves.toEqual([])
-  expect(get).toHaveBeenCalledWith('/commerce/products', expect.objectContaining({ params: { tenantId: 't', market: 'GLOBAL' } }))
   for (const read of [() => NlqAPI.listDatasets('w'), () => ReportAPI.listReports('t', 'w'),
-    () => CommerceAPI.listProducts('t'), () => ProjectAPI.list({ tenantId: 't', workspaceId: 'w' })]) {
+    () => ProjectAPI.list({ tenantId: 't', workspaceId: 'w' })]) {
     for (const status of [403, 404, 500, undefined]) {
       const error = { response: status ? { status } : undefined }
       get.mockRejectedValueOnce(error)
@@ -219,30 +215,30 @@ it('uses only the current session for all three capability readers', async () =>
   expect(legacy).not.toHaveBeenCalled()
 })
 
-it('uses the published billing and policy reads without rewriting writes or retrying a denial', async () => {
+it('uses the published policy reads without rewriting writes or retrying a denial', async () => {
   const get = vi.spyOn(versionlessApi, 'get').mockResolvedValue({ data: [] })
   const legacy = vi.spyOn(api, 'get')
-  await MeEntitlementAPI.getBillingHistory(2, 5)
-  expect(get.mock.calls[0][1]?.params).toEqual({ page: 2, size: 5 })
-  await MeEntitlementAPI.getInvoices()
-  await MeEntitlementAPI.getCreditBalance()
-  await MeEntitlementAPI.getCurrentPlan()
-  await MeEntitlementAPI.getActiveSubscriptions()
-  await MeEntitlementAPI.getEffectiveQuota()
-  await MeEntitlementAPI.getUpgradeOptions()
   await FeatureFlagAPI.getEntitlements('t')
   await FeatureFlagAPI.getPolicyGovernanceOverview()
   await FeatureFlagAPI.listFeatureFlags()
   expect(get.mock.calls.map(([path]) => path)).toEqual([
-    '/billing/me/history', '/billing/me/invoices', '/billing/me/credits', '/billing/me/plan',
-    '/billing/me/subscriptions', '/billing/me/effective-quota', '/billing/me/upgrades',
     '/tenants/t/entitlements', '/policy/governance/overview', '/admin/feature-flags',
   ])
   for (const status of [401, 403, 404]) {
     const error = { response: { status } }
     get.mockRejectedValueOnce(error)
-    await expect(MeEntitlementAPI.getCreditBalance()).rejects.toBe(error)
+    await expect(FeatureFlagAPI.getEntitlements('t')).rejects.toBe(error)
   }
-  expect(get).toHaveBeenCalledTimes(13)
+  expect(get).toHaveBeenCalledTimes(6)
   expect(legacy).not.toHaveBeenCalled()
+})
+
+it('exposes usage and capabilities without retired sales methods', () => {
+  expect(MeEntitlementAPI.getUsageSummary).toBeTypeOf('function')
+  expect(MeEntitlementAPI.getMyCapabilities).toBeTypeOf('function')
+  for (const method of [
+    'getBillingHistory', 'getInvoices', 'getInvoice', 'getCreditBalance', 'getCreditTransactions',
+    'getCurrentPlan', 'getActiveSubscriptions', 'getEffectiveQuota', 'getUpgradeOptions',
+    'topUpCredits', 'submitPayment',
+  ]) expect(MeEntitlementAPI).not.toHaveProperty(method)
 })

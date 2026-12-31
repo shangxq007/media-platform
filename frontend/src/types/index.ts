@@ -448,7 +448,7 @@ export type {
 } from './routing'
 
 // -------------------------------------------------------------------------
-// Entitlement & Billing Types (Prompt 59)
+// Entitlements and usage
 // -------------------------------------------------------------------------
 
 export interface GrantSource {
@@ -481,107 +481,6 @@ export interface UsageSummary {
   exportsUsed: number
   exportsLimit: number
   lastUpdatedAt: string
-}
-
-export interface BillingLedgerEntry {
-  entryId: string
-  tenantId: string
-  type: 'CHARGE' | 'CREDIT' | 'REFUND' | 'ADJUSTMENT'
-  amount: number
-  currency: string
-  description: string
-  status: 'PENDING' | 'COMPLETED' | 'FAILED' | 'REVERSED'
-  referenceId?: string
-  createdAt: string
-}
-
-export interface Invoice {
-  invoiceId: string
-  tenantId: string
-  invoiceNumber: string
-  amount: number
-  currency: string
-  status: 'DRAFT' | 'ISSUED' | 'PAID' | 'OVERDUE' | 'VOID'
-  lineItems: InvoiceLineItem[]
-  issuedAt: string
-  dueAt: string
-  paidAt?: string
-}
-
-export interface InvoiceLineItem {
-  description: string
-  quantity: number
-  unitPrice: number
-  total: number
-}
-
-export interface CreditWallet {
-  walletId: string
-  subjectId: string
-  subjectType: 'TENANT' | 'USER' | 'WORKSPACE'
-  balance: number
-  currency: string
-  heldBalance: number
-  lastTransactionAt?: string
-}
-
-export interface CreditTransaction {
-  transactionId: string
-  walletId: string
-  type: 'TOP_UP' | 'DEDUCTION' | 'REFUND' | 'HOLD' | 'RELEASE'
-  amount: number
-  balanceAfter: number
-  description: string
-  referenceId?: string
-  createdAt: string
-}
-
-export interface SubscriptionPlan {
-  planId: string
-  name: string
-  tier: string
-  description: string
-  monthlyPrice: number
-  annualPrice: number
-  currency: string
-  includedQuota: PlanQuota
-  features: string[]
-  isActive: boolean
-}
-
-export interface PlanQuota {
-  renderMinutes: number
-  storageGb: number
-  apiCalls: number
-  exports: number
-  subtitleTracks: number
-  maxResolution: string
-  gpuAllowed: boolean
-  remoteWorkerAllowed: boolean
-  customFontsAllowed: boolean
-}
-
-export interface UpgradeOption {
-  targetTier: string
-  targetPlanId: string
-  targetPlanName: string
-  monthlyPrice: number
-  annualPrice: number
-  currency: string
-  additionalFeatures: string[]
-  additionalQuota: Partial<PlanQuota>
-  recommended?: boolean
-}
-
-export interface EntitlementExplanation {
-  featureKey: string
-  featureName: string
-  available: boolean
-  reason: string
-  currentTier: string
-  requiredTier?: string
-  upgradeOptions: UpgradeOption[]
-  violations: string[]
 }
 
 // Workspace types
@@ -720,70 +619,6 @@ export interface QuotaPolicy {
   period: 'DAILY' | 'MONTHLY' | 'YEARLY'
   softLimit?: number
   action: 'BLOCK' | 'WARN' | 'THROTTLE'
-}
-
-export interface BillingPlan {
-  planId: string
-  name: string
-  tier: string
-  description: string
-  monthlyPrice: number
-  annualPrice: number
-  currency: string
-  trialDays: number
-  isActive: boolean
-  features: string[]
-  featureFlagKeys?: string[]
-  quota: PlanQuota
-  createdAt: string
-  updatedAt: string
-}
-
-export interface PricingRule {
-  ruleId: string
-  name: string
-  description: string
-  metric: string
-  tier: string
-  unitPrice: number
-  currency: string
-  minimumQuantity?: number
-  maximumQuantity?: number
-  effectiveFrom: string
-  effectiveTo?: string
-  isActive: boolean
-}
-
-export interface UsageRecord {
-  recordId: string
-  tenantId: string
-  userId: string
-  metric: string
-  quantity: number
-  unit: string
-  ratedCost: number
-  currency: string
-  recordedAt: string
-  ratedAt?: string
-}
-
-export interface BillingQuote {
-  quoteId: string
-  tenantId: string
-  tier: string
-  monthlyEstimate: number
-  annualEstimate: number
-  currency: string
-  breakdown: QuoteLineItem[]
-  validUntil: string
-  createdAt: string
-}
-
-export interface QuoteLineItem {
-  description: string
-  quantity: number
-  unitPrice: number
-  total: number
 }
 
 export interface ExtensionQuotaInfo {

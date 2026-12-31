@@ -46,7 +46,7 @@ export const implementedRouteInventory = [
   '/w/$workspaceId/projects/$projectId/thumbnails',
   '/w/$workspaceId/composition',
   '/operations/storage', '/admin/organization', '/admin/members', '/admin/workspaces', '/admin/roles',
-  '/admin/security', '/admin/billing', '/admin/entitlements', '/admin/usage', '/admin/quota',
+  '/admin/security', '/admin/entitlements', '/admin/usage', '/admin/quota',
   '/admin/policies', '/admin/audit', '/admin/workers', '/developer/capabilities', '/developer/plugins',
   '/developer/providers', '/developer/integrations', '/developer/mcp', '/developer/api-keys',
   '/developer/webhooks', '/developer/agents',
@@ -63,7 +63,7 @@ const rootRoute = createRootRoute({ component: RootLayout })
 const route = <const TPath extends string>(path: TPath, component: RouteComponent) =>
   createRoute({ getParentRoute: () => rootRoute, path, component })
 
-const additionalAdminSegments = ['members', 'workspaces', 'roles', 'security', 'billing', 'entitlements', 'usage', 'quota', 'policies', 'audit'] as const
+const additionalAdminSegments = ['members', 'workspaces', 'roles', 'security', 'entitlements', 'usage', 'quota', 'policies', 'audit'] as const
 const additionalDeveloperSegments = ['plugins', 'providers', 'integrations', 'mcp', 'api-keys', 'webhooks', 'agents'] as const
 
 const foundationRoutes = [

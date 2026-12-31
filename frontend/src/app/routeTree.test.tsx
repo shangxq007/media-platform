@@ -33,6 +33,9 @@ describe('runtime route registration and deep-link restoration', () => {
   it('registers every implemented page and preserved legacy link exactly once', () => {
     expect(new Set(implementedRouteInventory).size).toBe(implementedRouteInventory.length)
     expect(new Set(legacyRouteInventory).size).toBe(legacyRouteInventory.length)
+    expect(implementedRouteInventory).not.toContain('/admin/billing')
+    expect(implementedRouteInventory).toContain('/admin/usage')
+    expect(implementedRouteInventory).toContain('/admin/quota')
     for (const surface of surfaceRegistry) expect(implementedRouteInventory).toContain(surface.routeTemplate as typeof implementedRouteInventory[number])
     const registered = (routeTree.children ?? []).map(child => (child.options as { path?: string }).path)
     for (const path of [...implementedRouteInventory, ...legacyRouteInventory]) expect(registered).toContain(path)
