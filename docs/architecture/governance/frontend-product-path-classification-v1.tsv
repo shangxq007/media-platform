@@ -57,7 +57,6 @@ frontend/scripts/verify-h4-clean-forward.mjs	REUSE	VIABLE_BUILD_TEST_GOVERNANCE_
 frontend/scripts/verify-h4-route-reachability.mjs	REUSE	VIABLE_BUILD_TEST_GOVERNANCE_FOUNDATION
 frontend/src/api/admin/analytics.ts	MIGRATE	ADMIN_CLIENT_SCOPE_AND_TYPED_CONTRACT
 frontend/src/api/admin/audit.ts	MIGRATE	ADMIN_CLIENT_SCOPE_AND_TYPED_CONTRACT
-frontend/src/api/admin/billing-admin.ts	MIGRATE	ADMIN_CLIENT_SCOPE_AND_TYPED_CONTRACT
 frontend/src/api/admin/delivery.ts	MIGRATE	ADMIN_CLIENT_SCOPE_AND_TYPED_CONTRACT
 frontend/src/api/admin/entitlement-admin.ts	MIGRATE	ADMIN_CLIENT_SCOPE_AND_TYPED_CONTRACT
 frontend/src/api/admin/extension.ts	MIGRATE	ADMIN_CLIENT_SCOPE_AND_TYPED_CONTRACT
@@ -84,7 +83,6 @@ frontend/src/api/app/versionless-api.ts	REUSE	AUTH_PRESERVING_VERSIONLESS_APPLIC
 frontend/src/api/articles.ts	REUSE	SCOPED_ARTICLE_AND_PROJECT_SOURCE_CLIENT
 frontend/src/api/cache-boundaries.ts	MIGRATE	HANDWRITTEN_OR_LEGACY_CLIENT_TO_PLATFORM_CLIENT
 frontend/src/api/camera-assets.ts	REUSE	AUTHENTICATED_CONTRACT_CLIENT
-frontend/src/api/commerce.ts	MIGRATE	HANDWRITTEN_OR_LEGACY_CLIENT_TO_PLATFORM_CLIENT
 frontend/src/api/composition.ts	REUSE	EXISTING_COMPOSITION_PRODUCT_CLIENT
 frontend/src/api/compositionVersionRange.test.ts	REUSE	EXISTING_COMPOSITION_VERSION_TEST
 frontend/src/api/compositionVersionRange.ts	REUSE	EXISTING_COMPOSITION_VERSION_CONTRACT
