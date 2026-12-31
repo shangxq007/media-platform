@@ -25,17 +25,9 @@ Sequence:
 14. Emit lifecycle events
 ```
 
-### Path B: Secondary (RenderOutputRegistrationService)
+### Caption and preview results
 
-```text
-Entry: registerOutput()
-Called by: caption/preview services
-
-Sequence:
-1. Create StorageReference
-2. Create FINAL_RENDER Product (REGISTERED → READY)
-3. Link dependencies
-```
+Read render status through RenderReadQuery in the authorized project. Delivery checks access to the selected Artifact. A historical Product row cannot establish completion, grant download access or trigger a new write.
 
 ## Current Authorities
 
@@ -44,7 +36,6 @@ Sequence:
 | Blob write | RenderArtifactStorageService | None (external I/O) |
 | StorageReference | StorageCatalogService | Caller's transaction |
 | Artifact | StorageCatalogService | Caller's transaction |
-| Product | ProductRuntimeService | Not connected |
 | Billing | BillingEnforcementService | Caller's transaction |
 | RenderJob COMPLETING | RenderJobExecutionService | Caller's transaction |
 | RenderJob COMPLETED | RenderJobExecutionService | Caller's transaction |
@@ -57,7 +48,6 @@ Sequence:
 | RenderJob | `rj-{uuid}` | RenderJobExecutionService |
 | Artifact | `art-{uuid}` | StorageCatalogService (MISMATCH with RenderResult) |
 | StorageReference | `stor-{uuid}` | StorageCatalogService |
-| Product | `prod-{uuid}` | ProductRuntimeService |
 | RenderBillingRecord | `bill-{jobId}` | Deterministic ✅ |
 | QuotaUsage | `qtu-{random}` | Non-deterministic ❌ |
 | BillingLedger | `{random uuid}` | Non-deterministic ❌ |
@@ -70,7 +60,6 @@ Sequence:
 | Blob succeeds, DB fails | Blob exists | No record | **ORPHAN** |
 | StorageRef fails | Blob exists | Partial | **ORPHAN** |
 | Artifact fails | Blob + StorageRef | Partial | **ORPHAN** |
-| Product fails | Blob + Artifact | Partial | **ORPHAN** |
 | Billing fails | All output | Partial | **ORPHAN** |
 | Completion fails | All output | Partial | **ORPHAN** |
 | Duplicate call | Duplicate blob | Duplicate records | **DUPLICATE** |

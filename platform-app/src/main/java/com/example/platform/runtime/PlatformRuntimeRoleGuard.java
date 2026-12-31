@@ -85,16 +85,12 @@ public final class PlatformRuntimeRoleGuard {
         }
 
         if (role == PlatformRuntimeRole.WORKFLOW_WORKER) {
-            if (web || !startWorkers || !packages.isEmpty() || workers.isEmpty() || workers.size() > 3) {
-                throw new IllegalStateException("Workflow worker requires explicit non-web workers");
+            if (web || !startWorkers || !packages.isEmpty() || workers.size() != 3) {
+                throw new IllegalStateException("Workflow worker requires exactly three explicit non-web workers");
             }
             requireProcessWorker(workers.getFirst(), "shot-delivery-v1", "shotResults");
-            if (workers.size() >= 2) {
-                requireProcessWorker(workers.get(1), "creative-process-v1", "creativeResults");
-            }
-            if (workers.size() == 3) {
-                requireProcessWorker(workers.get(2), "workflow-process", "processResults");
-            }
+            requireProcessWorker(workers.get(1), "creative-process-v1", "creativeResults");
+            requireProcessWorker(workers.get(2), "workflow-process", "processResults");
             return;
         }
 

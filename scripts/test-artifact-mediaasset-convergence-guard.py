@@ -52,6 +52,15 @@ for statement in (
 if module.source_failures(Path("Pin.java"), "class Pin { String kind = SourceKind.MEDIA_STREAM.name(); }"):
     raise SystemExit("valid stream pin definition rejected")
 
+for mutation in (
+    "dsl.insertInto(PRODUCT).values(id);",
+    "var dep = Tables.PRODUCT_DEPENDENCY.as(alias); dsl.deleteFrom(dep);",
+    'dsl.execute("update render.product set status = ?");',
+):
+    if "retired render Product writer" not in module.authority_violations(mutation):
+        raise SystemExit("retired Product writer survived")
+if module.authority_violations("dsl.selectFrom(PRODUCT);"):
+    raise SystemExit("historical Product reads must remain possible")
 bridge = {Path("Lookup.java"): "class Lookup implements Finder { ProductRepository repo; }",
           Path("Middle.java"): "class Middle { Finder finder; }"}
 for endpoint in (

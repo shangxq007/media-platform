@@ -8,46 +8,8 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Proves that advanced Remotion template capabilities can be represented
- * without modifying the Platform Kernel, Stable SPI, Product Model,
- * Execution Model, or domain model.
- *
- * <p>The capability model is extended entirely through:
- * <ul>
- *   <li>New Producer implementations (Producer SPI — stable)</li>
- *   <li>New CapabilityDescriptor records (Kernel-owned data type)</li>
- *   <li>New capability names in the {@link Capabilities} constants</li>
- *   <li>ProviderMetadata declarations (already supported)</li>
- * </ul>
- *
- * <p>None of these require:
- * <ul>
- *   <li>Modification to the Producer SPI interface</li>
- *   <li>Modification to the BackendCompiler SPI</li>
- *   <li>Modification to the ExecutionBackend SPI</li>
- *   <li>Modification to the ExecutionJob / ExecutionTask model</li>
- *   <li>Modification to the Product model</li>
- *   <li>Modification to the Storage Provider SPI</li>
- * </ul>
- */
+/** Contract fixtures do not register an executable provider. */
 class RemotionCapabilityExtensionTest {
-
-    @Test
-    void remotionCapabilityDeclaredWithoutModifyingSPI() {
-        CapabilityDescriptor descriptor = new CapabilityDescriptor(
-                "remotion-cap", "MEDIA_PIPELINE",
-                "remotion-render", "Remotion Renderer", "1.0",
-                "remotion-process", "MEDIA_PIPELINE",
-                List.of("MEDIA_FILE"), List.of("PREVIEW", "FINAL_RENDER"),
-                false, 50, true
-        );
-
-        assertNotNull(descriptor);
-        assertEquals("remotion-cap", descriptor.capabilityId());
-        assertEquals("remotion-render", descriptor.producerId());
-        assertEquals("remotion-process", descriptor.backendId());
-    }
 
     @Test
     void advancedCaptionCapabilitiesAreStringConstantsNoSpIChange() {
@@ -176,18 +138,14 @@ class RemotionCapabilityExtensionTest {
     }
 
     @Test
-    void remotionProducerDescriptorHasCorrectValues() {
-        com.example.platform.render.infrastructure.asset.provider.RemotionProducer producer =
-                new com.example.platform.render.infrastructure.asset.provider.RemotionProducer();
-
-        assertEquals("remotion-render", producer.producerId());
-        assertTrue(producer.supportedOutputTypes().contains("PREVIEW"));
-        assertTrue(producer.supportedOutputTypes().contains("FINAL_RENDER"));
-
-        CapabilityDescriptor descriptor = producer.descriptor();
-        assertEquals("remotion-cap", descriptor.capabilityId());
-        assertEquals("remotion-process", descriptor.backendId());
-        assertFalse(descriptor.preferred(),
-                "Remotion descriptor must not be preferred for production dispatch");
+    void unavailableProducersAndRetiredMediaAuthoritiesAreAbsentFromTheRuntime() {
+        for (String type : List.of(
+                "app.product.ProductRuntimeService", "infrastructure.product.ProductRepository",
+                "infrastructure.product.ProductDependencyRepository", "app.caption.CaptionTemplateResultLookupService",
+                "app.producer.ProducerRuntimeService", "app.capability.CapabilityCatalogService",
+                "infrastructure.asset.provider.RemotionProducer", "infrastructure.asset.provider.WhisperProducer")) {
+            assertThrows(ClassNotFoundException.class,
+                    () -> Class.forName("com.example.platform.render." + type, false, getClass().getClassLoader()), type);
+        }
     }
 }

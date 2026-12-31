@@ -10,6 +10,9 @@ DEFAULT_ROOT = Path(__file__).resolve().parents[1]
 LEGACY_PROFILE = '@Profile("legacy-media-disabled")'
 SPRING_ROLES = ("@RestController", "@Controller", "@Service", "@Component", "@Repository", "@Bean")
 DELETED_LEGACY_TYPES = (
+    "ProductRuntimeService", "ProductRepository", "ProductDependencyRepository",
+    "CaptionTemplateResultLookupService", "CaptionTemplateDeliveryStatus", "CaptionTemplateRenderResultLookupResponse",
+    "ProducerRuntimeService", "CapabilityCatalogService", "WhisperProducer", "RemotionProducer",
     "RawMediaUploadController", "RawMediaUploadService", "RawMediaProductRegistrationFacade",
     "PreviewArtifactQueryService", "PreviewArtifactResponse",
     "RenderJobStatusService", "RenderJobStatusResponse", "RenderJobResultResponse",
@@ -107,10 +110,9 @@ def schema_failures(runtime: dict) -> list[str]:
     return failures
 
 
-def stream_mutation(code: str) -> bool:
+def table_mutation(code: str, table: str) -> bool:
     """Track direct table use, jOOQ aliases and local reassignments, not stream values."""
     operation = r"\b(?:insertInto|update|deleteFrom|mergeInto|truncate)\s*\(\s*"
-    table = r"(?:\w+\.)*MEDIA_STREAM\b"
     aliases = set(re.findall(r"\b(\w+)\s*=\s*" + table + r"(?=\s*(?:;|\.as\s*\())", code))
     while aliases:
         names = r"(?:" + "|".join(map(re.escape, aliases)) + r")\b"
@@ -169,7 +171,11 @@ def authority_violations(code: str) -> set[str]:
         findings.add("legacy persistence")
     # The historical relation remains in applied migrations. Stream value objects and
     # Timeline's MEDIA_STREAM source kind do not confer persistence ownership.
-    if stream_mutation(routes) or re.search(
+    if table_mutation(routes, r"(?:\w+\.)*PRODUCT(?:_DEPENDENCY)?\b") or re.search(
+            r'\b(?:insert\s+into|update|delete\s+from|merge\s+into|truncate(?:\s+table)?)\s+(?:render\.)?product(?:_dependency)?\b',
+            code.replace('\\"', '').replace('"', ''), re.I):
+        findings.add("retired render Product writer")
+    if table_mutation(routes, r"(?:\w+\.)*MEDIA_STREAM\b") or re.search(
             r'\b(?:insert\s+into|update|delete\s+from|merge\s+into|truncate(?:\s+table)?)\s+(?:media\.)?media_stream\b',
             code.replace('\\"', '').replace('"', ''), re.I):
         findings.add("retired stream writer")

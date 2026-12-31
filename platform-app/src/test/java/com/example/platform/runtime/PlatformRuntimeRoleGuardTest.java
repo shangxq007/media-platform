@@ -189,6 +189,9 @@ class PlatformRuntimeRoleGuardTest {
         String[] queues = {"shot-delivery-v1", "creative-process-v1", "workflow-process"};
         String[] results = {"shotResults", "creativeResults", "processResults"};
         for (int i = 0; i < queues.length; i++) {
+            assertThatThrownBy(() -> new PlatformRuntimeRoleGuard(env))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("exactly three");
             String prefix = "spring.temporal.workers[" + i + "].";
             env.setProperty(prefix + "task-queue", queues[i]);
             env.setProperty(prefix + "workflow-classes[0]", "com.example.platform.workflow.temporal.PlanWalkWorkflowImpl");

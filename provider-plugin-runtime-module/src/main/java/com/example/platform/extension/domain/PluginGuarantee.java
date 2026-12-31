@@ -15,7 +15,7 @@ import java.util.Set;
  * contract froze them as supported by current evidence.</p>
  *
  * @param producesCanonicalTimeline false (mandatory prohibition)
- * @param producesReadyProduct      false (mandatory prohibition — ProductRuntimeService stays sole READY authority)
+ * @param producesReadyProduct      false (plugins cannot declare media ready)
  * @param declaredGuarantees        set of positively declared optional guarantees (empty = NOT_DECLARED)
  */
 public record PluginGuarantee(

@@ -22,7 +22,6 @@ _Services_
 * `c.e.p.r.app.asset.AssetObservationReader`
 * `c.e.p.r.app.asset.AssetSemanticMetadataService`
 * `c.e.p.r.api.event.RenderLifecycleEvents` (via `c.e.p.r.app.event.RenderLifecyclePublisher`)
-* `c.e.p.r.app.product.ProductRuntimeService`
 * `c.e.p.r.app.sources.ProjectSourceIndex`
 * `c.e.p.r.app.timeline.AiTimelineProposalService`
 * `c.e.p.r.app.timeline.InternalTimelineToEditorConverter`
