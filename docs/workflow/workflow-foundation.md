@@ -50,7 +50,7 @@ Use the exact bounded `step_id` returned by the run projection; do not construct
 
 ## Durable runtime and recovery
 
-Use the `temporal` Spring profile with `TEMPORAL_TARGET` and the existing namespace settings. The `workflow-process` worker discovers the registered `PlanWalkWorkflowImpl` and Spring `WorkflowActivities` bean. Existing Render lifecycle coordination remains on its public ports; the old generic Render Workflow domain, dormant raw-payload pipeline and one-ACTION user runtime are retired.
+Use the `temporal` Spring profile with `TEMPORAL_TARGET` and the existing namespace settings. Run the standalone non-web ShotWorkflowWorker with the temporal and workflow-worker profiles. It explicitly registers PlanWalkWorkflowImpl on shot-delivery-v1, creative-process-v1 and workflow-process with shotResults, creativeResults and processResults respectively. The generic worker records waits and projects results without Operation invocation authority. API and media processes never poll these three queues. Existing Render lifecycle coordination remains on its public ports; the old generic Render Workflow domain, dormant raw-payload pipeline and one-ACTION user runtime are retired.
 
 Common Outbox owns claims, leases, retries and dead-letter recovery. A failed dispatch remains recoverable through those existing operations. Workflow start uses `workflow-run:{runId}` and rejects duplicate Temporal workflow IDs; retry reconciles both run identity and plan digest in Temporal memo. Every Continue-As-New explicitly carries those immutable accepted pins into its successor so durable controls and repeated start delivery retain the same verification. There is no after-commit-only launcher, second scheduler or fallback runtime.
 

@@ -218,4 +218,39 @@ class PlatformRuntimeRoleGuardTest {
                 .withProperty("app.temporal.enabled", "true")
                 .withProperty("app.temporal.task-queue", "media-platform-tasks");
     }
+
+    private MockEnvironment workflow() { return workflow(3); }
+
+    private MockEnvironment workflow(int count) {
+        var env = new MockEnvironment().withProperty("platform.runtime.role", "WORKFLOW_WORKER")
+                .withProperty("app.temporal.task-queue", "media-platform-tasks")
+                .withProperty("spring.temporal.start-workers", "true")
+                .withProperty("spring.main.web-application-type", "none");
+        var queues = java.util.List.of("shot-delivery-v1", "creative-process-v1", "workflow-process");
+        var activities = java.util.List.of("shotResults", "creativeResults", "processResults");
+        for (int i = 0; i < count; i++) {
+            String key = "spring.temporal.workers[" + i + "].";
+            env.withProperty(key + "task-queue", queues.get(i))
+                    .withProperty(key + "activity-beans[0]", activities.get(i))
+                    .withProperty(key + "workflow-classes[0]", "com.example.platform.workflow.temporal.PlanWalkWorkflowImpl");
+        }
+        return env;
+    }
+
+    @Test
+    void onlyStandaloneWorkflowRoleAllowsThreeExplicitBindings() {
+        assertThatCode(() -> new PlatformRuntimeRoleGuard(workflow())).doesNotThrowAnyException();
+        for (String role : java.util.List.of("API", "WORKER", "COMBINED"))
+            assertThatThrownBy(() -> new PlatformRuntimeRoleGuard(workflow().withProperty("platform.runtime.role", role)))
+                    .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> new PlatformRuntimeRoleGuard(workflow(2))).isInstanceOf(IllegalStateException.class);
+        for (var env : java.util.List.of(
+                workflow().withProperty("spring.temporal.workers[2].task-queue", "shot-delivery-v1"),
+                workflow().withProperty("spring.temporal.workers[2].activity-beans[0]", "shotResults"),
+                workflow().withProperty("spring.temporal.workers[2].nexus-service-beans[0]", "extra"),
+                workflow().withProperty("spring.temporal.workers[3].task-queue", "other"),
+                workflow().withProperty("spring.temporal.workers-auto-discovery.packages[0]", "com.example"),
+                workflow().withProperty("spring.main.web-application-type", "servlet")))
+            assertThatThrownBy(() -> new PlatformRuntimeRoleGuard(env)).isInstanceOf(IllegalStateException.class);
+    }
 }

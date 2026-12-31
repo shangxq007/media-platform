@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.bind.BindResult;
@@ -84,22 +85,22 @@ public final class PlatformRuntimeRoleGuard {
         }
 
         if (role == PlatformRuntimeRole.WORKFLOW_WORKER) {
-            if (web || !startWorkers || !packages.isEmpty() || workers.isEmpty() || workers.size() > 2)
-                throw new IllegalStateException("Workflow worker requires explicit non-web workers");
-            if (workers.size() == 2) {
-                var creative = workers.get(1);
-                if (!"creative-process-v1".equals(creative.getTaskQueue())
-                        || !List.of(com.example.platform.workflow.temporal.PlanWalkWorkflowImpl.class).equals(creative.getWorkflowClasses())
-                        || !List.of("creativeResults").equals(creative.getActivityBeans())
-                        || creative.getNexusServiceBeans() != null && !creative.getNexusServiceBeans().isEmpty())
-                    throw new IllegalStateException("Only closed creative activities may use this queue");
+            var bindings = Map.of(
+                    "shot-delivery-v1", "shotResults",
+                    "creative-process-v1", "creativeResults",
+                    "workflow-process", "processResults");
+            if (web || !startWorkers || !packages.isEmpty() || workers.size() != bindings.size())
+                throw new IllegalStateException("Workflow worker requires three explicit non-web queues");
+            var remaining = new HashSet<>(bindings.keySet());
+            for (var worker : workers) {
+                String name = worker.getTaskQueue();
+                if (!remaining.remove(name)
+                        || !List.of(com.example.platform.workflow.temporal.PlanWalkWorkflowImpl.class)
+                                .equals(worker.getWorkflowClasses())
+                        || !List.of(bindings.get(name)).equals(worker.getActivityBeans())
+                        || worker.getNexusServiceBeans() != null && !worker.getNexusServiceBeans().isEmpty())
+                    throw new IllegalStateException("Invalid workflow queue or activity binding");
             }
-            var worker = workers.getFirst();
-            if (!"shot-delivery-v1".equals(worker.getTaskQueue())
-                    || !List.of(com.example.platform.workflow.temporal.PlanWalkWorkflowImpl.class).equals(worker.getWorkflowClasses())
-                    || !List.of("shotResults").equals(worker.getActivityBeans())
-                    || worker.getNexusServiceBeans() != null && !worker.getNexusServiceBeans().isEmpty())
-                throw new IllegalStateException("Workflow worker must own the process workflow and its activities");
             return;
         }
 

@@ -3,6 +3,9 @@ package com.example.platform.workflow;
 import static org.assertj.core.api.Assertions.*;
 
 import com.example.platform.outbox.app.*;
+import com.example.platform.runtime.shot.ShotWorkflowWorker;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.builder.SpringApplicationBuilder;
 import com.example.platform.shared.authorization.CanonicalActor;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.workflow.definition.app.UserWorkflowDefinitionService;
@@ -27,7 +30,7 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Uses the actual temporal profile and auto-discovered production workers, with no replacement
+ * Uses separate production API and workflow worker contexts, with no replacement
  * client/activity beans.
  */
 @DirtiesContext(classMode=DirtiesContext.ClassMode.AFTER_CLASS)
@@ -45,7 +48,6 @@ import java.util.concurrent.TimeUnit;
 class WorkflowProductionAssemblyTest extends PostgresTestContainerSupport {
     @Autowired
     WorkflowProductionAssemblyTest(
-            WorkerFactory workers,
             WorkflowClient client,
             JdbcTemplate jdbc,
             WorkflowRunStore store,
@@ -55,7 +57,6 @@ class WorkflowProductionAssemblyTest extends PostgresTestContainerSupport {
             PlatformTransactionManager transactions,
             org.springframework.context.ApplicationContext context,
             io.micrometer.core.instrument.MeterRegistry metrics) {
-        this.workers = workers;
         this.client = client;
         this.jdbc = jdbc;
         this.store = store;
@@ -67,7 +68,6 @@ class WorkflowProductionAssemblyTest extends PostgresTestContainerSupport {
         this.metrics = metrics;
     }
 
-    private final WorkerFactory workers;
     private final WorkflowClient client;
     private final JdbcTemplate jdbc;
     private final WorkflowRunStore store;
@@ -80,8 +80,31 @@ class WorkflowProductionAssemblyTest extends PostgresTestContainerSupport {
 
     @Test
     void productionProfileDiscoversAndExecutesItsPersistedPlan() throws Exception {
-        assertThat(workers.getWorker("workflow-process")).isNotNull();
-        assertThat(workers.isStarted()).isTrue();
+        assertThat(context.getBeansOfType(WorkerFactory.class)).isEmpty();
+        var database = createDataSource();
+        String target = context.getEnvironment().getRequiredProperty("spring.temporal.connection.target");
+        try (var worker = new SpringApplicationBuilder(ShotWorkflowWorker.class)
+                .profiles("test", "temporal", "workflow-worker")
+                .web(WebApplicationType.NONE)
+                .initializers(ctx -> ctx.getBeanFactory().registerSingleton("dataSource", database))
+                .run("--spring.temporal.connection.target=" + target,
+                        "--spring.temporal.namespace=default", "--app.temporal.namespace=default")) {
+            assertThat(worker.getParent()).isNull();
+            assertThat(worker.getBeansOfType(WorkflowActivities.class)).isEmpty();
+            assertThat(worker.getBeansOfType(com.example.platform.operation.invocation.OperationInvocationPort.class))
+                    .isEmpty();
+            var workers = worker.getBean(WorkerFactory.class);
+            assertThat(workers.getWorker("workflow-process")).isNotNull();
+            assertThat(workers.isStarted()).isTrue();
+            for (String queue : List.of("workflow-process", "shot-delivery-v1", "creative-process-v1"))
+                assertThat(workers.getWorker(queue).isSuspended()).isFalse();
+            executePersistedPlan();
+        } finally {
+            closeDataSource(database);
+        }
+    }
+
+    private void executePersistedPlan() throws Exception {
         String tenant = "assembly-" + UUID.randomUUID(),
                 workspace = "workspace-" + UUID.randomUUID(),
                 project = "project-" + UUID.randomUUID();

@@ -17,6 +17,11 @@ spring:
           - com.example.platform.workflow.temporal.PlanWalkWorkflowImpl
         activity-beans:
           - creativeResults
+      - task-queue: workflow-process
+        workflow-classes:
+          - com.example.platform.workflow.temporal.PlanWalkWorkflowImpl
+        activity-beans:
+          - processResults
     namespace: ${TEMPORAL_NAMESPACE}
   flyway:
     enabled: false
