@@ -12,9 +12,13 @@ public class WorkflowRunProjections {
     private final WorkflowPlanCodec codec = new WorkflowPlanCodec();
     public WorkflowRunProjections(WorkflowRunStore store) { this.store = store; }
 
+    protected WorkflowRunStore.Run lockProjection(String runId, String stepId) {
+        return store.lock(runId);
+    }
+
     @Transactional
     public void stepCompleted(String runId, String stepId, String result) {
-        var run = store.lock(runId);
+        var run = lockProjection(runId, stepId);
         if (WorkflowRunStore.terminal(run)) return;
         store.completed(runId, stepId, result);
     }
@@ -23,7 +27,7 @@ public class WorkflowRunProjections {
     public String terminal(String runId, String status, String failureCode, String failedStep) {
         if (!Set.of("SUCCEEDED", "FAILED", "CANCELLED", "TIMED_OUT").contains(status))
             throw ApplicationFailure.newNonRetryableFailure("Invalid terminal state", "WORKFLOW_INVALID_STATE");
-        var run = store.lock(runId);
+        var run = lockProjection(runId, failedStep);
         if (WorkflowRunStore.terminal(run)) return run.status();
         String effective = run.cancelRequested() ? "CANCELLED" : status;
         if (run.cancelRequested()) failureCode = "CANCELLED";

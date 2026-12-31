@@ -7,6 +7,11 @@ import com.example.platform.identity.api.authorization.*;
 import com.example.platform.identity.api.project.*;
 import com.example.platform.shared.authorization.*;
 import com.example.platform.workflow.ShotProduction.*;
+import com.example.platform.workflow.plan.*;
+import io.temporal.activity.Activity;
+import io.temporal.activity.ActivityExecutionContext;
+import io.temporal.activity.ActivityInfo;
+import io.temporal.failure.ApplicationFailure;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 
@@ -51,5 +56,54 @@ class ShotProductionTest {
         verify(store).shotRuns("t","p","id");
         verify(store).shotRuns("t","p","absent");
         verifyNoMoreInteractions(store);
+    }
+
+    @Test
+    void processWritesRejectForeignWorkflowsPlansAndUnpinnedSteps() {
+        var store = mock(WorkflowRunStore.class);
+        var activities = new ShotActivities.ProcessResults(store);
+        var info = mock(ActivityInfo.class);
+        var context = mock(ActivityExecutionContext.class);
+        when(context.getInfo()).thenReturn(info);
+        var root = WorkflowPlan.Node.control("root", WorkflowPlan.Kind.SEQUENCE);
+        var wait = new WorkflowPlan.Node("timer", WorkflowPlan.Kind.WAIT, null,
+                new WorkflowPlan.Wait(WorkflowPlan.WaitKind.TIMER, 1), 0, 0, null, null, null, null, null, null);
+        var plan = new WorkflowPlan(1, "def", 1, "t", "p", "root", List.of(root, wait),
+                List.of(new WorkflowPlan.ControlEdge("root", "timer", 0)));
+        var codec = new WorkflowPlanCodec();
+        String step = WorkflowStepIdentity.child(WorkflowStepIdentity.root("root"), "timer");
+        String forged = WorkflowStepIdentity.root("timer");
+        try (var temporal = mockStatic(Activity.class)) {
+            temporal.when(Activity::getExecutionContext).thenReturn(context);
+            when(info.getActivityTaskQueue()).thenReturn("workflow-process");
+            when(info.getWorkflowId()).thenReturn(WorkflowDispatch.workflowId("other"));
+            assertThrows(ApplicationFailure.class, () -> activities.stepCompleted("run", step, null));
+            when(info.getWorkflowId()).thenReturn(WorkflowDispatch.workflowId("run"));
+            when(info.getActivityTaskQueue()).thenReturn("creative-process-v1");
+            assertThrows(ApplicationFailure.class, () -> activities.terminal("run", "FAILED", "ERR", null));
+            verifyNoInteractions(store);
+            when(info.getActivityTaskQueue()).thenReturn("workflow-process");
+            var shot = ShotProductionPlan.forProject("t", "p");
+            when(store.lock("run")).thenReturn(pinned(shot, codec.digest(shot)), pinned(plan, "bad"),
+                    pinned(plan, codec.digest(plan)));
+            assertThrows(ApplicationFailure.class, () -> activities.terminal("run", "FAILED", "ERR", null));
+            assertThrows(ApplicationFailure.class, () -> activities.stepCompleted("run", step, null));
+            assertThrows(ApplicationFailure.class, () -> activities.waiting("run", forged, "TIMER", 1L));
+            assertThrows(ApplicationFailure.class, () -> activities.waiting("run", step, "WRONG", 1L));
+            assertThrows(ApplicationFailure.class, () -> activities.stepCompleted("run", forged, null));
+            assertThrows(ApplicationFailure.class, () -> activities.terminal("run", "FAILED", "ERR", forged));
+            verify(store, times(6)).lock("run");
+            verifyNoMoreInteractions(store);
+            activities.waiting("run", step, "TIMER", 1L);
+            activities.stepCompleted("run", step, null);
+            verify(store).waiting("run", step, "TIMER", 1L);
+            verify(store).completed("run", step, null);
+        }
+    }
+
+    private static WorkflowRunStore.Run pinned(WorkflowPlan plan, String digest) {
+        return new WorkflowRunStore.Run("run", "t", "w", "p", "key", "request", "{}",
+                plan.definitionId(), plan.definitionVersion(), digest, new WorkflowPlanCodec().encode(plan),
+                "{}", "{}", "ACCEPTED", false, null);
     }
 }

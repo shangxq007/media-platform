@@ -34,27 +34,80 @@ public class ShotActivities {
 
         public ProcessResults(WorkflowRunStore store) { super(store); }
 
+        private static ApplicationFailure invalid() {
+            return ApplicationFailure.newNonRetryableFailure("Invalid process projection", "WORKFLOW_INVALID_STATE");
+        }
+
+        @Override
+        protected WorkflowRunStore.Run lockProjection(String runId, String stepId) {
+            return checked(runId, stepId, null);
+        }
+
+        private WorkflowRunStore.Run checked(String runId, String step, String waitKind) {
+            var info = io.temporal.activity.Activity.getExecutionContext().getInfo();
+            if (!WorkflowDispatch.workflowId(runId).equals(info.getWorkflowId())
+                    || !"workflow-process".equals(info.getActivityTaskQueue())) throw invalid();
+            var run = store.lock(runId);
+            var plan = codec.decode(run.planJson());
+            if (!run.workflowPlanDigest().equals(codec.digest(plan))
+                    || !run.tenantId().equals(plan.tenantId()) || !run.projectId().equals(plan.projectId())
+                    || !run.definitionId().equals(plan.definitionId()) || run.definitionVersion() != plan.definitionVersion()
+                    || ShotProductionPlan.DEFINITION.equals(run.definitionId()) || CreativePlan.matches(plan))
+                throw invalid();
+            if (step != null && !matches(runId, plan, plan.rootNodeId(),
+                    WorkflowStepIdentity.root(plan.rootNodeId()), step, waitKind)) throw invalid();
+            return run;
+        }
+
         @Override
         @Transactional
         public void waiting(String runId, String stepId, String kind, long deadline) {
-            var run = store.lock(runId);
-            var plan = codec.decode(run.planJson());
-            if (WorkflowRunStore.terminal(run) || run.cancelRequested()
-                    || ShotProductionPlan.DEFINITION.equals(run.definitionId()) || CreativePlan.matches(plan)
-                    || !run.workflowPlanDigest().equals(codec.digest(plan))
-                    || !matchesWait(plan, stepId, kind, true))
-                throw ApplicationFailure.newNonRetryableFailure("Invalid process wait", "WORKFLOW_INVALID_STATE");
+            if (stepId == null || kind == null) throw invalid();
+            var run = checked(runId, stepId, kind);
+            if (WorkflowRunStore.terminal(run) || run.cancelRequested()) throw invalid();
             store.waiting(runId, stepId, kind, deadline);
             store.running(runId);
         }
 
-        private boolean matchesWait(WorkflowPlan plan, String step, String kind, boolean topLevel) {
-            for (var node : plan.nodes()) {
-                if (node.childPlan() != null && matchesWait(node.childPlan().plan(), step, kind, false)) return true;
-                if (node.kind() == WorkflowPlan.Kind.WAIT && node.waitSpec().kind().name().equals(kind)
-                        && step.startsWith(node.id() + ":") && step.substring(node.id().length() + 1).matches("[0-9a-f]{64}")
-                        && (!topLevel || !node.id().equals(plan.rootNodeId()) || WorkflowStepIdentity.root(node.id()).equals(step)))
-                    return true;
+        @Override
+        @Transactional
+        public void stepCompleted(String runId, String stepId, String result) {
+            if (stepId == null) throw invalid();
+            super.stepCompleted(runId, stepId, result);
+        }
+
+        private boolean matches(String runId, WorkflowPlan plan, String id, String position,
+                                String step, String waitKind) {
+            var node = plan.nodes().stream().filter(n -> n.id().equals(id)).findFirst().orElseThrow();
+            if (position.equals(step))
+                return waitKind == null || node.waitSpec() != null && node.waitSpec().kind().name().equals(waitKind);
+            if (node.childPlan() != null) {
+                var sub = node.childPlan().plan();
+                String root = sub.rootNodeId();
+                return matches(runId, sub, root, WorkflowStepIdentity.child(position + "/child", root), step, waitKind);
+            }
+            for (var edge : plan.edges()) {
+                if (!edge.parentId().equals(id)) continue;
+                String child = edge.childId();
+                if (node.bound() == 0) {
+                    if (matches(runId, plan, child, WorkflowStepIdentity.child(position, child), step, waitKind))
+                        return true;
+                    continue;
+                }
+                // Only descend into the current batch. Never expand the product of nested loop bounds.
+                int width = Math.max(1, node.concurrency());
+                String prefix = position + (node.kind() == WorkflowPlan.Kind.LOOP ? "/iteration-" : "/item-");
+                boolean open = false;
+                for (int i = 0; i < node.bound(); i++) {
+                    if (open && i % width == 0) break;
+                    String path = WorkflowStepIdentity.child(prefix + i, child);
+                    if (store.completed(runId, path)) {
+                        if (path.equals(step) && waitKind == null) return true;
+                        continue;
+                    }
+                    open = true;
+                    if (matches(runId, plan, child, path, step, waitKind)) return true;
+                }
             }
             return false;
         }
