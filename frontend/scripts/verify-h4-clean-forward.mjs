@@ -20,6 +20,8 @@ const retiredPaths = [
   'frontend/src/observability',
   'frontend/src/query/app/useRenderJob.ts',
   'frontend/src/query/shared/polling-policy.ts',
+  'frontend/src/routes/app/renders/RenderResultsListPage.tsx',
+  'frontend/src/routes/app/renders/RenderResultDetailPage.tsx',
   'frontend/src/timeline/mappers/timelineToRender.ts',
   'frontend/src/utils/timelineConflictMerge.ts',
 ]
@@ -65,12 +67,15 @@ try {
 
   const activeProductFiles = [
     'frontend/src/pages/RenderJobDashboard.tsx',
+    'frontend/src/product/render/RenderWorkbench.tsx',
+    'frontend/src/product/timeline/NleRenderPanel.tsx',
+    'frontend/src/product/timeline/ShotDeliveryPanel.tsx',
+    'frontend/src/routes/app/renders/ArtifactAccessAction.tsx',
+    'frontend/src/api/formal-render.ts',
     'frontend/src/pages/SmokeEditorPage.tsx',
     'frontend/src/shared/CapabilitiesPage.tsx',
     'frontend/src/components/render-jobs/JobDetail.tsx',
     'frontend/src/components/render-jobs/JobList.tsx',
-    'frontend/src/routes/app/renders/RenderResultsListPage.tsx',
-    'frontend/src/routes/app/renders/RenderResultDetailPage.tsx',
   ].map(path => resolve(repositoryRoot, path))
   const activeRawStorageAssumptions = matches(
     activeProductFiles,
