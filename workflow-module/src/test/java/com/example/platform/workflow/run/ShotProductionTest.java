@@ -101,9 +101,54 @@ class ShotProductionTest {
         }
     }
 
+    @Test
+    void unrelatedEmptyNestedForeachDoesNotProbeHypotheticalIterations() {
+        var store = mock(WorkflowRunStore.class);
+        var activities = new ShotActivities.ProcessResults(store);
+        var root = WorkflowPlan.Node.control("root", WorkflowPlan.Kind.SEQUENCE);
+        var outer = foreach("outer");
+        var inner = foreach("inner");
+        var timer = new WorkflowPlan.Wait(WorkflowPlan.WaitKind.TIMER, 1);
+        var body = new WorkflowPlan.Node("body", WorkflowPlan.Kind.WAIT, null, timer, 0, 0,
+                null, null, null, null, null, null);
+        var next = new WorkflowPlan.Node("next", WorkflowPlan.Kind.WAIT, null, timer, 0, 0,
+                null, null, null, null, null, null);
+        var plan = new WorkflowPlan(1, "def", 1, "t", "p", "root", List.of(root, outer, inner, body, next),
+                List.of(new WorkflowPlan.ControlEdge("root", "outer", 0),
+                        new WorkflowPlan.ControlEdge("outer", "inner", 0),
+                        new WorkflowPlan.ControlEdge("inner", "body", 0),
+                        new WorkflowPlan.ControlEdge("root", "next", 1)));
+        var info = mock(ActivityInfo.class);
+        var context = mock(ActivityExecutionContext.class);
+        when(context.getInfo()).thenReturn(info);
+        when(info.getActivityTaskQueue()).thenReturn("workflow-process");
+        when(info.getWorkflowId()).thenReturn(WorkflowDispatch.workflowId("run"));
+        when(store.lock("run")).thenReturn(pinned(plan, new WorkflowPlanCodec().digest(plan)));
+        String position = WorkflowStepIdentity.root("root");
+        String done = WorkflowStepIdentity.child(position, "outer");
+        String step = WorkflowStepIdentity.child(position, "next");
+        when(store.completedStepIds("run")).thenReturn(Set.of(done), Set.of());
+        try (var temporal = mockStatic(Activity.class)) {
+            temporal.when(Activity::getExecutionContext).thenReturn(context);
+            activities.waiting("run", step, "TIMER", 1L);
+            verify(store, never()).completedStepIds(anyString());
+            String first = WorkflowStepIdentity.child(done + "/item-0", "inner");
+            String nested = WorkflowStepIdentity.child(first + "/item-0", "body");
+            assertThrows(ApplicationFailure.class, () -> activities.waiting("run", nested, "TIMER", 1L));
+            activities.waiting("run", nested, "TIMER", 1L);
+            verify(store, times(2)).completedStepIds("run");
+            verify(store, never()).completed(anyString(), anyString());
+        }
+    }
+
+    private static WorkflowPlan.Node foreach(String id) {
+        return new WorkflowPlan.Node(id, WorkflowPlan.Kind.FOREACH, null, null, 1000, 32,
+                new WorkflowPlan.ValueRef(WorkflowPlan.Source.INPUT, "items"), null, null, null, null, null);
+    }
+
     private static WorkflowRunStore.Run pinned(WorkflowPlan plan, String digest) {
         return new WorkflowRunStore.Run("run", "t", "w", "p", "key", "request", "{}",
                 plan.definitionId(), plan.definitionVersion(), digest, new WorkflowPlanCodec().encode(plan),
-                "{}", "{}", "ACCEPTED", false, null);
+                RunJson.write(Map.of("items", "[1]")), "{}", "ACCEPTED", false, null);
     }
 }

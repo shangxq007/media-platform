@@ -241,6 +241,12 @@ public class WorkflowRunStore {
                 step);
     }
 
+    Set<String> completedStepIds(String id) {
+        return Set.copyOf(jdbc.queryForList(
+                "select step_id from workflow.workflow_run_step where run_id=? and status='COMPLETED'",
+                String.class, id));
+    }
+
     public boolean completed(String id, String step) {
         return Boolean.TRUE.equals(
                 jdbc.queryForObject(

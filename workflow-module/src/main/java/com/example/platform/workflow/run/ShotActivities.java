@@ -1,6 +1,7 @@
 package com.example.platform.workflow.run;
 
 import com.example.platform.workflow.plan.*;
+import java.util.Set;
 import io.temporal.activity.ActivityInterface;
 import io.temporal.activity.ActivityMethod;
 import io.temporal.failure.ApplicationFailure;
@@ -54,8 +55,12 @@ public class ShotActivities {
                     || !run.definitionId().equals(plan.definitionId()) || run.definitionVersion() != plan.definitionVersion()
                     || ShotProductionPlan.DEFINITION.equals(run.definitionId()) || CreativePlan.matches(plan))
                 throw invalid();
-            if (step != null && !matches(runId, plan, plan.rootNodeId(),
-                    WorkflowStepIdentity.root(plan.rootNodeId()), step, waitKind)) throw invalid();
+            if (step != null) {
+                var path = new ProjectionPath(run, step, waitKind);
+                if (!path.select(plan, plan.rootNodeId())
+                        || !path.matches(plan, plan.rootNodeId(), WorkflowStepIdentity.root(plan.rootNodeId())))
+                    throw invalid();
+            }
             return run;
         }
 
@@ -76,40 +81,82 @@ public class ShotActivities {
             super.stepCompleted(runId, stepId, result);
         }
 
-        private boolean matches(String runId, WorkflowPlan plan, String id, String position,
-                                String step, String waitKind) {
-            var node = plan.nodes().stream().filter(n -> n.id().equals(id)).findFirst().orElseThrow();
-            if (position.equals(step))
-                return waitKind == null || node.waitSpec() != null && node.waitSpec().kind().name().equals(waitKind);
-            if (node.childPlan() != null) {
-                var sub = node.childPlan().plan();
-                String root = sub.rootNodeId();
-                return matches(runId, sub, root, WorkflowStepIdentity.child(position + "/child", root), step, waitKind);
+        // A projection checks only the pinned branches containing its node. Load completed
+        // identities once, and only when resolving an indexed path, never per possible item.
+        private final class ProjectionPath {
+            private final WorkflowRunStore.Run run;
+            private final String step;
+            private final String waitKind;
+            private final Set<WorkflowPlan.Node> path =
+                    java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+            private Set<String> completed;
+
+            ProjectionPath(WorkflowRunStore.Run run, String step, String waitKind) {
+                this.run = run;
+                this.step = step;
+                this.waitKind = waitKind;
             }
-            for (var edge : plan.edges()) {
-                if (!edge.parentId().equals(id)) continue;
-                String child = edge.childId();
-                if (node.bound() == 0) {
-                    if (matches(runId, plan, child, WorkflowStepIdentity.child(position, child), step, waitKind))
-                        return true;
-                    continue;
+
+            private WorkflowPlan.Node node(WorkflowPlan plan, String id) {
+                return plan.nodes().stream().filter(n -> n.id().equals(id)).findFirst().orElseThrow();
+            }
+
+            boolean select(WorkflowPlan plan, String id) {
+                var current = node(plan, id);
+                boolean found = step.startsWith(id + ":");
+                if (current.childPlan() != null) {
+                    var sub = current.childPlan().plan();
+                    found |= select(sub, sub.rootNodeId());
                 }
-                // Only descend into the current batch. Never expand the product of nested loop bounds.
-                int width = Math.max(1, node.concurrency());
-                String prefix = position + (node.kind() == WorkflowPlan.Kind.LOOP ? "/iteration-" : "/item-");
-                boolean open = false;
-                for (int i = 0; i < node.bound(); i++) {
-                    if (open && i % width == 0) break;
-                    String path = WorkflowStepIdentity.child(prefix + i, child);
-                    if (store.completed(runId, path)) {
-                        if (path.equals(step) && waitKind == null) return true;
+                for (var edge : plan.edges())
+                    if (edge.parentId().equals(id)) found |= select(plan, edge.childId());
+                if (found) path.add(current);
+                return found;
+            }
+
+            boolean matches(WorkflowPlan plan, String id, String position) {
+                var current = node(plan, id);
+                if (position.equals(step))
+                    return waitKind == null || current.waitSpec() != null && current.waitSpec().kind().name().equals(waitKind);
+                if (current.childPlan() != null) {
+                    var sub = current.childPlan().plan();
+                    String root = sub.rootNodeId();
+                    return matches(sub, root, WorkflowStepIdentity.child(position + "/child", root));
+                }
+                for (var edge : plan.edges()) {
+                    if (!edge.parentId().equals(id) || !path.contains(node(plan, edge.childId()))) continue;
+                    String child = edge.childId();
+                    if (current.bound() == 0) {
+                        if (matches(plan, child, WorkflowStepIdentity.child(position, child))) return true;
                         continue;
                     }
-                    open = true;
-                    if (matches(runId, plan, child, path, step, waitKind)) return true;
+                    if (completed == null) completed = store.completedStepIds(run.id());
+                    if (completed.contains(position)) return false;
+                    int width = Math.max(1, current.concurrency());
+                    String prefix = position + (current.kind() == WorkflowPlan.Kind.LOOP ? "/iteration-" : "/item-");
+                    boolean open = false;
+                    int bound = current.bound();
+                    if (current.collection() != null && current.collection().source() == WorkflowPlan.Source.INPUT) {
+                        var input = RunJson.read(run.inputsJson(), com.fasterxml.jackson.databind.JsonNode.class);
+                        var value = input.path(current.collection().key());
+                        if (!value.isTextual()) return false;
+                        var items = RunJson.read(value.textValue(), com.fasterxml.jackson.databind.JsonNode.class);
+                        if (!items.isArray() || items.size() > bound) return false;
+                        bound = items.size();
+                    }
+                    for (int i = 0; i < bound; i++) {
+                        if (open && i % width == 0) break;
+                        String next = WorkflowStepIdentity.child(prefix + i, child);
+                        if (completed.contains(next)) {
+                            if (next.equals(step) && waitKind == null) return true;
+                            continue;
+                        }
+                        open = true;
+                        if (matches(plan, child, next)) return true;
+                    }
                 }
+                return false;
             }
-            return false;
         }
     }
 
