@@ -13,7 +13,8 @@ public record SandboxWorkerProperties(
     int maxOutputBytes,
     int maxCodeBytes,
     long timeoutBufferMs,
-    List<String> allowedLanguages
+    List<String> allowedLanguages,
+    boolean mountedJobOutputs
 ) {
     public SandboxWorkerProperties {
         if (maxExecutionSeconds <= 0) maxExecutionSeconds = 5;

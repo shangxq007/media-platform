@@ -46,8 +46,12 @@ public class SandboxExecutionService {
     private final SandboxWorkerProperties properties;
     private final SandboxProcessExecutionPort processExecution;
 
+    private final MountedJobOutputs mountedOutputs;
+
     public SandboxExecutionService(
-            SandboxWorkerProperties properties, SandboxProcessExecutionPort processExecution) {
+            SandboxWorkerProperties properties, SandboxProcessExecutionPort processExecution) throws IOException {
+        this.mountedOutputs = properties.mountedJobOutputs()
+                ? new MountedJobOutputs(Path.of("/tmp/worker-slots")) : null;
         this.properties = properties;
         this.processExecution = processExecution;
     }
@@ -97,8 +101,8 @@ public class SandboxExecutionService {
     private SandboxExecutionResult executeInSubprocess(String language, String code, long timeoutMs) {
         Path tempDir = null;
         try {
-            // Create isolated temporary directory
-            tempDir = Files.createTempDirectory("sandbox-");
+            tempDir = mountedOutputs == null
+                    ? Files.createTempDirectory("sandbox-") : mountedOutputs.acquire();
 
             // Determine script extension and interpreter
             String extension = getExtension(language);
@@ -107,7 +111,7 @@ public class SandboxExecutionService {
             // Write code to file (not passed via stdin to avoid injection)
             Path scriptFile = tempDir.resolve("main." + extension);
             Files.writeString(scriptFile, code, StandardCharsets.UTF_8,
-                    StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+                    StandardOpenOption.CREATE_NEW);
 
             var process = processExecution.execute(
                     java.util.List.of(interpreter, scriptFile.toString()), tempDir, tempDir,
@@ -117,6 +121,12 @@ public class SandboxExecutionService {
                             "PYTHONUNBUFFERED", "1", "PYTHONDONTWRITEBYTECODE", "1"),
                     java.time.Duration.ofMillis(timeoutMs), properties.maxOutputBytes(),
                     SandboxCancellation.never());
+            if (mountedOutputs != null) {
+                if (!process.observation().cleanup().completed()) {
+                    return SandboxExecutionResult.error("Sandbox process cleanup incomplete");
+                }
+                mountedOutputs.release(tempDir);
+            }
             int exitCode = process.exitCode().orElse(-1);
             String output = process.stdout().utf8();
             String errors = process.stderr().utf8();
@@ -142,11 +152,11 @@ public class SandboxExecutionService {
 
         } catch (IOException e) {
             log.error("SandboxExecutionService: I/O error during execution", e);
-            return SandboxExecutionResult.error("I/O error: " + e.getMessage());
+            return SandboxExecutionResult.error("Sandbox workspace unavailable");
 
         } finally {
             // Clean up temporary directory
-            cleanupTempDir(tempDir);
+            if (mountedOutputs == null) cleanupTempDir(tempDir);
         }
     }
 

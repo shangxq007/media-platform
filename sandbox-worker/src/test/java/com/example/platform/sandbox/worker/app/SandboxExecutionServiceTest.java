@@ -26,9 +26,9 @@ class SandboxExecutionServiceTest {
     private SandboxExecutionService executionService;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws java.io.IOException {
         SandboxWorkerProperties props = new SandboxWorkerProperties(
-                5, 1024 * 1024, 65536, 500, java.util.List.of("python", "py"));
+                5, 1024 * 1024, 65536, 500, java.util.List.of("python", "py"), false);
         executionService = new SandboxExecutionService(props,
                 (command, workspace, workingDirectory, readOnlyInputs, exactEnvironment,
                         timeout, captureBytes, cancellation) -> fakeExecution(
@@ -111,6 +111,24 @@ class SandboxExecutionServiceTest {
                 "py", "print('hello')", 5000);
 
         assertEquals(SandboxExecutionResult.Status.SUCCESS, result.status());
+    }
+
+    @Test
+    void mountedOutputCannotUseOrdinaryDirectories(@org.junit.jupiter.api.io.TempDir Path root)
+            throws java.io.IOException {
+        for (int i = 0; i < 2; i++) {
+            Files.createDirectories(root.resolve(i + "/.sandbox-output"));
+        }
+        assertThrows(java.io.IOException.class, () -> new MountedJobOutputs(root));
+    }
+
+    @Test
+    void dirtyOutputIsRefusedWithoutErasingIt(@org.junit.jupiter.api.io.TempDir Path root)
+            throws java.io.IOException {
+        Path output = Files.createDirectories(root.resolve("0/.sandbox-output"));
+        Path marker = Files.writeString(output.resolve("marker"), "preserve");
+        assertThrows(java.io.IOException.class, () -> new MountedJobOutputs(root));
+        assertEquals("preserve", Files.readString(marker));
     }
 
     private com.example.platform.sandbox.SandboxExecutionResult fakeExecution(
