@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Stage the pinned BMF 0.2.0 CPU runtime outside the repository.
 
+Run under storage supervision with a private VERIFY_PODMAN_ROOT.
 Usage: python3 scripts/dev/prepare-bmf-runtime --output /external/new-bmf-runtime
 The output root is passed as platform.bmf-worker.runtime-root and its
 host-bundle/usr/bin/python3.9 as platform.bmf-worker.python.
@@ -12,6 +13,7 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import tarfile
@@ -27,8 +29,12 @@ BASE_IMAGE = ("docker.io/library/debian@sha256:"
 RUNTIME_IMAGE = "localhost/media-platform-bmf-runtime:0.2.0-r1"
 
 
-def run(*argv: str, **kwargs) -> subprocess.CompletedProcess:
-    return subprocess.run(argv, check=True, **kwargs)
+def podman(base: Path, *args: str, **kwargs) -> None:
+    env = dict(PATH="/usr/bin:/bin", HOME=str(base), XDG_RUNTIME_DIR=str(base / "runtime"),
+               TMPDIR=str(base / "tmp"), LANG="C.UTF-8")
+    subprocess.run(["/usr/bin/podman", "--remote=false", "--root", str(base / "store"),
+                    "--runroot", str(base / "runroot"), "--storage-driver", "vfs", *args],
+                   env=env, check=True, **kwargs)
 
 
 def sha256(path: Path) -> str:
@@ -59,14 +65,14 @@ def extract(archive: Path, target: Path) -> None:
         tar.extractall(target, filter="data")
 
 
-def export_image_paths(target: Path) -> None:
+def export_image_paths(base: Path, target: Path) -> None:
     paths = ("usr/bin/python3.9", "usr/lib/python3.9",
              "usr/lib/python3/dist-packages/numpy", "usr/lib/x86_64-linux-gnu",
              "usr/lib/x86_64-linux-gnu/blas/libblas.so.3.9.0",
              "usr/lib/x86_64-linux-gnu/lapack/liblapack.so.3.9.0")
     archive = target / "image-export.tar"
     with archive.open("wb") as output:
-        run("podman", "run", "--rm", RUNTIME_IMAGE, "tar", "-C", "/", "-cf", "-",
+        podman(base, "run", "--rm", RUNTIME_IMAGE, "tar", "-C", "/", "-cf", "-",
             *paths, stdout=output)
     def safe_image_member(member: tarfile.TarInfo, destination: str):
         # Debian's sitecustomize.py is an absolute link. The bundle uses its own
@@ -126,19 +132,30 @@ def main() -> None:
     output = args.output.resolve()
     if output.is_relative_to(ROOT) or output == Path("/") or output.exists():
         parser.error("--output must be a new directory outside the repository")
-    output.mkdir(parents=True)
+    storage = runpy.run_path(str(ROOT / "scripts/dev/storage_guard.py"))
+    storage["check"]([output])
+    if "VERIFY_PODMAN_ROOT" not in os.environ:
+        parser.error("a dedicated VERIFY_PODMAN_ROOT is required")
+    base = Path(os.environ["VERIFY_PODMAN_ROOT"]).absolute()
+    storage["check"]([base])
+    storage["private_state"](base)
+    if base.is_relative_to(ROOT) or output.is_relative_to(base) or any(base.iterdir()):
+        parser.error("use an empty private Podman directory separate from output and source")
+    for name in ("tmp", "runtime"):
+        (base / name).mkdir(mode=0o700)
+    output.mkdir(mode=0o700, parents=True)
     archive = args.archive or output / "bmf-bin-linux-x86_64-cp310.tar.gz"
     if args.archive is None:
         urllib.request.urlretrieve(SOURCE_URL, archive)
     if sha256(archive) != SOURCE_SHA256:
         raise RuntimeError("official BMF release SHA-256 mismatch")
     extract(archive, output)
-    run("podman", "pull", BASE_IMAGE)
-    run("podman", "build", "--pull=never", "-t", RUNTIME_IMAGE,
+    podman(base, "pull", BASE_IMAGE)
+    podman(base, "build", "--pull=never", "-t", RUNTIME_IMAGE,
         "-f", str(ROOT / "scripts/dev/bmf-runtime.Containerfile"), str(ROOT))
     with tempfile.TemporaryDirectory(prefix="bmf-export-", dir=output) as temporary:
         exported = Path(temporary)
-        export_image_paths(exported)
+        export_image_paths(base, exported)
         for relative in ("usr/bin/python3.9", "usr/lib/python3.9",
                          "usr/lib/python3/dist-packages/numpy"):
             destination = output / "host-bundle" / relative

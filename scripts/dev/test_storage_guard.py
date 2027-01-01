@@ -200,6 +200,15 @@ assert len([name for name in calls if name.startswith('suite-fence-')]) == 1
         self.assertFalse(result['passed'])
         self.assertFalse(result['targets'][0]['passed'])
 
+    def test_bmf_preparation_requires_admission_before_writes(self):
+        target = self.root / "absent"
+        result = subprocess.run([sys.executable, "-IB", str(GUARD.with_name("prepare-bmf-runtime")),
+                                 "--output", str(target), "--archive", str(self.sentinel)],
+                                env={"PATH": "/usr/bin:/bin"}, capture_output=True, timeout=8)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"Storage reservation required", result.stderr)
+        self.assertFalse(target.exists())
+
     def test_unmetered_first_render_cannot_create_output(self):
         target = self.root / "never"
         result = subprocess.run([sys.executable, "-IB", str(GUARD.with_name("first-render")),

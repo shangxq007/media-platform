@@ -26,6 +26,10 @@ and total limit in MiB. Route HOME, TMPDIR, VERIFY_EVIDENCE and GRADLE_USER_HOME
 roots. For Gradle builds include a private source copy or disposable linked worktree under a
 reserved root. Use --rootless for private container storage and set VERIFY_PODMAN_ROOT to
 a dedicated private directory under a reserved root for the supervised L3 namespace probe.
+[BMF preparation](../../scripts/dev/prepare-bmf-runtime) also requires supervised
+rootless storage. Reserve the new output and a separate empty, private directory for
+VERIFY_PODMAN_ROOT, including image expansion, build and export space. Retain and
+account for both after failure. Storage admission grants no download permission.
 Check tmpfs budgets and mounts independently. Stop for readmission before exceeding a bound.
 Do not start a nested guard. Child commands inherit the supervisor session.
 
