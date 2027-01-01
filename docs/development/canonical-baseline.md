@@ -103,6 +103,25 @@ remain separate gates. BMF/advanced editing are outside the minimum FFmpeg closu
 
 Formal product ingress and legacy retirement: [Unified execution](../testing/unified-execution-r1e.md).
 
+## Module placement and repository layout
+
+Start with the existing business owner. Implement a feature in an existing package or a new package
+under that owner when its dependencies and runtime fit. A Gradle project may host several Spring
+Modulith application modules. Give each logical module a distinct package boundary, explicit public
+interfaces, reviewed dependencies and tests for forbidden access. Sharing a JAR grants no authority
+over another module's state. Preserve access checks, worker roles, queues and process isolation.
+
+Create a separate source project only for a demonstrated distribution, dependency, security or
+isolation requirement, or verified reuse that needs a separate artifact. Record the consumer, why
+a package is insufficient and the test that proves the boundary. Project count is a planning metric.
+
+Keep stable Gradle paths independent of physical folders. Resolve source locations from the build
+model. Update existing admission, CI selection, build inputs, maps and tests when paths change.
+For each new root entry record its active purpose, owner and consumer in the current admission
+mechanism. Group folders do not admit arbitrary children. Keep historical handoffs, run evidence,
+scratch files and generated build output outside the tracked root. Retain active fixtures and
+required records under their existing custody rules.
+
 ## Packaging and scope
 
 The [business group map](../architecture/current/current-module-status.md) covers the 48 default source projects, including the graph subproject. Gradle adds the implicit platform-algorithms parent. With the optional spring-ai-adapter on hold, the maintained source total is 49. PostgreSQL 18 runs the reviewed Flyway baseline and forward migrations through V14. Authentik has its own PostgreSQL lifecycle. Keep old local PostgreSQL 16 volumes separate.
