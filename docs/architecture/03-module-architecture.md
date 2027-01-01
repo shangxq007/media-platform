@@ -102,7 +102,7 @@ graph TD
         AC["artifact-catalog-module"]
     end
 
-    subgraph Commerce["Commerce & Access"]
+    subgraph Access["Access and metering"]
         BILL["billing-module"]
         ENT["entitlement-module"]
         QUOTA["quota-billing-module"]
@@ -126,8 +126,6 @@ graph TD
     AI_MOD --> SK
     STO --> SK
     WF --> SK
-    COM --> SK
-    PAY --> SK
     BILL --> SK
     ENT --> SK
     PM --> SK

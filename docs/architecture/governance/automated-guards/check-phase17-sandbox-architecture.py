@@ -4,6 +4,12 @@ from pathlib import Path
 import re
 import sys
 
+
+import runpy
+
+# Resolve current files only. Frozen Git-qualified evidence retains its original path.
+layout = runpy.run_path(str(Path(__file__).resolve().parents[4] / "scripts/project_paths.py"))
+
 ROOT = Path(__file__).resolve().parents[4]
 EXPECTED_PROCESS_BUILDER_SITES = {
     "modules/execution/sandbox-isolation-module/src/main/java/com/example/platform/sandbox/BubblewrapProcess.java": 1,
@@ -102,12 +108,12 @@ def main():
         "sandbox-worker",
     )
     for consumer in required_consumers:
-        build = (ROOT / consumer / "build.gradle.kts").read_text()
+        build = (ROOT / layout["PROJECT_PATHS"][consumer] / "build.gradle.kts").read_text()
         if "project(\":sandbox-isolation-module\")" not in build:
             fail(f"{consumer} does not depend directly on sandbox-isolation")
         if consumer != "platform-app" and "project(\":worker-fabric-module\")" in build:
             fail(f"{consumer} has a forbidden worker-fabric dependency")
-        java = "\n".join(p.read_text() for p in (ROOT / consumer / "src").rglob("*.java"))
+        java = "\n".join(p.read_text() for p in (ROOT / layout["PROJECT_PATHS"][consumer] / "src").rglob("*.java"))
         if "com.example.platform.workerfabric.sandbox" in java:
             fail(f"{consumer} imports the retired worker-fabric sandbox package")
 

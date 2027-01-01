@@ -6,6 +6,11 @@ from collections import Counter
 from pathlib import Path
 import yaml
 
+import runpy
+
+# Resolve current files only. Frozen Git-qualified evidence retains its original path.
+layout = runpy.run_path(str(Path(__file__).resolve().parents[4] / "scripts/project_paths.py"))
+
 REQUIRED = [
     "row_id", "exact_path", "symbol_or_component", "current_callers",
     "current_dependency_direction", "current_runtime_role",
@@ -318,7 +323,7 @@ def main() -> None:
             if row["disposition"] != "DELETE_SHADOW":
                 fail(f"row {i} Git-qualified path is only valid for DELETE_SHADOW: {p}")
             source_path = historical.group("path")
-            if Path(source_path).exists():
+            if Path(source_path).exists() or Path(layout["source_path"](source_path)).exists():
                 fail(f"row {i} DELETE_SHADOW source path still exists: {source_path}")
             evidence = subprocess.run(
                 ["git", "cat-file", "-e", p], capture_output=True, check=False)
@@ -327,7 +332,7 @@ def main() -> None:
         else:
             if row["disposition"] == "DELETE_SHADOW":
                 fail(f"row {i} DELETE_SHADOW lacks Git-qualified deletion evidence: {p}")
-            if not Path(p).is_file():
+            if not Path(layout["source_path"](p)).is_file():
                 fail(f"row {i} exact path does not exist: {p}")
     ids = [r["row_id"] for r in rows]
     paths = [r["exact_path"] for r in rows]
