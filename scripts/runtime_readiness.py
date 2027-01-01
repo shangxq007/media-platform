@@ -121,6 +121,9 @@ def validate(root, env, strict=False):
     require(proxy["jvm"]["host"] == "${EGRESS_PROXY_JVM_HOST:egress-proxy}" and
             proxy["jvm"]["port"] == "${EGRESS_PROXY_JVM_PORT:3128}" and
             proxy["smoke"]["url"] == "${EGRESS_PROXY_SMOKE_URL:}", "inconsistent proxy defaults")
+    require(production["app"]["sandbox"]["enabled"] is False, "sandbox enabled by default")
+    require(hashlib.sha256(contents(root, "infra/egress/sandbox-check.py").encode()).hexdigest() ==
+            "e6c37ee2e998ae8372bc278901867846ce5a32bf29a489242c4f970e92be24bb", "review private sandbox comparison launcher")
     renderer = config(root, "remote-render-worker/src/main/resources/application.yml")
     require(renderer["server"] == {"port": 8090} and
             not any(key.lower().startswith("server.") for key in renderer),
@@ -138,6 +141,12 @@ def validate(root, env, strict=False):
     require(set(base) == set(networks) - {"egress-proxy"} and set(services) == set(networks)
             and overlay["networks"] == {n: {"internal": True} for ns in networks.values() for n in ns},
             "unexpected service or external network")
+    # Ordinary Compose must not inherit the VM comparison's role inputs or trigger its self-check.
+    for layer in (base, services):
+        for spec in layer.values():
+            require(not any("SANDBOX" in key.upper() for key in spec.get("environment", {})
+                            if key not in {"SANDBOX_WORKER_MAX_EXECUTION_SECONDS", "SANDBOX_WORKER_MAX_OUTPUT_BYTES"})
+                    and not {"secrets", "configs"} & spec.keys(), "private sandbox input in ordinary service")
     for role, nets in networks.items():
         s = services[role]
         require(s["networks"] == nets and "networks" not in base.get(role, {}), "incorrect peer network")
@@ -179,7 +188,14 @@ def validate(root, env, strict=False):
         require(not any("proxy" in str(v).lower() for k, v in settings.items()
                         if k in {"JAVA_TOOL_OPTIONS", "JAVA_OPTS", "_JAVA_OPTIONS"}), "JVM proxy override")
         if role == "sandbox-worker":
-            require(not any("proxy" in k.lower() for k in settings), "sandbox proxy")
+            require(set(b) == {"build", "ports", "environment", "healthcheck"}
+                    and b["build"] == {"context": ".", "dockerfile": "sandbox-worker/Dockerfile"}
+                    and b["environment"] == {"SANDBOX_WORKER_MAX_EXECUTION_SECONDS": "5",
+                                             "SANDBOX_WORKER_MAX_OUTPUT_BYTES": "1048576"}
+                    and set(services[role]) == {"networks", "cap_drop", "read_only", "security_opt",
+                                               "pids_limit", "tmpfs", "deploy"}
+                    and services[role]["tmpfs"] == ["/tmp:rw,nosuid,nodev,size=256m"],
+                    "unexpected sandbox startup or mount override")
         else:
             for var in ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"):
                 expected = ("localhost,127.0.0.1,app,db,object-storage,render-worker,sandbox-worker,egress-proxy"

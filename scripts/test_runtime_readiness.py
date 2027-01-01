@@ -22,7 +22,7 @@ class ReadinessTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
-        self.paths = [DEV, PROD, RENDERER, OVERLAY, ALLOW, "infra/egress/squid.conf", "Dockerfile",
+        self.paths = ["infra/egress/sandbox-check.py", DEV, PROD, RENDERER, OVERLAY, ALLOW, "infra/egress/squid.conf", "Dockerfile",
                       "remote-render-worker/healthcheck.sh",
                       "remote-render-worker/Dockerfile", "sandbox-worker/Dockerfile",
                       "platform-app/src/main/resources/application.yml"]
@@ -111,6 +111,14 @@ class ReadinessTest(unittest.TestCase):
              'networks: [render-proxy]\n    healthcheck: {disable: true}'),
             ('infra/egress/compose.yml', 'networks: [render-proxy]',
              'networks: [render-proxy]\n    tmpfs: ["/app:rw"]'),
+            (OVERLAY, "networks: [sandbox]", "networks: [sandbox, outbound]"),
+            (OVERLAY, "networks: [sandbox]", "networks: [sandbox]\n    tmpfs: ['/input:rw']"),
+            (DEV, "  sandbox-worker:", "  sandbox-worker:\n    command: ['--server.port=8081']"),
+            (DEV, "  sandbox-worker:", "  sandbox-worker:\n    volumes: ['/tmp:/input']"),
+            (DEV, "8091:8091", "8081:8091"),
+            (DEV, "SANDBOX_WORKER_MAX_OUTPUT_BYTES:", "JAVA_TOOL_OPTIONS: -Dserver.port=8090\n      SANDBOX_WORKER_MAX_OUTPUT_BYTES:"),
+            (DEV, "PLATFORM_RUNTIME_ROLE: API", "PLATFORM_RUNTIME_ROLE: API\n      SANDBOX_ENABLED: 'true'"),
+            (DEV, "POSTGRES_USER:", "APP_SANDBOX_WORKER_API_KEY_FILE: /input/key\n      POSTGRES_USER:"),
             (DEV, "8090:8090", "8081:8090"),
             (RENDERER, "port: 8090", "port: 8081"),
             (RENDERER, "server:", "server.port: 8081\nserver:"),
@@ -130,6 +138,18 @@ class ReadinessTest(unittest.TestCase):
                 with self.assertRaises((ValueError, KeyError, IndexError)):
                     checks.validate(self.root, {})
                 (self.root / path).write_text(original)
+
+    def test_private_comparison_is_opt_in(self):
+        launcher = self.root / "infra/egress/sandbox-check.py"
+        for role in ("api", "sandbox-worker", "renderer", "proxy", "workflow", "media"):
+            with self.subTest(role=role):
+                result = subprocess.run(["/usr/bin/python3", "-IB", launcher, role],
+                                        env={}, capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stderr, b"Private sandbox comparison refused\n")
+        launcher.write_bytes(launcher.read_bytes() + b"\n")
+        with self.assertRaises(checks.Invalid):
+            checks.validate(self.root, {})
 
     def test_worker_launch_bytes(self):
         for name in ("remote-render-worker/healthcheck.sh", "remote-render-worker/Dockerfile"):

@@ -46,6 +46,25 @@ only with two independent private 2 MiB tmpfs mounts for job outputs.
 The 1 MiB capture limit applies separately. Keep job isolation, deny egress,
 and verify child exit and empty mounts before reuse.
 
+## Isolated VM comparison
+
+Ordinary Compose keeps the external check disabled. A private supervisor can stage
+[the verification entry](../infra/egress/sandbox-check.py) and the matching role JAR
+read-only at /input/sandbox-check.py and /app/app.jar. Use distinct mount and PID
+namespaces, a shared private loopback network for this pair only, zero capabilities,
+no privilege gain, syscall filtering, and a bounded cgroup for each service.
+Provision separate owner-only copies of one ephemeral credential as /input/key
+(mode 0400) in the API and sandbox views. No other role receives the credential.
+
+Run python3 -IB /input/sandbox-check.py sandbox-worker as 10003 with two private
+0700 directories /tmp/worker-slots/{0,1}, each with its own empty 2 MiB tmpfs
+mounted at .sandbox-output. Once healthy, run python3 -IB /input/sandbox-check.py api
+as 10001 in the API view with its own database and authentication settings. The
+sandbox receives no API storage or proxy settings. Keep one worker per isolated
+pair, bound to loopback. Only the generation identifies the current process.
+Stop on missing inputs or a failed probe. Keep the existing OCI path until a
+separate equivalence decision. This check grants no user scripting capability.
+
 ## Why Production Must Not Use In-Process Eval
 
 1. **Blocklist bypass**: `DefaultSandboxSecurityPolicy` uses string matching, which can be bypassed with encoding, obfuscation, or dynamic class loading.
