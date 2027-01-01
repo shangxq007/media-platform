@@ -260,7 +260,7 @@ if __name__ == '__main__':
     if not a.offline or not a.gradle or not a.cache or a.cache.name!='modules-2' or a.cache.resolve(strict=True)!=a.cache:
      p.error('use --offline with the verified Gradle distribution and absolute modules-2 supply')
     supply=runpy.run_path(str(HELP/'service_images.py'))
-    supply['build_inputs'](W,a.gradle,a.cache)
+    gradle_id=supply['build_inputs'](W,a.gradle,a.cache)
     image_lease=supply['resolve'](a,storage,a.use_temporal)
     cache_owner = runpy.run_path(str(W / "scripts/dev/_local_validation/render_cache.py"))["RenderCache"](storage, R)
     R.mkdir(mode=0o700,parents=True)
@@ -281,7 +281,7 @@ if __name__ == '__main__':
       if not a.cache.is_dir() or a.cache.is_symlink():raise RuntimeError('explicit cache seed must be a real modules-2 directory')
       if a.cache.name != 'modules-2':raise RuntimeError('expected a modules-2 dependency supply')
      source_args,source_id=supply['source_view'](W,Path('/work'))
-     (R/'03-build/source-identity.json').write_text(json.dumps(dict(sha256=source_id,full_copies=0)))
+     (R/'03-build/source-identity.json').write_text(json.dumps(dict(sha256=source_id,gradle=gradle_id,full_copies=0)))
      java=Path(shutil.which('java')).resolve().parents[1]
      args=['/usr/bin/bwrap','--unshare-all',*([] if a.offline else ['--share-net']),'--uid',str(os.getuid()),'--gid',str(os.getgid()),'--cap-drop','ALL','--die-with-parent','--new-session','--clearenv','--ro-bind','/usr','/usr','--symlink','usr/bin','/bin','--symlink','usr/sbin','/sbin','--symlink','usr/lib64','/lib64','--symlink','usr/lib','/lib','--proc','/proc','--dev','/dev','--tmpfs','/tmp','--dir','/etc',*source_args,'--bind',str(R/'03-build'),'/build','--setenv','PATH','/usr/bin:/bin','--setenv','HOME','/build/home','--setenv','LANG','C.UTF-8','--setenv','GRADLE_USER_HOME','/build/gradle-home','--setenv','JAVA_HOME',str(java),'--chdir','/work']
      if a.cache:
@@ -318,7 +318,7 @@ if __name__ == '__main__':
 ''')
      storage["check"]([R])
      with cache_owner.build():
-         command('build',args+['--',gradle,*(['--offline'] if a.offline else []),'--no-daemon','--max-workers=2','--project-cache-dir','/build/project-cache','--init-script','/build/external-build.gradle','-PbuildRoot=/build/outputs','-Dorg.gradle.java.installations.auto-download=false','-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m','compileJava','testClasses','assemble',':shared-kernel:testFixturesJar',':ffmpeg-provider-module:stageFfmpegLinuxRuntime',':exportValidationClasspath'],timeout=1200)
+         command('build',args+['--',gradle,*(['--offline'] if a.offline else []),'--no-daemon','--no-build-cache','--max-workers=2','--project-cache-dir','/build/project-cache','--init-script','/build/external-build.gradle','-PbuildRoot=/build/outputs','-Dorg.gradle.java.installations.auto-download=false','-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m','compileJava','testClasses','assemble',':shared-kernel:testFixturesJar',':ffmpeg-provider-module:stageFfmpegLinuxRuntime',':exportValidationClasspath'],timeout=1200)
      dependency_files=supply['runtime_inputs'](R,a.cache)
      if supply['source_view'](W,Path('/work'))!=(source_args,source_id):
       raise RuntimeError('candidate source modified during build')
@@ -368,12 +368,12 @@ if __name__ == '__main__':
       tid=command('create-temporal',prefix+B+['run','-d','--pull=never','--name','f8-temporal-'+run,'--label','media-platform.f8-run='+run,'--network=container:'+cid,'--pids-limit=128','--ulimit=core=0:0','--env','GOMEMLIMIT=512MiB','--env','GOMAXPROCS=2','docker.io/temporalio/temporal:latest','server','start-dev','--ip','127.0.0.1','--namespace','f8-pg18-'+run,'--db-filename','/tmp/temporal.sqlite'],environment=E);(R/'07-runtime/temporal-id').write_text(tid)
      sys.path.insert(0,str(HELP))
      from postgres_suite import run_postgres_suite
-     if a.pg_temporal:
+     if a.use_temporal:
       server = inspect(tid)
       image_lease.running(R,1,server)
       if not server['State']['Running'] or server['HostConfig']['NetworkMode'] != 'container:'+cid:
        raise RuntimeError('isolated test Temporal identity unavailable')
-      require_idle_test_namespace(B, E, tid, command, 'before')
+      if a.pg_temporal:require_idle_test_namespace(B, E, tid, command, 'before')
      suite_started=True
      pg18_suite_ok=run_postgres_suite(R, W, binding, admin, E, command, a.pg18_target, a.pg18_mode, a.pg18_impact)
      (R/'07-runtime/final-db-job.txt').write_text(str(R/'04-tests/pg18'))

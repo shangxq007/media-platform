@@ -225,27 +225,31 @@ def source_view(root, destination):
     paths = {Path(os.fsdecode(item)) for item in tracked.split(b'\0') if item}
     if not paths or any('.git' in item.parts for item in paths):
         raise ValueError('invalid source inventory')
-    # Bind whole top-level entries only when their complete contents are source.
-    names = sorted({path.parts[0] for path in paths})
-    actual, args = {}, ['--dir', str(destination)]
-    def refuse(error):
-        raise error
-    for name in names:
-        entry = root/name
-        if entry.is_symlink() or os.path.ismount(entry):
+    # Only coalesce a subtree when every entry is included. Ignored files
+    # (including Python bytecode) must never become visible through a parent.
+    children, actual = {}, {}
+    for path in paths:
+        for node in (path, *path.parents[:-1]):
+            children.setdefault(node.parent, set()).add(node.name)
+
+    def project(path):
+        item = root/path
+        if item.is_symlink() or os.path.ismount(item):
             raise ValueError('redirected source')
-        args.extend(['--ro-bind', str(entry), str(destination/name)])
-        files = [entry] if entry.is_file() else []
-        for directory, children, leaves in ([] if files else os.walk(entry, onerror=refuse)):
-            for child in children:
-                if (Path(directory)/child).is_symlink() or os.path.ismount(Path(directory)/child):
-                    raise ValueError('redirected source directory')
-            files.extend(Path(directory)/filename for filename in leaves)
-        for item in files:
-            relative = item.relative_to(root)
-            if relative not in paths:
-                raise ValueError('untracked content under selected source directory')
-            actual[relative.as_posix()] = [file_hash(item), item.stat().st_mode]
+        bind = ['--ro-bind', str(item), str(destination/path)]
+        if path in paths:
+            actual[path.as_posix()] = [file_hash(item), item.stat().st_mode]
+            return True, bind
+        requested = children[path]
+        clean = path != Path('.') and set(os.listdir(item)) == requested
+        split = ['--dir', str(destination/path)]
+        for name in sorted(requested):
+            complete, mounts = project(path/name)
+            clean = clean and complete
+            split.extend(mounts)
+        return clean, bind if clean else split
+
+    _, args = project(Path('.'))
     if set(map(Path, actual)) != paths:
         raise ValueError('incomplete source view')
     identity = hashlib.sha256(json.dumps(actual, sort_keys=True).encode()).hexdigest()
@@ -261,7 +265,17 @@ def build_inputs(root, gradle, cache):
     wrapper = (root/'gradle/wrapper/gradle-wrapper.properties').read_text()
     version = next(line for line in wrapper.splitlines() if line.startswith('distributionUrl='))
     version = version.split('/gradle-')[-1].rsplit('-', 1)[0]
-    file_hash(gradle.parents[1]/'lib'/('gradle-launcher-' + version + '.jar'))
+    distribution = gradle.parents[1]
+    manifest = {}
+    for path in distribution.rglob('*'):
+        if path.is_symlink():
+            raise ValueError('redirected Gradle distribution member')
+        if not path.is_dir():
+            manifest[path.relative_to(distribution).as_posix()] = file_hash(path)
+    digest = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
+    if (version != '9.1.0' or digest != '36146d32c4ea7a9ab30f8ecd86ca08f2fd9776522f1b33d2a358548ebc55f357'):
+        raise ValueError('unexpected offline Gradle distribution')
+    return digest
 
 
 def runtime_inputs(output, dependency_root):

@@ -27,14 +27,17 @@ def close(base, env, root, run, volume, clients, command, *, before_suite=False)
         if clients is not None:
             app = Path((root / '07-runtime/current-apps.txt').read_text().strip())
             proof = json.loads((app / 'complete.json').read_text())
-            assert clients.poll() is not None and proof['all_children_reaped']
+            if not (clients.poll() is not None and proof['all_children_reaped']):
+                raise RuntimeError('unverified service ownership or closure')
         existing = podman('multitrack-owned-containers', 'ps', '-a', '--no-trunc',
                           '--filter', f'label={label}={run}', '--format', '{{.ID}}').split()
         containers = []
         for ident in existing:
             info = json.loads(podman('multitrack-inspect-' + ident[:12], 'container', 'inspect', ident))[0]
-            assert info['Id'] == ident and info['Config']['Labels'][label] == run
-            assert info['Name'] in {f'f8-temporal-{run}', f'f8-pg18-{run}'}
+            if not (info['Id'] == ident and info['Config']['Labels'][label] == run):
+                raise RuntimeError('unverified service ownership or closure')
+            if not (info['Name'] in {f'f8-temporal-{run}', f'f8-pg18-{run}'}):
+                raise RuntimeError('unverified service ownership or closure')
             containers.append(info)
         for info in sorted(containers, key=lambda item: 'temporal' not in item['Name']):
             ident = info['Id']
@@ -47,17 +50,20 @@ def close(base, env, root, run, volume, clients, command, *, before_suite=False)
             if info['State']['Status'] not in {'configured', 'created', 'exited', 'stopped'}:
                 podman('multitrack-stop-' + name, 'stop', '--time', '30', ident)
             state = json.loads(podman('multitrack-stopped-' + name, 'container', 'inspect', ident))[0]['State']
-            assert not state['Running'] and not state['Pid'] and state['Status'] in {'configured', 'created', 'exited', 'stopped'}
+            if not (not state['Running'] and not state['Pid'] and state['Status'] in {'configured', 'created', 'exited', 'stopped'}):
+                raise RuntimeError('unverified service ownership or closure')
             deadline = time.monotonic() + 5
             while original and process_identity(conmon) == original and time.monotonic() < deadline:
                 time.sleep(.05)
             record['conmon_exited'] = not original or process_identity(conmon) != original
-            assert record['conmon_exited'], 'original container monitor is still alive'
+            if not (record['conmon_exited']):
+                raise RuntimeError('unverified service ownership or closure')
             podman('multitrack-remove-' + name, 'rm', ident)
             record['removed'] = True
         volumes = podman('multitrack-owned-volumes', 'volume', 'ls', '--filter',
                           f'label={label}={run}', '--format', '{{.Name}}').split()
-        assert set(volumes) <= {volume}
+        if not (set(volumes) <= {volume}):
+            raise RuntimeError('unverified service ownership or closure')
         if volume in volumes:
             proof = json.loads(podman('multitrack-volume-owner', 'volume', 'inspect', volume))[0]
             if (proof['Name'] != volume or proof['Labels'].get(label) != run
@@ -65,9 +71,11 @@ def close(base, env, root, run, volume, clients, command, *, before_suite=False)
                 raise RuntimeError('volume ownership or backing uncertain')
             podman('multitrack-remove-volume', 'volume', 'rm', volume)
         report['remaining_containers'] = podman('multitrack-container-inventory', 'ps', '-aq', '--no-trunc').split()
-        assert report['remaining_containers'] == []
+        if not (report['remaining_containers'] == []):
+            raise RuntimeError('unverified service ownership or closure')
         report['remaining_volumes'] = podman('multitrack-volume-inventory', 'volume', 'ls', '-q').split()
-        assert report['remaining_volumes'] == []
+        if not (report['remaining_volumes'] == []):
+            raise RuntimeError('unverified service ownership or closure')
         report['result'] = 'PASS'
     except Exception as failure:
         report['error'] = type(failure).__name__

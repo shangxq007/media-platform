@@ -34,7 +34,12 @@ class ReuseTest(unittest.TestCase):
             item.write_bytes(b'changed')
             self.assertNotEqual(first, api['source_view'](root, Path('/work'))[1])
             (root/'src/private').touch()
-            with self.assertRaisesRegex(ValueError, 'untracked'):
+            split, _ = api['source_view'](root, Path('/work'))
+            self.assertEqual(split, ['--dir', '/work', '--dir', '/work/src',
+                                     '--ro-bind', str(item), '/work/src/input'])
+            item.unlink()
+            item.symlink_to(root/'src/private')
+            with self.assertRaisesRegex(ValueError, 'redirected'):
                 api['source_view'](root, Path('/work'))
 
     def test_partial_start_reclaims_only_private_owned_volume(self):
