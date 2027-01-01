@@ -19,12 +19,12 @@ def audit(output,cache):
         coordinates.append(dict(coordinate=group+':'+name+':'+version,required_for='codegen' if name in ('jooq-meta','jooq-codegen') else 'runtime/test',
             artifacts=[dict(path=str(p),sha256=hashlib.sha256(p.read_bytes()).hexdigest()) for p in paths],
             status='PRESENT_UNVERIFIED' if paths else 'MISSING',download_authorized=False))
-    sources={name:(root/name).read_text() for name in ('build.gradle.kts','gradle.properties','settings.gradle.kts','gradle/wrapper/gradle-wrapper.properties','shared-kernel/build.gradle.kts','modules/assets/media-module/build.gradle.kts')}
+    sources={name:(root/name).read_text() for name in ('build.gradle.kts','gradle.properties','settings.gradle.kts','gradle/wrapper/gradle-wrapper.properties','foundation/shared-kernel/build.gradle.kts','modules/assets/media-module/build.gradle.kts')}
     checks=dict(java25='JavaLanguageVersion.of(25)' in sources['build.gradle.kts'],jdbc='useVersion("42.7.14")' in sources['build.gradle.kts'],
        flyway='useVersion("12.11.0")' in sources['build.gradle.kts'],jooq='useVersion("3.21.9")' in sources['build.gradle.kts'] and 'jooq.codegen.version=3.21.9' in sources['gradle.properties'],
        boot='spring-boot-dependencies:4.2.0' in sources['build.gradle.kts'],gradle='gradle-9.1.0-bin.zip' in sources['gradle/wrapper/gradle-wrapper.properties'],
        media_fixture='testFixtures(project(":shared-kernel"))' in sources['modules/assets/media-module/build.gradle.kts'],
-       jooq_fixture='testFixturesImplementation("org.jooq:jooq")' in sources['shared-kernel/build.gradle.kts'],
+       jooq_fixture='testFixturesImplementation("org.jooq:jooq")' in sources['foundation/shared-kernel/build.gradle.kts'],
        no_container_dependencies=all('org.testcontainers:' not in text for text in sources.values()))
     report=dict(configuration_checks=checks,coordinates=coordinates,target_compile='BLOCKED' if any(x['status']=='MISSING' and x['required_for']=='runtime/test' for x in coordinates) else 'NOT_EXECUTED',
        full_gradle_build='NOT_VERIFIED',downloaded=False,real_database_tests='NOT_EXECUTED',

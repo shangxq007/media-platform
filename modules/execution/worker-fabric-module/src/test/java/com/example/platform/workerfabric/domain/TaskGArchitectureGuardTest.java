@@ -585,7 +585,7 @@ class TaskGArchitectureGuardTest {
             assertThat(extension.resolve(removed + ".java")).doesNotExist();
             assertThat(REPO_ROOT.resolve("providers/provider-plugin-runtime-module/src/main/java/com/example/platform/extension")
                     .resolve(removed + ".java")).doesNotExist();
-            assertThat(REPO_ROOT.resolve("media-capability-contracts/src/main/java/com/example/platform/extension")
+            assertThat(REPO_ROOT.resolve("foundation/contracts/media-capability-contracts/src/main/java/com/example/platform/extension")
                     .resolve(removed + ".java")).doesNotExist();
         }
     }

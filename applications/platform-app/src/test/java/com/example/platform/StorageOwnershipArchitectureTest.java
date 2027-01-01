@@ -32,7 +32,7 @@ class StorageOwnershipArchitectureTest {
     // GCR-2: ContentDigest is an immutable cross-domain integrity primitive rehomed
     // to shared-kernel (shared.digest) — its ownership follows the authority move.
     private static final String CONTENT_DIGEST_PATH =
-            "shared-kernel/src/main/java/com/example/platform/shared/digest/ContentDigest.java";
+            "foundation/shared-kernel/src/main/java/com/example/platform/shared/digest/ContentDigest.java";
 
     private static Path repoRoot() {
         Path p = Paths.get("").toAbsolutePath();

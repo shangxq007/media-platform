@@ -36,7 +36,7 @@ class UserWorkflowNodeTypeVocabularyTest {
     /** K1-RED: the legacy AutomationFlow family that once sourced this vocabulary is retired. */
     @Test
     void automationFlowFamilyAbsentFromRepository() {
-        assertFalse(Files.exists(Path.of("shared-kernel/src/main/java/com/example/platform/shared/capability/AutomationFlow.java")),
+        assertFalse(Files.exists(Path.of("foundation/shared-kernel/src/main/java/com/example/platform/shared/capability/AutomationFlow.java")),
                 "AutomationFlow must be retired (K1)");
     }
 }

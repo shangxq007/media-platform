@@ -21,7 +21,7 @@ class OtherDomainEventBoundaryTest {
         try(var files=Files.walk(root)) {
             for(Path p:files.filter(f->f.toString().endsWith(".java")&&f.toString().contains("/src/main/")).toList()) {
                 String path=p.toString().replace('\\','/'),s=Files.readString(p);
-                for(String name:RETIRED)if((path.contains("shared-kernel/")&&p.getFileName().toString().equals(name+".java"))
+                for(String name:RETIRED)if((path.contains("foundation/shared-kernel/")&&p.getFileName().toString().equals(name+".java"))
                     ||s.contains("com.example.platform.shared.events."+name))found.add(path);
                 if(path.contains("modules/delivery/outbox-event-module/")&&s.matches("(?s).*import com.example.platform.(?:artifact|delivery|audit)\\..*"))found.add(path);
                 if(p.getFileName().toString().equals("RenderOutboxEvents.java")&&s.matches("(?s).*OutboxEventType<(?:ArtifactCreated|AssetEnriched|AssetRegistered|AssetMetadataUpdated)Event>.*"))found.add(path);
@@ -39,7 +39,7 @@ class OtherDomainEventBoundaryTest {
     }
     @Test void guardsDetectRetiredDefinitionsCatalogAndReverseDependency(@TempDir Path root) throws Exception {
         Map<String,String> cases=Map.of(
-            "shared-kernel/src/main/java/ArtifactCreatedEvent.java","record ArtifactCreatedEvent(){}",
+            "foundation/shared-kernel/src/main/java/ArtifactCreatedEvent.java","record ArtifactCreatedEvent(){}",
             "modules/rendering/render-module/src/main/java/RenderOutboxEvents.java","OutboxEventType<AssetEnrichedEvent> X;",
             "modules/delivery/outbox-event-module/src/main/java/Bad.java","import com.example.platform.artifact.api.event.ArtifactCreatedEvent;",
             "modules/rendering/render-module/src/main/java/Producer.java","new ArtifactCreatedEvent(result,now);");

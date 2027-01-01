@@ -316,7 +316,7 @@ tasks.register<Exec>("verifyJooqRegenerationFailClosed") {
     workingDir(rootDir)
     commandLine(
         "bash",
-        file("typed-schema-module/test/regenerate-jooq-schema-fail-closed-test.sh").absolutePath
+        file("foundation/typed-schema-module/test/regenerate-jooq-schema-fail-closed-test.sh").absolutePath
     )
 }
 
@@ -327,7 +327,7 @@ tasks.register("regenerateJooqSchema") {
         val schemaFile = file("applications/platform-app/src/main/resources/db/migration/V1__baseline.sql")
         require(schemaFile.exists()) { "Schema file not found: ${'$'}{schemaFile.absolutePath}" }
 
-        val script = file("typed-schema-module/regenerate-jooq-schema.sh")
+        val script = file("foundation/typed-schema-module/regenerate-jooq-schema.sh")
         require(script.exists()) { "Regeneration script not found: ${'$'}{script.absolutePath}" }
 
         println("Running jOOQ schema regeneration via shell script...")
@@ -346,7 +346,7 @@ tasks.register("verifyJooqGeneratedSources") {
     description = "Verify canonical V1 identities and exact GenerationTool inventory match committed jOOQ sources"
     doLast {
         val schemaFile = file("applications/platform-app/src/main/resources/db/migration/V1__baseline.sql")
-        val committedDir = file("typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated")
+        val committedDir = file("foundation/typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated")
         val verifier = file("scripts/verify-jooq-generated-schema-parity.py")
 
         // CANONICAL_SCHEMA_DEFINES_GENERATED_SCHEMA_EXPECTATION_V1: the verifier
@@ -398,7 +398,7 @@ tasks.register("verifyJooqNoNewUntypedIdentifiers") {
     group = "verification"
     description = "Verify no new untyped jOOQ identifiers beyond baseline"
     doLast {
-        val baselineFile = file("typed-schema-module/jooq-baseline.properties")
+        val baselineFile = file("foundation/typed-schema-module/jooq-baseline.properties")
         require(baselineFile.exists()) {
             "FAIL: jOOQ baseline authority missing at ${baselineFile.path}. " +
                     "Verification authority must be pre-existing and version-controlled; verifier will not create it."
@@ -436,7 +436,7 @@ tasks.register("verifyJooqPlainSqlAllowlist") {
     group = "verification"
     description = "Verify jOOQ plain SQL allowlist integrity"
     doLast {
-        val f = file("typed-schema-module/jooq-plain-sql-allowlist.txt")
+        val f = file("foundation/typed-schema-module/jooq-plain-sql-allowlist.txt")
         require(f.exists()) {
             "FAIL: jOOQ plain SQL allowlist authority missing at ${f.path}. " +
                     "Verification authority must be pre-existing and version-controlled; verifier will not create it."
@@ -459,7 +459,7 @@ tasks.register("verifyJooqDynamicIdentifierAllowlist") {
     group = "verification"
     description = "Verify jOOQ dynamic identifier allowlist integrity"
     doLast {
-        val f = file("typed-schema-module/jooq-dynamic-identifier-allowlist.txt")
+        val f = file("foundation/typed-schema-module/jooq-dynamic-identifier-allowlist.txt")
         require(f.exists()) {
             "FAIL: jOOQ dynamic identifier allowlist authority missing at ${f.path}. " +
                     "Verification authority must be pre-existing and version-controlled; verifier will not create it."
@@ -483,8 +483,8 @@ tasks.register("verifyJooqAllowlistIntegrity") {
     description = "Verify jOOQ allowlist integrity (no duplicates)"
     doLast {
         val allowlists = listOf(
-            file("typed-schema-module/jooq-plain-sql-allowlist.txt"),
-            file("typed-schema-module/jooq-dynamic-identifier-allowlist.txt")
+            file("foundation/typed-schema-module/jooq-plain-sql-allowlist.txt"),
+            file("foundation/typed-schema-module/jooq-dynamic-identifier-allowlist.txt")
         )
         allowlists.forEach { f ->
             require(f.exists()) {
@@ -510,8 +510,8 @@ tasks.register("verifyJooqNamedInterfacePreservation") {
         // the @NamedInterface("jooq-tables") architecture contract must live OUTSIDE the
         // jOOQ generation target (src/main/java) so GenerationTool cannot delete it.
         val packagePath = "com/example/platform/typedschema/jooq/generated"
-        val generated = file("typed-schema-module/src/main/java/$packagePath")
-        val metadata = file("typed-schema-module/src/main/modulith/java/$packagePath")
+        val generated = file("foundation/typed-schema-module/src/main/java/$packagePath")
+        val metadata = file("foundation/typed-schema-module/src/main/modulith/java/$packagePath")
         val domains = generated.listFiles().orEmpty().filter { it.isDirectory }
         require(domains.isNotEmpty())
         for (domain in domains) {
@@ -575,7 +575,7 @@ tasks.register("verifyP1ProductLayerRetirement") {
             }
         }
         // generated authorities absent
-        val genDir = file("typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated")
+        val genDir = file("foundation/typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated")
         for (type in listOf("TimelineTemplate", "RenderPreset", "AssetLibrary", "RenderHistory", "AiSuggestion")) {
             require(genDir.walkTopDown().none { it.isFile && it.name == "$type.java" }) {
                 "FAIL: generated authority remains: $type"
@@ -617,7 +617,7 @@ tasks.register("verifyC1TimelineMergeConvergence") {
         }
         require(workflowMergeHits.isEmpty()) { "FAIL: workflow owns Timeline merge: ${'$'}{workflowMergeHits.map { it.path }}" }
         // C1-RED-09: no merge authority in shared-kernel (event contract only)
-        val sharedFiles = fileTree("shared-kernel/src/main") { include("**/*.java") }.files
+        val sharedFiles = fileTree("foundation/shared-kernel/src/main") { include("**/*.java") }.files
         val sharedMergeHits = sharedFiles.filter {
             val t = it.readText()
             (t.contains("TimelineMerge") || t.contains("SemanticDiff") || t.contains("TimelineDiffEngine"))
@@ -655,7 +655,7 @@ tasks.register("verifyC1CrrPayloadContract") {
         require(contextProof.isFile && contextProof.readText().contains("@SpringBootTest")) {
             "FAIL: real application-context proof missing"
         }
-        val pgTargets = file("shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt")
+        val pgTargets = file("foundation/shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt")
         require(pgTargets.readLines().count { it.trim() == "local $contextTest" } == 1) {
             "FAIL: merge composition proof must be registered once in the local PostgreSQL suite"
         }
@@ -670,7 +670,7 @@ tasks.register("verifyC1Cnm1RedGates") {
     description = "C1-CNM1-RED-01..13: fail-closed architecture gates (exact rational rate, no double->int truncation, no integer-ms canonical authority, fractional roundtrip, drift-free, effect preservation, field/identity preservation, no dual parser, sole merge authority, schema/module zero-delta, R1 quarantine)"
     doLast {
         // ── RED-01: fractional FrameRate denominator preserved end-to-end ──
-        val frameRate = file("shared-kernel/src/main/java/com/example/platform/shared/time/FrameRate.java")
+        val frameRate = file("foundation/shared-kernel/src/main/java/com/example/platform/shared/time/FrameRate.java")
         require(frameRate.exists()) { "FAIL: FrameRate domain type missing" }
         val fr = frameRate.readText()
         require(fr.contains("BigInteger numerator")) { "FAIL: FrameRate must be exact rational (BigInteger)" }
@@ -767,7 +767,7 @@ tasks.register("verifyC1Cnm1Red14") {
     group = "verification"
     description = "C1-CNM1-RED-14: cross-language canonical rate wire contract — every production consumer enforces one bounded exact domain; invalid/out-of-range/zero-denominator inputs are REJECTED, never narrowed or defaulted; adapter/parser path parity; validation precedes narrowing"
     doLast {
-        require(!file("shared-kernel/src/main/java/com/example/platform/shared/time/CanonicalFrameRateCodec.java").exists()) { "FAIL: shared rate codec must be retired" }
+        require(!file("foundation/shared-kernel/src/main/java/com/example/platform/shared/time/CanonicalFrameRateCodec.java").exists()) { "FAIL: shared rate codec must be retired" }
         for (path in listOf(
             "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/api/serialization/TimelineFrameRateCodec.java",
             "modules/rendering/render-module/src/main/java/com/example/platform/render/domain/interchange/RenderFrameRateCodec.java")) {
@@ -1213,7 +1213,7 @@ tasks.register("verifyConstructorInjectionPolicy") {
             val mainDir = sub.file("src/main/java")
             if (mainDir.exists()) mainDir.walkTopDown().filter { it.isFile && it.name.endsWith(".java") }.toList()
             else emptyList()
-        }.filter { !it.toRelativeString(rootDir).startsWith("typed-schema-module/") }
+        }.filter { !it.toRelativeString(rootDir).startsWith("foundation/typed-schema-module/") }
 
         // Fail-closed: an empty governed scan universe must never PASS.
         if (mainSourceSets.isEmpty()) {
@@ -1508,7 +1508,7 @@ tasks.register("verifyGcr2ArtifactAuthority") {
     description = "GCR-2: canonical Artifact authority is artifact-module only; shared ArtifactRef retired; no storage/render lifecycle authority; timeline pin validation + revision-pin atomicity + historical pin protection present; approved migration inventory"
     doLast {
         // ── 1. Shared-kernel ArtifactRef retired ──
-        val sharedCapabilityDir = file("shared-kernel/src/main/java/com/example/platform/shared/capability")
+        val sharedCapabilityDir = file("foundation/shared-kernel/src/main/java/com/example/platform/shared/capability")
         require(!file(sharedCapabilityDir.resolve("ArtifactRef.java")).exists()) {
             "FAIL: shared-kernel ArtifactRef still present (SHARED_KERNEL_ARTIFACT_REF_TYPE_COUNT != 0)"
         }

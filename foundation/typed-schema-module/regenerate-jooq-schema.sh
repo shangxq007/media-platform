@@ -24,12 +24,12 @@
 #
 # Usage:
 #   JOOQ_ALLOW_TRUST=1 JOOQ_FLYWAY_LIB_DIR=/path/to/flyway-libs \
-#     ./typed-schema-module/regenerate-jooq-schema.sh
+#     ./foundation/typed-schema-module/regenerate-jooq-schema.sh
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 if ! command -v realpath >/dev/null 2>&1; then
     echo "FAIL: realpath is required for safe staging validation" >&2
     exit 1

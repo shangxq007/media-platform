@@ -26,7 +26,7 @@ class BmfArchitectureGuardTest {
             "modules/editing/operation-module",
             "modules/rendering/media-execution-plan-module",
             "modules/execution/worker-fabric-module",
-            "media-capability-contracts",
+            "foundation/contracts/media-capability-contracts",
             "providers/provider-plugin-runtime-module");
 
     @Test
@@ -234,7 +234,7 @@ class BmfArchitectureGuardTest {
                 "modules/rendering/render-module/src/main/java/com/example/platform/render/domain/renderplan",
                 "modules/rendering/media-execution-plan-module/src/main/java",
                 "modules/execution/worker-fabric-module/src/main/java",
-                "media-capability-contracts/src/main/java",
+                "foundation/contracts/media-capability-contracts/src/main/java",
                 "providers/provider-plugin-runtime-module/src/main/java/com/example/platform/extension");
         List<String> bmfTopologyTokens = List.of(
                 "BmfGraph",

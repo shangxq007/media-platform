@@ -626,28 +626,28 @@ fi
 
 # T16 Gate 1 (R1/C16 + C16-CORR-1): typed namespaced CapabilityId; STRUCTURAL vendor
 # validation (no hardcoded TLD allowlist); squatting/malformed fail closed
-if grep -q 'PLATFORM_RESERVED_PREFIXES' shared-kernel/src/main/java/com/example/platform/shared/identity/CapabilityId.java && grep -q 'CapabilityNamespaceValidator' providers/provider-plugin-runtime-module/src/main/java/com/example/platform/extension/app/PluginDescriptorValidator.java && grep -q 'reverse-DNS' shared-kernel/src/main/java/com/example/platform/shared/identity/CapabilityNamespaceValidator.java && ! grep -q 'VENDOR_PREFIXES' shared-kernel/src/main/java/com/example/platform/shared/identity/CapabilityId.java; then
+if grep -q 'PLATFORM_RESERVED_PREFIXES' foundation/shared-kernel/src/main/java/com/example/platform/shared/identity/CapabilityId.java && grep -q 'CapabilityNamespaceValidator' providers/provider-plugin-runtime-module/src/main/java/com/example/platform/extension/app/PluginDescriptorValidator.java && grep -q 'reverse-DNS' foundation/shared-kernel/src/main/java/com/example/platform/shared/identity/CapabilityNamespaceValidator.java && ! grep -q 'VENDOR_PREFIXES' foundation/shared-kernel/src/main/java/com/example/platform/shared/identity/CapabilityId.java; then
     pass "capability namespace validation enforced (structural, no TLD allowlist)"
 else
     fail "capability namespace validation missing or TLD allowlist present"
 fi
 
 # T16 Gate 3b (C16-CORR-3): CapabilityRegistryPort exists as capability-facing authority
-if grep -q 'interface CapabilityRegistryPort' media-capability-contracts/src/main/java/com/example/platform/extension/api/port/CapabilityRegistryPort.java && grep -q 'implements PluginRegistryPort, CapabilityRegistryPort' providers/provider-plugin-runtime-module/src/main/java/com/example/platform/extension/app/PluginRegistryImpl.java; then
+if grep -q 'interface CapabilityRegistryPort' foundation/contracts/media-capability-contracts/src/main/java/com/example/platform/extension/api/port/CapabilityRegistryPort.java && grep -q 'implements PluginRegistryPort, CapabilityRegistryPort' providers/provider-plugin-runtime-module/src/main/java/com/example/platform/extension/app/PluginRegistryImpl.java; then
     pass "capability-facing registry contract authority (CapabilityRegistryPort)"
 else
     fail "CapabilityRegistryPort authority missing"
 fi
 
 # T16 Gate 6 (C16-CORR-2): canonical contract version major.minor only; single-segment rejected
-if grep -q 'major.minor' shared-kernel/src/main/java/com/example/platform/shared/identity/ContractVersion.java && grep -q 'parts.length != 2' shared-kernel/src/main/java/com/example/platform/shared/identity/ContractVersion.java; then
+if grep -q 'major.minor' foundation/shared-kernel/src/main/java/com/example/platform/shared/identity/ContractVersion.java && grep -q 'parts.length != 2' foundation/shared-kernel/src/main/java/com/example/platform/shared/identity/ContractVersion.java; then
     pass "contract version canonical major.minor enforced"
 else
     fail "contract version canonical syntax missing"
 fi
 
 # T16 Gate 2 (R2/C5): independent CapabilityImplementationId (not the (plugin, capability) tuple)
-if grep -q 'record CapabilityImplementationId' media-capability-contracts/src/main/java/com/example/platform/extension/domain/CapabilityImplementationId.java && grep -q 'findCapabilityImplementations' media-capability-contracts/src/main/java/com/example/platform/extension/api/port/CapabilityRegistryPort.java; then
+if grep -q 'record CapabilityImplementationId' foundation/contracts/media-capability-contracts/src/main/java/com/example/platform/extension/domain/CapabilityImplementationId.java && grep -q 'findCapabilityImplementations' foundation/contracts/media-capability-contracts/src/main/java/com/example/platform/extension/api/port/CapabilityRegistryPort.java; then
     pass "independent implementation identity + registry queries"
 else
     fail "capability implementation identity missing"
@@ -661,14 +661,14 @@ else
 fi
 
 # T16 Gate 4 (C17): no entitlement/commercial fields in capability canonical contract types
-if grep -rq 'proOnly\|enterpriseOnly\|remainingQuota\|subscriptionSku' shared-kernel/src/main/java/com/example/platform/shared/identity/*.java media-capability-contracts/src/main/java/com/example/platform/contract/media/*.java providers/provider-plugin-runtime-module/src/main/java/com/example/platform/extension/domain/Capability*.java media-capability-contracts/src/main/java/com/example/platform/extension/domain/Capability*.java 2>/dev/null; then
+if grep -rq 'proOnly\|enterpriseOnly\|remainingQuota\|subscriptionSku' foundation/shared-kernel/src/main/java/com/example/platform/shared/identity/*.java foundation/contracts/media-capability-contracts/src/main/java/com/example/platform/contract/media/*.java providers/provider-plugin-runtime-module/src/main/java/com/example/platform/extension/domain/Capability*.java foundation/contracts/media-capability-contracts/src/main/java/com/example/platform/extension/domain/Capability*.java 2>/dev/null; then
     fail "entitlement leakage into capability contract"
 else
     pass "no entitlement leakage in capability contract"
 fi
 
 # T16 Gate 5 (R4/C13): multi-axis lifecycle — contract lifecycle and registration availability are DISTINCT types
-if grep -q 'enum CapabilityContractLifecycle' media-capability-contracts/src/main/java/com/example/platform/extension/domain/CapabilityContractLifecycle.java && grep -q 'enum RegistrationAvailability' media-capability-contracts/src/main/java/com/example/platform/extension/domain/RegistrationAvailability.java; then
+if grep -q 'enum CapabilityContractLifecycle' foundation/contracts/media-capability-contracts/src/main/java/com/example/platform/extension/domain/CapabilityContractLifecycle.java && grep -q 'enum RegistrationAvailability' foundation/contracts/media-capability-contracts/src/main/java/com/example/platform/extension/domain/RegistrationAvailability.java; then
     pass "multi-axis lifecycle separated (contract vs registration availability)"
 else
     fail "multi-axis lifecycle separation missing"
@@ -913,12 +913,12 @@ else
 fi
 
 # VG-13/14/15: legacy compatibility code = 0 (grep negative)
-if grep -rq 'class VersionV1\|class LegacyVersion\|VersionParityCompat' shared-kernel/src/main 2>/dev/null; then
+if grep -rq 'class VersionV1\|class LegacyVersion\|VersionParityCompat' foundation/shared-kernel/src/main 2>/dev/null; then
     fail "legacy version compatibility code present"
 else
     pass "zero legacy version compatibility code"
 fi
-if grep -rq 'parse("1")\s*;' shared-kernel/src/main/java/com/example/platform/shared/identity/ContractVersion.java 2>/dev/null; then
+if grep -rq 'parse("1")\s*;' foundation/shared-kernel/src/main/java/com/example/platform/shared/identity/ContractVersion.java 2>/dev/null; then
     fail "single-segment contract version compatibility present"
 else
     pass "single-segment ContractVersion support absent"

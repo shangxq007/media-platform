@@ -72,9 +72,9 @@ class Session:
             deps.append(dict(d,path=str(matches[0])))
         (self.out/'dependencies.json').write_text(json.dumps(dict(used=deps,target_versions_verified=lock['target_versions_verified'],limitation=lock['limitation']),indent=2)+'\n')
         classes=self.out/'classes';classes.mkdir()
-        folder=WORK/'shared-kernel/src/testFixtures/java/com/example/platform/shared/test'
+        folder=WORK/'foundation/shared-kernel/src/testFixtures/java/com/example/platform/shared/test'
         sources=[folder/(n+'.java') for n in ('RunConnectionSpec','ControlledLaunch','TestDatabaseConnectionProvider','ControlledJUnitMain','PostgresTestContainerSupport','TestDatabaseSchema')]
-        sources.append(WORK/'shared-kernel/src/test/java/com/example/platform/shared/test/TestDatabaseConnectionProviderTest.java')
+        sources.append(WORK/'foundation/shared-kernel/src/test/java/com/example/platform/shared/test/TestDatabaseConnectionProviderTest.java')
         self.run('java-version',['/usr/bin/java','-version'])
         self.run('javac',['/usr/bin/javac','-J-XX:+DisableAttachMechanism','-J-XX:-UsePerfData','-proc:none','-encoding','UTF-8','-cp',':'.join(d['path'] for d in deps),'-d',classes,*sources])
         from controlled_launch import tree_digest,JAVA_ENTRY,EXECUTOR,PYTHON

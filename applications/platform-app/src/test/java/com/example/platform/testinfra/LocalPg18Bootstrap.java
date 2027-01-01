@@ -33,7 +33,7 @@ public final class LocalPg18Bootstrap {
         var root=java.nio.file.Path.of(System.getProperty("project.root.dir"));
         var scratch=java.nio.file.Path.of(System.getProperty("media.platform.pg18.scratch"));
         org.jooq.meta.jaxb.Configuration config;
-        try(var input=java.nio.file.Files.newInputStream(root.resolve("typed-schema-module/jooq-codegen.xml"))) {
+        try(var input=java.nio.file.Files.newInputStream(root.resolve("foundation/typed-schema-module/jooq-codegen.xml"))) {
             config=org.jooq.codegen.GenerationTool.load(input);
         }
         // Keep credentials in the controlled JVM only; never emit substituted XML.
@@ -47,7 +47,7 @@ public final class LocalPg18Bootstrap {
         }
         if(generated.isEmpty())throw new IllegalStateException("REAL_JOOQ_GENERATION_EMPTY");
         var generatedPackage = output.resolve("com/example/platform/typedschema/jooq/generated");
-        var committedPackage = root.resolve("typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated");
+        var committedPackage = root.resolve("foundation/typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated");
         var freshNames = new java.util.TreeSet<String>();
         var committedNames = new java.util.TreeSet<String>();
         try (var files = java.nio.file.Files.walk(generatedPackage)) {

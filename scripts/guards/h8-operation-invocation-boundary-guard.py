@@ -126,17 +126,17 @@ GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "modules/editing/operation-module/src/main/java/com/example/platform/operation/application/TimelineMediaClipOperationService.java": "3445e8a63b3dffe2bbda379475e900bc508051f84fac66e21625f5dc6252dff3",
     "modules/editing/operation-module/src/main/java/com/example/platform/operation/application/TimelineOperationException.java": "a95327f79b06256dbd5964d9a6288035b2f22f1e9e2a48d3f57ce3817ec3cf72",
     "modules/editing/operation-module/src/main/java/com/example/platform/operation/application/OperationPlanApplyService.java": "44d6dfb7fe81bf465145d0deff2f5f821df94bcb5311e2849a877f5b19bbae00",
-    "shared-kernel/src/main/java/com/example/platform/shared/authorization/AuthorizableResourceRef.java": "0d5480a73113dad46a460df734c8f78e2af85f0a29a105dc6bde729dc94a4dfd",
-    "shared-kernel/src/main/java/com/example/platform/shared/authorization/AuthorizationAction.java": "d81d141a81d6ee48df1c8a8d07bcbfd6fb0091f15a35d7ffd74e9540fb1c2b06",
-    "shared-kernel/src/main/java/com/example/platform/shared/authorization/AuthorizationContext.java": "4e203c97e264ab93d6d88e955a4a73212837d53ef6e4e5af128172c7b8e3538a",
-    "shared-kernel/src/main/java/com/example/platform/shared/authorization/AuthorizationDecision.java": "f91212d6ab675f6b79630066a5fb2c4b835fce5d4e2aeee5c3555e46f8617b6a",
-    "shared-kernel/src/main/java/com/example/platform/shared/authorization/AuthorizationRequest.java": "073cea2503ab79e5a43fd40d0a7fd56105d47457c818a0e79ee81ece49b2a743",
-    "shared-kernel/src/main/java/com/example/platform/shared/authorization/AuthorizationResourceType.java": "93507e3282ba2e3bb3129912f233ef6528bcf58014cf0b916f8dc3df3f0324b9",
-    "shared-kernel/src/main/java/com/example/platform/shared/authorization/CanonicalActor.java": "e7cadaaa8325bb67dc5110e99cf68be9b05c810b72acc4e6e10c72ea87b7b81d",
-    "shared-kernel/src/main/java/com/example/platform/shared/digest/CanonicalCommandFingerprint.java": "2806a006f7f840ffdcc9b3fe7d7545f5455534646e52aef759247c79f240707c",
-    "shared-kernel/src/main/java/com/example/platform/shared/digest/ContentDigest.java": "9b909f58acf190e50ff2ac1c47a9c305e8780173f1d8db8e5e96d34fc0fd9d14",
-    "shared-kernel/src/main/java/com/example/platform/shared/identity/ArtifactId.java": "84ba3f0930448050e7bb462999f0c6c0c2733d756a323c887c2b9edbfa6d5f97",
-    "shared-kernel/src/main/java/com/example/platform/shared/time/MediaTime.java": "205d2a3abb31c6505517a57daa8cf50eb22b33e4561c1f6e8154b2b1a39f5e86",
+    "foundation/shared-kernel/src/main/java/com/example/platform/shared/authorization/AuthorizableResourceRef.java": "0d5480a73113dad46a460df734c8f78e2af85f0a29a105dc6bde729dc94a4dfd",
+    "foundation/shared-kernel/src/main/java/com/example/platform/shared/authorization/AuthorizationAction.java": "d81d141a81d6ee48df1c8a8d07bcbfd6fb0091f15a35d7ffd74e9540fb1c2b06",
+    "foundation/shared-kernel/src/main/java/com/example/platform/shared/authorization/AuthorizationContext.java": "4e203c97e264ab93d6d88e955a4a73212837d53ef6e4e5af128172c7b8e3538a",
+    "foundation/shared-kernel/src/main/java/com/example/platform/shared/authorization/AuthorizationDecision.java": "f91212d6ab675f6b79630066a5fb2c4b835fce5d4e2aeee5c3555e46f8617b6a",
+    "foundation/shared-kernel/src/main/java/com/example/platform/shared/authorization/AuthorizationRequest.java": "073cea2503ab79e5a43fd40d0a7fd56105d47457c818a0e79ee81ece49b2a743",
+    "foundation/shared-kernel/src/main/java/com/example/platform/shared/authorization/AuthorizationResourceType.java": "93507e3282ba2e3bb3129912f233ef6528bcf58014cf0b916f8dc3df3f0324b9",
+    "foundation/shared-kernel/src/main/java/com/example/platform/shared/authorization/CanonicalActor.java": "e7cadaaa8325bb67dc5110e99cf68be9b05c810b72acc4e6e10c72ea87b7b81d",
+    "foundation/shared-kernel/src/main/java/com/example/platform/shared/digest/CanonicalCommandFingerprint.java": "2806a006f7f840ffdcc9b3fe7d7545f5455534646e52aef759247c79f240707c",
+    "foundation/shared-kernel/src/main/java/com/example/platform/shared/digest/ContentDigest.java": "9b909f58acf190e50ff2ac1c47a9c305e8780173f1d8db8e5e96d34fc0fd9d14",
+    "foundation/shared-kernel/src/main/java/com/example/platform/shared/identity/ArtifactId.java": "84ba3f0930448050e7bb462999f0c6c0c2733d756a323c887c2b9edbfa6d5f97",
+    "foundation/shared-kernel/src/main/java/com/example/platform/shared/time/MediaTime.java": "205d2a3abb31c6505517a57daa8cf50eb22b33e4561c1f6e8154b2b1a39f5e86",
     "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/adapter/TimelineSnapshotService.java": "bacbe076e679ee1fbc516b71bc2ef2720014b23f2a69a0ce334de4c8968eb966",
     "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/api/composition/TimelineCanonicalRejectionException.java": "a7b274409c017c0c0aaeda47f3630886e5ab6e2db0efc0210e23aaaacafc5c2c",
     "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/api/composition/TimelineSourceValidation.java": "40b8cced5d35fb4e341a1ad768a9d51074a34461335dfdc6112dbf0efe203a81",
@@ -184,8 +184,8 @@ GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/version/TimelineRevision.java": "07584f20a4173746f0b5697950ee50289b4943bb996049a7d5142887f0afa2ed",
     "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/version/TimelineRevisionSemanticContext.java": "ceb562976747d21c827e9c12d81beb2c0bd51d44dd75d2ebf4e9b32b736ef2ca",
     "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/version/TimelineRevisionSemanticContextStore.java": "704b4a78ddde04bb155d8f6a187dd23eb3d0221603c1197700e23881ca7e38db",
-    "typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated/timeline/tables/TimelineRevision.java": "fe5909c6c15f1248050ce0f50c9c0a246c3ea118e578aabd67a18f1100001dd1",
-    "typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated/timeline/tables/TimelineRevisionParent.java": "c045ebace2131fe5200d600f9afec6cda470408a2a4cf97c0b66cdf9f907c0a2",
+    "foundation/typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated/timeline/tables/TimelineRevision.java": "fe5909c6c15f1248050ce0f50c9c0a246c3ea118e578aabd67a18f1100001dd1",
+    "foundation/typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated/timeline/tables/TimelineRevisionParent.java": "c045ebace2131fe5200d600f9afec6cda470408a2a4cf97c0b66cdf9f907c0a2",
     "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowCursor.java": "24f820fc9e77feee66a6a24a7fd7902ed03a7be27b12641c8a5b66c30618986b",
     "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowDataValidation.java": "253a6a56cb76f16518cdebd81751919585b31a786edc0e53336fe522939263f8",
     "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowOperationValueJson.java": "fae3e1a2e9fb1e95955e21a564e2f6b00cb3ef753999d76ea5aa35d548b92066",
@@ -452,9 +452,9 @@ CANONICAL_INVOCATION_FAILURE_OWNERS = {
 }
 
 CENTRAL_FLYWAY_ROOT = "applications/platform-app/src/main/resources/db/migration/"
-CENTRAL_SCHEMA_GENERATION_ROOT = "typed-schema-module/"
+CENTRAL_SCHEMA_GENERATION_ROOT = "foundation/typed-schema-module/"
 CENTRAL_GENERATED_JOOQ_ROOT = (
-    "typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated/"
+    "foundation/typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated/"
 )
 
 FORBIDDEN_SIGNATURE_TYPES = (
@@ -3187,7 +3187,7 @@ def run_self_test(
     cases.append(("changed_unrelated_production_source", scope_law,
                   append_to_existing_source(
                       sources,
-                      "shared-kernel/src/main/java/com/example/platform/shared/web/TenantContext.java",
+                      "foundation/shared-kernel/src/main/java/com/example/platform/shared/web/TenantContext.java",
                       "\n// hostile changed-path control\n")))
 
     passing_controls: list[tuple[str, dict[str, str]]] = []

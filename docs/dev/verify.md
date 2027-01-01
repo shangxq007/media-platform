@@ -189,7 +189,7 @@ Full coverage and targeted selections containing the FFmpeg role context or eith
 workflow test also require the approved `--temporal-archive "$TEMPORAL_ARCHIVE"`. The launcher
 starts that service in the private PostgreSQL network and checks the test namespace before
 and after the run. A database-only selection rejects the extra archive in `--pg18-only` mode.
-The application scenario stays off. The [inventory](../../shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt)
+The application scenario stays off. The [inventory](../../foundation/shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt)
 keeps all required targets, including those that use the staged Worker runtime.
 A service the stack creates is checked after startup. The standalone external L3 preflight
 still requires live bindings. Use `verify affected --base <sha> --head <sha>` for local

@@ -226,25 +226,25 @@ owner: platform
 | Gap | Status | Notes |
 |-----|--------|-------|
 | Capability opening model | Blueprint only | Not implemented |
-| Contract skeleton | ✅ Implemented | `shared-kernel/src/main/java/com/example/platform/shared/capability/` |
-| Registry skeleton | ✅ Implemented | `shared-kernel/src/main/java/com/example/platform/shared/capability/registry/` |
-| Event contracts | ✅ Implemented | `shared-kernel/src/main/java/com/example/platform/shared/capability/event/` |
-| Hook contracts | ✅ Implemented | `shared-kernel/src/main/java/com/example/platform/shared/capability/hook/` |
+| Contract skeleton | ✅ Implemented | `foundation/shared-kernel/src/main/java/com/example/platform/shared/capability/` |
+| Registry skeleton | ✅ Implemented | `foundation/shared-kernel/src/main/java/com/example/platform/shared/capability/registry/` |
+| Event contracts | ✅ Implemented | `foundation/shared-kernel/src/main/java/com/example/platform/shared/capability/event/` |
+| Hook contracts | ✅ Implemented | `foundation/shared-kernel/src/main/java/com/example/platform/shared/capability/hook/` |
 | Formal SystemAction registry | ⚠️ Skeleton only | Registry exists, runtime execution not implemented |
 | Automation flow engine | ❌ Not implemented | No workflow execution engine |
 | ExtensionPoint SPI | ⚠️ Skeleton only | Registry exists, runtime execution not implemented |
 | ExtensionProvider registry | ⚠️ Skeleton only | Registry exists, provider invocation not implemented |
 | EventType registry | ⚠️ Skeleton only | Registry exists, event bus not implemented |
 | HookPoint registry | ⚠️ Skeleton only | Registry exists, hook runtime not implemented |
-| Flow validation skeleton | ✅ Implemented | `shared-kernel/src/main/java/com/example/platform/shared/capability/validation/` |
+| Flow validation skeleton | ✅ Implemented | `foundation/shared-kernel/src/main/java/com/example/platform/shared/capability/validation/` |
 | Flow validation rules | ✅ Implemented | Validates registry references, cycles, disconnected nodes |
-| Built-in SystemAction catalog | ✅ Implemented | `shared-kernel/src/main/java/com/example/platform/shared/capability/action/` |
+| Built-in SystemAction catalog | ✅ Implemented | `foundation/shared-kernel/src/main/java/com/example/platform/shared/capability/action/` |
 | Built-in action metadata | ✅ Implemented | 12 metadata-only actions (render, media, artifact, review, notification, webhook) |
-| Execution skeleton | ✅ Implemented | `shared-kernel/src/main/java/com/example/platform/shared/capability/execution/` |
+| Execution skeleton | ✅ Implemented | `foundation/shared-kernel/src/main/java/com/example/platform/shared/capability/execution/` |
 | Validating executor | ✅ Implemented | Validates requests, supports dry-run, returns NOT_IMPLEMENTED for real execution |
-| AutomationFlow dry-run executor | ✅ Implemented | `shared-kernel/src/main/java/com/example/platform/shared/capability/flow/` |
+| AutomationFlow dry-run executor | ✅ Implemented | `foundation/shared-kernel/src/main/java/com/example/platform/shared/capability/flow/` |
 | Dry-run capabilities | ✅ Implemented | Validates flows, produces traces, dry-runs ACTION nodes, marks non-runtime nodes |
-| Execution trace model | ✅ Implemented | `shared-kernel/src/main/java/com/example/platform/shared/capability/trace/` |
+| Execution trace model | ✅ Implemented | `foundation/shared-kernel/src/main/java/com/example/platform/shared/capability/trace/` |
 | Dry-run trace mapper | ✅ Implemented | Converts dry-run results to explain-plan traces |
 | Explain-plan concept | ✅ Implemented | Dry-run traces show what flow would do before execution |
 | Event bus | ❌ Not implemented | Contracts only |

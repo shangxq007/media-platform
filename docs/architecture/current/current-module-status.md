@@ -86,7 +86,7 @@ owner: platform
 
 在 `render-module` 从 [`RenderJobRepository.findByIdAndProjectAndTenant`](../../../modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/RenderJobRepository.java) 查实际作业。响应中的 `PLANNED` 只描述受理时计划。同键不同请求应冲突。[`RenderJobSubmissionControllerTest.replayNormalizesFrameRateAndDistinguishesRaster`](../../../applications/platform-app/src/test/java/com/example/platform/config/render/RenderJobSubmissionControllerTest.java) 检查等值帧率与不同画幅。[`RenderJobRepositoryTest.findByIdAndProjectAndTenantRejectsWrongProject`](../../../modules/rendering/render-module/src/test/java/com/example/platform/render/infrastructure/RenderJobRepositoryTest.java) 检查跨项目拒读。
 
-主归属工程　[`render-module`](../../../modules/rendering/render-module/build.gradle.kts)、[`render-plan-contracts`](../../../render-plan-contracts/build.gradle.kts)、[`media-capability-contracts`](../../../media-capability-contracts/build.gradle.kts)、[`media-execution-plan-module`](../../../modules/rendering/media-execution-plan-module/build.gradle.kts)、[`platform-algorithms/graph`](../../../platform-algorithms/graph/build.gradle.kts)
+主归属工程　[`render-module`](../../../modules/rendering/render-module/build.gradle.kts)、[`render-plan-contracts`](../../../foundation/contracts/render-plan-contracts/build.gradle.kts)、[`media-capability-contracts`](../../../foundation/contracts/media-capability-contracts/build.gradle.kts)、[`media-execution-plan-module`](../../../modules/rendering/media-execution-plan-module/build.gradle.kts)、[`platform-algorithms/graph`](../../../foundation/platform-algorithms/graph/build.gradle.kts)
 
 ## 07 媒体引擎与插件
 
@@ -130,7 +130,7 @@ owner: platform
 
 [`QuotaUsageAuthorityPostgresTest.concurrentDuplicateKeyHasOneAuditRowAndOneCommittedResult`](../../../modules/access/entitlement-module/src/test/java/com/example/platform/entitlement/app/QuotaUsageAuthorityPostgresTest.java) 验证并发同键。载荷改变时应拒绝，见 [`QuotaUsageAuthorityPostgresTest.reusedIdempotencyKeyWithDifferentSemanticPayloadFailsClosed`](../../../modules/access/entitlement-module/src/test/java/com/example/platform/entitlement/app/QuotaUsageAuthorityPostgresTest.java)。商城、购物车、新结账、公开取消订阅和周期扣款入口已退出。商城与支付工程已退出默认构建和角色包。原迁移保留。
 
-主归属工程　[`usage-contract-module`](../../../usage-contract-module/build.gradle.kts)、[`billing-module`](../../../modules/operations/billing-module/build.gradle.kts)
+主归属工程　[`usage-contract-module`](../../../foundation/contracts/usage-contract-module/build.gradle.kts)、[`billing-module`](../../../modules/operations/billing-module/build.gradle.kts)
 
 ## 11 审计、可观测性与分析
 
@@ -140,7 +140,7 @@ owner: platform
 
 [`AuditQueryServiceTest.findById_notFound_returnsEmpty`](../../../modules/operations/audit-compliance-module/src/test/java/com/example/platform/audit/app/AuditQueryServiceTest.java) 检查不存在的记录，[`AuditQueryServiceTest.sanitizePayload_redactsSensitiveKeys`](../../../modules/operations/audit-compliance-module/src/test/java/com/example/platform/audit/app/AuditQueryServiceTest.java) 检查敏感字段脱敏。
 
-主归属工程　[`observability-module`](../../../modules/operations/observability-module/build.gradle.kts)、[`audit-compliance-module`](../../../modules/operations/audit-compliance-module/build.gradle.kts)、[`audit-contract-module`](../../../audit-contract-module/build.gradle.kts)、[`user-analytics-module`](../../../modules/operations/user-analytics-module/build.gradle.kts)
+主归属工程　[`observability-module`](../../../modules/operations/observability-module/build.gradle.kts)、[`audit-compliance-module`](../../../modules/operations/audit-compliance-module/build.gradle.kts)、[`audit-contract-module`](../../../foundation/contracts/audit-contract-module/build.gradle.kts)、[`user-analytics-module`](../../../modules/operations/user-analytics-module/build.gradle.kts)
 
 ## 12 应用装配与共享基础
 
@@ -150,7 +150,7 @@ owner: platform
 
 [`ProductionSafetyValidatorTest.failsWhenJwtUsesInsecureDefault`](../../../applications/platform-app/src/test/java/com/example/platform/production/ProductionSafetyValidatorTest.java) 验证不安全的默认值被拒绝。排障记录只需检查结果和配置项名。
 
-主归属工程　[`platform-app`](../../../applications/platform-app/build.gradle.kts)、[`platform-distribution`](../../../applications/platform-distribution/build.gradle.kts)、[`shared-kernel`](../../../shared-kernel/build.gradle.kts)、[`typed-schema-module`](../../../typed-schema-module/build.gradle.kts)、[`secrets-config-module`](../../../secrets-config-module/build.gradle.kts)
+主归属工程　[`platform-app`](../../../applications/platform-app/build.gradle.kts)、[`platform-distribution`](../../../applications/platform-distribution/build.gradle.kts)、[`shared-kernel`](../../../foundation/shared-kernel/build.gradle.kts)、[`typed-schema-module`](../../../foundation/typed-schema-module/build.gradle.kts)、[`secrets-config-module`](../../../foundation/secrets-config-module/build.gradle.kts)
 
 ---
 
@@ -271,25 +271,25 @@ owner: platform
 | Component | Status | Notes |
 |-----------|--------|-------|
 | Capability opening model | Blueprint only | Not implemented |
-| Contract skeleton | ✅ Implemented | `shared-kernel/src/main/java/com/example/platform/shared/capability/` |
-| Registry skeleton | ✅ Implemented | `shared-kernel/src/main/java/com/example/platform/shared/capability/registry/` |
-| Event contracts | ✅ Implemented | `shared-kernel/src/main/java/com/example/platform/shared/capability/event/` |
-| Hook contracts | ✅ Implemented | `shared-kernel/src/main/java/com/example/platform/shared/capability/hook/` |
+| Contract skeleton | ✅ Implemented | `foundation/shared-kernel/src/main/java/com/example/platform/shared/capability/` |
+| Registry skeleton | ✅ Implemented | `foundation/shared-kernel/src/main/java/com/example/platform/shared/capability/registry/` |
+| Event contracts | ✅ Implemented | `foundation/shared-kernel/src/main/java/com/example/platform/shared/capability/event/` |
+| Hook contracts | ✅ Implemented | `foundation/shared-kernel/src/main/java/com/example/platform/shared/capability/hook/` |
 | Formal SystemAction registry | ⚠️ Skeleton only | Registry exists, runtime execution not implemented |
 | Automation flow engine | ❌ Not implemented | No workflow execution engine |
 | ExtensionPoint SPI | ⚠️ Skeleton only | Registry exists, runtime execution not implemented |
 | ExtensionProvider registry | ⚠️ Skeleton only | Registry exists, provider invocation not implemented |
 | EventType registry | ⚠️ Skeleton only | Registry exists, event bus not implemented |
 | HookPoint registry | ⚠️ Skeleton only | Registry exists, hook runtime not implemented |
-| Flow validation skeleton | ✅ Implemented | `shared-kernel/src/main/java/com/example/platform/shared/capability/validation/` |
+| Flow validation skeleton | ✅ Implemented | `foundation/shared-kernel/src/main/java/com/example/platform/shared/capability/validation/` |
 | Flow validation rules | ✅ Implemented | Validates registry references, cycles, disconnected nodes |
-| Built-in SystemAction catalog | ✅ Implemented | `shared-kernel/src/main/java/com/example/platform/shared/capability/action/` |
+| Built-in SystemAction catalog | ✅ Implemented | `foundation/shared-kernel/src/main/java/com/example/platform/shared/capability/action/` |
 | Built-in action metadata | ✅ Implemented | 12 metadata-only actions (render, media, artifact, review, notification, webhook) |
-| Execution skeleton | ✅ Implemented | `shared-kernel/src/main/java/com/example/platform/shared/capability/execution/` |
+| Execution skeleton | ✅ Implemented | `foundation/shared-kernel/src/main/java/com/example/platform/shared/capability/execution/` |
 | Validating executor | ✅ Implemented | Validates requests, supports dry-run, returns NOT_IMPLEMENTED for real execution |
-| AutomationFlow dry-run executor | ✅ Implemented | `shared-kernel/src/main/java/com/example/platform/shared/capability/flow/` |
+| AutomationFlow dry-run executor | ✅ Implemented | `foundation/shared-kernel/src/main/java/com/example/platform/shared/capability/flow/` |
 | Dry-run capabilities | ✅ Implemented | Validates flows, produces traces, dry-runs ACTION nodes, marks non-runtime nodes |
-| Execution trace model | ✅ Implemented | `shared-kernel/src/main/java/com/example/platform/shared/capability/trace/` |
+| Execution trace model | ✅ Implemented | `foundation/shared-kernel/src/main/java/com/example/platform/shared/capability/trace/` |
 | Dry-run trace mapper | ✅ Implemented | Converts dry-run results to explain-plan traces |
 | Explain-plan concept | ✅ Implemented | Dry-run traces show what flow would do before execution |
 | Event bus | ❌ Not implemented | Contracts only |

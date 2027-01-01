@@ -66,9 +66,9 @@ H7_V2_GUARD_PATH = "scripts/guards/h7-v2-architecture-guard.py"
 JOOQ_CI_INFRASTRUCTURE_PATHS = (
     "scripts/test_verify_jooq_generated_schema_parity.py",
     "scripts/verify-jooq-generated-schema-parity.py",
-    "typed-schema-module/regenerate-jooq-schema.sh",
+    "foundation/typed-schema-module/regenerate-jooq-schema.sh",
 )
-JOOQ_BUILD_GRAPH_PATH = "typed-schema-module/jooq-codegen.xml"
+JOOQ_BUILD_GRAPH_PATH = "foundation/typed-schema-module/jooq-codegen.xml"
 EFFECTIVE_ACCESS_FACTOR_CONTRACT_PATH = "frontend/src/foundation/effectiveAccess.tsx"
 
 spec = importlib.util.spec_from_file_location("change_impact_classifier", CLASSIFIER_PATH)
@@ -751,7 +751,7 @@ def assert_authority_test_selection() -> None:
     for path in ["scripts/guards/new-unknown-guard.py", "scripts/test-new-unknown.sh"]:
         unknown = classifier.Classification.from_paths([path])
         assert unknown.policy()["full_ci"] and unknown.authority_test_groups() == classifier.AUTHORITY_GROUPS
-    for path in ["build.gradle.kts", "shared-kernel/src/main/java/Shared.java", "typed-schema-module/src/main/java/Schema.java", "applications/platform-app/src/main/java/com/example/platform/security/JwtAuthFilter.java"]:
+    for path in ["build.gradle.kts", "foundation/shared-kernel/src/main/java/Shared.java", "foundation/typed-schema-module/src/main/java/Schema.java", "applications/platform-app/src/main/java/com/example/platform/security/JwtAuthFilter.java"]:
         broad = classifier.Classification.from_paths([path])
         assert broad.policy()["backend_ci"] and broad.authority_test_groups() == classifier.AUTHORITY_GROUPS
     runner = (ROOT / classifier.AUTHORITY_TEST_ENTRYPOINT).read_text()
@@ -799,7 +799,7 @@ def assert_authority_test_selection() -> None:
     assert full['platform-algorithms:graph'] is None
     assert 'platform-algorithms' not in full and 'test-conformance-support' not in full
     graph = 'com.example.platform.graph.BidirectionalGraphViewTest'
-    graph_tasks, _ = plan('platform-algorithms/graph/src/test/java/' + graph.replace('.', '/') + '.java')
+    graph_tasks, _ = plan('foundation/platform-algorithms/graph/src/test/java/' + graph.replace('.', '/') + '.java')
     assert graph in graph_tasks['platform-algorithms:graph']
     shared, _ = plan('test-conformance-support/src/test/java/com/example/platform/testsupport/Phase17SandboxConformance.java')
     assert 'test-conformance-support' not in shared

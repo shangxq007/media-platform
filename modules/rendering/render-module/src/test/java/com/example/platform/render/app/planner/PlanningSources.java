@@ -44,7 +44,7 @@ final class PlanningSources {
 
     static List<Path> plannerProductionFiles() {
         var render = ROOT.resolve("modules/rendering/render-module/src/main/java/com/example/platform/render");
-        var contracts = ROOT.resolve("render-plan-contracts/src/main/java/com/example/platform/render/domain/renderplan");
+        var contracts = ROOT.resolve("foundation/contracts/render-plan-contracts/src/main/java/com/example/platform/render/domain/renderplan");
         var sources = productionJavaFiles().stream()
                 .filter(path -> path.startsWith(render.resolve("domain/renderplan"))
                         || path.startsWith(render.resolve("app/renderplan"))

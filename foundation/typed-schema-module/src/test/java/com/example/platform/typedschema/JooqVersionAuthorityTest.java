@@ -56,7 +56,7 @@ class JooqVersionAuthorityTest {
         String rootDir = System.getProperty("project.root.dir");
         Path propsPath = rootDir != null
             ? Path.of(rootDir, PROPERTY_FILE)
-            : Path.of("..", PROPERTY_FILE);
+            : Path.of("../..", PROPERTY_FILE);
         try (var in = Files.newInputStream(propsPath)) {
             props.load(in);
         }

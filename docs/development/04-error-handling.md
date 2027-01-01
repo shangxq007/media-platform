@@ -28,7 +28,7 @@ All backend errors return JSON with:
 
 ## Error Code Registry
 
-Error codes are defined in `shared-kernel/src/main/resources/error-codes.json`:
+Error codes are defined in `foundation/shared-kernel/src/main/resources/error-codes.json`:
 
 ```json
 {

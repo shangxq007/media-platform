@@ -220,32 +220,32 @@ Browser (React 19 + Zustand)
 #### 2.3.1 核心 Port 接口
 
 ```java
-// shared-kernel/src/main/java/com/example/platform/shared/audit/AuditPort.java
+// foundation/shared-kernel/src/main/java/com/example/platform/shared/audit/AuditPort.java
 public interface AuditPort {
     void record(AuditEvent event);
 }
 
-// shared-kernel/src/main/java/com/example/platform/shared/asset/AssetDownloadUrlPort.java
+// foundation/shared-kernel/src/main/java/com/example/platform/shared/asset/AssetDownloadUrlPort.java
 public interface AssetDownloadUrlPort {
     String generateSignedUrl(String storageUri, Duration ttl);
 }
 
-// shared-kernel/src/main/java/com/example/platform/shared/export/ProjectAssetListingPort.java
+// foundation/shared-kernel/src/main/java/com/example/platform/shared/export/ProjectAssetListingPort.java
 public interface ProjectAssetListingPort {
     List<Artifact> listArtifactsByProject(String projectId);
 }
 
-// shared-kernel/src/main/java/com/example/platform/shared/cost/CostEstimationPort.java
+// foundation/shared-kernel/src/main/java/com/example/platform/shared/cost/CostEstimationPort.java
 public interface CostEstimationPort {
     CostEstimate estimate(String projectId);
 }
 
-// shared-kernel/src/main/java/com/example/platform/shared/media/MediaProbePort.java
+// foundation/shared-kernel/src/main/java/com/example/platform/shared/media/MediaProbePort.java
 public interface MediaProbePort {
     MediaProbeResult probe(String storageUri);
 }
 
-// shared-kernel/src/main/java/com/example/platform/shared/entitlement/EntitlementPort.java
+// foundation/shared-kernel/src/main/java/com/example/platform/shared/entitlement/EntitlementPort.java
 public interface EntitlementPort {
     EntitlementResult checkAccess(String userId, String feature);
 }

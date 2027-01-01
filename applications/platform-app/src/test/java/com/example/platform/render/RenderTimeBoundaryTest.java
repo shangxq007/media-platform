@@ -15,10 +15,10 @@ class RenderTimeBoundaryTest {
   Set<String> found=new HashSet<>();try(var files=Files.walk(root)){
    for(Path p:files.filter(x->x.toString().contains("/src/main/")&&x.toString().endsWith(".java")).toList()){
     String path=p.toString().replace('\\','/'),s=Files.readString(p);
-    if(path.contains("shared-kernel/")&&Set.of("CanonicalFrameRateCodec.java","RenderInitiator.java","RationalTime.java").contains(p.getFileName().toString()))found.add(path);
+    if(path.contains("foundation/shared-kernel/")&&Set.of("CanonicalFrameRateCodec.java","RenderInitiator.java","RationalTime.java").contains(p.getFileName().toString()))found.add(path);
     if(s.contains("com.example.platform.shared.time.CanonicalFrameRateCodec")||s.contains("com.example.platform.shared.time.RationalTime")||s.contains("com.example.platform.shared.events.RenderInitiator"))found.add(path);
-    if(p.getFileName().toString().equals("FrameRate.java")&&!path.contains("shared-kernel/"))found.add(path);
-    if(path.contains("shared-kernel/")&&Set.of("FrameRate.java","MediaTime.java","CanonicalCommandFingerprint.java").contains(p.getFileName().toString())&&s.contains("com.fasterxml.jackson"))found.add(path);
+    if(p.getFileName().toString().equals("FrameRate.java")&&!path.contains("foundation/shared-kernel/"))found.add(path);
+    if(path.contains("foundation/shared-kernel/")&&Set.of("FrameRate.java","MediaTime.java","CanonicalCommandFingerprint.java").contains(p.getFileName().toString())&&s.contains("com.fasterxml.jackson"))found.add(path);
    }
   }return found;
  }
@@ -30,9 +30,9 @@ class RenderTimeBoundaryTest {
  }
  @Test void guardsDetectReintroducedSharedInfrastructure(@TempDir Path root)throws Exception {
   Map<String,String> cases=Map.of("modules/rendering/render-module/src/main/java/FrameRate.java","record FrameRate(double fps){}",
-   "shared-kernel/src/main/java/CanonicalFrameRateCodec.java","class CanonicalFrameRateCodec{}",
+   "foundation/shared-kernel/src/main/java/CanonicalFrameRateCodec.java","class CanonicalFrameRateCodec{}",
    "modules/rendering/render-module/src/main/java/Bad.java","import com.example.platform.shared.events.RenderInitiator;",
-   "shared-kernel/src/main/java/FrameRate.java","import com.fasterxml.jackson.databind.JsonNode;");
+   "foundation/shared-kernel/src/main/java/FrameRate.java","import com.fasterxml.jackson.databind.JsonNode;");
   for(var e:cases.entrySet()){Path p=root.resolve(e.getKey());Files.createDirectories(p.getParent());Files.writeString(p,e.getValue());}assertEquals(cases.size(),violations(root).size());
  }
  @Test void separateAdaptersEnforceTheSameExactValueDomainAndExplicitMissingPolicy()throws Exception {

@@ -51,7 +51,7 @@ final class DeliveryJobService {
             "package example; final class PlatformApp {}\n",
         )
         self.write(
-            "shared-kernel/src/main/java/example/Shared.java",
+            "foundation/shared-kernel/src/main/java/example/Shared.java",
             "package example; final class Shared {}\n",
         )
         self.write(

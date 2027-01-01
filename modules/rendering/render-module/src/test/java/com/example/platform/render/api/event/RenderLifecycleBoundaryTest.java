@@ -13,7 +13,7 @@ class RenderLifecycleBoundaryTest {
         try(var files=Files.walk(root)){
             for(Path p:files.filter(f->f.toString().endsWith(".java")&&f.toString().contains("/src/main/")).toList()){
                 String path=p.toString().replace('\\','/'),s=Files.readString(p);
-                if(path.contains("shared-kernel/")&&RETIRED.contains(p.getFileName().toString().replace(".java","")))found.add(path);
+                if(path.contains("foundation/shared-kernel/")&&RETIRED.contains(p.getFileName().toString().replace(".java","")))found.add(path);
                 for(String name:RETIRED)if(s.contains("com.example.platform.shared.events."+name))found.add(path);
                 if(path.contains("/render/api/event/")&&s.matches("(?s).*\\b(?:String|ProviderRef)\\s+(?:storageUri|primaryBackend|provider|backend)\\b.*"))found.add(path);
                 if(path.contains("modules/rendering/render-module/")&&s.contains(".updateArtifactUri("))found.add(path);
@@ -37,7 +37,7 @@ class RenderLifecycleBoundaryTest {
     }
     @Test void guardDetectsReintroducedDefinitionsFieldsAndForeignRead(@TempDir Path root) throws Exception {
         Map<String,String> cases=Map.of(
-            "shared-kernel/src/main/java/RenderJobCreatedEvent.java","record RenderJobCreatedEvent() {}",
+            "foundation/shared-kernel/src/main/java/RenderJobCreatedEvent.java","record RenderJobCreatedEvent() {}",
             "modules/rendering/render-module/src/main/java/com/example/platform/render/api/event/Bad.java","record Bad(String storageUri) {}",
             "modules/rendering/render-module/src/main/java/ForeignGraph.java","import com.example.platform.typedschema.jooq.generated.render.tables.ArtifactGraph;",
             "modules/rendering/render-module/src/main/java/Retired.java","class ArtifactGraphRepository {}",

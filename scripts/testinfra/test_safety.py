@@ -126,7 +126,7 @@ def java_units(case,name):
     case.check(f.job.wait()==0,'actual pipe-launched provider JUnit suite exit 0')
     output=f.job.output
     counts={k:int(v) for v,k in re.findall(r'\[\s*(\d+) tests (found|started|successful|failed|skipped|aborted)\s*\]',output)}
-    expected=len(re.findall(r'@Test\s+void\s+\w+\(', (WORK/'shared-kernel/src/test/java/com/example/platform/shared/test/TestDatabaseConnectionProviderTest.java').read_text()))
+    expected=len(re.findall(r'@Test\s+void\s+\w+\(', (WORK/'foundation/shared-kernel/src/test/java/com/example/platform/shared/test/TestDatabaseConnectionProviderTest.java').read_text()))
     case.check(counts.get('found')==counts.get('started')==counts.get('successful')==expected and
                counts.get('failed')==counts.get('skipped')==counts.get('aborted')==0,'JUnit arithmetic matches actual selected methods; no skips')
     f.notes['junit_counts']=counts
@@ -479,7 +479,7 @@ def A29(c):
         c.check('ENV_OVERRIDE_REJECTED' in direct(c,f,env={'MEDIA_PLATFORM_TEST_DB_AUTHZ_FILE':str(old),'MEDIA_PLATFORM_TEST_DB_AUTHZ_STATE_FILE':str(active),'MEDIA_PLATFORM_TEST_DB_AUTHZ_KEY':key.decode()}),'valid old ACTIVE authorization and replay never authorize Provider')
     f.no('delete','job_start_request','spawn')
     runtime=[WORK/'scripts/testinfra'/n for n in ('lifecycle.py','state.py','controlled_launch.py','fakes.py')]
-    runtime+=list((WORK/'shared-kernel/src/testFixtures/java/com/example/platform/shared/test').glob('*.java'))
+    runtime+=list((WORK/'foundation/shared-kernel/src/testFixtures/java/com/example/platform/shared/test').glob('*.java'))
     hits=[]
     for p in runtime:
         for i,line in enumerate(p.read_text().splitlines(),1):

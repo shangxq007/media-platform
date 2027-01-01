@@ -57,7 +57,7 @@ class LocalAdmission(unittest.TestCase):
     def test_local_options_are_limited_to_exact_worker_and_workflow_targets(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = EXECUTOR.parents[2]
-            inventory = (source / 'shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt')
+            inventory = (source / 'foundation/shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt')
             entries = inventory.read_text().splitlines()
             slot = entries.index('local com.example.platform.runtime.render.WorkerRenderIntegrationIT')
             registration = entries.index('local com.example.platform.runtime.P0_5WorkflowActivityRegistrationTest')

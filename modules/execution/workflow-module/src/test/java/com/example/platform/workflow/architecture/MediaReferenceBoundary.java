@@ -40,7 +40,7 @@ final class MediaReferenceBoundary {
 
     static List<Path> sourceRoots(Path root) {
         return List.of("modules/execution/workflow-module", "modules/rendering/media-execution-plan-module", "modules/rendering/render-module",
-                        "modules/assets/artifact-module", "shared-kernel").stream()
+                        "modules/assets/artifact-module", "foundation/shared-kernel").stream()
                 .map(module -> root.resolve(module + "/src/main/java")).toList();
     }
 

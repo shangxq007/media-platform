@@ -4,8 +4,8 @@
 !gradle/wrapper/gradle-wrapper.jar
 !**/src/**/build/
 # Never commit compiled output
-secrets-config-module/bin/
-secrets-config-module/build/
+foundation/secrets-config-module/bin/
+foundation/secrets-config-module/build/
 
 # Local Gradle properties (secrets / machine-specific)
 gradle.properties.local
@@ -54,10 +54,10 @@ Thumbs.db
 *-credentials.json
 *-service-account.json
 # secrets-config-module is a Java module, not actual secrets - must come BEFORE secrets/
-!secrets-config-module/src/**
-!secrets-config-module/src/
+!foundation/secrets-config-module/src/**
+!foundation/secrets-config-module/src/
 secrets/
-!secrets-config-module/src/**
+!foundation/secrets-config-module/src/**
 .ssh/
 *.crt
 *.csr

@@ -28,7 +28,7 @@ raw_storage_uri_product_projection_count() {
     "$1/frontend/src/contracts/app/artifact.ts" \
     "$1/frontend/src/components" \
     "$1/frontend/src/pages/DevConsolePage.tsx" \
-    "$1/shared-kernel/src/main/java/com/example/platform/shared/events/ArtifactCreatedEvent.java"
+    "$1/foundation/shared-kernel/src/main/java/com/example/platform/shared/events/ArtifactCreatedEvent.java"
 }
 
 unscoped_artifact_enumeration_count() {
@@ -45,7 +45,7 @@ old_artifact_access_caller_count() {
 old_storage_uri_dto_usage_count() {
   count_matches 'ArtifactInfoResponse|ProjectAssetRef|ArtifactTombstonedEvent|record RegisteredArtifact\([^)]*storageUri|ArtifactCatalogEntry\([^)]*storageUri|ArtifactCreatedEvent\([^)]*storageUri' \
     "$1/modules/assets/artifact-module/src/main" "$1/modules/rendering/render-module/src/main" "$1/modules/access/identity-access-module/src/main" \
-    "$1/applications/platform-app/src/main" "$1/shared-kernel/src/main" "$1/frontend/src"
+    "$1/applications/platform-app/src/main" "$1/foundation/shared-kernel/src/main" "$1/frontend/src"
 }
 
 compatibility_wrapper_count() {
@@ -213,7 +213,7 @@ run_negative_controls() {
     "$mutation_root/frontend/src/contracts/app" \
     "$mutation_root/frontend/src/components" \
     "$mutation_root/frontend/src/pages" \
-    "$mutation_root/shared-kernel/src/main/java/com/example/platform/shared/events" \
+    "$mutation_root/foundation/shared-kernel/src/main/java/com/example/platform/shared/events" \
     "$mutation_root/modules/editing/timeline-module/src/main" \
     "$mutation_root/modules/assets/storage-module/src/main" \
     "$mutation_root/docs/architecture/governance"

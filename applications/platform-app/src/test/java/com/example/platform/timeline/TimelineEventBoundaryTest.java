@@ -14,7 +14,7 @@ public class TimelineEventBoundaryTest {
   Set<String> found=new HashSet<>();try(var files=Files.walk(root)){
    for(Path p:files.filter(f->f.toString().contains("/src/main/")&&f.toString().endsWith(".java")).toList()){
     String path=p.toString().replace('\\','/'),s=Files.readString(p);
-    for(String name:OLD)if((path.contains("shared-kernel/")&&p.getFileName().toString().equals(name+".java"))||s.contains("com.example.platform.shared.events."+name))found.add(path);
+    for(String name:OLD)if((path.contains("foundation/shared-kernel/")&&p.getFileName().toString().equals(name+".java"))||s.contains("com.example.platform.shared.events."+name))found.add(path);
     if(p.getFileName().toString().equals("TimelineReviewEventPublisher.java")||p.getFileName().toString().equals("TimelineReviewOutboxEvents.java"))found.add(path);
     if(path.contains("modules/rendering/render-module/")&&s.matches("(?s).*OutboxEventType<Timeline(?:Review\\w+|Merged|Restored|RevisionCreated)Event>.*"))found.add(path);
     if(path.contains("/web/")&&s.matches("(?s).*new\\s+(?:[\\w.]+\\.)?Timeline(?:Review\\w+|Merged|Restored|RevisionCreated)Event\\s*\\(.*"))found.add(path);
@@ -29,7 +29,7 @@ public class TimelineEventBoundaryTest {
   assertThrows(ClassNotFoundException.class,()->Class.forName("com.example.platform.render.app.event.TimelineReviewEventPublisher"));
  }
  @Test void guardRejectsReintroducedSharedGenericControllerAndTransportAuthorities(@TempDir Path root)throws Exception{
-  Map<String,String> cases=Map.of("shared-kernel/src/main/java/ReviewCreatedEvent.java","record ReviewCreatedEvent(){}",
+  Map<String,String> cases=Map.of("foundation/shared-kernel/src/main/java/ReviewCreatedEvent.java","record ReviewCreatedEvent(){}",
    "modules/rendering/render-module/src/main/java/RenderOutboxEvents.java","OutboxEventType<TimelineRestoredEvent> X;",
    "applications/platform-app/src/main/java/web/Controller.java","new TimelineRestoredEvent(result,source,actor,now);",
    "modules/delivery/outbox-event-module/src/main/java/Bad.java","import com.example.platform.timeline.api.event.TimelineMergedEvent;",

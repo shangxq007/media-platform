@@ -26,7 +26,7 @@ class AuthorizationArchitectureGuardTest {
     // Test working directory is the module root (identity-access-module), matching
     // the existing W2 architecture-test convention.
     private static final Path SHARED_KERNEL =
-            Path.of("../../../shared-kernel/src/main/java/com/example/platform/shared");
+            Path.of("../../../foundation/shared-kernel/src/main/java/com/example/platform/shared");
     private static final Path IDENTITY_ACCESS =
             Path.of("src/main/java/com/example/platform/identity");
     private static final Path POLICY_GOVERNANCE =

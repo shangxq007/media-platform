@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class K1SharedKernelAuthorityGuardTest {
 
-    private static final String CAP = "shared-kernel/src/main/java/com/example/platform/shared/capability";
+    private static final String CAP = "foundation/shared-kernel/src/main/java/com/example/platform/shared/capability";
 
     private boolean exists(String rel) {
         return Files.exists(ROOT.resolve(rel));
@@ -76,9 +76,9 @@ class K1SharedKernelAuthorityGuardTest {
     void k1Ar05_capabilityFamilyRetired() {
         assertFalse(exists(CAP + "/ArtifactRef.java"), "K1-AR-05: ArtifactRef must NOT be retained (GCR-2)");
         // Artifact identity + integrity primitives now live in shared/identity and shared/digest.
-        assertTrue(exists("shared-kernel/src/main/java/com/example/platform/shared/identity/ArtifactId.java"),
+        assertTrue(exists("foundation/shared-kernel/src/main/java/com/example/platform/shared/identity/ArtifactId.java"),
                 "K1-AR-05: ArtifactId primitive must exist in shared/identity");
-        assertTrue(exists("shared-kernel/src/main/java/com/example/platform/shared/digest/ContentDigest.java"),
+        assertTrue(exists("foundation/shared-kernel/src/main/java/com/example/platform/shared/digest/ContentDigest.java"),
                 "K1-AR-05: ContentDigest primitive must exist in shared/digest (GCR-2)");
         // No other capability-family packages may exist.
         String[] retired = {"action", "event", "execution", "flow", "hook", "registry", "trace", "validation"};

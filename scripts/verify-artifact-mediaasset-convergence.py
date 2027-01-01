@@ -344,7 +344,7 @@ def context_failures(factories: list[str]) -> list[str]:
 
 def assembly_selection_failures(root: Path) -> list[str]:
     """The isolated executor consumes the exact local suite names, once each."""
-    targets = root / "shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt"
+    targets = root / "foundation/shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt"
     if not targets.is_file():
         return ["missing PostgreSQL suite selection"]
     entries = [line.split() for line in targets.read_text().splitlines()]

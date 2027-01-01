@@ -326,9 +326,9 @@
     {
       "identity_key": "b316b27bc4c25558",
       "source_path": "docs/archive/runbook-five-capabilities.md",
-      "raw_target": "../shared-kernel/src/main/java/com/example/platform/shared/logging/TraceKeys.java",
-      "normalized_target": "../shared-kernel/src/main/java/com/example/platform/shared/logging/TraceKeys.java",
-      "resolved_target": "docs/shared-kernel/src/main/java/com/example/platform/shared/logging/TraceKeys.java",
+      "raw_target": "../foundation/shared-kernel/src/main/java/com/example/platform/shared/logging/TraceKeys.java",
+      "normalized_target": "../foundation/shared-kernel/src/main/java/com/example/platform/shared/logging/TraceKeys.java",
+      "resolved_target": "docs/foundation/shared-kernel/src/main/java/com/example/platform/shared/logging/TraceKeys.java",
       "reason": "missing",
       "occurrences": [
         "docs/archive/runbook-five-capabilities.md"

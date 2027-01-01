@@ -27,7 +27,7 @@ RETIRED_MONEY_PATH = (
     "federation-query-module/src/main/java/com/example/platform/federation/graphql/dto/MoneyDto.java"
 )
 FRONTEND_CLASSIFICATION = "NON_AUTHORITATIVE_FRONTEND_PROJECTION_OUT_OF_SCOPE"
-GENERATED_PRODUCTION_ROOT = Path("typed-schema-module/src/main/java")
+GENERATED_PRODUCTION_ROOT = Path("foundation/typed-schema-module/src/main/java")
 GENERATED_SCHEMA_ROOT = (
     GENERATED_PRODUCTION_ROOT
     / "com/example/platform/typedschema/jooq/generated"
@@ -69,8 +69,8 @@ RETIRED_CONTRACT_WRITER = "modules/operations/billing-module/src/main/java/com/e
 READ_ONLY_CATALOG = ("commerce_product", "commercial_offering", "provider_product_mapping", "product_catalog_command")
 
 REQUIRED_PRODUCTION_PATHS = {
-    "shared-kernel/src/main/java/com/example/platform/shared/commercial/Money.java",
-    "shared-kernel/src/main/java/com/example/platform/shared/commercial/PrincipalRef.java",
+    "foundation/shared-kernel/src/main/java/com/example/platform/shared/commercial/Money.java",
+    "foundation/shared-kernel/src/main/java/com/example/platform/shared/commercial/PrincipalRef.java",
     "modules/access/entitlement-module/src/main/java/com/example/platform/entitlement/api/commercial/CommercialDecision.java",
     "modules/access/entitlement-module/src/main/java/com/example/platform/entitlement/api/commercial/EntitlementDecision.java",
     "modules/access/entitlement-module/src/main/java/com/example/platform/entitlement/api/commercial/QuotaDecision.java",
@@ -93,7 +93,7 @@ RETIRED_JAVA_SHADOW_PATHS = {
     "payment-module/src/main/java/com/example/platform/payment/infrastructure/PaymentTransactionJdbcRepository.java",
     CATALOG_READER,
     RETIRED_CONTRACT_WRITER,
-    "shared-kernel/src/main/java/com/example/platform/shared/commercial/ExecutionCostProjection.java",
+    "foundation/shared-kernel/src/main/java/com/example/platform/shared/commercial/ExecutionCostProjection.java",
     "modules/rendering/render-module/src/main/java/com/example/platform/render/app/QuotaUsageRepository.java",
     "modules/rendering/render-module/src/main/java/com/example/platform/render/app/RenderQuotaService.java",
     "quota-billing-module/src/main/java/com/example/platform/quota/app/QuotaService.java",
@@ -322,7 +322,7 @@ def validate_implementation(files: dict[str, str]) -> tuple[list[str], dict[str,
     )
     money_hits = 0
     for path, source in files.items():
-        if not path.startswith(("shared-kernel/", "modules/operations/billing-module/", "payment-module/", "commerce-module/")):
+        if not path.startswith(("foundation/shared-kernel/", "modules/operations/billing-module/", "payment-module/", "commerce-module/")):
             continue
         if (path.endswith("ExecutionCostProjection.java")
                 or "Cost" in Path(path).name):

@@ -22,7 +22,7 @@ PRODUCTION_SCOPE = (
     "modules/delivery/outbox-event-module/src/main",
     "applications/platform-app/src/main",
     "modules/access/identity-access-module/src/main",
-    "shared-kernel/src/main",
+    "foundation/shared-kernel/src/main",
     "applications/platform-app/src/main/resources/db/migration/V1__baseline.sql",
 )
 

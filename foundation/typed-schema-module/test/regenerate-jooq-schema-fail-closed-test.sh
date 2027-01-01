@@ -164,16 +164,16 @@ prepare_case() {
     GIT_MARKER="$CASE_ROOT/git-executed"
 
     mkdir -p \
-        "$CASE_ROOT/typed-schema-module" \
+        "$CASE_ROOT/foundation/typed-schema-module" \
         "$CASE_ROOT/applications/platform-app/src/main/resources/db/migration" \
         "$CASE_ROOT/lib" \
         "$CASE_ROOT/flyway" \
-        "$CASE_ROOT/typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated" \
+        "$CASE_ROOT/foundation/typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated" \
         "$CASE_ROOT/.git"
 
-    cp "$REGENERATION_SCRIPT" "$CASE_ROOT/typed-schema-module/regenerate-jooq-schema.sh"
-    cp "$TRACKED_CONFIG" "$CASE_ROOT/typed-schema-module/jooq-codegen.xml"
-    chmod +x "$CASE_ROOT/typed-schema-module/regenerate-jooq-schema.sh"
+    cp "$REGENERATION_SCRIPT" "$CASE_ROOT/foundation/typed-schema-module/regenerate-jooq-schema.sh"
+    cp "$TRACKED_CONFIG" "$CASE_ROOT/foundation/typed-schema-module/jooq-codegen.xml"
+    chmod +x "$CASE_ROOT/foundation/typed-schema-module/regenerate-jooq-schema.sh"
     # Model the approved inventory by name only. The fake runner never executes SQL.
     local migration_dir="$CASE_ROOT/applications/platform-app/src/main/resources/db/migration"
     for migration in \
@@ -183,7 +183,7 @@ prepare_case() {
         V9__creative_asset_versions V10__durable_shot_generation_attempts V11__generation_contact_proof V12__bounded_read_sharing V13__sharing_outcomes V14__event_scope; do
         touch "$migration_dir/$migration.sql"
     done
-    printf '%s\n' "sentinel" > "$CASE_ROOT/typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated/Sentinel.java"
+    printf '%s\n' "sentinel" > "$CASE_ROOT/foundation/typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated/Sentinel.java"
     printf '%s\n' "index-sentinel" > "$CASE_ROOT/.git/index"
 
     for jar in \
@@ -206,7 +206,7 @@ prepare_case() {
 
     CONFIG_SNAPSHOT="$CASE_ROOT/config.before"
     cp "$TRACKED_CONFIG" "$CONFIG_SNAPSHOT"
-    GENERATED_SENTINEL="$CASE_ROOT/typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated/Sentinel.java"
+    GENERATED_SENTINEL="$CASE_ROOT/foundation/typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated/Sentinel.java"
     GENERATED_HASH="$(hash_file "$GENERATED_SENTINEL")"
     INDEX_SENTINEL="$CASE_ROOT/.git/index"
     INDEX_HASH="$(hash_file "$INDEX_SENTINEL")"
@@ -230,7 +230,7 @@ run_script() {
             JOOQ_ALLOW_TRUST="$allow_trust" \
             FAKE_PODMAN_LOG="$PODMAN_LOG" \
             FAKE_PODMAN_FAIL_ON="$fail_on" \
-            bash "$CASE_ROOT/typed-schema-module/regenerate-jooq-schema.sh"
+            bash "$CASE_ROOT/foundation/typed-schema-module/regenerate-jooq-schema.sh"
     ) > "$STDOUT_FILE" 2> "$STDERR_FILE"
     RUN_EXIT=$?
     set -e
@@ -240,7 +240,7 @@ assert_case_common() {
     local rc="$1"
 
     [[ "$rc" -ne 0 ]] || fail "$CASE_ID returned exit 0"
-    [[ "$(hash_file "$CONFIG_SNAPSHOT")" == "$(hash_file "$CASE_ROOT/typed-schema-module/jooq-codegen.xml")" ]] || fail "$CASE_ID modified tracked config"
+    [[ "$(hash_file "$CONFIG_SNAPSHOT")" == "$(hash_file "$CASE_ROOT/foundation/typed-schema-module/jooq-codegen.xml")" ]] || fail "$CASE_ID modified tracked config"
     [[ "$(hash_file "$GENERATED_SENTINEL")" == "$GENERATED_HASH" ]] || fail "$CASE_ID modified generated sentinel"
     [[ "$(hash_file "$INDEX_SENTINEL")" == "$INDEX_HASH" ]] || fail "$CASE_ID modified index sentinel"
     [[ ! -e "$JAVA_MARKER" ]] || fail "$CASE_ID invoked host java"
@@ -309,7 +309,7 @@ print_result
 # Case 6: staging path inside the repository
 # ---------------------------------------------------------------------------
 prepare_case "staging-inside-repo"
-run_script "1" "$CASE_ROOT/flyway" "" "$CASE_ROOT/typed-schema-module/forbidden-stage"
+run_script "1" "$CASE_ROOT/flyway" "" "$CASE_ROOT/foundation/typed-schema-module/forbidden-stage"
 assert_case_common "$RUN_EXIT"
 grep -q "outside the repository" "$STDERR_FILE" || fail "staging-inside-repo error mismatch"
 ! grep -q "pod create" "$PODMAN_LOG" || fail "staging-inside-repo reached Pod creation"
@@ -390,7 +390,7 @@ print_result
 # Case 13: symlink pointing into repository
 # ---------------------------------------------------------------------------
 prepare_case "symlink-into-repo"
-ln -s "$CASE_ROOT/typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated" "$TEST_ROOT/symlink-repo-$CASE_ID"
+ln -s "$CASE_ROOT/foundation/typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated" "$TEST_ROOT/symlink-repo-$CASE_ID"
 run_script "1" "$CASE_ROOT/flyway" "" "$TEST_ROOT/symlink-repo-$CASE_ID"
 assert_case_common "$RUN_EXIT"
 grep -q "symbolic link" "$STDERR_FILE" || fail "symlink-into-repo error mismatch"

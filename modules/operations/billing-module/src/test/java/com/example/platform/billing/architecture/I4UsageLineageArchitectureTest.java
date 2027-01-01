@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 class I4UsageLineageArchitectureTest {
 
     private static final Path USAGE_API = Path.of(
-            "../usage-contract-module/src/main/java/com/example/platform/usage/api");
+            "../foundation/contracts/usage-contract-module/src/main/java/com/example/platform/usage/api");
     private static final Path PROVIDER_RUNTIME = Path.of(
             "../providers/provider-plugin-runtime-module/src/main/java/com/example/platform");
     private static final Path RENDER_MAIN = Path.of(

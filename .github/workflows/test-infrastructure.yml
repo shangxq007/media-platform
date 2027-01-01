@@ -5,7 +5,7 @@ on:
       - scripts/test-infra
       - scripts/testinfra/**
       - scripts/startup/**
-      - shared-kernel/src/testFixtures/**
+      - foundation/shared-kernel/src/testFixtures/**
       - .github/workflows/test-infrastructure.yml
   workflow_dispatch:
 permissions:

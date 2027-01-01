@@ -43,7 +43,7 @@ def database_consumers(source):
 
 
 def inventory(source):
-    path = source / 'shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt'
+    path = source / 'foundation/shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt'
     lines = path.read_text().splitlines()
     if not lines or any(not re.fullmatch(r'(?:core|local) (?:\w+\.)+\w+(?:#\w+)?', row) for row in lines):
         raise ValueError('missing or malformed PG18 inventory')

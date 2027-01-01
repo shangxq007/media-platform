@@ -25,13 +25,13 @@ media-platform-workspace/
 ```
 platform/
 ├── platform-app/          # 组合根：REST、Security、Flyway、静态前端
-├── shared-kernel/         # 错误码、租户上下文、共享事件
+├── foundation/shared-kernel/         # 错误码、租户上下文、共享事件
 ├── modules/rendering/render-module/         # 渲染编排、Internal Timeline、增量、AI 时间线编辑
 ├── modules/execution/workflow-module/       # Temporal 适配、LiteFlow
 ├── modules/intelligence/ai-module/             # ChatProvider SPI、ConfigurableModelRouter
 ├── modules/assets/storage-module/        # S3/R2/本地 FS
 ├── modules/delivery/delivery-module/       # 出站交付
-├── secrets-config-module/ # Vault
+├── foundation/secrets-config-module/ # Vault
 ├── modules/intelligence/prompt-module/
 ├── modules/access/entitlement-module/
 ├── modules/operations/billing-module/

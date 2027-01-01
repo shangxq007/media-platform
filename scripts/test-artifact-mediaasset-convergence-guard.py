@@ -343,7 +343,7 @@ with tempfile.TemporaryDirectory() as tmp:
             raise SystemExit(f"legitimate owner rejected in {name}")
 with tempfile.TemporaryDirectory() as tmp:
     tree = Path(tmp)
-    index = Path("shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt")
+    index = Path("foundation/shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt")
     target = tree / index
     target.parent.mkdir(parents=True)
     registered = (ROOT / index).read_text().splitlines()

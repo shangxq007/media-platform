@@ -88,6 +88,6 @@ different catalog. Preserve the source database, its history and its backups.
    The external verification report records the actual transition and its recovery limits.
 
 The single code generator introspects the final catalog. Regenerate using
-`typed-schema-module/regenerate-jooq-schema.sh` and compare both generation passes.
+`foundation/typed-schema-module/regenerate-jooq-schema.sh` and compare both generation passes.
 
 Local Compose provisions a dedicated `pgdata18` volume for fresh PostgreSQL 18. Existing PostgreSQL 16 volumes require a separately authorized logical transfer.

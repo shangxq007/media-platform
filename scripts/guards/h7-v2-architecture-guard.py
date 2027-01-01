@@ -366,7 +366,7 @@ def main() -> int:
 
     generated = "\n".join(
         path.read_text(encoding="utf-8")
-        for path in (ROOT / "typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated").rglob("*.java")
+        for path in (ROOT / "foundation/typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated").rglob("*.java")
     )
 
     merge_source = next((s for p, s in sources.items()

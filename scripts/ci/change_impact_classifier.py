@@ -65,11 +65,11 @@ STORAGE_GOVERNANCE_CI_INFRASTRUCTURE_PATHS = {
 JOOQ_CI_INFRASTRUCTURE_PATHS = {
     "scripts/test_verify_jooq_generated_schema_parity.py",
     "scripts/verify-jooq-generated-schema-parity.py",
-    "typed-schema-module/regenerate-jooq-schema.sh",
+    "foundation/typed-schema-module/regenerate-jooq-schema.sh",
 }
 
 JOOQ_BUILD_GRAPH_PATHS = {
-    "typed-schema-module/jooq-codegen.xml",
+    "foundation/typed-schema-module/jooq-codegen.xml",
 }
 
 # The client effective-access factor contract is pinned by a platform-app guard test
@@ -93,7 +93,7 @@ LOCAL_GROUPS = (
     (("modules/access/identity-access-module/", "modules/delivery/delivery-module/", "modules/execution/workflow-module/"), ("identity",)),
     (("modules/operations/observability-module/", "modules/operations/audit-compliance-module/"), ("observation",)),
     (("modules/operations/billing-module/", "modules/access/entitlement-module/", "modules/intelligence/ai-module/"), ("billing",)),
-    (("providers/provider-plugin-runtime-module/", "media-capability-contracts/"), ("execution", "identity", "billing")),
+    (("providers/provider-plugin-runtime-module/", "foundation/contracts/media-capability-contracts/"), ("execution", "identity", "billing")),
     (("providers/bmf-provider-module/", "modules/execution/worker-fabric-module/", "modules/execution/sandbox-isolation-module/"), ("execution",)),
     (("modules/delivery/outbox-event-module/", "modules/delivery/delivery-module/"), ("outbox",)),
     (("modules/assets/artifact-module/", "modules/assets/storage-module/", "modules/assets/media-module/", "applications/remote-render-worker/"), ("execution",)),
@@ -173,7 +173,7 @@ def classify_path(raw_path: str) -> tuple[str, ...]:
     if "/src/test/" in f"/{path}" or _under(path, "scripts/test/"):
         categories.add("backend_test")
 
-    if (path.partition('/src/main/')[0] in _layout['PROJECT_IDS'] and '/src/main/' in path) or re.match(r"^[^/]+/src/main(?:/|$)", path) or _under(path, "platform-algorithms/"):
+    if (path.partition('/src/main/')[0] in _layout['PROJECT_IDS'] and '/src/main/' in path) or re.match(r"^[^/]+/src/main(?:/|$)", path) or _under(path, "foundation/platform-algorithms/"):
         categories.add("backend_runtime")
 
     if not _under(path, "frontend/") and (
@@ -265,7 +265,7 @@ class Classification:
         selected: set[str] = set()
         for raw in self.paths:
             path = _normalise_path(raw)
-            if path == AUTHORITY_TEST_ENTRYPOINT or path.startswith(("shared-kernel/", "typed-schema-module/", "applications/platform-app/src/main/java/com/example/platform/security/")):
+            if path == AUTHORITY_TEST_ENTRYPOINT or path.startswith(("foundation/shared-kernel/", "foundation/typed-schema-module/", "applications/platform-app/src/main/java/com/example/platform/security/")):
                 return AUTHORITY_GROUPS
             if path.startswith("modules/access/identity-access-module/"):
                 selected.add("render-read")
@@ -375,7 +375,7 @@ def local_plan(root: Path, change: Classification, inventory):
         if path.startswith("test-conformance-support/src/test/"):
             # Shared test source set in the root build, not a Gradle project.
             filters.update({"sandbox-isolation-module": None, "platform-app": None})
-        elif path.startswith(("shared-kernel/", "typed-schema-module/", "contracts/", "frontend/src/contracts/")):
+        elif path.startswith(("foundation/shared-kernel/", "foundation/typed-schema-module/", "contracts/", "frontend/src/contracts/")):
             broad = True
         elif "/src/" in path and not path.startswith("frontend/"):
             if module is None:

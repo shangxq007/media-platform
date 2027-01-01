@@ -26,7 +26,7 @@
 /.github/ @soul142857
 
 # Shared kernel
-/shared-kernel/ @soul142857
+/foundation/shared-kernel/ @soul142857
 
 # Workflow module (inactive — protect from accidental activation)
 /modules/execution/workflow-module/ @soul142857

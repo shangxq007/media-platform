@@ -44,7 +44,7 @@ network and mounts readonly code, jars and CA plus its writable scratch root. It
 join an existing database or historical container. Resource creation and exact cleanup remain
 controller operations; the CLI neither discovers nor deletes arbitrary containers.
 
-The [controlled inventory](../../shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt)
+The [controlled inventory](../../foundation/shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt)
 selects classes and method shards. Each isolated attempt uses one selector. Keep
 inherited contexts and parameter rows separate. The launcher checks the database
 identity and grants. Bootstrap depends on the selected test. Fresh migration tests

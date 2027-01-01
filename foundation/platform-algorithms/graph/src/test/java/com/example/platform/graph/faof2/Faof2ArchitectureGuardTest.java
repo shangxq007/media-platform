@@ -18,7 +18,7 @@ class Faof2ArchitectureGuardTest {
 
     @Test
     void jgraphT152IsAnExactTestPocWithNoProductionOrDomainLeak() throws Exception {
-        Path graphBuild = ROOT.resolve("platform-algorithms/graph/build.gradle.kts");
+        Path graphBuild = ROOT.resolve("foundation/platform-algorithms/graph/build.gradle.kts");
         List<String> dependencyLines = Files.readAllLines(graphBuild).stream()
                 .filter(line -> line.contains("org.jgrapht:jgrapht-core"))
                 .map(String::trim)
@@ -32,7 +32,7 @@ class Faof2ArchitectureGuardTest {
                 path.toString().contains("/src/test/")
                         && !path.endsWith("Faof2ArchitectureGuardTest.java"));
         assertThat(testReferences).allMatch(path -> normal(path).contains(
-                "/platform-algorithms/graph/src/test/java/com/example/platform/graph/faof2/"));
+                "/foundation/platform-algorithms/graph/src/test/java/com/example/platform/graph/faof2/"));
     }
 
     @Test
@@ -50,7 +50,7 @@ class Faof2ArchitectureGuardTest {
 
     @Test
     void graphOrderingHasNoObjectRenderingFallback() throws Exception {
-        Path graphMain = ROOT.resolve("platform-algorithms/graph/src/main");
+        Path graphMain = ROOT.resolve("foundation/platform-algorithms/graph/src/main");
         List<Path> fallbacks = javaFilesUnder(graphMain).filter(path -> {
             String text = read(path);
             return text.contains("Object::toString")
@@ -64,7 +64,7 @@ class Faof2ArchitectureGuardTest {
     void boundedPocContainsNoLaterPhaseImplementation() throws Exception {
         List<Path> scopedSources = new ArrayList<>();
         try (Stream<Path> paths = Stream.concat(
-                javaFilesUnder(ROOT.resolve("platform-algorithms/graph/src/main")),
+                javaFilesUnder(ROOT.resolve("foundation/platform-algorithms/graph/src/main")),
                 Files.walk(ROOT.resolve("formal")).filter(Files::isRegularFile)
                         .filter(path -> path.toString().endsWith(".lean")
                                 || path.toString().endsWith(".v")

@@ -5,9 +5,9 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 FILES=(
-  "typed-schema-module/jooq-baseline.properties"
-  "typed-schema-module/jooq-plain-sql-allowlist.txt"
-  "typed-schema-module/jooq-dynamic-identifier-allowlist.txt"
+  "foundation/typed-schema-module/jooq-baseline.properties"
+  "foundation/typed-schema-module/jooq-plain-sql-allowlist.txt"
+  "foundation/typed-schema-module/jooq-dynamic-identifier-allowlist.txt"
 )
 TASKS=(
   "verifyJooqNoNewUntypedIdentifiers"

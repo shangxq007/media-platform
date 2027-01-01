@@ -46,10 +46,10 @@ tasks.named<Test>("test") {
         rootProject.file("$it-module/src/main/java")
     }
     inputs.files(sources, rootProject.file("modules/assets/artifact-module/src/main/java"),
-        rootProject.file("shared-kernel/src/main/java"), rootProject.file("applications/platform-app/src/main/java/com/example/platform/runtime"),
+        rootProject.file("foundation/shared-kernel/src/main/java"), rootProject.file("applications/platform-app/src/main/java/com/example/platform/runtime"),
         rootProject.file("providers/provider-plugin-runtime-module/build.gradle.kts"),
-        rootProject.file("media-capability-contracts/src/main/java"),
-        rootProject.file("media-capability-contracts/build.gradle.kts"), rootProject.file("settings.gradle.kts"))
+        rootProject.file("foundation/contracts/media-capability-contracts/src/main/java"),
+        rootProject.file("foundation/contracts/media-capability-contracts/build.gradle.kts"), rootProject.file("settings.gradle.kts"))
         .withPropertyName("temporalArchitectureSources")
         .withPathSensitivity(PathSensitivity.RELATIVE)
 }

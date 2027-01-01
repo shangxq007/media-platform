@@ -13,13 +13,13 @@ class UsageContractBoundaryTest {
     @Test void producersUseOnlyOwnerPublishedObservationContracts() throws Exception {
         Path root=Path.of("").toAbsolutePath();
         while(!Files.exists(root.resolve("AGENTS.md"))) root=root.getParent();
-        for(String module:new String[]{"modules/intelligence/ai-module","providers/provider-plugin-runtime-module","media-capability-contracts","modules/rendering/render-module","modules/assets/storage-module","usage-contract-module"}) {
+        for(String module:new String[]{"modules/intelligence/ai-module","providers/provider-plugin-runtime-module","foundation/contracts/media-capability-contracts","modules/rendering/render-module","modules/assets/storage-module","foundation/contracts/usage-contract-module"}) {
             try(var files=Files.walk(root.resolve(module+"/src/main/java"))) {
                 for(Path file:files.filter(p->p.toString().endsWith(".java")).toList())
                     assertFalse(privateOrSharedContract(Files.readString(file)),file.toString());
             }
         }
-        assertFalse(Files.exists(root.resolve("shared-kernel/src/main/java/com/example/platform/shared/usage")));
+        assertFalse(Files.exists(root.resolve("foundation/shared-kernel/src/main/java/com/example/platform/shared/usage")));
         assertThrows(ClassNotFoundException.class,()->Class.forName("com.example.platform.shared.usage.ObservedRuntimeUsageEmissionPort"));
     }
     @Test void retiredImportsAndPrivateIngestionPathsAreRejected() {

@@ -187,7 +187,7 @@ class RepositoryIntegrationTest(unittest.TestCase):
         )
         self.generated = (
             self.repo
-            / "typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated"
+            / "foundation/typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated"
         )
 
     def mutate_owner_key_fields(

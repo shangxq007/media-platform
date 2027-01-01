@@ -86,3 +86,13 @@ project(":provider-plugin-runtime-module").projectDir = file("providers/provider
 project(":ffmpeg-provider-module").projectDir = file("providers/ffmpeg-provider-module")
 project(":bmf-provider-module").projectDir = file("providers/bmf-provider-module")
 project(":bmf-provider-plugin-module").projectDir = file("providers/bmf-provider-plugin-module")
+
+project(":platform-algorithms").projectDir = file("foundation/platform-algorithms")
+project(":audit-contract-module").projectDir = file("foundation/contracts/audit-contract-module")
+project(":usage-contract-module").projectDir = file("foundation/contracts/usage-contract-module")
+project(":media-capability-contracts").projectDir = file("foundation/contracts/media-capability-contracts")
+project(":render-plan-contracts").projectDir = file("foundation/contracts/render-plan-contracts")
+project(":shared-kernel").projectDir = file("foundation/shared-kernel")
+project(":typed-schema-module").projectDir = file("foundation/typed-schema-module")
+project(":secrets-config-module").projectDir = file("foundation/secrets-config-module")
+project(":platform-algorithms:graph").projectDir = file("foundation/platform-algorithms/graph")

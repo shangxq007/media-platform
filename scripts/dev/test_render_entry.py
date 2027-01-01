@@ -306,7 +306,7 @@ class PgDecisionTest(unittest.TestCase):
     def test_missing_inherited_shard_fails_even_with_other_entries(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            rel = Path('shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt')
+            rel = Path('foundation/shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt')
             (root/rel).parent.mkdir(parents=True)
             (root/rel).write_text((ROOT/rel).read_text().replace(
                 'H7V2CanonicalOwnershipInvariantTest#saveRevisionCanonicalReloadHasExactContentDigest',
@@ -322,7 +322,7 @@ class PgDecisionTest(unittest.TestCase):
             for module in ('applications/platform-app', 'modules/assets/artifact-module'):
                 (root/module).parent.mkdir(parents=True, exist_ok=True)
                 (root/module).symlink_to(ROOT/module, target_is_directory=True)
-            rel = Path('shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt')
+            rel = Path('foundation/shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt')
             (root/rel).parent.mkdir(parents=True)
             for required in ('CrossProjectIsolationTest', 'RenderTransactionPostgresTest'):
                 (root/rel).write_text(''.join(line for line in (ROOT/rel).read_text().splitlines(True)

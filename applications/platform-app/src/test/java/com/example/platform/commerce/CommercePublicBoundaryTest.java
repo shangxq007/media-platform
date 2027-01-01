@@ -10,7 +10,7 @@ class CommercePublicBoundaryTest {
         boolean payment = path.contains("/payment/") || path.startsWith("payment-module/");
         if (payment && (source.contains("com.example.platform.commerce.app.")
                 || source.contains("com.example.platform.commerce.infrastructure."))) return true;
-        boolean foreign = !path.startsWith("typed-schema-module/");
+        boolean foreign = !path.startsWith("foundation/typed-schema-module/");
         return foreign && (source.matches("(?is).*\\b(?:insert\\s+into|update|delete\\s+from)\\s+(?:commerce\\.)?(?:commerce_product|commercial_offering|product_catalog_command)\\b.*")
                 || source.matches("(?s).*\\.(?:insertInto|update|deleteFrom)\\((?:[\\w.]*)(?:COMMERCE_PRODUCT|COMMERCIAL_OFFERING|PRODUCT_CATALOG_COMMAND)\\b.*")
                 || source.contains("com.example.platform.commerce.infrastructure.ProductCatalogJdbcRepository"));

@@ -49,7 +49,7 @@ class K1RedSharedKernelSkeletonAbsenceTest {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        for (String project : List.of("applications/platform-app", "shared-kernel", "modules/rendering/render-module", "platform-algorithms/graph")) {
+        for (String project : List.of("applications/platform-app", "foundation/shared-kernel", "modules/rendering/render-module", "foundation/platform-algorithms/graph")) {
             assertTrue(files.stream().anyMatch(path -> path.startsWith(project)), "No production Java in " + project);
         }
         System.out.println("K1 production Java files scanned " + files.size());
@@ -113,7 +113,7 @@ class K1RedSharedKernelSkeletonAbsenceTest {
     @Test
     void k1Red04_noSkeletonAuthorityInSharedKernel() {
         Pattern stereotype = Pattern.compile("@(?:org\\.springframework\\.[\\w.]+\\.)?(?:Component|Service|RestController|Repository)");
-        var nonRetained = SOURCES.stream().filter(path -> path.startsWith("shared-kernel"))
+        var nonRetained = SOURCES.stream().filter(path -> path.startsWith("foundation/shared-kernel"))
                 .filter(path -> stereotype.matcher(read(path)).find()).toList();
         assertTrue(nonRetained.isEmpty(),
                 "K1-RED-04: shared-kernel must contain no skeleton spring beans; unexpected: " + nonRetained);

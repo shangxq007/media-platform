@@ -25,7 +25,7 @@ def local_test_options(binding):
     if binding['run'] != 'pgsuite':
         return []
     inventory = (Path(binding['source']) /
-                 'shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt')
+                 'foundation/shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt')
     targets = inventory.read_text().splitlines()
     target = next((entry for slot, entry in enumerate(targets) if binding['attempt'] == f's{slot}'), None)
     # These tests read EP07_TEMPORAL_TARGET. The FFmpeg role already defaults to the private loopback.
