@@ -261,7 +261,7 @@ if __name__ == '__main__':
      p.error('use --offline with the verified Gradle distribution and absolute modules-2 supply')
     supply=runpy.run_path(str(HELP/'service_images.py'))
     gradle_id=supply['build_inputs'](W,a.gradle,a.cache)
-    java=Path(shutil.which('java')).resolve().parents[1]
+    java=supply['jdk_home']()
     compile_outputs=supply['CompileOutputs'](os.environ.get('MP_GRADLE_OUTPUT_STORE'),os.environ.get('MP_GRADLE_OUTPUT_SHA256'),gradle_id,java)
     image_lease=supply['resolve'](a,storage,a.use_temporal)
     cache_owner = runpy.run_path(str(W / "scripts/dev/_local_validation/render_cache.py"))["RenderCache"](storage, R)

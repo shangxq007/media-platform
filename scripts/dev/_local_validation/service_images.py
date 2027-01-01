@@ -259,6 +259,23 @@ def source_view(root, destination):
     return args, identity
 
 
+def jdk_home():
+    """The system java command may be a dispatcher rather than a JDK symlink."""
+    import shutil
+    value = os.environ.get('JAVA_HOME')
+    home = Path(value) if value else Path(shutil.which('java')).resolve().parents[1]
+    if (not home.is_absolute() or home.resolve(strict=True) != home
+            or not home.is_relative_to('/usr') or home.stat().st_uid != 0
+            or not re.search(r'^JAVA_VERSION="25[.][^"]+"$', (home/'release').read_text(), re.M)):
+        raise ValueError('canonical system JDK 25 required')
+    for part in ('release', 'bin/java', 'bin/javac'):
+        path = home/part
+        if (path.resolve(strict=True) != path or not path.is_file()
+                or path.stat().st_uid != 0 or path.stat().st_mode & 0o022):
+            raise ValueError('untrusted system JDK member')
+    return home
+
+
 def build_inputs(root, gradle, cache):
     if (not cache or not gradle or cache.name != 'modules-2' or not cache.is_dir()
             or cache.resolve(strict=True) != cache or gradle.resolve(strict=True) != gradle

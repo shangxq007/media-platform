@@ -414,6 +414,7 @@ allprojects {
                        '-PbuildRoot=' + str(run_dir.resolve()/'outputs'),
                        '--project-cache-dir', str(run_dir.resolve()/'project-cache')]
         env = dict(PATH='/usr/bin:/bin', LANG='C.UTF-8', HOME=str(run_dir.resolve()),
+                   JAVA_HOME=str(SERVICE_INPUTS['jdk_home']()),
                    MP_STORAGE_STATE=os.environ['MP_STORAGE_STATE'], GRADLE_RO_DEP_CACHE=str(offline.cache.parent),
                    GRADLE_USER_HOME=str(run_dir.resolve()/'gradle-home'))
         result = run_command(command, run_dir, 'gradle', timeout, env=env)
