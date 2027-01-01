@@ -81,11 +81,11 @@ tasks.register("verifyC20RenderPlanBoundaryGuard") {
             "FAIL: renderplan package dir missing: ${pkgDir.path}"
         }
         val contractDir = project(":render-plan-contracts").file("src/main/java/com/example/platform/render/domain/renderplan")
-        val javaFiles = fileTree(pkgDir) { include("**/*.java") }.files +
-                fileTree(contractDir) { include("**/*.java") }.files
-        require(javaFiles.isNotEmpty()) {
-            "FAIL: no .java files found under ${pkgDir.path}"
-        }
+        val renderFiles = fileTree(pkgDir) { include("**/*.java") }.files
+        val contractFiles = fileTree(contractDir) { include("**/*.java") }.files
+        require(renderFiles.isNotEmpty()) { "FAIL: empty renderplan package in :render-module" }
+        require(contractFiles.isNotEmpty()) { "FAIL: empty renderplan package in :render-plan-contracts" }
+        val javaFiles = renderFiles + contractFiles
 
         // Forbidden tokens (C18 provider neutrality + C30 kernel delegation): none of
         // these may appear outside of comment lines. Comment lines (starting with //
@@ -248,8 +248,9 @@ tasks.register("verifyC20RenderPlanBoundaryGuard") {
         // R5-M2: no public caller-mintable binding path — the only issuance is
         // the Timeline/Effect domain authority (authority types live in the
         // timeline-module semantics/effect package; render consumes them).
-        val timelineEffectDir = file("../timeline-module/src/main/java/com/example/platform/timeline/semantics/effect")
+        val timelineEffectDir = project(":timeline-module").file("src/main/java/com/example/platform/timeline/semantics/effect")
         val timelineEffectFiles = fileTree(timelineEffectDir) { include("*.java") }.files
+        require(timelineEffectFiles.isNotEmpty()) { "FAIL: missing effect sources in :timeline-module" }
         // CLEAN-FORWARD (CF6/CF7/CF8): old canonical issuance authorities were
         // DELETED, not deprecated — no compatibility surface may exist.
         require(timelineEffectFiles.none { it.name == "EffectSemanticBinding.java" }) {
@@ -263,7 +264,7 @@ tasks.register("verifyC20RenderPlanBoundaryGuard") {
         }
         // CLEAN-FORWARD (CF1/CF2): TimelineRevision requires semanticContext +
         // Effect pin — no compatibility constructor without them.
-        val revisionSource = file("../timeline-module/src/main/java/com/example/platform/timeline/version/TimelineRevision.java").readText()
+        val revisionSource = project(":timeline-module").file("src/main/java/com/example/platform/timeline/version/TimelineRevision.java").readText()
         require(revisionSource.contains("semanticContext == null") && revisionSource.contains("REQUIRES_SEMANTIC_CONTEXT")) {
             "FAIL: TimelineRevision must require semanticContext by construction (CF1)"
         }
@@ -271,7 +272,7 @@ tasks.register("verifyC20RenderPlanBoundaryGuard") {
             "FAIL: TimelineRevision must require the Effect pin by construction (CF2)"
         }
         // CLEAN-FORWARD (F): no legacy timeline-only semantic version.
-        val contextSource = file("../timeline-module/src/main/java/com/example/platform/timeline/version/TimelineRevisionSemanticContext.java").readText()
+        val contextSource = project(":timeline-module").file("src/main/java/com/example/platform/timeline/version/TimelineRevisionSemanticContext.java").readText()
         require(!contextSource.contains("timeline-only-v1")) {
             "FAIL: legacy timeline-only semantic version must NOT exist (clean-forward)"
         }
@@ -473,14 +474,14 @@ tasks.register("verifyC20RenderPlanBoundaryGuard") {
         // 21. durable snapshot store + definition version registry exist and
         //     operate over the existing timeline_snapshot immutable rows
         //     (existing immutable Timeline rows; no alternate snapshot authority).
-        val adapterFiles = fileTree(file("../timeline-module/src/main/java/com/example/platform/timeline/adapter")) { include("*.java") }.files
+        val adapterFiles = fileTree(project(":timeline-module").file("src/main/java/com/example/platform/timeline/adapter")) { include("*.java") }.files
         val jdbcStoreSource = adapterFiles.find { it.name == "JdbcEffectSemanticSnapshotStore.java" }?.readText()
         require(jdbcStoreSource != null && jdbcStoreSource.contains("timeline_snapshot")
                 && adapterFiles.any { it.name == "JdbcEffectDefinitionVersionRegistry.java" }) {
             "FAIL: durable JDBC snapshot store + definition version registry required (restart-safe invariants)"
         }
         // 22. Preserve the exact Owner-adopted migration inventory; no unclassified migrations.
-        val migrationDir = file("../platform-app/src/main/resources/db/migration")
+        val migrationDir = project(":platform-app").file("src/main/resources/db/migration")
         require(migrationDir.listFiles().orEmpty().filter { it.name.endsWith(".sql") }.map { it.name }.toSet()
                 == setOf("V1__baseline.sql", "V2__domain_schemas.sql", "V3__revision_shot_labels.sql", "V4__versioned_revision_shot_labels.sql", "V5__creative_recipe_library.sql", "V6__creative_proposals.sql", "V7__native_worker_administration.sql", "V8__storyboard_versions.sql", "V9__creative_asset_versions.sql", "V10__durable_shot_generation_attempts.sql", "V11__generation_contact_proof.sql", "V12__bounded_read_sharing.sql", "V13__sharing_outcomes.sql", "V14__event_scope.sql", "beforeMigrate.sql")) {
             "FAIL: unexpected Flyway migration inventory"
