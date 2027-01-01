@@ -123,7 +123,7 @@ def validate(root, env, strict=False):
             proxy["smoke"]["url"] == "${EGRESS_PROXY_SMOKE_URL:}", "inconsistent proxy defaults")
     require(production["app"]["sandbox"]["enabled"] is False, "sandbox enabled by default")
     require(hashlib.sha256(contents(root, "infra/egress/sandbox-check.py").encode()).hexdigest() ==
-            "e6c37ee2e998ae8372bc278901867846ce5a32bf29a489242c4f970e92be24bb", "review private sandbox comparison launcher")
+            "4672a76454d46a6c7924e7d2ea827dc091c1c0e04593a4963917cbda7f637d96", "review private sandbox comparison launcher")
     renderer = config(root, "remote-render-worker/src/main/resources/application.yml")
     require(renderer["server"] == {"port": 8090} and
             not any(key.lower().startswith("server.") for key in renderer),

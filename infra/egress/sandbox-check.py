@@ -49,13 +49,36 @@ def inputs(role):
             "-Dsandbox.worker.api-key-file=" + str(KEY)]
 
 
+def service_environment(role, supplied):
+    # The supervisor starts each service with an empty environment. Rebuild it
+    # here too, so an accidental inherited setting cannot change Java startup.
+    fixed = {"PATH": "/opt/java/openjdk/bin:/usr/bin:/bin", "HOME": "/tmp", "LANG": "C.UTF-8"}
+    allowed = set()
+    if role == "sandbox-worker":
+        fixed.update(SANDBOX_WORKER_MAX_EXECUTION_SECONDS="5", SANDBOX_WORKER_MAX_OUTPUT_BYTES="1048576")
+    elif role == "api":
+        allowed = {"SPRING_DATASOURCE_URL", "SPRING_DATASOURCE_PASSWORD", "APP_JWT_SECRET",
+                   "SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI", "APP_SECURITY_OAUTH2_AUDIENCE",
+                   "APP_STORAGE_LOCAL_ROOT", "TEMPORAL_TARGET", "TEMPORAL_NAMESPACE"}
+        fixed.update(SPRING_DATASOURCE_USERNAME="mp_api", PLATFORM_ENV="integration",
+                     SPRING_PROFILES_ACTIVE="pg18-integration,temporal", APP_SECURITY_OAUTH2_ENABLED="true",
+                     APP_AI_OPENAI_ENABLED="false", PLATFORM_PAYMENT_STRIPE_ENABLED="false")
+        if any(not supplied.get(key) for key in allowed):
+            raise ValueError("incomplete API configuration")
+    else:
+        raise ValueError("unsupported role")
+    for key, value in supplied.items():
+        if key in {"PWD", "SHLVL", "_"}:
+            continue
+        if key not in allowed and fixed.get(key) != value:
+            raise ValueError("unexpected startup input")
+    return {**fixed, **{key: supplied[key] for key in allowed}}
+
+
 if __name__ == "__main__":
     try:
         role, = sys.argv[1:]
         args = inputs(role)
-        if any(k in os.environ for k in ("JAVA_TOOL_OPTIONS", "JAVA_OPTS", "_JAVA_OPTIONS",
-                                          "JDK_JAVA_OPTIONS", "SPRING_APPLICATION_JSON", "SERVER_PORT")):
-            raise ValueError("unexpected startup input")
-        os.execv(JAVA, [JAVA, *args, "-jar", "/app/app.jar"])
+        os.execve(JAVA, [JAVA, *args, "-jar", "/app/app.jar"], service_environment(role, os.environ))
     except (ValueError, KeyError, OSError):
         sys.exit("Private sandbox comparison refused")

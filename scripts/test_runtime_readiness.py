@@ -139,6 +139,26 @@ class ReadinessTest(unittest.TestCase):
                     checks.validate(self.root, {})
                 (self.root / path).write_text(original)
 
+    def test_comparison_environment_is_role_scoped(self):
+        import runpy
+        build = runpy.run_path(str(self.root / "infra/egress/sandbox-check.py"))["service_environment"]
+        sandbox = build("sandbox-worker", {"PWD": "/ignored"})
+        self.assertEqual(set(sandbox), {"PATH", "LANG", "HOME", "SANDBOX_WORKER_MAX_EXECUTION_SECONDS",
+                                        "SANDBOX_WORKER_MAX_OUTPUT_BYTES"})
+        for key in ("HTTPS_PROXY", "http_proxy", "JAVA_TOOL_OPTIONS", "SPRING_DATASOURCE_PASSWORD",
+                    "SERVER_PORT", "APP_JWT_SECRET", "APP_STORAGE_LOCAL_ROOT", "SANDBOX_WORKER_MAX_OUTPUT_BYTES"):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                build("sandbox-worker", {key: "unreviewed"})
+        with self.assertRaises(ValueError):
+            build("api", {})
+        api = dict.fromkeys(("SPRING_DATASOURCE_URL", "SPRING_DATASOURCE_PASSWORD", "APP_JWT_SECRET",
+                             "SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI", "APP_SECURITY_OAUTH2_AUDIENCE",
+                             "APP_STORAGE_LOCAL_ROOT", "TEMPORAL_TARGET", "TEMPORAL_NAMESPACE"), "fixture")
+        self.assertEqual(build("api", api)["SPRING_DATASOURCE_USERNAME"], "mp_api")
+        for key in ("SANDBOX_WORKER_API_KEY_FILE", "APP_SANDBOX_ENABLED", "JDK_JAVA_OPTIONS", "PLATFORM_RUNTIME_ROLE"):
+            with self.assertRaises(ValueError):
+                build("api", dict(api, **{key: "unreviewed"}))
+
     def test_private_comparison_is_opt_in(self):
         launcher = self.root / "infra/egress/sandbox-check.py"
         for role in ("api", "sandbox-worker", "renderer", "proxy", "workflow", "media"):
