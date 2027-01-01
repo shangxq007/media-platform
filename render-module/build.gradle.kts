@@ -249,13 +249,58 @@ tasks.register("verifyC20RenderPlanBoundaryGuard") {
         require(contextSource.contains("REVISION_SEMANTICS_V1")) {
             "FAIL: revision-semantics-v1 must be the single valid contract"
         }
-        val materializerSource2 = javaFiles.find { it.name == "DefaultRenderMaterializer.java" }?.readText()
-        require(materializerSource2 != null
-                && materializerSource2.contains("ofComplete(")
-                && materializerSource2.contains("effect.effectInstanceId()")
-                && materializerSource2.contains("target() instanceof ClipEffectTarget")) {
-            "FAIL: materializer must build complete Logical Effect WHAT via ofComplete + typed target (R5-B/R6-A)"
+        // R5-B/R6-A: selection belongs to the verified view; the materializer
+        // must consume it and preserve the authored target through both conversions.
+        fun javaCode(source: String) = source
+            .replace(Regex("""(?s)/\*.*?\*/|//[^\n]*|"[^"\n]*"|\s+"""), "")
+        val snapshotCode = javaCode(javaFiles.single { it.name == "VerifiedEffectSemanticSnapshot.java" }.readText())
+        val planCode = javaCode(requireNotNull(materializerSource))
+        val requirementCode = javaCode(javaFiles.single { it.name == "EffectMaterializationRequirement.java" }.readText())
+        val pathId = javaCode("new RenderComponentPath(RenderComponentKind.EFFECT, " +
+            "List.of(clip.clipId(), effect.effectInstanceId()))")
+        val requirementId = javaCode("return new EffectMaterializationRequirement(" +
+            "definition.category(), parameters, effect.effectInstanceId(), definition.definitionId(),")
+        fun typedClipPath(view: String, plan: String, requirement: String): Boolean {
+            val selector = javaCode("""
+                for (EffectSemanticEntry entry : snapshot.entries()) {
+                    if (entry.target() instanceof com.example.platform.timeline.semantics.effect.ClipEffectTarget target
+                            && target.trackId().equals(clip.trackId())
+                            && target.clipId().equals(clip.clipId())) {
+                        result.add(toEffectInstance(entry, clip.timelineRange()));
+                    }
+                }
+                return result;
+            """)
+            return view.substringAfter("effectsForClip(", "").contains(selector) &&
+                view.contains("entry.target(),EffectInstance.EffectProvenance.untracked());") &&
+                plan.contains(javaCode("for (EffectInstance effect : input.effectSemanticSnapshot().effectsForClip(clip)) {")) &&
+                plan.contains(pathId) && requirement.contains(requirementId) &&
+                plan.contains("EffectMaterializationRequirement.ofComplete(effect,definition,") &&
+                requirement.contains(javaCode("if (effect.target() == null) { throw new IllegalArgumentException(")) &&
+                requirement.contains("definition.temporalBehavior(),effect.target());") &&
+                listOf(view, plan).none { it.contains("applicationRange().overlaps(") }
         }
+        require(typedClipPath(snapshotCode, planCode, requirementCode)) {
+            "FAIL: select by exact typed track and clip, preserve target through ofComplete, forbid overlap (R5-B/R6-A6)"
+        }
+        for (token in listOf("ClipEffectTarget", "target.trackId()", "target.clipId()", "entry.target(),")) {
+            require(!typedClipPath(snapshotCode.replace(token, "missing"), planCode, requirementCode))
+        }
+        for (token in listOf("effectsForClip(clip)", "ofComplete(", "effect.effectInstanceId()")) {
+            require(!typedClipPath(snapshotCode, planCode.replace(token, "missing"), requirementCode))
+        }
+        for (token in listOf("effect.target()==null", "effect.target());")) {
+            require(!typedClipPath(snapshotCode, planCode, requirementCode.replace(token, "missing")))
+        }
+        // Mutate one ID at a time, leaving unrelated uses of the correct ID intact.
+        val wrongPath = planCode.replaceFirst(pathId, pathId.replace("effect.effectInstanceId()", "clip.clipId()"))
+        val wrongRequirement = requirementCode.replaceFirst(requirementId,
+            requirementId.replace("effect.effectInstanceId()", "definition.definitionId()"))
+        require(wrongPath != planCode && !typedClipPath(snapshotCode, wrongPath, requirementCode))
+        require(wrongRequirement != requirementCode && !typedClipPath(snapshotCode, planCode, wrongRequirement))
+        val overlap = "effect.applicationRange().overlaps(range)"
+        require(!typedClipPath(snapshotCode + overlap, planCode, requirementCode))
+        require(!typedClipPath(snapshotCode, planCode + overlap, requirementCode))
         require(codec != null && codec.readText().contains("effect.effectInstanceId()")
                 && codec.readText().contains("effect.effectDefinitionVersion()")
                 && codec.readText().contains("effect.applicationRange()")
@@ -305,12 +350,7 @@ tasks.register("verifyC20RenderPlanBoundaryGuard") {
         require(effectSemanticsSource != null && effectSemanticsSource.readText().contains("targetTrack")) {
             "FAIL: Effect target must participate in domain canonical digest (R6-F)"
         }
-        // 7. no effectsForClip overlap association in the materializer.
-        val r6MaterializerSource = javaFiles.find { it.name == "DefaultRenderMaterializer.java" }?.readText()
-        require(r6MaterializerSource != null && r6MaterializerSource.contains("target() instanceof ClipEffectTarget")
-                && !r6MaterializerSource.contains("applicationRange().overlaps(")) {
-            "FAIL: effectsForClip must select by typed target, not overlap (R6-A6)"
-        }
+        // 7. Typed selection and overlap denial are checked together above.
         // 8. EffectMaterializationRequirement contains target; no broken factories.
         val r6EffectReqSource = javaFiles.find { it.name == "EffectMaterializationRequirement.java" }?.readText()
         require(r6EffectReqSource != null && r6EffectReqSource.contains("EffectTarget target")

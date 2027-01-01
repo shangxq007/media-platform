@@ -84,7 +84,7 @@ class AuthPermissionVocabularyConsistencyTest {
      * The test proves it equals the set derived from production sources (both directions).
      */
     private static final Set<String> DECLARED_ACTION_KEYS = Set.of(
-            "READ", "WRITE", "CREATE",
+            "READ", "WRITE", "CREATE", "ADMIN",
             "prompt.template.manage", "worker.nodes.read", "worker.nodes.manage",
             "artifact.read", "artifact.lifecycle.manage",
             "social.read", "social.content.read", "social.artifact.read", "social.publish",
@@ -587,6 +587,32 @@ class AuthPermissionVocabularyConsistencyTest {
         assertTrue(violations(derived, linkRemoved, migrations).stream()
                         .anyMatch(v -> v.contains("has no role link: workflow.execution.approve")),
                 "removing the workflow.execution.approve role link must be detected");
+    }
+
+    @Test
+    void tenantAdminRequiresLiveUseSeedAndRoleLink() {
+        var actions = deriveActionKeys(productionSources());
+        String initializer = read(INITIALIZER);
+        var migrations = migrationSeeds();
+        assertTrue(actions.containsKey("ADMIN"));
+        assertEquals(List.of("ADMIN"), codeLinks(initializer).get("ADMIN"));
+
+        var noUse = new LinkedHashMap<>(actions);
+        noUse.remove("ADMIN");
+        assertTrue(violations(noUse, initializer, migrations)
+                .contains("declared authorization action keys not used in production: [ADMIN]"));
+
+        String noSeed = CODE_SEED.matcher(initializer).replaceAll(m ->
+                "ADMIN".equals(m.group(1)) ? "" : Matcher.quoteReplacement(m.group()));
+        assertFalse(noSeed.equals(initializer));
+        assertTrue(violations(actions, noSeed, migrations).stream()
+                .anyMatch(v -> v.startsWith("authorization action key is not seeded: ADMIN (")));
+
+        String noLink = CODE_LINK.matcher(initializer).replaceAll(m ->
+                "ADMIN".equals(m.group(2)) ? "" : Matcher.quoteReplacement(m.group()));
+        assertFalse(noLink.equals(initializer));
+        assertTrue(violations(actions, noLink, migrations)
+                .contains("authorization action key has no role link: ADMIN"));
     }
 
     @Test
