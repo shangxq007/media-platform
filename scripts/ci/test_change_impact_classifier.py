@@ -743,7 +743,9 @@ def assert_authority_test_selection() -> None:
     entry = classifier.Classification.from_paths([classifier.AUTHORITY_TEST_ENTRYPOINT])
     assert entry.authority_test_groups() == classifier.AUTHORITY_GROUPS
     assert not entry.policy()["full_ci"] and "docs" not in entry.categories
-    mixed = classifier.Classification.from_paths([classifier.H8_GUARD_PATH, "notification-module/src/main/java/Notification.java", "frontend/src/app.tsx"])
+    delivery = classifier.Classification.from_paths(["delivery-module/src/main/java/Notification.java"])
+    assert delivery.authority_test_groups() == ("identity", "outbox")
+    mixed = classifier.Classification.from_paths([classifier.H8_GUARD_PATH, "delivery-module/src/main/java/Notification.java", "frontend/src/app.tsx"])
     assert mixed.authority_test_groups() == ("identity", "outbox")
     assert mixed.policy()["frontend_ci"] and mixed.policy()["backend_ci"]
     for path in ["scripts/guards/new-unknown-guard.py", "scripts/test-new-unknown.sh"]:

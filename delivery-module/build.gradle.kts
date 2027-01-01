@@ -1,6 +1,10 @@
 plugins { id("java-library") }
 
 dependencies {
+    implementation(project(":audit-contract-module"))
+    implementation(project(":timeline-module"))
+    implementation(project(":outbox-event-module"))
+    implementation("com.fasterxml.jackson.datatype:jackson-datatype-jsr310")
     implementation(project(":artifact-module"))
     implementation(project(":render-module")) // defining-domain lifecycle contract
     implementation(project(":identity-access-module")) // published authorization contract

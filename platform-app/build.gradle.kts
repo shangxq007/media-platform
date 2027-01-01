@@ -32,7 +32,6 @@ dependencies {
     implementation(project(":audio-module"))
     implementation(project(":operation-module"))
     implementation(project(":font-text-module"))
-    implementation(project(":notification-module"))
     implementation(project(":ai-module"))
     implementation(project(":workflow-module"))
     implementation(project(":storage-module"))

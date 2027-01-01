@@ -259,7 +259,7 @@ def collect(root: Path) -> tuple[dict[str, int], dict[str, list[tuple[Path, int]
 
     details["RENDER_TO_NOTIFICATION_PRODUCTION_DEPENDENCY_COUNT"] = findings_for(
         render,
-        r"com\.example\.platform\.notification|NotificationEventPublisher|project\(\s*[\"']?:notification-module|:notification-module",
+        r"com\.example\.platform\.notification|NotificationEventPublisher|project\(\s*[\"']?:notification-module|:notification-module|:delivery-module",
     )
     details["DUPLICATE_PRINCIPAL_ID_AUTHORITY_COUNT"] = findings_for(
         production_java,

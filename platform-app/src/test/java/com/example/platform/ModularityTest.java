@@ -71,8 +71,28 @@ class ModularityTest {
     }
 
     @Test
+    void notificationProductionDoesNotInheritDeliveryOrFixtureAccess() {
+        var production = new com.tngtech.archunit.core.importer.ClassFileImporter()
+                .withImportOption(com.tngtech.archunit.core.importer.ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+                .importPackages("com.example.platform.notification");
+        String adapter = "com.example.platform.notification.app.OutboxBackedNotificationEventPublisher";
+        assertTrue(production.contain(adapter));
+        assertTrue(production.contain("com.example.platform.notification.app.NotificationEventHandler"));
+        assertTrue(!production.contain("com.example.platform.notification.app.NotificationInboxReadTest"));
+        com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses().should()
+                .dependOnClassesThat().resideInAnyPackage("com.example.platform.delivery..",
+                        "com.example.platform.shared.test..", "com.example.platform.audit..",
+                        "com.example.platform.observability..").check(production);
+        com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses()
+                .that().doNotHaveFullyQualifiedName(adapter).should()
+                .dependOnClassesThat().resideInAPackage("com.example.platform.outbox.app..").check(production);
+    }
+
+    @Test
     void modularityViolationsWithinBudget() {
         ApplicationModules modules = ApplicationModules.of(PlatformApplication.class);
+        assertTrue(modules.getModuleByName("notification").isPresent());
+        assertTrue(modules.getModuleByName("delivery").isPresent());
         Violations violations = modules.detectViolations();
         int count = violations.getMessages().size();
 

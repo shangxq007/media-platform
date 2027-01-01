@@ -14,7 +14,7 @@ if [[ "${1:-}" == --describe ]]; then describe=true; shift; fi
 case "${1:-}" in
   owner-events)
     gradle_selection --no-daemon --console=plain \
-      :outbox-event-module:test :notification-module:test :audit-compliance-module:test \
+      :outbox-event-module:test :delivery-module:test :audit-compliance-module:test \
       :identity-access-module:test --tests '*PermissionServiceTest' --tests '*RbacAuthorizationDecisionPortTest' --tests '*ProjectReadAuthorizationTest' \
       :render-module:test --tests '*SearchReindexTaskHandlerTest' --tests '*RenderOutboxEventsTest' \
       :platform-app:test --tests '*SourceMediaUploadControllerTest' --tests '*MarketplaceMigrationTest' --tests '*MarketplaceRetirementMigrationTest' --tests '*TimelineReviewOwnerIntegrationTest' --tests '*TimelineEventBoundaryTest' --tests '*TimelineSourceValidationArtifactPinWiringTest' --tests '*MediaAuthorityBoundaryTest' --tests '*JwtAuthFilterTest' --tests '*OutboxNotificationCompositionTest' --tests '*NotificationIngressPersistenceTest' --tests '*ModularityTest'
@@ -84,7 +84,7 @@ case "${1:-}" in
     gradle_selection --no-daemon --console=plain \
       :outbox-event-module:test \
       :billing-module:test --tests '*Usage*' --tests '*CostObservationEmissionServiceTest' \
-      :notification-module:test :render-module:test --tests '*RenderOutboxEventsTest' --tests '*RenderLifecycleBoundaryTest' \
+      :delivery-module:test :render-module:test --tests '*RenderOutboxEventsTest' --tests '*RenderLifecycleBoundaryTest' \
       :platform-app:test --tests '*RuntimeObservedUsageEmitterTest' --tests '*RegistryExecutionAuthorityTest' --tests '*BillingUsageCompositionTest' --tests '*OutboxNotificationCompositionTest' --tests '*NotificationIngressPersistenceTest' --tests '*ModularityTest'
     ;;
   render-read)

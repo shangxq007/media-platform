@@ -91,7 +91,7 @@ LOCAL_GROUPS = (
     (("billing-module/", "entitlement-module/", "ai-module/"), ("billing",)),
     (("provider-plugin-runtime-module/", "media-capability-contracts/"), ("execution", "identity", "billing")),
     (("bmf-provider-module/", "worker-fabric-module/", "sandbox-isolation-module/"), ("execution",)),
-    (("outbox-event-module/", "notification-module/"), ("outbox",)),
+    (("outbox-event-module/", "delivery-module/"), ("outbox",)),
     (("artifact-module/", "storage-module/", "media-module/", "remote-render-worker/"), ("execution",)),
     (("timeline-module/", "operation-module/"), ("identity", "execution")),
     (("render-module/",), ("identity", "execution", "outbox", "render-read")),

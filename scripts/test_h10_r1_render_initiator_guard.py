@@ -105,6 +105,10 @@ final class DeliveryJobService {
         self.write("render-module/build.gradle.kts", 'implementation(project(":notification-module"))\n')
         self.assert_red("RENDER_TO_NOTIFICATION_PRODUCTION_DEPENDENCY_COUNT")
 
+    def test_rejects_render_dependency_on_delivery_owner(self) -> None:
+        self.write("render-module/build.gradle.kts", 'implementation(project(":delivery-module"))\n')
+        self.assert_red("RENDER_TO_NOTIFICATION_PRODUCTION_DEPENDENCY_COUNT")
+
     def test_rejects_render_novu_reference(self) -> None:
         self.write("render-module/src/main/java/example/RenderSubmission.java", "class NovuRenderClient {}\n")
         self.assert_red("RENDER_NOVU_REFERENCE_COUNT")
