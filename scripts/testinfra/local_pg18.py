@@ -23,6 +23,12 @@ def private_file(path):
         raise PolicyError('private regular input mode 0600 required')
     return p
 
+def record_close(result, job):
+    result['executor_closed'] = job.close()
+    if result['executor_closed'] is not True:
+        result.update(state='QUARANTINED', error_type='ExecutorNotClosed')
+
+
 def execute(binding_file,password_file,classpath_file,output):
     binding=protected_json(binding_file)
     # Namespace identity and fixed-source validation precede reading any credential.
@@ -70,7 +76,8 @@ def execute(binding_file,password_file,classpath_file,output):
     except Exception as error:
         result=dict(state='QUARANTINED',error_type=type(error).__name__)
     finally:
-        result.update(executor_closed=job.close(),trace=trace,real_database=True,
+        record_close(result, job)
+        result.update(trace=trace,real_database=True,
                       deployment='DEPLOYMENT_ISOLATION_NOT_VERIFIED')
         # Do not persist any stream containing the synthetic credential.
         if password in job.output or password in job.stderr_output:

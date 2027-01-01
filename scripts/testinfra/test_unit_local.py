@@ -38,6 +38,15 @@ class LocalAdmission(unittest.TestCase):
                 secret.assert_not_called()
             self.assertFalse(output.exists())
 
+    def test_successful_process_requires_confirmed_shutdown(self):
+        result = dict(state='COMPLETE', proof={'exit_code': 0})
+        job = unittest.mock.Mock()
+        job.close.return_value = False
+        local_pg18.record_close(result, job)
+        job.close.assert_called_once_with()
+        self.assertEqual(result['state'], 'QUARANTINED')
+        self.assertFalse(result['executor_closed'])
+
     def test_secret_input_requires_private_regular_file(self):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);p=root/'secret';p.write_text('synthetic');p.chmod(0o644)

@@ -90,7 +90,7 @@ import runpy
 runpy.run_path(str(Path(__file__).resolve().with_name("storage_guard.py")))["check"]([R])
 R.mkdir(mode=0o700,parents=True)
 for name in ['03-build','04-tests','07-runtime','07-runtime/private-correction','07-runtime/private','03-build/home','03-build/outputs','03-build/gradle-home/caches','03-build/podman/home','03-build/podman/runtime','03-build/podman/runroot']:(R/name).mkdir(mode=0o700,parents=True,exist_ok=True)
-run=time.strftime('%Y%m%dt%H%M%Sz',time.gmtime())+'-'+secrets.token_hex(3);(R/'07-runtime/run.json').write_text(json.dumps({'id':run,'source':str(W),'media_provider':a.provider,'scenario':a.scenario}));env={'PATH':'/usr/bin:/bin','HOME':str(R/'03-build/home'),'LANG':'C.UTF-8','PYTHONDONTWRITEBYTECODE':'1','MEDIA_PLATFORM_VALIDATION_OUTPUT':str(R),'MEDIA_PLATFORM_SOURCE_FFMPEG':str(a.source_ffmpeg),'MEDIA_PLATFORM_MEDIA_PROVIDER':a.provider,'MEDIA_PLATFORM_SCENARIO':a.scenario,**({'MEDIA_PLATFORM_BMF_RUNTIME_ROOT':str(bmf_root)} if bmf_root else {})};records=[];clients=None;B=None;E=None;cid=None;tid=None;volume='f8-pg18-'+run+'-data'
+run=time.strftime('%Y%m%dt%H%M%Sz',time.gmtime())+'-'+secrets.token_hex(3);(R/'07-runtime/run.json').write_text(json.dumps({'id':run,'source':str(W),'media_provider':a.provider,'scenario':a.scenario}));env={'PATH':'/usr/bin:/bin','HOME':str(R/'03-build/home'),'LANG':'C.UTF-8','PYTHONDONTWRITEBYTECODE':'1','MEDIA_PLATFORM_VALIDATION_OUTPUT':str(R),'MEDIA_PLATFORM_SOURCE_FFMPEG':str(a.source_ffmpeg),'MEDIA_PLATFORM_MEDIA_PROVIDER':a.provider,'MEDIA_PLATFORM_SCENARIO':a.scenario,**({'MEDIA_PLATFORM_BMF_RUNTIME_ROOT':str(bmf_root)} if bmf_root else {})};records=[];clients=None;admin=None;B=None;E=None;cid=None;tid=None;volume='f8-pg18-'+run+'-data'
 if a.partial_render_streams:env['MEDIA_PLATFORM_PARTIAL_STREAMS']='1'
 def command(name,cmd,input=None,environment=None,timeout=240):
  with (R/(name+'.stdout')).open('w') as o,(R/(name+'.stderr')).open('w') as e:x=subprocess.run(list(map(str,cmd)),env=environment or env,input=input,text=True,stdout=o,stderr=e,timeout=timeout)
@@ -291,10 +291,29 @@ try:
  expected_sessions={'mp_combined'} if a.combined_smoke else {'mp_api','mp_worker'}
  if set(runtime_sessions.splitlines())!=expected_sessions:raise RuntimeError('Unexpected authenticated runtime database sessions')
 finally:
- if clients:
-  current=R/'07-runtime/current-apps.txt'
-  if current.exists():(Path(current.read_text().strip())/'STOP').touch()
-  clients.wait(timeout=60)
+ try:
+  if clients:
+   current=R/'07-runtime/current-apps.txt'
+   if current.exists():(Path(current.read_text().strip())/'STOP').touch()
+   clients.wait(timeout=60)
+ finally:
+  if admin is not None:
+   # The private cluster can be only partially initialized. Fence existing
+   # identities even when client shutdown fails, without killing sessions.
+   inspect(cid)
+   fence = r"""
+SELECT format('ALTER ROLE %I NOLOGIN', rolname) FROM pg_roles
+ WHERE rolname IN ('mp_test_canon_a2','mp_api','mp_worker','mp_combined','mp_readonly')
+\gexec
+SELECT 'ALTER DATABASE mp_f8_canon_a2 ALLOW_CONNECTIONS false'
+ WHERE EXISTS (SELECT FROM pg_database WHERE datname='mp_f8_canon_a2')
+\gexec
+SELECT (SELECT count(*) FROM pg_roles WHERE rolcanlogin AND
+ rolname IN ('mp_test_canon_a2','mp_api','mp_worker','mp_combined','mp_readonly'))
+ + (SELECT count(*) FROM pg_database WHERE datname='mp_f8_canon_a2' AND datallowconn);
+"""
+   if command('fence-runtime',admin+['-qAt'],input=fence,environment=E)!='0':
+    raise RuntimeError('runtime access not fenced; retain owned resources')
  # Fail closed on client uncertainty. On a failed run, retain owned resources and evidence.
  if a.nle_multitrack and B is not None:
   sys.path.insert(0,str(HELP))
@@ -303,7 +322,7 @@ finally:
  elif cid and tid and ((R/'product-result.json').exists() or (R/'services-health.json').exists()):
   proof=json.loads((Path((R/'07-runtime/current-apps.txt').read_text().strip())/'complete.json').read_text());dbproof=json.loads((R/'04-tests/pg18/result.json').read_text());assert proof['all_children_reaped'] and dbproof['executor_closed']
   active=json.loads(command('active-workflows',B+['exec',tid,'temporal','--address','127.0.0.1:7233','--namespace','f8-pg18-'+run,'workflow','list','--query',"ExecutionStatus = 'Running'",'--output','json'],environment=E));assert active==[] or active=={'executions':[]}
-  inspect(cid);inspect(tid);sql="ALTER ROLE mp_test_canon_a2 NOLOGIN; ALTER DATABASE mp_f8_canon_a2 ALLOW_CONNECTIONS false; SELECT count(*) FROM pg_stat_activity WHERE datname='mp_f8_canon_a2';";command('fence-zero-sessions',admin,input=sql,environment=E)
+  inspect(cid);inspect(tid)
   # Clients have ended; require zero exact database sessions rather than terminating unrelated sessions.
   for observation in range(60):
    n=command('confirm-zero-sessions-'+str(observation),admin+['-A','-t'],input="select count(*) from pg_stat_activity where datname='mp_f8_canon_a2';",environment=E)
