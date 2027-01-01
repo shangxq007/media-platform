@@ -17,8 +17,11 @@ public class SandboxWorkerController {
 
     private final SandboxExecutionService executionService;
 
+    private final String runtime;
+
     public SandboxWorkerController(SandboxExecutionService executionService) {
         this.executionService = executionService;
+        this.runtime = executionService.detectPythonRuntime();
     }
 
     @PostMapping("/execute")
@@ -42,7 +45,7 @@ public class SandboxWorkerController {
                 result.errorCode(),
                 result.message(),
                 "sandbox-worker-1",
-                "python:3.12"
+                runtime
         );
 
         return switch (result.status()) {

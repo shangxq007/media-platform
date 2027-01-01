@@ -131,6 +131,33 @@ class SandboxExecutionServiceTest {
         assertEquals("preserve", Files.readString(marker));
     }
 
+    @Test
+    void versionProbeUsesTheSandboxAndRejectsUnverifiedReports() throws java.io.IOException {
+        assertEquals("unknown", executionService.detectPythonRuntime());
+        var props = new SandboxWorkerProperties(5, 1024, 1024, 500, List.of("py"), false);
+        for (String value : List.of("3.10.12", "3.11.1", "3.11.1 unexpected", "3.12", "2.7.18")) {
+            var worker = new SandboxExecutionService(props,
+                    (command, workspace, workingDirectory, inputs, env, timeout, limit, cancel) -> {
+                        assertEquals("python3", command.getFirst());
+                        assertTrue(Files.readString(Path.of(command.get(1))).contains("sys.version_info"));
+                        return result(OptionalInt.of(0), value, "", Optional.empty(),
+                                value.equals("3.11.1"), workspace);
+                    });
+            assertEquals(value.equals("3.10.12") ? "python:3.10.12" : "unknown",
+                    worker.detectPythonRuntime());
+        }
+    }
+
+    @Test
+    void disabledPythonCannotBeProbed() throws java.io.IOException {
+        var worker = new SandboxExecutionService(
+                new SandboxWorkerProperties(5, 1024, 1024, 500, List.of("other"), false),
+                (command, workspace, workingDirectory, inputs, env, timeout, limit, cancel) -> {
+                    throw new AssertionError("disallowed language reached execution");
+                });
+        assertEquals("unknown", worker.detectPythonRuntime());
+    }
+
     private com.example.platform.sandbox.SandboxExecutionResult fakeExecution(
             String code, Path workingDirectory, long captureBytes) {
         if (code.contains("while True")) {

@@ -93,6 +93,19 @@ public class SandboxExecutionService {
         return executeInSubprocess(normalizedLang, code, effectiveTimeoutMs);
     }
 
+    /** Probe the pinned interpreter through the same confinement as a job.
+     * Never infer a version from submitted code, request metadata or a host binary. */
+    public String detectPythonRuntime() {
+        String language = isLanguageAllowed("python") ? "python" : "py";
+        SandboxExecutionResult probe = execute(language,
+                "import sys; print('.'.join(map(str, sys.version_info[:3])))", 5000);
+        if (probe.status() != SandboxExecutionResult.Status.SUCCESS || probe.truncated()) {
+            return "unknown";
+        }
+        String version = probe.stdout().strip();
+        return version.matches("3[.][0-9]{1,3}[.][0-9]{1,3}") ? "python:" + version : "unknown";
+    }
+
     private boolean isLanguageAllowed(String language) {
         return properties.allowedLanguages().stream()
                 .anyMatch(lang -> lang.equalsIgnoreCase(language));
