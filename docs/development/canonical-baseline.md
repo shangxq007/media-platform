@@ -6,46 +6,42 @@ are declared by the build. No machine-specific SDK path or credential belongs in
 
 ## Build
 
-From the repository root, with JAVA_HOME selecting JDK25:
+Use JDK25 with the approved Gradle distribution. Run under the existing supervisor in a
+private checkout. Supply absolute paths to the verified dependency source and private job root.
 
 ```sh
-GRADLE_USER_HOME=/tmp/media-platform-gradle ./gradlew --no-daemon --max-workers=2 \
-  --project-cache-dir /tmp/media-platform-project-cache -PbuildRoot=/tmp/media-platform-build \
+GRADLE_USER_HOME="$JOB/gradle-home" GRADLE_RO_DEP_CACHE="$CACHE_ROOT" \
+  "$GRADLE_HOME/bin/gradle" --offline --no-daemon --max-workers=2 \
+  --project-cache-dir "$JOB/project-cache" -PbuildRoot="$JOB/outputs" \
   compileJava testClasses assemble :shared-kernel:testFixturesJar
 ```
 
-Use a new or explicitly owned external directory instead of these example /tmp paths when running
-concurrently. API is `/tmp/media-platform-build/_platform-app/libs/platform-app.jar`; Worker is
-`platform-ffmpeg-worker.jar` in the same directory. All active modules compile; hand-written sources
-remain separate from the committed jOOQ snapshot. Never copy a personal Gradle configuration or token
-into a shared validation cache.
+The approved dependency root contains `modules-2`. Task-output reuse has a separate trust and
+invalidation policy. Follow the [reuse and isolation rules](../dev/verify.md#reuse-and-isolation).
+The API output is `$JOB/outputs/_platform-app/libs/platform-app.jar` and the Worker jar is
+`platform-ffmpeg-worker.jar` in that directory. Keep handwritten sources separate from the
+committed jOOQ snapshot. Never share a personal Gradle configuration or credentials.
 
 ## Real local First Render validation
 
 Requires Linux, rootless Podman already available, bubblewrap, nsenter, OpenSSL, curl, JDK25 and
 host FFmpeg. Managed GPL FFmpeg with H.264 support is staged from the declared Bytedeco artifact;
-host FFmpeg only prepares synthetic source media. This command is the reproducible full entry:
-
-```sh
-python3 -I -B scripts/dev/verify e2e --output /tmp/media-platform-first-render-new
-```
-
-The output path must not exist and must be outside the repository. The entry builds API/Worker,
-pulls official PostgreSQL18/Temporal images into its own container store, creates a network-isolated
-new PG18 database/role/volume and a dedicated Temporal namespace, migrates the empty database,
+host FFmpeg only prepares synthetic source media. Use the
+[offline example](#private-startup-and-recovery) below. Choose a new private output path
+outside the repository. The entry resolves compatible API and Worker packages, uses verified
+shared PostgreSQL 18 and Temporal images, creates a network-isolated PG18 database, role and
+volume plus a dedicated Temporal namespace, migrates the empty database,
 runs the PG scenarios selected by the [validation entry](../../scripts/dev/_local_validation/postgres_suite.py), starts separate API and WORKER through the existing Bootstrap profiles,
 submits authenticated formal HTTP requests, verifies terminal state/final output/download/hash/media,
 and tests authorization and cancellation. Synthetic OIDC/accounts/media/credentials are fixtures,
 never cloud credentials. It does not publish a host database port or inspect other container stores.
 
-Optional `--gradle /path/to/gradle9.1/bin/gradle` uses an existing distribution. Optional `--cache
-/path/to/modules-2` seeds only an explicitly chosen dependency cache; `--offline` forbids build
-network resolution, and requires the needed distribution/artifacts already available. Image pulls
-still use only public official registries. No personal container authentication configuration is read.
+Routine validation uses the shared verified distribution, dependencies and image store.
+Preserve the existing archive and identity checks. Do not pull or import images in response
+to missing inputs. Keep personal container credentials outside validation.
 
 On success the entry stops all application descendants, confirms no running workflows or database
-sessions, then removes only its exact labelled containers and volume. Source, video and external
-reports remain. Follow the [retention allowlist and supervised cleanup policy](../governance/review-evidence-packaging.md#retention-allowlist-and-supervised-cleanup).
+sessions, then removes only its exact labelled containers and volume. Keep required media and reports. Follow the [retention allowlist and supervised cleanup policy](../governance/review-evidence-packaging.md#retention-allowlist-and-supervised-cleanup).
 On failure, preserve diagnostic evidence and hold any resource whose ownership or use is uncertain.
 Automatically retire verified disposable scratch after consumers exit and recovery is confirmed.
 Inspect `commands.json`, `07-runtime/run.json`, process proofs and `07-runtime/local-context.json`
@@ -132,11 +128,16 @@ Use repository-root contexts for the API, remote render and sandbox images. Each
 
 ### Private startup and recovery
 
-For an offline CPU run, start from a clean checkout. Use the verified Linux Gradle distribution, a read-only Gradle dependency cache containing the pinned worker codec, and the two approved container archives. Set the variables below to absolute paths. The launcher checks the PostgreSQL and Temporal image IDs as a pair. It expects a new output directory and a host that supports unprivileged user namespaces. The default test profile provisions its own temporary issuer, accounts and synthetic project.
+For an offline CPU run, use the verified Gradle distribution and dependency cache including
+the pinned worker codec. Supply the sealed read-only store and approved index digest. Keep the
+approved archives available for the current launcher contract. Check both PostgreSQL and Temporal
+image IDs. Set the paths below to absolute values. The host must support unprivileged user
+namespaces. Use fresh synthetic accounts, issuer and project per test.
 
 ```sh
 python3 -I -B scripts/dev/verify e2e --offline --output "$NEW_OUTPUT" \
   --gradle "$GRADLE_HOME/bin/gradle" --cache "$CACHE_ROOT/modules-2" \
+  --image-store "$IMAGE_STORE" --image-index-sha256 "$IMAGE_INDEX_SHA256" \
   --postgres-archive "$PG_ARCHIVE" --temporal-archive "$TEMPORAL_ARCHIVE"
 ```
 

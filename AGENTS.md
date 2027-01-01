@@ -157,10 +157,14 @@ missing current evidence cannot pass. Record justified non-applicability. Run eq
 once per compatible context while preserving distinct assertions and mandatory fresh tests.
 Keep scenarios outside production ownership and use formal Render submission for E2E.
 
-Bind running packages to tested inputs. Reuse verified immutable images, dependencies and eligible
-outputs, isolate mutable state and invalidate affected outputs on change. Label cache hits separately.
-Record why clean or cold runs are needed. Preserve independent rebuilds, recovery and real product
-proofs. Measure shared storage, incremental peak, retained bytes, elapsed time and actual recovery.
+Default to verified, immutable shared images, dependencies and eligible build outputs.
+Bind artifacts to the candidate, effective inputs and actual role. Isolate writable state.
+Run required checks afresh. On a missing or invalid mandatory supply, stop the affected step
+before expensive work. Never silently pull, reload, fully copy or rebuild the environment.
+A full independent rebuild requires a documented purpose, applicable authority, a measured
+reservation and cleanup. A normal output miss rebuilds only the affected tasks.
+Follow the [reuse and isolation rules](docs/dev/verify.md#reuse-and-isolation).
+Report actual reuse, fresh execution, peak allocation, elapsed time, retained bytes and delayed recovery.
 
 Before storage-intensive work, run the [supported preflight](docs/dev/verify.md#storage-admission)
 and use the [storage-aware launcher](scripts/dev/storage_guard.py). Declare evidence, recovery

@@ -28,6 +28,33 @@ release. The size in the shard receipt measures the database before removal. Mea
 actual space returned separately. Failed shards retain their database until ordinary
 stack teardown. On uncertain identity or cleanup, preserve the run for reconciliation.
 
+## Reuse and isolation
+
+Resolve the required services before allocation. Use an approved local source for each immutable
+input. In the examples, the supervisor provides absolute paths, the approved index digest and
+an unused output location. Use the same checks in direct and delegated launches. A wrapper that
+cannot propagate the selected supply must stop that launch. A read-only archive alone still
+requires unpacking. On a reuse hit inspect the approved image IDs in the sealed store without
+pulling or loading archives. Build-only and ordinary unit checks need no service images.
+Keep the existing protected database binding for L2. Do not start an extra database there.
+
+Use a read-only Gradle distribution and dependency source with a private writable Gradle home
+and lock state. Limit task-output reuse to trusted, compatible, cacheable tasks. Match effective
+source, tools, options, target and dependency inputs. Execute required tests and guards afresh.
+Keep databases, identities, writable layers, scratch and unsealed outputs private. Count the
+shared source once. Measure private allocations even on a cache hit.
+
+A missing mandatory input blocks the affected operation. Report its identity, reason and
+minimum space needed. Under the applicable authority, prepare a missing sealed generation once
+from approved local inputs, verify it fully, then admit consumers. Never repair it in place.
+An explicit cold build, supply qualification or independent installation test may bypass only
+the reuse it actually tests. Record the reason, affected inputs, approval, peak, exit and cleanup.
+Reserve for the full exception before starting. Never switch modes on a cache or supply error.
+
+Measure two identical warm runs in distinct private roots. Require zero repeated full imports
+or copies of unchanged inputs, fresh required tests and zero unexplained growth. On a mismatch,
+report the owner and retained objects and reconcile before repeating that operation.
+
 ## Storage admission
 
 Run diagnostics before allocation. An estimate does not reserve space. Ask the existing supervisor
@@ -55,11 +82,11 @@ a dedicated private directory under a reserved root for the supervised L3 namesp
 Each probe uses its own small VFS store and runtime directory there. It waits for its
 own rootless pause child to exit. An unexpected child or unconfirmed teardown blocks the
 probe. Keep the reservation and the directory for reconciliation after any hold.
-For offline service runs, reuse an approved read-only VFS supply with `--image-store`
-and `--image-index-sha256` where available. The digest is SHA-256 over the concatenated
+For routine offline container launches use an approved read-only VFS supply with `--image-store`
+and `--image-index-sha256` together. The digest is SHA-256 over the concatenated
 binary SHA-256 values of the sealed image and layer indexes in that order. Verify the whole
 supply before sealing. Keep each run's writable graph, runtime and database isolated.
-Without a sealed supply, reserve the full unpacked image and build cost before starting.
+Stop a routine service launch if its verified supply is unavailable. See [reuse and isolation](#reuse-and-isolation).
 Check tmpfs budgets and mounts independently. Stop for readmission before exceeding a bound.
 Do not start a nested guard. Child commands inherit the supervisor session.
 
@@ -71,6 +98,17 @@ retention allowlist. Have the owning workflow finalize eligible scratch automati
 the reservation still covers cleanup. Keep the guard focused on admission and measurement.
 Report the original command status, confirmed removals, measured remaining bytes and holds
 separately. Never count a missing file as a verified removal without matching journal evidence.
+
+Prefer approved read-only inputs with separate private writable state per invocation.
+Register temporary VM disks, container state, synthetic databases, build exports and
+render scratch with the launcher that created them. Use the applicable recovery class
+in the lifecycle policy. Check native dependencies before finalization. Protect shared
+inputs, opaque state, accepted outputs and all active consumers.
+
+Exercise cleanup on success, failure, timeout, cancellation and supervised recovery
+after interruption. Compare two equivalent warm runs per changed owner. Record peak,
+returned bytes, named holds, new evidence and unexplained growth separately. An open
+removal intent requires reconciliation against actual state before another attempt.
 
 Declare the owner, last consumer and retirement condition for each retained object before
 starting. Capture the reservation and component measurements after each operation.
@@ -127,7 +165,10 @@ python3 scripts/dev/verify l2 \
   --classpath-file /private/platform-app-test-classpath.txt
 
 # L3: real API/Worker/PG18/Temporal/FFmpeg/browser E2E into a new external directory
-python3 scripts/dev/verify e2e --output /external/new-first-render
+python3 -I -B scripts/dev/verify e2e --offline --output "$NEW_OUTPUT" \
+  --gradle "$GRADLE_HOME/bin/gradle" --cache "$CACHE_ROOT/modules-2" \
+  --image-store "$IMAGE_STORE" --image-index-sha256 "$IMAGE_INDEX_SHA256" \
+  --postgres-archive "$PG_ARCHIVE" --temporal-archive "$TEMPORAL_ARCHIVE"
 ```
 
 `l2` reuses the existing controlled launcher (`scripts/test-infra pg18-local`) and fails closed with `L2 BLOCKED` when the binding/credential/classpath inputs are absent. It does not invent a second
@@ -137,7 +178,7 @@ PostgreSQL runtime, publish ports or accept ad-hoc JDBC URLs. The launcher contr
 Use `python3 scripts/dev/verify e2e --help` to select one isolated scenario. The default
 uses Operation editing and the browser. Use `--scenario default` for the plain submission,
 `--build-only` for compilation or `--pg18-only --offline --postgres-archive "$PG_ARCHIVE"`
-for a controlled database suite. Supply the approved offline cache and Gradle distribution.
+for a controlled database suite. Use both image-store options above with the offline cache and Gradle distribution.
 Full coverage and targeted selections containing the FFmpeg role context or either external
 workflow test also require the approved `--temporal-archive "$TEMPORAL_ARCHIVE"`. The launcher
 starts that service in the private PostgreSQL network and checks the test namespace before
@@ -147,7 +188,7 @@ keeps all required targets, including those that use the staged Worker runtime.
 A service the stack creates is checked after startup. The standalone external L3 preflight
 still requires live bindings. Use `verify affected --base <sha> --head <sha>` for local
 Java selection, including uncommitted inputs. Supply `--gradle`, `--cache` and `--postgres-archive`
-when controlled targets apply. Pass `--temporal-archive` for the external workflow targets as well. Separate frontend or unclassified changes block a complete claim.
+when controlled targets apply. Resolve and pass the same sealed image-store path and index digest as E2E. Supply `--temporal-archive` only when the selected tests need it. Separate frontend or unclassified changes block a complete claim.
 
 Document governance is commit-bound: DG-006 reads protected bodies from the `--head` commit and
 DG-011 compares the broken-link sets of `--base` and `--head`. Both fail closed on invalid refs, so

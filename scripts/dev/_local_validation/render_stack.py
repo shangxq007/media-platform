@@ -54,7 +54,7 @@ def arguments(p):
     p.add_argument('--pg18-target', action='append', default=None, help='Run only the named exact target from the existing PG18 manifest (repeatable)')
     p.add_argument('--replace-worker', action='store_true', help='Interrupt an admitted FFmpeg render and verify recovery on a replacement Worker')
     p.add_argument('--partial-render-streams', action='store_true', help='Exercise partial rendering with an ambiguous clip beyond the selected interval')
-    p.add_argument('--image-store', type=Path, help='Optional sealed read-only VFS image supply')
+    p.add_argument('--image-store', type=Path, help='Approved sealed read-only VFS service image supply')
     p.add_argument('--image-index-sha256', help='Approved digest of the sealed image and layer indexes')
     p.add_argument('--pg18-only', action='store_true', help='Run only the selected isolated PG18 tests and their required services, without an application scenario')
     p.add_argument('--pg18-mode', choices=('full','targeted','not_applicable'))
@@ -212,7 +212,7 @@ def validate(p, a):
          or a.scenario!='default' or a.provider!='ffmpeg' or a.build_only or a.services_only or a.replace_worker
          or a.timeline_operation_editing or a.nle_browser or a.combined_smoke):
       p.error('PG18-only requires isolated offline database inputs and no application scenario')
-    elif bool(a.postgres_archive)!=bool(a.temporal_archive) or (a.offline and not a.postgres_archive):p.error('offline validation requires both explicit PostgreSQL and Temporal image archives')
+    elif not a.build_only and (bool(a.postgres_archive)!=bool(a.temporal_archive) or (a.offline and not a.postgres_archive)):p.error('offline validation requires both explicit PostgreSQL and Temporal image archives')
     if not (a.pg18_only or a.build_only or a.services_only) and (not a.source_ffmpeg.is_absolute() or not a.source_ffmpeg.is_file() or a.source_ffmpeg.is_symlink() or not os.access(a.source_ffmpeg,os.X_OK)):p.error('source FFmpeg must be an executable absolute nonsymlink file')
     if not a.build_only and a.offline:
      for image in (a.postgres_archive, a.temporal_archive):
@@ -257,7 +257,10 @@ if __name__ == '__main__':
     import runpy
     storage = runpy.run_path(str(W/"scripts/dev/storage_guard.py"))
     storage["check"]([R])
-    image_source=storage["immutable_images"](a.image_store,a.image_index_sha256) if a.image_store else None
+    if not a.offline or not a.gradle or not a.cache or a.cache.name!='modules-2' or a.cache.resolve(strict=True)!=a.cache:
+     p.error('use --offline with the verified Gradle distribution and absolute modules-2 supply')
+    supply=runpy.run_path(str(HELP/'service_images.py'))
+    image_lease=supply['resolve'](a,storage,a.use_temporal)
     cache_owner = runpy.run_path(str(W / "scripts/dev/_local_validation/render_cache.py"))["RenderCache"](storage, R)
     R.mkdir(mode=0o700,parents=True)
     for name in ['03-build','04-tests','07-runtime','07-runtime/private-correction','07-runtime/private','03-build/home','03-build/outputs','03-build/gradle-home/caches','03-build/podman/home','03-build/podman/runtime','03-build/podman/runroot']:(R/name).mkdir(mode=0o700,parents=True,exist_ok=True)
@@ -302,23 +305,33 @@ if __name__ == '__main__':
      gradle='/work/gradlew'
      if a.gradle:
       root=a.gradle.resolve().parents[1];args+=['--ro-bind',str(root),'/gradle'];gradle='/gradle/bin/gradle'
-     init=R/'03-build/external-build.gradle';init.write_text('''gradle.projectsEvaluated { rootProject.tasks.register("exportValidationClasspath") { doLast {
-     def modules=[":platform-app",":render-module",":user-analytics-module",":artifact-module",":media-module",":worker-fabric-module",":billing-module",":entitlement-module",":workflow-module",":outbox-event-module",":audit-compliance-module",":composition-module",":identity-access-module",":delivery-module",":prompt-module",":timeline-module"]
-     def testFiles=modules.collectMany { name -> rootProject.project(name).extensions.getByType(org.gradle.api.tasks.SourceSetContainer).test.runtimeClasspath.files.toList() }
-     // Export only the resolved test dependencies needed inside the restricted runtime.
-     testFiles = testFiles.collect { jar ->
-       if (!jar.absolutePath.startsWith("/dependency-supply/modules-2/")) return jar
-       def dest = new File("/build/gradle-home/caches/modules-2", jar.absolutePath.substring("/dependency-supply/modules-2/".length()))
-       dest.parentFile.mkdirs()
-       if (!dest.exists()) java.nio.file.Files.copy(jar.toPath(), dest.toPath())
-       return dest
+     init=R/'03-build/external-build.gradle';init.write_text('''gradle.projectsEvaluated {
+ def modules=[":platform-app",":render-module",":user-analytics-module",":artifact-module",":media-module",":worker-fabric-module",":billing-module",":entitlement-module",":workflow-module",":outbox-event-module",":audit-compliance-module",":composition-module",":identity-access-module",":delivery-module",":prompt-module",":timeline-module"]
+ def classpaths = modules.collect { name ->
+   rootProject.project(name).extensions.getByType(org.gradle.api.tasks.SourceSetContainer).test.runtimeClasspath
+ }
+ rootProject.tasks.register("exportValidationClasspath") {
+   dependsOn(classpaths)
+   doLast {
+     def testFiles = classpaths.collectMany { it.files.toList() }.unique()
+     def missing = testFiles.findAll { !it.exists() }
+     missing.each { f ->
+       if (f.name.endsWith(".jar")) throw new GradleException("Missing test runtime JAR: " + f.name)
+       if (!(f.absolutePath ==~ /\\/build\\/outputs\\/[^\\/]+\\/resources\\/(main|test)/))
+         throw new GradleException("Missing runtime producer: " + f)
      }
-     new File("/build/platform-app-test-classpath.txt").text=testFiles.collect { it.absolutePath.replaceFirst('^/work(?=/|$)',"'''+str(W)+'''").replaceFirst('^/build(?=/|$)',"'''+str(R/'03-build')+'''") }.unique().join(":")
-    } } }
-    ''')
+     new File("/build/no-source-resources.txt").text = missing.join(":")
+     new File("/build/platform-app-test-classpath.txt").text = (testFiles - missing).collect {
+       it.absolutePath.replaceFirst('^/build(?=/|$)',"'''+str(R/'03-build')+'''")
+     }.join(":")
+   }
+ }
+}
+''')
      storage["check"]([R])
      with cache_owner.build():
          command('build',args+['--',gradle,*(['--offline'] if a.offline else []),'--no-daemon','--max-workers=2','--project-cache-dir','/build/project-cache','--init-script','/build/external-build.gradle','-PbuildRoot=/build/outputs','-Dorg.gradle.java.installations.auto-download=false','-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m','compileJava','testClasses','assemble',':shared-kernel:testFixturesJar',':ffmpeg-provider-module:stageFfmpegLinuxRuntime',':exportValidationClasspath'],timeout=1200)
+     dependency_files=supply['runtime_inputs'](R,a.cache)
      for relative,expected in source_hashes.items():
       target=source_copy/relative
       if target.is_symlink() or not target.is_file():raise RuntimeError('candidate source removed or replaced during build')
@@ -327,42 +340,11 @@ if __name__ == '__main__':
      if a.build_only:
       (R/'build-only.json').write_text(json.dumps({'result':'PASS','source':str(W),'real_services_created':False}))
       raise SystemExit(0)
-     conf=R/'03-build/podman/containers.conf';conf.write_text('[engine]\ncgroup_manager="cgroupfs"\nevents_logger="file"\n');E={'PATH':'/usr/bin:/bin','HOME':str(R/'03-build/podman/home'),'XDG_RUNTIME_DIR':str(R/'03-build/podman/runtime'),'CONTAINERS_CONF':str(conf),'LANG':'C.UTF-8'};B=['/usr/bin/podman','--root',str(R/'03-build/podman/storage'),'--runroot',str(R/'03-build/podman/runroot'),'--storage-driver','vfs','--cgroup-manager','cgroupfs']
-     if image_source:
-      private=R/'03-build/podman'
-      settings=private/'storage.conf'
-      settings.write_text(storage_config(private, image_source), encoding="utf-8")
-      E['CONTAINERS_STORAGE_CONF']=str(settings)
-      B=['/usr/bin/podman','--remote=false','--cgroup-manager','cgroupfs']
-      info=json.loads(command('private-store',B+['info','--format','json'],environment=E))['store']
-      if (info['graphRoot']!=str(private/'storage') or info['runRoot']!=str(private/'runroot')
-          or info['graphDriverName']!='vfs'):
-       raise RuntimeError('unexpected service store')
-     (R/'07-runtime/podman-base.json').write_text(json.dumps(B));(R/'03-build/podman/environment.json').write_text(json.dumps(E))
-     if a.postgres_archive:
-      # Approved offline pairs: original local validation and the two images exercised together at G2.2 closeout.
-      accepted_images={('a1be1c8380f5c8ca80b4ad72f6be191f8a283e0ecb2e9496b1ee67dc0022d0f1',
-                        'e1534f2d0aa0ce2d79375ce20ac15a3405fc51c3e7bd374f4ac204bc94e1252c'),
-                       ('71351f08f4be0e8675d0c8c35c7613b37a8e247e1a346e87ae06592cfa6e2b63',
-                        '4771093922cbbbea0e5b43afcc4fc080c0eeb652c4e79654198845e80109827e')}
-      loaded_images=[]
-      for label,archive,image in [('pg',a.postgres_archive,'docker.io/library/postgres:18'),
-                                  ('temporal',a.temporal_archive,'docker.io/temporalio/temporal:latest')]:
-       if not a.use_temporal and label=='temporal':continue
-       if not archive.is_file() or archive.is_symlink():raise RuntimeError('image archive must be an existing nonsymlink file')
-       if image_source:
-        storage["immutable_images"](image_source,a.image_index_sha256)
-       else:
-        storage["check"]([R], growth_mib=max(1, (archive.stat().st_size + 1048575)//1048576))
-        command('load-'+label,B+['load','--input',archive],environment=E,timeout=600)
-       command('verify-image-'+label,B+['image','exists',image],environment=E)
-       image_id=command('verify-image-id-'+label,B+['image','inspect','--format','{{.Id}}',image],environment=E)
-       loaded_images.append(image_id)
-      if not a.use_temporal:
-       if tuple(loaded_images) not in {(pg,) for pg,_ in accepted_images}:raise RuntimeError('unapproved PG18 image')
-      elif tuple(loaded_images) not in accepted_images:raise RuntimeError('offline validation image pair mismatch')
-     else:
-      for image in ['docker.io/library/postgres:18','docker.io/temporalio/temporal:latest']:command('pull-'+('pg' if 'postgres' in image else 'temporal'),B+['pull',image],environment=E)
+     conf=R/'03-build/podman/containers.conf';conf.write_text('[engine]\ncgroup_manager="cgroupfs"\nevents_logger="file"\n');E={'PATH':'/usr/bin:/bin','HOME':str(R/'03-build/podman/home'),'XDG_RUNTIME_DIR':str(R/'03-build/podman/runtime'),'CONTAINERS_CONF':str(conf),'LANG':'C.UTF-8'}
+     private=R/'03-build/podman'
+     B=supply['services'](R,command,E,private,storage_config(private,image_lease.root),image_lease)
+     (R/'07-runtime/podman-base.json').write_text(json.dumps(B))
+     (private/'environment.json').write_text(json.dumps(E))
      priv=R/'07-runtime/private-correction';pf=priv/'postgres-password';pf.write_text(secrets.token_urlsafe(32));pf.chmod(0o600);command('create-volume',B+['volume','create','--label','media-platform.f8-run='+run,volume],environment=E)
      affinity=','.join(map(str,sorted(os.sched_getaffinity(0))[:2]));prefix=['/usr/bin/taskset','--cpu-list',affinity]
      cid=command('create-pg',prefix+B+['run','-d','--pull=never','--name','f8-pg18-'+run,'--label','media-platform.f8-run='+run,'--network=none','--shm-size=256m','--pids-limit=128','--ulimit=nofile=1024:1024','--ulimit=fsize=1073741824:1073741824','--ulimit=core=0:0','--volume',volume+':/var/lib/postgresql','--volume',str(pf)+':/run/secrets/password:ro,Z','--env','POSTGRES_PASSWORD_FILE=/run/secrets/password','--env','POSTGRES_USER=mp_owner','--env','POSTGRES_DB=mp_f8','--entrypoint','/bin/sh','docker.io/library/postgres:18','-c','ulimit -v 2097152; exec /usr/local/bin/docker-entrypoint.sh postgres "$@"','mp-pg','-c','shared_buffers=64MB','-c','work_mem=4MB','-c','max_connections=100','-c','temp_file_limit=256MB','-c','statement_timeout=180s'],environment=E)
@@ -395,7 +377,7 @@ if __name__ == '__main__':
       time.sleep(.2)
      else:raise RuntimeError('PostgreSQL TLS restart readiness timeout')
      d=inspect(cid);pid=d['State']['Pid'];sys.path.insert(0,str(W/'scripts/testinfra'));from controlled_launch import birth
-     c={'container_id':cid,'run':'canon','attempt':'a2','database':'mp_f8_canon_a2','role':'mp_test_canon_a2','pid':pid,'network_namespace':os.readlink('/proc/'+str(pid)+'/ns/net'),'user_namespace':os.readlink('/proc/'+str(pid)+'/ns/user'),'ca':str(priv/'ca.crt'),'password_file':str(pwf),'volume':volume};(R/'07-runtime/local-context.json').write_text(json.dumps(c));binding={k:c[k] for k in ['container_id','network_namespace','user_namespace','ca','run','attempt']};binding.update(identity=birth(pid),source=str(source_copy),runtime_dirs=[str(R/'03-build/outputs'),str(R/'03-build/gradle-home/caches/modules-2/files-2.1'),str(source_copy)],scratch=str(R/'04-tests'),launch='local-validation');bf=R/'07-runtime/binding.json';bf.write_text(json.dumps(binding));bf.chmod(0o600)
+     c={'container_id':cid,'run':'canon','attempt':'a2','database':'mp_f8_canon_a2','role':'mp_test_canon_a2','pid':pid,'network_namespace':os.readlink('/proc/'+str(pid)+'/ns/net'),'user_namespace':os.readlink('/proc/'+str(pid)+'/ns/user'),'ca':str(priv/'ca.crt'),'password_file':str(pwf),'volume':volume};(R/'07-runtime/local-context.json').write_text(json.dumps(c));binding={k:c[k] for k in ['container_id','network_namespace','user_namespace','ca','run','attempt']};binding.update(identity=birth(pid),source=str(source_copy),runtime_dirs=[str(R/'03-build/outputs'),*dependency_files,str(source_copy)],scratch=str(R/'04-tests'),launch='local-validation');bf=R/'07-runtime/binding.json';bf.write_text(json.dumps(binding));bf.chmod(0o600)
      if a.use_temporal:
       tid=command('create-temporal',prefix+B+['run','-d','--pull=never','--name','f8-temporal-'+run,'--label','media-platform.f8-run='+run,'--network=container:'+cid,'--pids-limit=128','--ulimit=core=0:0','--env','GOMEMLIMIT=512MiB','--env','GOMAXPROCS=2','docker.io/temporalio/temporal:latest','server','start-dev','--ip','127.0.0.1','--namespace','f8-pg18-'+run,'--db-filename','/tmp/temporal.sqlite'],environment=E);(R/'07-runtime/temporal-id').write_text(tid)
      sys.path.insert(0,str(HELP))

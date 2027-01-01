@@ -27,6 +27,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 RENDER_STACK = runpy.run_path(str(ROOT / 'scripts/dev/_local_validation/render_stack.py'))
+SERVICE_INPUTS = runpy.run_path(str(ROOT/'scripts/dev/_local_validation/service_images.py'))
+
+
+def service_lease(args, temporal):
+    return SERVICE_INPUTS['resolve'](args, runpy.run_path(str(ROOT/'scripts/dev/storage_guard.py')), temporal)
+
+
 DEFAULT_EVIDENCE = ROOT.parent / (ROOT.name + '-evidence') / 'verify'
 
 
@@ -555,6 +562,9 @@ def affected(args, run_dir):
         report = preflight('l1')
         if report['blockers']:
             raise ValueError('L1 preflight blocked')
+        if targets:
+            args.build_only, args.offline = False, True
+            lease = service_lease(args, suite['needs_temporal'](targets))
         if tasks:
             results.append(gradle_checks(run_dir, tasks, args.timeout, targets))
         if targets:
@@ -566,7 +576,7 @@ def affected(args, run_dir):
             else:
                 output = run_dir / 'pg'
                 cmd = [sys.executable, '-IB', 'scripts/dev/_local_validation/render_stack.py', '--output', str(output),
-                       '--offline', '--pg18-only', '--gradle', str(args.gradle), '--cache', str(args.cache),
+                       '--offline', '--pg18-only', *lease.options, '--gradle', str(args.gradle), '--cache', str(args.cache),
                        '--postgres-archive', str(args.postgres_archive), '--pg18-mode', 'targeted']
                 if suite['needs_temporal'](targets):
                     if not args.temporal_archive:
@@ -577,6 +587,7 @@ def affected(args, run_dir):
                 result = run_command(cmd, run_dir, 'pg18', args.timeout)
                 results.append(result)
                 if not result['exit_code']:
+                    lease.verify_receipt(output)
                     result['executed'] = verified_pg_receipt(output, suite, targets, 'targeted')
         if change.policy()['frontend_ci']:
             results.append(dict(name='frontend', exit_code=1, receipt_error='separate frontend proof required'))
@@ -603,6 +614,8 @@ def main() -> int:
     selection.add_argument('--base', required=True)
     selection.add_argument('--head', required=True)
     selection.add_argument('--timeout', type=int, default=1800)
+    selection.add_argument('--image-store', type=Path)
+    selection.add_argument('--image-index-sha256')
     selection.add_argument('--postgres-archive', type=Path)
     selection.add_argument('--temporal-archive', type=Path)
     selection.add_argument('--cache', type=Path)
@@ -630,6 +643,12 @@ def main() -> int:
             args.nle_browser = True
             extra = ['--nle-browser']
         RENDER_STACK['validate'](e2e, args)
+        try:
+            lease = service_lease(args, args.use_temporal)
+            if lease and args.image_store is None:
+                extra.extend(lease.options)
+        except (KeyError, ValueError, OSError, RuntimeError) as exc:
+            e2e.error(str(exc))
 
     if args.command == 'preflight':
         report = preflight(args.level, getattr(args, 'provider', 'ffmpeg'),
@@ -720,6 +739,7 @@ def main() -> int:
     if args.command == 'guards':
         results = [
             run_command(['python3', '-IB', 'scripts/dev/test_storage_guard.py'], run_dir, 'storage-admission', 180),
+            run_command(['python3', '-IB', 'scripts/dev/test_service_images.py'], run_dir, 'service-inputs', 180),
             run_command(['python3', '-IB', 'scripts/dev/test_render_cache.py'], run_dir, 'render-cache', 180),
             run_command(['bash', 'scripts/check-architecture-drift.sh', '--quiet'], run_dir, 'architecture-drift', 900),
             run_command(['bash', 'scripts/guards/test_credential_residue_pattern.sh'],
@@ -748,6 +768,8 @@ def main() -> int:
     results = [run_command(command, run_dir, 'render-stack', 7200)]
     if not results[0]['exit_code']:
         output = ROOT / args.output
+        if lease:
+            lease.verify_receipt(output)
         receipt = ('build-only.json' if args.build_only else '04-tests/pg18/result.json' if args.pg18_only
                    else 'services-result.json' if args.services_only else 'result.json')
         try:

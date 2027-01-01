@@ -28,6 +28,25 @@ purpose, consumer, identity, size and release condition for each retained set. P
 failure evidence and unique diagnostic state. Recheck holds when their dependency changes.
 Never treat an unclassified object as disposable.
 
+Use the recovery standard that matches the retained purpose.
+
+- Preserve exact evidence, unique data, live dependencies, rollback assets and their
+  required metadata. Apply the exact-copy rule above when any consumer needs those bytes.
+- For identified, retired synthetic test environments, preserve the capability to run the
+  required test again. Record the test contract, available independent inputs, recipe and
+  a matching successful run. Reuse that proof across equivalent instances after checking
+  each one's effective inputs and relevant isolation settings. If proof is missing, run
+  one minimal representative check for the uncovered variant. Discardable runtime state
+  needs no byte-for-byte restoration. Never use equivalence to fill an acceptance gap.
+- For private, generated scratch with no remaining evidentiary function, verify ownership,
+  reproducibility or documented lack of persistent value, and the absence of users and
+  unique contents. A completed test may release its scratch even when the test failed.
+  A historical inventory entry alone does not keep a physical copy live.
+
+Keep the final usable recovery source outside all removal sets. Treat unknown or mixed
+contents as holds until classified. Record their specific dependency and release condition.
+The above classifications confer no historical deletion rights.
+
 Only the owning task may automatically retire the scratch it declared and created under its
 authority. Record exact objects at creation. Close consumers, preserve the outcome and prove
 recovery before removal. Under the existing supervisor lock recheck identity, dependencies,
@@ -50,6 +69,16 @@ At each handback and restart, compare the same filesystem's user-available bytes
 allocated blocks of the same private root before and after settlement. Account separately
 for shared extents, still-open files and concurrent changes. Retain the measured net change
 and each attributable recovery. An unexplained retained increment blocks the next repeat.
+
+### Shared inputs and private state
+
+Use one verified immutable source per effective identity. Keep its producer separate from
+readers. Pin a generation for the duration of a run and protect recovery dependencies before
+retirement. A shared source or another job's graph must never enter private scratch cleanup.
+Use bounded cache storage and controlled publication. Keep the last required source intact.
+A new build or dependency version invalidates affected outputs. A cached test result cannot
+satisfy a fresh check. Account once for shared bytes and separately for copies, writable
+layers, per-run peak, new evidence, holds, actual recovery and unexplained retention.
 
 ### End-of-task storage checklist
 
