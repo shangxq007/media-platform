@@ -140,6 +140,23 @@ def allocation(root, rootless=False):
     return int(result.stdout.split()[0])
 
 
+def immutable_images(path, index_digest):
+    """Use only an independently sealed, read-only image source, never another writable graphroot."""
+    import hashlib
+    root = directory(path)
+    require(os.statvfs(root).f_flag & os.ST_RDONLY, "writable image supply")
+    require(not (root/"db.sql").exists() and not (root/"libpod").exists(),
+            "a live container database is not an image supply")
+    paths = [root / "vfs-images/images.json", root / "vfs-layers/layers.json"]
+    digest = hashlib.sha256()
+    for f in paths:
+        require(f.resolve(strict=True) == f and f.is_file() and
+                os.statvfs(f).f_flag & os.ST_RDONLY, "invalid image index")
+        digest.update(hashlib.sha256(f.read_bytes()).digest())
+    require(digest.hexdigest() == index_digest, "changed image supply")
+    return root
+
+
 def budget(free, floor, margin, remaining):
     require(free >= floor + margin + remaining, "insufficient disk headroom")
 

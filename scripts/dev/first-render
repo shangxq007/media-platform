@@ -8,7 +8,20 @@ No personal Gradle/container credentials are inherited. All generated state is o
 from pathlib import Path
 import argparse,json,os,subprocess,sys,time,secrets,shutil,hashlib
 W=Path(__file__).resolve().parents[2];HELP=W/'scripts/dev/_local_validation'
-p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path,required=True);p.add_argument('--gradle',type=Path,help='Optional existing Gradle9.1 executable; default uses committed wrapper');p.add_argument('--cache',type=Path,help='Read-only modules-2 dependency supply');p.add_argument('--offline',action='store_true');p.add_argument('--postgres-archive',type=Path,help='Local OCI archive containing postgres:18 for offline validation');p.add_argument('--temporal-archive',type=Path,help='Local OCI archive containing temporal:latest for offline validation');p.add_argument('--source-ffmpeg',type=Path,default=Path('/usr/bin/ffmpeg'),help='FFmpeg with libopenh264 for synthetic source media');p.add_argument('--provider',choices=['ffmpeg','bmf'],default='ffmpeg',help='Internal media provider selected for formal render binding (default stays ffmpeg)');p.add_argument('--scenario',choices=['default','single-video-no-audio','multi-clip-no-audio'],help='Product scenario; bmf requires single-video-no-audio or multi-clip-no-audio');p.add_argument('--bmf-runtime-root',type=Path,help='Verified BMF 0.2.0 runtime root; required by --provider bmf');p.add_argument('--build-only',action='store_true',help='Build and export the runtime without creating services or executing media');p.add_argument('--services-only',action='store_true',help='Verify API, Worker, database and Temporal without submitting media or render jobs');p.add_argument('--combined-smoke',action='store_true',help='Optional single-process COMBINED regression; default validates independent API and WORKER');p.add_argument('--timeline-operation-editing',action='store_true',help='Exercise authenticated source uploads and an Operation-produced revision');p.add_argument('--n19-inline-fonts',action='store_true',help='Verify inline subtitle font selection in Chrome and BMF');p.add_argument('--n18-font-profiles',action='store_true',help='Verify whole-cue font profiles in Chrome and formal BMF export');p.add_argument('--n17-raster-quality',action='store_true',help='Verify native subtitle raster quality and maximum-sized blocks');p.add_argument('--n16-motion',action='store_true',help='Verify per-frame diagonal motion in Chrome and formal BMF output');p.add_argument('--n15-subtitle',action='store_true',help='Run editable subtitle browser and formal export verification');p.add_argument('--n14-position',action='store_true',help='Run position, opacity and shared-cut browser/export verification');p.add_argument('--n13-dissolve',action='store_true',help='Run N12 opacity and shared-cut dissolve browser/export verification');p.add_argument('--n12-opacity', action='store_true', help='Exercise opacity keys with the formal multitrack provider');p.add_argument('--n02-branches',action='store_true',help='Run N01 plus the real editor editing-branch scenario');p.add_argument('--n01-history',action='store_true',help='Verify N01 read-only history and restore in the real editor on the Operation batch fixture');p.add_argument('--operation-batch',action='store_true',help='Exercise the ordered Timeline Operation batch (preview/apply -> one revision -> formal render)');p.add_argument('--timeline-split',action='store_true',help='Exercise Timeline Split (single Operation, Generic Batch and browser UI) plus a formal render');p.add_argument('--nle-workflow',action='store_true',help='Exercise the browser NLE workflow (Add/Move/Trim/Split/Delete, conflict, render)');p.add_argument('--nle-browser',action='store_true',help='Run real Chrome NLE flow in owned runtime');p.add_argument('--nle-multitrack',action='store_true',help='Exercise four canonical audio/video tracks and browser/worker output parity');p.add_argument('--pg18-target', action='append', default=[], help='Run only the named exact target from the existing PG18 manifest (repeatable)');p.add_argument('--replace-worker', action='store_true', help='Interrupt an admitted FFmpeg render and verify recovery on a replacement Worker');p.add_argument('--partial-render-streams', action='store_true', help='Exercise partial rendering with an ambiguous clip beyond the selected interval');a=p.parse_args()
+def storage_config(private, image_source):
+    """Use a private writable VFS store backed by the verified read-only supply."""
+    return '\n'.join([
+        '[storage]',
+        'driver = "vfs"',
+        'graphroot = ' + json.dumps(str(private / 'storage'), ensure_ascii=False),
+        'runroot = ' + json.dumps(str(private / 'runroot'), ensure_ascii=False),
+        '[storage.options]',
+        'additionalimagestores = ' + json.dumps([str(image_source)], ensure_ascii=False),
+        '',
+    ])
+
+
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--image-store',type=Path);p.add_argument('--image-index-sha256');p.add_argument('--output',type=Path,required=True);p.add_argument('--gradle',type=Path,help='Optional existing Gradle9.1 executable; default uses committed wrapper');p.add_argument('--cache',type=Path,help='Read-only modules-2 dependency supply');p.add_argument('--offline',action='store_true');p.add_argument('--postgres-archive',type=Path,help='Local OCI archive containing postgres:18 for offline validation');p.add_argument('--temporal-archive',type=Path,help='Local OCI archive containing temporal:latest for offline validation');p.add_argument('--source-ffmpeg',type=Path,default=Path('/usr/bin/ffmpeg'),help='FFmpeg with libopenh264 for synthetic source media');p.add_argument('--provider',choices=['ffmpeg','bmf'],default='ffmpeg',help='Internal media provider selected for formal render binding (default stays ffmpeg)');p.add_argument('--scenario',choices=['default','single-video-no-audio','multi-clip-no-audio'],help='Product scenario; bmf requires single-video-no-audio or multi-clip-no-audio');p.add_argument('--bmf-runtime-root',type=Path,help='Verified BMF 0.2.0 runtime root; required by --provider bmf');p.add_argument('--build-only',action='store_true',help='Build and export the runtime without creating services or executing media');p.add_argument('--services-only',action='store_true',help='Verify API, Worker, database and Temporal without submitting media or render jobs');p.add_argument('--combined-smoke',action='store_true',help='Optional single-process COMBINED regression; default validates independent API and WORKER');p.add_argument('--timeline-operation-editing',action='store_true',help='Exercise authenticated source uploads and an Operation-produced revision');p.add_argument('--n19-inline-fonts',action='store_true',help='Verify inline subtitle font selection in Chrome and BMF');p.add_argument('--n18-font-profiles',action='store_true',help='Verify whole-cue font profiles in Chrome and formal BMF export');p.add_argument('--n17-raster-quality',action='store_true',help='Verify native subtitle raster quality and maximum-sized blocks');p.add_argument('--n16-motion',action='store_true',help='Verify per-frame diagonal motion in Chrome and formal BMF output');p.add_argument('--n15-subtitle',action='store_true',help='Run editable subtitle browser and formal export verification');p.add_argument('--n14-position',action='store_true',help='Run position, opacity and shared-cut browser/export verification');p.add_argument('--n13-dissolve',action='store_true',help='Run N12 opacity and shared-cut dissolve browser/export verification');p.add_argument('--n12-opacity', action='store_true', help='Exercise opacity keys with the formal multitrack provider');p.add_argument('--n02-branches',action='store_true',help='Run N01 plus the real editor editing-branch scenario');p.add_argument('--n01-history',action='store_true',help='Verify N01 read-only history and restore in the real editor on the Operation batch fixture');p.add_argument('--operation-batch',action='store_true',help='Exercise the ordered Timeline Operation batch (preview/apply -> one revision -> formal render)');p.add_argument('--timeline-split',action='store_true',help='Exercise Timeline Split (single Operation, Generic Batch and browser UI) plus a formal render');p.add_argument('--nle-workflow',action='store_true',help='Exercise the browser NLE workflow (Add/Move/Trim/Split/Delete, conflict, render)');p.add_argument('--nle-browser',action='store_true',help='Run real Chrome NLE flow in owned runtime');p.add_argument('--nle-multitrack',action='store_true',help='Exercise four canonical audio/video tracks and browser/worker output parity');p.add_argument('--pg18-target', action='append', default=[], help='Run only the named exact target from the existing PG18 manifest (repeatable)');p.add_argument('--replace-worker', action='store_true', help='Interrupt an admitted FFmpeg render and verify recovery on a replacement Worker');p.add_argument('--partial-render-streams', action='store_true', help='Exercise partial rendering with an ambiguous clip beyond the selected interval');a=p.parse_args()
 if a.partial_render_streams and not a.replace_worker:
  p.error('--partial-render-streams requires the independent FFmpeg Worker recovery fixture')
 if a.replace_worker and (a.combined_smoke or a.services_only or a.build_only or a.provider != 'ffmpeg' or a.scenario or a.nle_multitrack or a.operation_batch or a.nle_workflow or a.timeline_split or a.timeline_operation_editing):
@@ -45,13 +58,13 @@ if a.provider=='bmf' and not a.bmf_runtime_root:p.error('provider bmf requires -
 if a.provider=='bmf' and (a.timeline_operation_editing or a.nle_browser):p.error('the bmf scenario does not exercise the operation-editing or browser NLE flow')
 if a.provider!='bmf' and a.bmf_runtime_root:p.error('--bmf-runtime-root requires --provider bmf')
 if a.services_only and (a.build_only or a.combined_smoke or a.timeline_operation_editing):p.error('services-only requires independent API/Worker and no media exercise')
-if bool(a.postgres_archive)!=bool(a.temporal_archive) or (a.offline and not a.postgres_archive):p.error('offline validation requires both explicit PostgreSQL and Temporal image archives')
-if not a.source_ffmpeg.is_absolute() or not a.source_ffmpeg.is_file() or a.source_ffmpeg.is_symlink() or not os.access(a.source_ffmpeg,os.X_OK):p.error('source FFmpeg must be an executable absolute nonsymlink file')
+if not a.build_only and (bool(a.postgres_archive)!=bool(a.temporal_archive) or (a.offline and not a.postgres_archive)):p.error('offline validation requires both explicit PostgreSQL and Temporal image archives')
+if not a.build_only and (not a.source_ffmpeg.is_absolute() or not a.source_ffmpeg.is_file() or a.source_ffmpeg.is_symlink() or not os.access(a.source_ffmpeg,os.X_OK)):p.error('source FFmpeg must be an executable absolute nonsymlink file')
 raw=a.output.absolute()
 if '..' in raw.parts or any(x.is_symlink() for x in [raw,*raw.parents]):p.error('output traversal or symlink refused')
 R=raw.resolve()
 if R==W or W in R.parents or R.exists():p.error('new external nonsymlink output directory required')
-for tool in ['podman','bwrap','nsenter','openssl','javac','ffmpeg','curl']:
+for tool in (['bwrap','javac'] if a.build_only else ['podman','bwrap','nsenter','openssl','javac','ffmpeg','curl']):
  if not shutil.which(tool):p.error('required tool missing: '+tool)
 # Provider-aware preflight. The FFmpeg provider keeps every existing requirement; the BMF provider
 # additionally requires its exact verified runtime bundle and needs no host FFmpeg encoder, filter,
@@ -89,6 +102,10 @@ bmf_root=verified_bmf_runtime(a.bmf_runtime_root) if a.provider=='bmf' else None
 import runpy
 storage=runpy.run_path(str(Path(__file__).resolve().with_name("storage_guard.py")))
 storage["check"]([R])
+if not a.offline or not a.gradle or not a.cache or a.cache.name!='modules-2' or a.cache.resolve(strict=True)!=a.cache:
+ p.error('use --offline with the verified Gradle distribution and absolute modules-2 supply')
+supply=runpy.run_path(str(W/'scripts/dev/_local_validation/service_images.py'))
+image_lease=supply['resolve'](a,storage,True)
 cache_owner = runpy.run_path(str(W / "scripts/dev/_local_validation/render_cache.py"))["RenderCache"](storage, R)
 R.mkdir(mode=0o700,parents=True)
 for name in ['03-build','04-tests','07-runtime','07-runtime/private-correction','07-runtime/private','03-build/home','03-build/outputs','03-build/gradle-home/caches','03-build/podman/home','03-build/podman/runtime','03-build/podman/runroot']:(R/name).mkdir(mode=0o700,parents=True,exist_ok=True)
@@ -158,26 +175,26 @@ try:
    rootProject.project(name).extensions.getByType(org.gradle.api.tasks.SourceSetContainer).test.runtimeClasspath
  }
  rootProject.tasks.register("exportValidationClasspath") {
-   // Resolving file names alone does not schedule the producers of test fixture JARs.
    dependsOn(classpaths)
    doLast {
- def testFiles = classpaths.collectMany { it.files.toList() }
- testFiles.findAll { it.name.endsWith(".jar") }.each { jar ->
-   if (!jar.isFile()) throw new GradleException("Missing test runtime JAR: " + jar.name)
+     def testFiles = classpaths.collectMany { it.files.toList() }.unique()
+     def missing = testFiles.findAll { !it.exists() }
+     missing.each { f ->
+       if (f.name.endsWith(".jar")) throw new GradleException("Missing test runtime JAR: " + f.name)
+       if (!(f.absolutePath ==~ /\\/build\\/outputs\\/[^\\/]+\\/resources\\/(main|test)/))
+         throw new GradleException("Missing runtime producer: " + f)
+     }
+     new File("/build/no-source-resources.txt").text = missing.join(":")
+     new File("/build/platform-app-test-classpath.txt").text = (testFiles - missing).collect {
+       it.absolutePath.replaceFirst('^/build(?=/|$)',"'''+str(R/'03-build')+'''")
+     }.join(":")
+   }
  }
- // Export only the resolved test dependencies needed inside the restricted runtime.
- testFiles = testFiles.collect { jar ->
-   if (!jar.absolutePath.startsWith("/dependency-supply/modules-2/")) return jar
-   def dest = new File("/build/gradle-home/caches/modules-2", jar.absolutePath.substring("/dependency-supply/modules-2/".length()))
-   dest.parentFile.mkdirs()
-   if (!dest.exists()) java.nio.file.Files.copy(jar.toPath(), dest.toPath())
-   return dest
- }
- new File("/build/platform-app-test-classpath.txt").text=testFiles.collect { it.absolutePath.replaceFirst('^/work(?=/|$)',"'''+str(W)+'''").replaceFirst('^/build(?=/|$)',"'''+str(R/'03-build')+'''") }.unique().join(":")
-} } }
+}
 ''')
  with cache_owner.build():
      command('build',args+['--',gradle,*(['--offline'] if a.offline else []),'--no-daemon','--max-workers=2','--project-cache-dir','/build/project-cache','--init-script','/build/external-build.gradle','-PbuildRoot=/build/outputs','-Dorg.gradle.java.installations.auto-download=false','-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m','compileJava','testClasses','assemble',':shared-kernel:testFixturesJar',':ffmpeg-provider-module:stageFfmpegLinuxRuntime',':exportValidationClasspath'],timeout=1200)
+ dependency_files=supply['runtime_inputs'](R,a.cache)
  for relative,expected in source_hashes.items():
   target=source_copy/relative
   if target.is_symlink() or not target.is_file():raise RuntimeError('candidate source removed or replaced during build')
@@ -186,24 +203,11 @@ try:
  if a.build_only:
   (R/'build-only.json').write_text(json.dumps({'result':'PASS','source':str(W),'real_services_created':False}))
   raise SystemExit(0)
- conf=R/'03-build/podman/containers.conf';conf.write_text('[engine]\ncgroup_manager="cgroupfs"\nevents_logger="file"\n');E={'PATH':'/usr/bin:/bin','HOME':str(R/'03-build/podman/home'),'XDG_RUNTIME_DIR':str(R/'03-build/podman/runtime'),'CONTAINERS_CONF':str(conf),'LANG':'C.UTF-8'};B=['/usr/bin/podman','--root',str(R/'03-build/podman/storage'),'--runroot',str(R/'03-build/podman/runroot'),'--storage-driver','vfs','--cgroup-manager','cgroupfs'];(R/'07-runtime/podman-base.json').write_text(json.dumps(B));(R/'03-build/podman/environment.json').write_text(json.dumps(E))
- if a.postgres_archive:
-  # Approved offline pairs: original local validation and the two images exercised together at G2.2 closeout.
-  accepted_images={('a1be1c8380f5c8ca80b4ad72f6be191f8a283e0ecb2e9496b1ee67dc0022d0f1',
-                    'e1534f2d0aa0ce2d79375ce20ac15a3405fc51c3e7bd374f4ac204bc94e1252c'),
-                   ('71351f08f4be0e8675d0c8c35c7613b37a8e247e1a346e87ae06592cfa6e2b63',
-                    '4771093922cbbbea0e5b43afcc4fc080c0eeb652c4e79654198845e80109827e')}
-  loaded_images=[]
-  for label,archive,image in [('pg',a.postgres_archive,'docker.io/library/postgres:18'),
-                              ('temporal',a.temporal_archive,'docker.io/temporalio/temporal:latest')]:
-   if not archive.is_file() or archive.is_symlink():raise RuntimeError('image archive must be an existing nonsymlink file')
-   command('load-'+label,B+['load','--input',archive],environment=E,timeout=600)
-   command('verify-image-'+label,B+['image','exists',image],environment=E)
-   image_id=command('verify-image-id-'+label,B+['image','inspect','--format','{{.Id}}',image],environment=E)
-   loaded_images.append(image_id)
-  if tuple(loaded_images) not in accepted_images:raise RuntimeError('offline validation image pair mismatch')
- else:
-  for image in ['docker.io/library/postgres:18','docker.io/temporalio/temporal:latest']:command('pull-'+('pg' if 'postgres' in image else 'temporal'),B+['pull',image],environment=E)
+ conf=R/'03-build/podman/containers.conf';conf.write_text('[engine]\ncgroup_manager="cgroupfs"\nevents_logger="file"\n');E={'PATH':'/usr/bin:/bin','HOME':str(R/'03-build/podman/home'),'XDG_RUNTIME_DIR':str(R/'03-build/podman/runtime'),'CONTAINERS_CONF':str(conf),'LANG':'C.UTF-8'}
+ private=R/'03-build/podman'
+ B=supply['services'](R,command,E,private,storage_config(private,image_lease.root),image_lease)
+ (R/'07-runtime/podman-base.json').write_text(json.dumps(B))
+ (private/'environment.json').write_text(json.dumps(E))
  priv=R/'07-runtime/private-correction';pf=priv/'postgres-password';pf.write_text(secrets.token_urlsafe(32));pf.chmod(0o600);command('create-volume',B+['volume','create','--label','media-platform.f8-run='+run,volume],environment=E)
  affinity=','.join(map(str,sorted(os.sched_getaffinity(0))[:2]));prefix=['/usr/bin/taskset','--cpu-list',affinity]
  cid=command('create-pg',prefix+B+['run','-d','--pull=never','--name','f8-pg18-'+run,'--label','media-platform.f8-run='+run,'--network=none','--shm-size=256m','--pids-limit=128','--ulimit=nofile=1024:1024','--ulimit=fsize=1073741824:1073741824','--ulimit=core=0:0','--volume',volume+':/var/lib/postgresql','--volume',str(pf)+':/run/secrets/password:ro,Z','--env','POSTGRES_PASSWORD_FILE=/run/secrets/password','--env','POSTGRES_USER=mp_owner','--env','POSTGRES_DB=mp_f8','--entrypoint','/bin/sh','docker.io/library/postgres:18','-c','ulimit -v 2097152; exec /usr/local/bin/docker-entrypoint.sh postgres "$@"','mp-pg','-c','shared_buffers=64MB','-c','work_mem=4MB','-c','max_connections=100','-c','temp_file_limit=256MB','-c','statement_timeout=180s'],environment=E)
@@ -236,7 +240,7 @@ try:
   time.sleep(.2)
  else:raise RuntimeError('PostgreSQL TLS restart readiness timeout')
  d=inspect(cid);pid=d['State']['Pid'];sys.path.insert(0,str(W/'scripts/testinfra'));from controlled_launch import birth
- c={'container_id':cid,'run':'canon','attempt':'a2','database':'mp_f8_canon_a2','role':'mp_test_canon_a2','pid':pid,'network_namespace':os.readlink('/proc/'+str(pid)+'/ns/net'),'user_namespace':os.readlink('/proc/'+str(pid)+'/ns/user'),'ca':str(priv/'ca.crt'),'password_file':str(pwf),'volume':volume};(R/'07-runtime/local-context.json').write_text(json.dumps(c));binding={k:c[k] for k in ['container_id','network_namespace','user_namespace','ca','run','attempt']};binding.update(identity=birth(pid),source=str(source_copy),runtime_dirs=[str(R/'03-build/outputs'),str(R/'03-build/gradle-home/caches/modules-2/files-2.1'),str(source_copy)],scratch=str(R/'04-tests'),launch='local-validation');bf=R/'07-runtime/binding.json';bf.write_text(json.dumps(binding));bf.chmod(0o600)
+ c={'container_id':cid,'run':'canon','attempt':'a2','database':'mp_f8_canon_a2','role':'mp_test_canon_a2','pid':pid,'network_namespace':os.readlink('/proc/'+str(pid)+'/ns/net'),'user_namespace':os.readlink('/proc/'+str(pid)+'/ns/user'),'ca':str(priv/'ca.crt'),'password_file':str(pwf),'volume':volume};(R/'07-runtime/local-context.json').write_text(json.dumps(c));binding={k:c[k] for k in ['container_id','network_namespace','user_namespace','ca','run','attempt']};binding.update(identity=birth(pid),source=str(source_copy),runtime_dirs=[str(R/'03-build/outputs'),*dependency_files,str(source_copy)],scratch=str(R/'04-tests'),launch='local-validation');bf=R/'07-runtime/binding.json';bf.write_text(json.dumps(binding));bf.chmod(0o600)
  tid=command('create-temporal',prefix+B+['run','-d','--pull=never','--name','f8-temporal-'+run,'--label','media-platform.f8-run='+run,'--network=container:'+cid,'--pids-limit=128','--ulimit=core=0:0','--env','GOMEMLIMIT=512MiB','--env','GOMAXPROCS=2','docker.io/temporalio/temporal:latest','server','start-dev','--ip','127.0.0.1','--namespace','f8-pg18-'+run,'--db-filename','/tmp/temporal.sqlite'],environment=E);(R/'07-runtime/temporal-id').write_text(tid)
  sys.path.insert(0,str(HELP))
  from postgres_suite import run_postgres_suite

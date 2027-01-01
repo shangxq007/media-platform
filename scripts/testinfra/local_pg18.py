@@ -40,7 +40,9 @@ def execute(binding_file,password_file,classpath_file,output):
     root=Path(output).resolve()
     if root==source or source in root.parents:raise PolicyError('external evidence root required')
     if root.exists():raise PolicyError('new evidence directory required')
-    cp=tuple(p for p in Path(classpath_file).read_text().strip().split(':') if Path(p).exists())
+    cp=tuple(Path(classpath_file).read_text().strip().split(':'))
+    if any(not p or not Path(p).is_absolute() or not Path(p).exists() or Path(p).resolve()!=Path(p) for p in cp):
+        raise PolicyError('missing or noncanonical validation classpath entry')
     allowed=[Path(binding['source']).resolve(),*[Path(p).resolve() for p in binding['runtime_dirs']]]
     if not cp or any(not any(Path(p).resolve()==a or a in Path(p).resolve().parents for a in allowed) for p in cp):
         raise PolicyError('classpath must be inside pinned readonly runtime roots')

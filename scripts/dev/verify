@@ -286,6 +286,12 @@ def main() -> int:
     integration.add_argument('--classpath-file', type=Path, required=True)
     integration.add_argument('--timeout', type=int, default=5400)
     e2e = sub.add_parser('e2e')
+    e2e.add_argument('--offline',action='store_true')
+    for option in ('gradle','cache','postgres-archive','temporal-archive'):
+        e2e.add_argument('--'+option,type=Path)
+    e2e.add_argument('--image-store',type=Path)
+    e2e.add_argument('--image-index-sha256')
+    e2e.set_defaults(build_only=False)
     e2e.add_argument('--output', type=Path, required=True)
     e2e.add_argument('--source-ffmpeg', type=Path, default=Path('/usr/bin/ffmpeg'))
     e2e.add_argument('--provider', choices=('ffmpeg', 'bmf'), default='ffmpeg',
@@ -357,6 +363,7 @@ def main() -> int:
         guard = ['scripts/guards/check-local-guardrails.sh']
         results = [
             run_command(guard, run_dir, 'root-index', 120),
+            run_command(['python3', '-IB', 'scripts/dev/test_service_images.py'], run_dir, 'service-inputs', 180),
             run_command(['python3', '-IB', 'scripts/dev/test_render_cache.py'], run_dir, 'render-cache', 180),
             run_command([*guard, '--commit', git('rev-parse', 'HEAD')], run_dir, 'root-commit', 120),
             run_command(['python3', '-IB', 'scripts/guards/test_root_admission.py'],
@@ -377,13 +384,20 @@ def main() -> int:
         write_manifest(run_dir, 'guards', results)
         return 0 if all(result['exit_code'] == 0 for result in results) else 1
 
+    import runpy as service_loader
+    supply = service_loader.run_path(str(ROOT/'scripts/dev/_local_validation/service_images.py'))
+    if not args.cache or not args.gradle:
+        e2e.error('offline Gradle distribution and dependency supply required')
+    lease = supply['resolve'](args, service_loader.run_path(str(ROOT/'scripts/dev/storage_guard.py')), True)
     report = preflight('l3', args.provider, args.bmf_runtime_root)
     (run_dir / 'preflight.json').write_text(json.dumps(report, indent=2))
     if report['result'] != 'PASS':
         print('L3 PREFLIGHT BLOCKED: ' + '; '.join(report['blockers']))
         return 1
     command = ['python3', '-B', 'scripts/dev/first-render', '--output', str(args.output),
-               '--source-ffmpeg', str(args.source_ffmpeg)]
+               '--source-ffmpeg', str(args.source_ffmpeg), '--offline', *lease.options,
+               '--gradle', str(args.gradle), '--cache', str(args.cache),
+               '--postgres-archive', str(args.postgres_archive), '--temporal-archive', str(args.temporal_archive)]
     if args.provider == 'bmf':
         # The BMF scenario is a silent single-clip formal RenderJob, not the browser NLE flow.
         command += ['--provider', 'bmf', '--scenario', args.scenario or 'single-video-no-audio',
@@ -393,6 +407,8 @@ def main() -> int:
         if args.scenario:
             command += ['--scenario', args.scenario]
     results = [run_command(command, run_dir, 'first-render', 7200)]
+    if not results[0]['exit_code']:
+        lease.verify_receipt(ROOT/args.output)
     write_manifest(run_dir, 'l3', results)
     return 0 if results[0]['exit_code'] == 0 else 1
 

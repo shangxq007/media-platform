@@ -1,0 +1,103 @@
+import hashlib
+import json
+import runpy
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+HERE = Path(__file__).resolve().parent
+api = runpy.run_path(str(HERE/'_local_validation/service_images.py'))
+guard = runpy.run_path(str(HERE/'storage_guard.py'))
+
+
+class ReuseTest(unittest.TestCase):
+    def test_resolution_never_combines_half_pairs(self):
+        env = {'IMAGE_STORE': '/approved', 'IMAGE_INDEX_SHA256': 'a'*64}
+        self.assertEqual(api['supply_args'](None, None, env),
+                         ['--image-store', '/approved', '--image-index-sha256', 'a'*64])
+        for p, d in [('/partial', None), (None, 'a'*64), ('relative', 'b'*64), ('/bad', 'x')]:
+            with self.assertRaises(ValueError):
+                api['supply_args'](p, d, env)
+
+    def test_build_never_reads_service_inputs(self):
+        self.assertIsNone(api['resolve'](SimpleNamespace(build_only=True), {}, True))
+
+    def test_writable_source_is_refused_before_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = SimpleNamespace(build_only=False, offline=True, image_store=Path(tmp),
+                                   image_index_sha256='0'*64)
+            with self.assertRaisesRegex(RuntimeError, 'writable image supply'):
+                api['resolve'](args, guard, False)
+            self.assertFalse(list(Path(tmp).iterdir()))
+
+    def test_source_requires_one_exact_role(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for entry, data in [('images', []), ('layers', [{'id':'layer'}])]:
+                index = root/('vfs-'+entry)/(entry+'.json')
+                index.parent.mkdir()
+                index.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, 'missing or ambiguous'):
+                api['source_ids'](root, False)
+
+    def test_no_import_on_hit_and_consumer_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            (out/'07-runtime').mkdir()
+            private = out/'private'
+            private.mkdir()
+            for count in (1, 2):
+                lease = object.__new__(api['ImageLease'])
+                lease.root = out/'sealed'
+                lease.mapping = {'uidmap': [1], 'gidmap': [1]}
+                lease.ids = list(api['PAIRS'][0][:count])
+                lease.identity = {'images':lease.ids}
+                lease.verify = lambda: None
+                commands = []
+                def command(name, argv, environment):
+                    commands.append(dict(name=name, exit_code=0))
+                    self.assertFalse({'pull', 'load'} & set(argv))
+                    if name=='private-store':
+                        return json.dumps(dict(host=dict(security=dict(rootless=True), idMappings=lease.mapping),
+                            store=dict(graphRoot=str(private/'storage'),runRoot=str(private/'runroot'),
+                                       graphDriverName='vfs',containerStore={'number':0})))
+                    return lease.ids[api['ROLES'].index(argv[-1])]
+                api['services'](out, command, {}, private, 'test', lease)
+                self.assertEqual(len(commands), 1+2*count)
+                (out/'commands.json').write_text(json.dumps(commands))
+                lease.verify_receipt(out)
+                commands.append(dict(name='load-pg', exit_code=0))
+                (out/'commands.json').write_text(json.dumps(commands))
+                with self.assertRaisesRegex(ValueError, 'unexpected'):
+                    lease.verify_receipt(out)
+                (private/'storage.conf').unlink()
+
+    def test_ordered_dependency_mounts_and_invalidation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            b = out/'03-build'
+            cache = out/'modules-2'
+            classes = b/'outputs/classes'
+            classes.mkdir(parents=True)
+            suffix = Path('files-2.1/group/example/1')/hashlib.sha1(b'data').hexdigest()/'lib.jar'
+            jar = cache/suffix
+            jar.parent.mkdir(parents=True)
+            jar.write_bytes(b'data')
+            cp = b/'platform-app-test-classpath.txt'
+            original = str(classes)+':/dependency-supply/modules-2/'+str(suffix)
+            cp.write_text(original)
+            self.assertEqual(api['runtime_inputs'](out, cache), [str(jar)])
+            self.assertEqual(cp.read_text(), str(classes)+':'+str(jar))
+            self.assertEqual(list(b.rglob('*.jar')), [])
+            cp.write_text(original)
+            jar.write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, 'differs'):
+                api['runtime_inputs'](out, cache)
+            jar.unlink()
+            with self.assertRaises(FileNotFoundError):
+                api['runtime_inputs'](out, cache)
+
+
+if __name__ == '__main__':
+    unittest.main()
