@@ -93,6 +93,10 @@ def validate(root, env, strict=False):
     require(proxy["jvm"]["host"] == "${EGRESS_PROXY_JVM_HOST:egress-proxy}" and
             proxy["jvm"]["port"] == "${EGRESS_PROXY_JVM_PORT:3128}" and
             proxy["smoke"]["url"] == "${EGRESS_PROXY_SMOKE_URL:}", "inconsistent proxy defaults")
+    renderer = config(root, "remote-render-worker/src/main/resources/application.yml")
+    require(renderer["server"] == {"port": 8090} and
+            not any(key.lower().startswith("server.") for key in renderer),
+            "render worker must listen on 8090")
     base = config(root, "docker-compose.dev.yml")["services"]
     overlay = config(root, "infra/egress/compose.yml")
     services = overlay["services"]
@@ -128,6 +132,13 @@ def validate(root, env, strict=False):
                 b["ports"] == [f"127.0.0.1:{port}:{port}"] and b["healthcheck"]["test"] and
                 not {"build", "image", "user", "entrypoint", "command", "volumes"} & services[role].keys(),
                 "unsafe runtime recipe or endpoint")
+        if role == "render-worker":
+            keys = {"APP_REMOTE_WORKER_" + key for key in
+                    ("API_KEY", "RUNTIME_KIND", "RUNTIME_ID", "PHYSICAL_HOST_ID", "INCARNATION_ID")}
+            proxies = {"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"}
+            require(set(b["environment"]) == keys and not {"entrypoint", "command"} & b.keys()
+                    and set(services[role]["environment"]) == proxies | {k.lower() for k in proxies},
+                    "unreviewed render worker startup override")
         settings = {**b["environment"], **services[role].get("environment", {})}
         require(not any("proxy" in str(v).lower() for k, v in settings.items()
                         if k in {"JAVA_TOOL_OPTIONS", "JAVA_OPTS", "_JAVA_OPTIONS"}), "JVM proxy override")

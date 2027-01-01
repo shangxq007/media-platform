@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ALLOW = "infra/egress/allowed-domains.txt"
 OVERLAY = "infra/egress/compose.yml"
 DEV = "docker-compose.dev.yml"
+RENDERER = "remote-render-worker/src/main/resources/application.yml"
 PROD = "platform-app/src/main/resources/application-prod.yml"
 PROBE = {"EGRESS_PROXY_SMOKE_ENABLED": "true", "EGRESS_PROXY_SMOKE_URL": "https://probe.example.org/"}
 
@@ -21,7 +22,7 @@ class ReadinessTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
-        self.paths = [DEV, PROD, OVERLAY, ALLOW, "infra/egress/squid.conf", "Dockerfile",
+        self.paths = [DEV, PROD, RENDERER, OVERLAY, ALLOW, "infra/egress/squid.conf", "Dockerfile",
                       "remote-render-worker/Dockerfile", "sandbox-worker/Dockerfile",
                       "platform-app/src/main/resources/application.yml"]
         for name in self.paths:
@@ -77,6 +78,12 @@ class ReadinessTest(unittest.TestCase):
             (OVERLAY, "pids_limit: 256", "pids_limit: 256\n  pids_limit: 25"),
             (DEV, "SANDBOX_WORKER_MAX_OUTPUT_BYTES", "HTTP_PROXY"),
             (DEV, "8090:8090", "8081:8090"),
+            (RENDERER, "port: 8090", "port: 8081"),
+            (RENDERER, "server:", "server.port: 8081\nserver:"),
+            (DEV, "APP_REMOTE_WORKER_API_KEY:", "SERVER_PORT: 8081\n      APP_REMOTE_WORKER_API_KEY:"),
+            (DEV, "  render-worker:", "  render-worker:\n    command: ['--server.port=8081']"),
+            (OVERLAY, "networks: [render-proxy]\n    environment:",
+             "networks: [render-proxy]\n    environment:\n      JAVA_TOOL_OPTIONS: -Dserver.port=8081"),
             (PROD, "dev-auth-endpoint: false", "dev-auth-endpoint: true"),
             (PROD, "${APP_JWT_SECRET}", "unsafe"),
             ("infra/egress/squid.conf", "http_access deny all", "http_access allow all"),
