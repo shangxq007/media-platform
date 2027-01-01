@@ -143,6 +143,27 @@ def assert_workflow_contract(
         raise AssertionError("Standard CI formal validation is not independently conditional")
     if "policy-summary:" not in standard or "if: always()" not in standard:
         raise AssertionError("Standard CI policy summary is not unconditional")
+    validation, manual = standard.split("\n  promote-production:\n", 1)
+    if "\npermissions:\n  contents: read\n" not in validation or "actions: read" not in validation:
+        raise AssertionError("validation requires checkout and Foundation read access")
+    for forbidden in (": write", "write-all", "docker/login-action", "docker/build-push-action",
+                      "docker push", "--push", "create-pull-request", "update-gitops-manifests"):
+        if forbidden in validation:
+            raise AssertionError("unexpected publishing effect in validation: " + forbidden)
+    images = validation.split("\n  images:\n", 1)[1]
+    builds = [line.strip() for line in images.splitlines() if "docker buildx build" in line]
+    expected = ["docker buildx build --output=type=cacheonly --file " + path + " ."
+                for path in ("Dockerfile", "remote-render-worker/Dockerfile", "sandbox-worker/Dockerfile")]
+    if builds != expected or "continue-on-error" in images or "|| true" in images:
+        raise AssertionError("all three image builds must fail closed without publishing")
+    for cmd in ("./scripts/render-k8s-manifests.sh staging",
+                "./scripts/validate-production-readiness.sh build/k8s/staging",
+                "./scripts/verify-egress-smoke-config.sh build/k8s/staging"):
+        if "          " + cmd + "\n" not in images:
+            raise AssertionError("missing offline validation: " + cmd)
+    for release in manual.split("\n  deploy-staging:\n"):
+        if "github.event_name == 'workflow_dispatch' &&" not in release.split("    permissions:", 1)[0]:
+            raise AssertionError("release jobs require manual dispatch")
     image_gate = "needs.change-impact.outputs.runtime_image_publish == 'true'"
     proof = standard.partition('      - name: Verify Foundation before publication')[2].partition('        env:')[0]
     if image_gate not in proof or "github.event_name == 'workflow_dispatch'" not in proof:
@@ -494,6 +515,11 @@ def main() -> None:
     foundation = FOUNDATION_CI.read_text()
     assert_workflow_contract(standard, foundation, SEMGREP_CI.exists())
     mutations = (
+        ("publisher", standard.replace("--output=type=cacheonly", "--push", 1), foundation),
+        ("write-access", standard.replace("contents: read", "contents: write", 1), foundation),
+        ("missing-build", standard.replace("docker buildx build", "echo", 1), foundation),
+        ("readiness-suppressed", standard.replace("build/k8s/staging", "build/k8s/staging || true", 1), foundation),
+        ("staging-on-push", standard.replace("github.event_name == 'workflow_dispatch' &&", "github.event_name == 'push' &&"), foundation),
         ("missing-publication-policy", standard.replace("needs.policy-summary.result == 'success'", "true", 1), foundation),
         ("missing-manual-policy", standard.replace("needs.policy-summary.result == 'success' &&", "true &&", 1), foundation),
         ("old-path-authority", standard.replace("pull_request:\n", "pull_request:\n    paths-ignore:\n      - 'docs/**'\n", 1), foundation),
