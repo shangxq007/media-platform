@@ -54,12 +54,11 @@ class QuotaWriterArchitectureTest {
 
     private static Path repositoryRoot() {
         Path current = Path.of("").toAbsolutePath().normalize();
-        if (Files.isRegularFile(current.resolve("settings.gradle.kts"))) {
-            return current;
-        }
-        Path parent = current.getParent();
-        if (parent != null && Files.isRegularFile(parent.resolve("settings.gradle.kts"))) {
-            return parent;
+        for (Path dir = current; dir != null; dir = dir.getParent()) {
+            if (Files.isRegularFile(dir.resolve("settings.gradle.kts"))
+                    && Files.isDirectory(dir.resolve("modules/access/entitlement-module/src/main/java"))) {
+                return dir;
+            }
         }
         throw new IllegalStateException("Could not locate repository root from " + current);
     }

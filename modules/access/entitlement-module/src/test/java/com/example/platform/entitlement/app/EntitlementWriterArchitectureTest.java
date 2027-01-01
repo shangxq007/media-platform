@@ -73,9 +73,12 @@ class EntitlementWriterArchitectureTest {
 
     private static Path repositoryRoot() {
         Path current = Path.of("").toAbsolutePath().normalize();
-        if (Files.isRegularFile(current.resolve("settings.gradle.kts"))) return current;
-        if (current.getParent() != null
-                && Files.isRegularFile(current.getParent().resolve("settings.gradle.kts"))) return current.getParent();
+        for (Path dir = current; dir != null; dir = dir.getParent()) {
+            if (Files.isRegularFile(dir.resolve("settings.gradle.kts"))
+                    && Files.isDirectory(dir.resolve("modules/access/entitlement-module/src/main/java"))) {
+                return dir;
+            }
+        }
         throw new IllegalStateException("Repository root not found");
     }
 }

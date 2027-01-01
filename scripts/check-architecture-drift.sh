@@ -1666,10 +1666,13 @@ else
     fail "CIP2DG5-7 UNIQUE prerequisites missing"
 fi
 # CIP2DG8: artifact digest immutability — no Java content_digest UPDATE path
-if grep -rn 'set(.*CONTENT_DIGEST\|set(.*contentDigest' media-module/src applications/platform-app/src/main/java --include='*.java' 2>/dev/null | grep -q .; then
+if grep -r --include='*.java' 'set(.*CONTENT_DIGEST\|set(.*contentDigest' \
+        modules/assets/media-module/src applications/platform-app/src/main/java >/dev/null; then
     fail "CIP2DG8 content digest update path exists"
-else
+elif [[ $? -eq 1 ]]; then
     pass "CIP2DG8 ARTIFACT_ID_CONTENT_REBINDABLE = NO (zero digest update paths)"
+else
+    fail "CIP2DG8 could not scan media and application sources"
 fi
 # CIP2DG10: historical renormalization still zero
 if grep -q 'ffprobe\|Probe\|Normalizer' modules/assets/media-module/src/main/java/com/example/platform/media/app/sourcevisual/SourceVisualDescriptionCodec.java modules/assets/media-module/src/main/java/com/example/platform/media/infrastructure/persistence/JooqSourceVisualDescriptionSnapshotRepository.java 2>/dev/null; then
