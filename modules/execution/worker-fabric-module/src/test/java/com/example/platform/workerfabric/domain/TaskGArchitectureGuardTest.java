@@ -573,7 +573,7 @@ class TaskGArchitectureGuardTest {
     void realProviderHostAndRevisionSubmissionReplaceLegacyExamples() {
         assertThat(REPO_ROOT.resolve("applications/platform-app/src/main/java/com/example/platform/config/render/"
                 + "RevisionRenderSubmissionService.java")).isRegularFile();
-        assertThat(REPO_ROOT.resolve("provider-plugin-runtime-module/src/main/java/com/example/platform/"
+        assertThat(REPO_ROOT.resolve("providers/provider-plugin-runtime-module/src/main/java/com/example/platform/"
                 + "providerplugin/ProviderPluginHost.java")).isRegularFile();
         assertThat(REPO_ROOT.resolve("modules/rendering/render-module/src/main/java/com/example/platform/render/app/"
                 + "MultiProviderPipelineService.java")).doesNotExist();
@@ -583,7 +583,7 @@ class TaskGArchitectureGuardTest {
                 "examples/QualityCheckWorkflowStepExtension", "infrastructure/PluginManagerConfiguration",
                 "app/ExtensionCatalogService", "app/ExtensionRouter", "app/ExtensionResourceLimiter")) {
             assertThat(extension.resolve(removed + ".java")).doesNotExist();
-            assertThat(REPO_ROOT.resolve("provider-plugin-runtime-module/src/main/java/com/example/platform/extension")
+            assertThat(REPO_ROOT.resolve("providers/provider-plugin-runtime-module/src/main/java/com/example/platform/extension")
                     .resolve(removed + ".java")).doesNotExist();
             assertThat(REPO_ROOT.resolve("media-capability-contracts/src/main/java/com/example/platform/extension")
                     .resolve(removed + ".java")).doesNotExist();

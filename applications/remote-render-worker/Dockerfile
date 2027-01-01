@@ -23,8 +23,8 @@ FROM runtime AS development
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends bubblewrap \
     && chmod 0755 /usr/bin/bwrap && rm -rf /var/lib/apt/lists/*
-COPY --from=dev-tools /workspace/ffmpeg-provider-module/build/libs/ffmpeg-provider-plugin-1.3.0.jar /app/plugins/
-COPY --from=dev-tools /workspace/ffmpeg-provider-module/build/ffmpeg-runtime/ /app/runtime/
+COPY --from=dev-tools /workspace/providers/ffmpeg-provider-module/build/libs/ffmpeg-provider-plugin-1.3.0.jar /app/plugins/
+COPY --from=dev-tools /workspace/providers/ffmpeg-provider-module/build/ffmpeg-runtime/ /app/runtime/
 ENV APP_REMOTE_WORKER_PLUGINS_DIRECTORY=/app/plugins \
     APP_REMOTE_WORKER_EXECUTABLES_MEDIA_TRANSCODE_FFMPEG=/app/runtime/org/bytedeco/ffmpeg/linux-x86_64-gpl/ffmpeg
 USER worker

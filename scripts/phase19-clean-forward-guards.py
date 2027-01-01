@@ -10,13 +10,13 @@ import sys
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-PROVIDER = ROOT / "ffmpeg-provider-module"
-PLUGIN_RUNTIME = ROOT / "provider-plugin-runtime-module"
+PROVIDER = ROOT / "providers/ffmpeg-provider-module"
+PLUGIN_RUNTIME = ROOT / "providers/provider-plugin-runtime-module"
 CORE_MODULES = (
     "modules/rendering/media-execution-plan-module",
     "modules/execution/worker-fabric-module",
     "modules/execution/sandbox-isolation-module",
-    "provider-plugin-runtime-module",
+    "providers/provider-plugin-runtime-module",
 )
 RECORD = ROOT / "docs/architecture/governance/roadmap-22-phase-19-ffmpeg-cpu-native-pull-provider-bounded-implementation.md"
 STATE = ROOT / "docs/architecture/governance/project-state/current-state.yaml"
@@ -52,8 +52,8 @@ def fail(message: str) -> None:
 def configure_root(root: Path) -> None:
     global ROOT, PROVIDER, PLUGIN_RUNTIME, RECORD, STATE, LEDGER, RECONCILIATION
     ROOT = root.resolve()
-    PROVIDER = ROOT / "ffmpeg-provider-module"
-    PLUGIN_RUNTIME = ROOT / "provider-plugin-runtime-module"
+    PROVIDER = ROOT / "providers/ffmpeg-provider-module"
+    PLUGIN_RUNTIME = ROOT / "providers/provider-plugin-runtime-module"
     RECORD = ROOT / "docs/architecture/governance/roadmap-22-phase-19-ffmpeg-cpu-native-pull-provider-bounded-implementation.md"
     STATE = ROOT / "docs/architecture/governance/project-state/current-state.yaml"
     LEDGER = ROOT / "docs/architecture/governance/roadmap-22-phase-19-c3-ffmpeg-authority-disposition-ledger.json"
@@ -250,7 +250,7 @@ def main() -> None:
         fail(f"HISTORICAL_RETAIN_SEMANTIC_TOTAL={len(semantic)} expected=67")
     # Keep the frozen census intact. Later changes removed the direct
     # transcode path and moved probe normalization to the media domain.
-    provider_pkg = "ffmpeg-provider-module/src/main/java/com/example/platform/ffmpeg"
+    provider_pkg = "providers/ffmpeg-provider-module/src/main/java/com/example/platform/ffmpeg"
     worker_pkg = "applications/platform-app/src/main/java/com/example/platform/runtime"
     retired = {"FfmpegCpuRuntimeAdapter", "FfmpegCpuTranscodeLowerer",
                "FfmpegCpuTranscodePlan", "FfprobeMediaProbeNormalizer"}

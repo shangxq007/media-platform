@@ -81,3 +81,8 @@ project(":billing-module").projectDir = file("modules/operations/billing-module"
 project(":audit-compliance-module").projectDir = file("modules/operations/audit-compliance-module")
 project(":user-analytics-module").projectDir = file("modules/operations/user-analytics-module")
 project(":observability-module").projectDir = file("modules/operations/observability-module")
+
+project(":provider-plugin-runtime-module").projectDir = file("providers/provider-plugin-runtime-module")
+project(":ffmpeg-provider-module").projectDir = file("providers/ffmpeg-provider-module")
+project(":bmf-provider-module").projectDir = file("providers/bmf-provider-module")
+project(":bmf-provider-plugin-module").projectDir = file("providers/bmf-provider-plugin-module")

@@ -70,14 +70,14 @@ Project planning versions preserve narrative scenes, spatial setting references,
 7. **Check the selected engine before diagnosing missing captions.** The
    [repository architecture rules](../../../AGENTS.md) assign hard subtitle burn-in to the
    formal FFmpeg provider. This responsibility is still open for the packaged runtime. The pinned
-   [FFmpeg provider](../../../ffmpeg-provider-module/src/main/java/com/example/platform/ffmpeg/FfmpegCpuProvider.java) does
+   [FFmpeg provider](../../../providers/ffmpeg-provider-module/src/main/java/com/example/platform/ffmpeg/FfmpegCpuProvider.java) does
    not register `subtitle.rasterize` because the bundled binary lacks `drawtext`.
-   [The runtime test](../../../ffmpeg-provider-module/src/test/java/com/example/platform/ffmpeg/FfmpegClosedLoopIntegrationTest.java)
+   [The runtime test](../../../providers/ffmpeg-provider-module/src/test/java/com/example/platform/ffmpeg/FfmpegClosedLoopIntegrationTest.java)
    compares its filter inventory with registration. A font on the host cannot add that capability.
    For editable captions follow the saved revision through
    [materialization](../../../modules/rendering/render-module/src/main/java/com/example/platform/render/domain/renderplan/DefaultRenderMaterializer.java),
-   [BMF lowering](../../../bmf-provider-module/src/main/java/com/example/platform/bmf/BmfCpuTranscodeLowerer.java) and
-   [multitrack composition](../../../bmf-provider-module/src/main/python/gbmf_v1/multitrack.py).
+   [BMF lowering](../../../providers/bmf-provider-module/src/main/java/com/example/platform/bmf/BmfCpuTranscodeLowerer.java) and
+   [multitrack composition](../../../providers/bmf-provider-module/src/main/python/gbmf_v1/multitrack.py).
    Check the [subtitle scenario](../../testing/first-render.md) against the downloaded master.
 8. **`render_submission_idempotency` is the single formal render-submission idempotency table**
    ([V1__baseline.sql](../../../applications/platform-app/src/main/resources/db/migration/V1__baseline.sql)). The

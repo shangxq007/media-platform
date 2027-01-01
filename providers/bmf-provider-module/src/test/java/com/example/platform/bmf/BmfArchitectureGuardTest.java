@@ -27,14 +27,14 @@ class BmfArchitectureGuardTest {
             "modules/rendering/media-execution-plan-module",
             "modules/execution/worker-fabric-module",
             "media-capability-contracts",
-            "provider-plugin-runtime-module");
+            "providers/provider-plugin-runtime-module");
 
     @Test
     void production_has_no_ambient_runtime_authority_h1_shadow_or_plugin_contribution()
             throws Exception {
         Path root = repositoryRoot();
-        String production = readJava(root.resolve("bmf-provider-module/src/main/java"));
-        String build = Files.readString(root.resolve("bmf-provider-module/build.gradle.kts"));
+        String production = readJava(root.resolve("providers/bmf-provider-module/src/main/java"));
+        String build = Files.readString(root.resolve("providers/bmf-provider-module/build.gradle.kts"));
 
         List<String> ambientRuntimeAuthorities = List.of(
                 "ProcessBuilder",
@@ -89,14 +89,14 @@ class BmfArchitectureGuardTest {
                         "ExecutableTaskGraph");
         assertThat(build)
                 .doesNotContain("org.pf4j", "pf4j", "provider-plugin-runtime-module");
-        assertThat(Files.exists(root.resolve("bmf-provider-module/src/main/resources")))
+        assertThat(Files.exists(root.resolve("providers/bmf-provider-module/src/main/resources")))
                 .isFalse();
     }
 
     @Test
     void runtime_evidence_types_claim_no_h1_or_semantic_execution_authority() throws Exception {
         Path root = repositoryRoot();
-        String production = readJava(root.resolve("bmf-provider-module/src/main/java"));
+        String production = readJava(root.resolve("providers/bmf-provider-module/src/main/java"));
 
         List<String> forbiddenClaims = List.of(
                 "ProviderRuntimeBundleId",
@@ -188,12 +188,12 @@ class BmfArchitectureGuardTest {
         // host is provider-neutral. The BMF contribution lives in the dedicated bridge module
         // (bmf-provider-plugin-module) which depends on both the host SPI and the BMF engine; the
         // host and BMF must not depend on each other in either direction.
-        assertThat(Files.readString(root.resolve("provider-plugin-runtime-module/build.gradle.kts")))
+        assertThat(Files.readString(root.resolve("providers/provider-plugin-runtime-module/build.gradle.kts")))
                 .doesNotContain("bmf-provider-module")
                 .doesNotContain("bmf-provider-plugin-module");
         for (String module : CORE_MODULES) {
             Path moduleRoot = root.resolve(module);
-            if (module.equals("provider-plugin-runtime-module")) {
+            if (module.equals("providers/provider-plugin-runtime-module")) {
                 // Host production must stay free of the BMF engine (no import) even though it is
                 // listed in CORE_MODULES; its build-file neutrality is asserted above.
                 assertThat(readJava(moduleRoot.resolve("src/main/java")))
@@ -211,15 +211,15 @@ class BmfArchitectureGuardTest {
                     .doesNotContain("import com.example.platform.bmf;");
         }
         // The bridge owns the only BMF <-> provider-plugin connection.
-        String bridgeBuild = Files.readString(root.resolve("bmf-provider-plugin-module/build.gradle.kts"));
+        String bridgeBuild = Files.readString(root.resolve("providers/bmf-provider-plugin-module/build.gradle.kts"));
         assertThat(bridgeBuild)
                 .contains("provider-plugin-runtime-module")
                 .contains("bmf-provider-module");
-        assertThat(readJava(root.resolve("bmf-provider-plugin-module/src/main/java")))
+        assertThat(readJava(root.resolve("providers/bmf-provider-plugin-module/src/main/java")))
                 .as("bridge production contribution")
                 .contains("ProviderPluginContribution");
         // The engine module never depends on the host or the bridge.
-        String bmfBuild = Files.readString(root.resolve("bmf-provider-module/build.gradle.kts"));
+        String bmfBuild = Files.readString(root.resolve("providers/bmf-provider-module/build.gradle.kts"));
         assertThat(bmfBuild)
                 .doesNotContain("provider-plugin-runtime-module")
                 .doesNotContain("bmf-provider-plugin-module");
@@ -235,7 +235,7 @@ class BmfArchitectureGuardTest {
                 "modules/rendering/media-execution-plan-module/src/main/java",
                 "modules/execution/worker-fabric-module/src/main/java",
                 "media-capability-contracts/src/main/java",
-                "provider-plugin-runtime-module/src/main/java/com/example/platform/extension");
+                "providers/provider-plugin-runtime-module/src/main/java/com/example/platform/extension");
         List<String> bmfTopologyTokens = List.of(
                 "BmfGraph",
                 "BmfNode",
@@ -277,8 +277,8 @@ class BmfArchitectureGuardTest {
                 .isEqualTo(1);
 
         assertThat(relativeJavaFiles(
-                        root.resolve("bmf-provider-module/src/main/java"),
-                        root.resolve("bmf-provider-module")))
+                        root.resolve("providers/bmf-provider-module/src/main/java"),
+                        root.resolve("providers/bmf-provider-module")))
                 .containsExactlyInAnyOrder(
                         "src/main/java/com/example/platform/bmf/BmfCpuProvider.java",
                         "src/main/java/com/example/platform/bmf/BmfOperation.java",
@@ -298,8 +298,8 @@ class BmfArchitectureGuardTest {
                         "src/main/java/com/example/platform/bmf/BmfCpuRuntimeEvidenceIssue.java",
                         "src/main/java/com/example/platform/bmf/package-info.java");
         assertThat(relativeJavaFiles(
-                        root.resolve("bmf-provider-module/src/test/java"),
-                        root.resolve("bmf-provider-module")))
+                        root.resolve("providers/bmf-provider-module/src/test/java"),
+                        root.resolve("providers/bmf-provider-module")))
                 .containsExactlyInAnyOrder(
                         "src/test/java/com/example/platform/bmf/BmfAudioGainSampleAlignmentTest.java",
                         "src/test/java/com/example/platform/bmf/BmfOperatorPlacementTest.java",

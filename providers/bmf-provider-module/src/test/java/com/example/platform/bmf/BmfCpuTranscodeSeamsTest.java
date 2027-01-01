@@ -46,7 +46,7 @@ class BmfCpuTranscodeSeamsTest {
     @org.junit.jupiter.api.Test
     void nativeSourceCropTokensRetainEveryAuthoredMicroUnit() throws Exception {
         var json = new com.fasterxml.jackson.databind.ObjectMapper();
-        var rows = json.readTree(java.nio.file.Path.of("../contracts/media/spatial-crop-vectors.json").toFile());
+        var rows = json.readTree(java.nio.file.Path.of("../../contracts/media/spatial-crop-vectors.json").toFile());
         for (var row : rows) {
             int size = row.path("size").intValue();
             int low = row.path("leftMicros").intValue(), high = row.path("rightMicros").intValue();

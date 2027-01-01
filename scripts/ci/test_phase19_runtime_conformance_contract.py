@@ -20,10 +20,10 @@ METHODS = (
     "real_ffmpeg_stdout_flows_through_staging_platform_artifact_commit_and_completion",
 )
 MODULES = (
-    "ffmpeg-provider-module",
+    "providers/ffmpeg-provider-module",
     "modules/execution/sandbox-isolation-module",
     "modules/execution/worker-fabric-module",
-    "provider-plugin-runtime-module",
+    "providers/provider-plugin-runtime-module",
     "modules/assets/artifact-module",
     "applications/platform-distribution",
 )

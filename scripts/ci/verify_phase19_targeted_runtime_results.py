@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 XML_FILE = (
     ROOT
-    / "ffmpeg-provider-module/build/test-results/test/"
+    / "providers/ffmpeg-provider-module/build/test-results/test/"
     "TEST-com.example.platform.ffmpeg.FfmpegClosedLoopIntegrationTest.xml"
 )
 REQUIRED_CLASS = "com.example.platform.ffmpeg.FfmpegClosedLoopIntegrationTest"

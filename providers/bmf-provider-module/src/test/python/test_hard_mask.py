@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 root = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(root / 'bmf-provider-module/src/main/python'))
+sys.path.insert(0, str(root / 'providers/bmf-provider-module/src/main/python'))
 with patch.dict(sys.modules, {'bmf': types.SimpleNamespace(Module=object)}):
     from gbmf_v1.picture import ShapeMask
 

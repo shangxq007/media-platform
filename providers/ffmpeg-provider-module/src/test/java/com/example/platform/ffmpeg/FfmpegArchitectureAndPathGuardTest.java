@@ -71,7 +71,7 @@ class FfmpegArchitectureAndPathGuardTest {
             assertThat(readJava(root.resolve(core).resolve("src/main/java")))
                     .doesNotContain("com.example.platform.ffmpeg", "FfmpegCpu", "FFmpegCpu");
         }
-        String provider = readJava(root.resolve("ffmpeg-provider-module/src/main/java"));
+        String provider = readJava(root.resolve("providers/ffmpeg-provider-module/src/main/java"));
         assertThat(provider)
                 .doesNotContain(
                         "new ProcessBuilder", "Runtime.getRuntime().exec", "shellCommand",

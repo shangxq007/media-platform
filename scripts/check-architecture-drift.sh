@@ -626,14 +626,14 @@ fi
 
 # T16 Gate 1 (R1/C16 + C16-CORR-1): typed namespaced CapabilityId; STRUCTURAL vendor
 # validation (no hardcoded TLD allowlist); squatting/malformed fail closed
-if grep -q 'PLATFORM_RESERVED_PREFIXES' shared-kernel/src/main/java/com/example/platform/shared/identity/CapabilityId.java && grep -q 'CapabilityNamespaceValidator' provider-plugin-runtime-module/src/main/java/com/example/platform/extension/app/PluginDescriptorValidator.java && grep -q 'reverse-DNS' shared-kernel/src/main/java/com/example/platform/shared/identity/CapabilityNamespaceValidator.java && ! grep -q 'VENDOR_PREFIXES' shared-kernel/src/main/java/com/example/platform/shared/identity/CapabilityId.java; then
+if grep -q 'PLATFORM_RESERVED_PREFIXES' shared-kernel/src/main/java/com/example/platform/shared/identity/CapabilityId.java && grep -q 'CapabilityNamespaceValidator' providers/provider-plugin-runtime-module/src/main/java/com/example/platform/extension/app/PluginDescriptorValidator.java && grep -q 'reverse-DNS' shared-kernel/src/main/java/com/example/platform/shared/identity/CapabilityNamespaceValidator.java && ! grep -q 'VENDOR_PREFIXES' shared-kernel/src/main/java/com/example/platform/shared/identity/CapabilityId.java; then
     pass "capability namespace validation enforced (structural, no TLD allowlist)"
 else
     fail "capability namespace validation missing or TLD allowlist present"
 fi
 
 # T16 Gate 3b (C16-CORR-3): CapabilityRegistryPort exists as capability-facing authority
-if grep -q 'interface CapabilityRegistryPort' media-capability-contracts/src/main/java/com/example/platform/extension/api/port/CapabilityRegistryPort.java && grep -q 'implements PluginRegistryPort, CapabilityRegistryPort' provider-plugin-runtime-module/src/main/java/com/example/platform/extension/app/PluginRegistryImpl.java; then
+if grep -q 'interface CapabilityRegistryPort' media-capability-contracts/src/main/java/com/example/platform/extension/api/port/CapabilityRegistryPort.java && grep -q 'implements PluginRegistryPort, CapabilityRegistryPort' providers/provider-plugin-runtime-module/src/main/java/com/example/platform/extension/app/PluginRegistryImpl.java; then
     pass "capability-facing registry contract authority (CapabilityRegistryPort)"
 else
     fail "CapabilityRegistryPort authority missing"
@@ -654,14 +654,14 @@ else
 fi
 
 # T16 Gate 3 (R3/C10): registry contract authority (interface) separate from PluginRegistryImpl
-if grep -q 'interface PluginRegistryPort' provider-plugin-runtime-module/src/main/java/com/example/platform/extension/api/port/PluginRegistryPort.java; then
+if grep -q 'interface PluginRegistryPort' providers/provider-plugin-runtime-module/src/main/java/com/example/platform/extension/api/port/PluginRegistryPort.java; then
     pass "registry contract interface is authority"
 else
     fail "registry contract interface missing"
 fi
 
 # T16 Gate 4 (C17): no entitlement/commercial fields in capability canonical contract types
-if grep -rq 'proOnly\|enterpriseOnly\|remainingQuota\|subscriptionSku' shared-kernel/src/main/java/com/example/platform/shared/identity/*.java media-capability-contracts/src/main/java/com/example/platform/contract/media/*.java provider-plugin-runtime-module/src/main/java/com/example/platform/extension/domain/Capability*.java media-capability-contracts/src/main/java/com/example/platform/extension/domain/Capability*.java 2>/dev/null; then
+if grep -rq 'proOnly\|enterpriseOnly\|remainingQuota\|subscriptionSku' shared-kernel/src/main/java/com/example/platform/shared/identity/*.java media-capability-contracts/src/main/java/com/example/platform/contract/media/*.java providers/provider-plugin-runtime-module/src/main/java/com/example/platform/extension/domain/Capability*.java media-capability-contracts/src/main/java/com/example/platform/extension/domain/Capability*.java 2>/dev/null; then
     fail "entitlement leakage into capability contract"
 else
     pass "no entitlement leakage in capability contract"

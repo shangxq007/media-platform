@@ -18,7 +18,7 @@ FILES = {
     "definition": "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinition.java",
     "planner": "modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanner.java",
     "materializer": "modules/rendering/render-module/src/main/java/com/example/platform/render/domain/renderplan/DefaultRenderMaterializer.java",
-    "bmf": "bmf-provider-module/src/main/python/gbmf_v1/multitrack.py",
+    "bmf": "providers/bmf-provider-module/src/main/python/gbmf_v1/multitrack.py",
     "clip_editor": "frontend/src/product/timeline/ClipEditor.tsx",
 }
 

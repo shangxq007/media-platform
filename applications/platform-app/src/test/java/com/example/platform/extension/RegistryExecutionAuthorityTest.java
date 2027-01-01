@@ -47,7 +47,7 @@ class RegistryExecutionAuthorityTest {
 
     @Test
     void registryHasNoEffectExecutionAuthority() {
-        String registry = read("provider-plugin-runtime-module/src/main/java/com/example/platform/extension/app/PluginRegistryImpl.java");
+        String registry = read("providers/provider-plugin-runtime-module/src/main/java/com/example/platform/extension/app/PluginRegistryImpl.java");
         for (String forbidden : java.util.List.of("executeProvider(", "executePromptExtension(",
                 "executeWorkflowStep(", "sandboxExecutionService", "processBuilder", "ProcessBuilder")) {
             assertFalse(registry.contains(forbidden), forbidden);

@@ -15,11 +15,11 @@ ROOT = Path(__file__).resolve().parents[1]
 GUARD = ROOT / "scripts/phase19-clean-forward-guards.py"
 MUTATION_CONTROL_TOTAL = 9
 FIXTURE_MODULES = (
-    "ffmpeg-provider-module",
+    "providers/ffmpeg-provider-module",
     "modules/rendering/render-module",
     "modules/rendering/media-execution-plan-module",
     "modules/execution/worker-fabric-module",
-    "provider-plugin-runtime-module",
+    "providers/provider-plugin-runtime-module",
     "modules/execution/sandbox-isolation-module",
     "applications/platform-app",
     "modules/assets/media-module",
@@ -114,7 +114,7 @@ class Phase19CleanForwardGuardMutationTest(unittest.TestCase):
             ledger_path = root / FIXTURE_DOCUMENTS[0]
             ledger = json.loads(ledger_path.read_text())
             ledger["classifications"]["REUSE_AS_CANONICAL"][0] = (
-                "ffmpeg-provider-module/src/main/java/com/example/platform/ffmpeg/"
+                "providers/ffmpeg-provider-module/src/main/java/com/example/platform/ffmpeg/"
                 "AbsentAtFrozenBase.java::FfmpegCpuProvider")
             ledger_path.write_text(json.dumps(ledger, indent=2) + "\n")
 
@@ -123,14 +123,14 @@ class Phase19CleanForwardGuardMutationTest(unittest.TestCase):
 
     def test_reintroduction_of_direct_transcode_adapter_fails(self) -> None:
         with self.fixture() as root:
-            old = root / ("ffmpeg-provider-module/src/main/java/com/example/platform/"
+            old = root / ("providers/ffmpeg-provider-module/src/main/java/com/example/platform/"
                           "ffmpeg/FfmpegCpuRuntimeAdapter.java")
             old.write_text("final class FfmpegCpuRuntimeAdapter {}")
             self.assert_guard_fails(root, "retired FFmpeg authority reintroduced")
 
     def test_missing_render_binding_fails(self) -> None:
         with self.fixture() as root:
-            binding = root / ("ffmpeg-provider-module/src/main/java/com/example/platform/"
+            binding = root / ("providers/ffmpeg-provider-module/src/main/java/com/example/platform/"
                               "ffmpeg/FfmpegCpuRuntimeBindingFactory.java")
             binding.write_text(binding.read_text().replace("new FfmpegCpuRenderAdapter(", "unbound("))
             self.assert_guard_fails(root, "compiled FFmpeg render binding or its distribution check missing")
@@ -182,7 +182,7 @@ class Phase19CleanForwardGuardMutationTest(unittest.TestCase):
     def test_unexplained_new_ffmpeg_named_declaration_fails(self) -> None:
         with self.fixture() as root:
             unexplained = root / (
-                "ffmpeg-provider-module/src/main/java/com/example/platform/ffmpeg/"
+                "providers/ffmpeg-provider-module/src/main/java/com/example/platform/ffmpeg/"
                 "UnexplainedFfmpegDeclaration.java")
             unexplained.write_text(
                 "package com.example.platform.ffmpeg;\n"

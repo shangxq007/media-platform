@@ -19,7 +19,7 @@ class I4UsageLineageArchitectureTest {
     private static final Path USAGE_API = Path.of(
             "../usage-contract-module/src/main/java/com/example/platform/usage/api");
     private static final Path PROVIDER_RUNTIME = Path.of(
-            "../provider-plugin-runtime-module/src/main/java/com/example/platform");
+            "../providers/provider-plugin-runtime-module/src/main/java/com/example/platform");
     private static final Path RENDER_MAIN = Path.of(
             "../modules/rendering/render-module/src/main/java/com/example/platform/render");
     private static final Path BILLING_MAIN = Path.of("src/main/java/com/example/platform/billing");

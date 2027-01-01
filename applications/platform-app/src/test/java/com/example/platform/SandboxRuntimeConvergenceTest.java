@@ -51,7 +51,7 @@ class SandboxRuntimeConvergenceTest {
     void onlyTypedHostLoadsProviderContributions() {
         assertFalse(exists("extension-module/build.gradle.kts"));
         assertFalse(read("settings.gradle.kts").contains("extension-module"));
-        var host = read("provider-plugin-runtime-module/src/main/java/com/example/platform/providerplugin/ProviderPluginHost.java");
+        var host = read("providers/provider-plugin-runtime-module/src/main/java/com/example/platform/providerplugin/ProviderPluginHost.java");
         assertTrue(host.contains("pluginRegistry.registerRuntime(descriptor)"));
         assertFalse(host.contains("ProviderExtensionSpiRuntimeAdapter"));
     }
@@ -96,7 +96,7 @@ class SandboxRuntimeConvergenceTest {
     /** PMPR-S1-AR-09: untrusted in-process execution denied. */
     @Test
     void ar09UntrustedInProcessDenied() {
-        String trust = read("provider-plugin-runtime-module/src/main/java/com/example/platform/extension/app/PluginDescriptorValidator.java");
+        String trust = read("providers/provider-plugin-runtime-module/src/main/java/com/example/platform/extension/app/PluginDescriptorValidator.java");
         assertTrue(trust.contains("!= ExtensionTrustLevel.FULLY_TRUSTED"));
         assertFalse(trust.contains("ALLOW_UNTRUSTED_IN_PROCESS"));
     }
