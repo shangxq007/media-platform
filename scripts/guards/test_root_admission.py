@@ -16,7 +16,7 @@ class Admission(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "GITHUB_"))}
         self.env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
         self.git("init", "-q")
         for name, mode in POLICY["REQUIRED"].items():
@@ -27,6 +27,7 @@ class Admission(unittest.TestCase):
             self.put(p + "/build.gradle.kts")
         for directory in POLICY["DIRECTORIES"] - {".vscode"}:
             self.put(directory + "/file")
+        self.put(POLICY["BASELINE"])
         self.put(".vscode/extensions.json")
         self.put(".gitignore", b"*.class\n.env\n")
         self.put(".env.example", b"POSTGRES_PASSWORD=change-me-in-local-env\n")
@@ -79,7 +80,8 @@ class Admission(unittest.TestCase):
             self.git("add", ".env.example")
             self.put(".env.example", b"")
             self.check(False)
-        bad = self.freeze()
+            bad = self.freeze()
+            self.check(False, "--commit", bad)
         self.assertFalse(self.git("diff", "--cached", "--name-only"))
         self.check(False, "--commit", bad)
         self.git("add", ".env.example")
@@ -130,6 +132,39 @@ class Admission(unittest.TestCase):
         self.check(False, "--commit", "HEAD")
         self.check(False, "--commit", "a" * 40)
         self.env["GIT_INDEX_FILE"] = str(self.root / "README.md")
+        self.check(False)
+
+    def test_empty_tree_in_pinned_commit(self):
+        empty = self.git("mktree", data=b"")
+        entries = self.git("ls-tree", "HEAD") + b"\n040000 tree " + empty + b"\t.unknown\n"
+        tree = self.git("mktree", data=entries).decode()
+        commit = self.git("-c", "user.email=test@example.invalid", "-c", "user.name=Fixture",
+                          "commit-tree", tree, "-p", "HEAD", "-m", "empty subtree").decode()
+        self.git("checkout", "-q", "--detach", commit)
+        self.check(False, "--commit", commit)
+
+    def test_nested_credential(self):
+        self.put("scripts/example", b"-----BEGIN PRIVATE KEY-----")
+        self.git("add", "scripts/example")
+        self.put("scripts/example", b"working copy is safe")
+        self.check(False)
+        self.check(False, "--commit", self.freeze())
+
+    def test_baseline_removal(self):
+        self.git("rm", "-q", POLICY["BASELINE"])
+        self.check(False)
+        self.check(False, "--commit", self.freeze())
+
+    def test_unreviewed_build(self):
+        self.put("platform-algorithms/other/build.gradle.kts")
+        self.git("add", "platform-algorithms")
+        self.check(False)
+        self.check(False, "--commit", self.freeze())
+
+    def test_relocated_project(self):
+        with (self.root / "settings.gradle.kts").open("ab") as settings:
+            settings.write(b'project(":platform-app").projectDir = file("other")\n')
+        self.git("add", "settings.gradle.kts")
         self.check(False)
 
     def test_policy(self):

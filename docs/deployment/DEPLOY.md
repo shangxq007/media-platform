@@ -34,7 +34,7 @@
 
 仅在获准的独立主机上按开发基线操作。首次启动在空 PG18 卷执行 scripts/database/compose-roles.sql，数据库健康后由 mp_migrator 迁移，成功后 API 使用 mp_api。旧卷不会自动重跑初始化。先核验版本、角色、迁移与备份，再恢复原项目。禁止把 PG16 卷直接挂到 PG18。
 
-显式选择 scripts/local-docker-test.sh --run 会构建并启动专属本机开发项目。它核验归属后仅按完整容器 ID 停止本次服务，保留数据卷和项目资源。身份不明时保留现场。手动场景应先核对项目名和配置文件，仅停止自己的项目。scripts/smoke-local.sh 仅接受回环 HTTP 地址，默认 8080。健康探测不能证明实际编辑、调度或成片。
+scripts/local-docker-test.sh 的 --run 参数专用于 Docker，会连接宿主 Docker 套接字并启动 app 及依赖。无根 Podman 隔离验证只使用脚本的默认配置检查，禁止使用该参数或接入宿主引擎。确认已授权环境的 Compose 提供程序、命名空间、资源限制、项目名和卷归属后，再由该环境启动所需角色。身份不明时保留现场，仅停止自己的项目。scripts/smoke-local.sh 仅接受回环 HTTP 地址，默认 8080。健康探测不能证明实际编辑、调度或成片。
 
 根镜像、远端工作器和沙箱从根上下文构建。React/Vite 在 frontend 下单独开发。独立 Temporal FFmpeg 工作器的构建目录和运行要求见[工作器契约](../dev/ffmpeg-worker-runtime-contract.md)。旧的 PG16 应用组合已退役。jOOQ 由 scripts/generate-jooq.sh 转交 typed-schema-module 的受控生成器。OpenTofu 本地示例仅供检查输入关系，不提供生效的变量覆盖。
 

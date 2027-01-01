@@ -70,7 +70,7 @@ def validate_policy():
         raise ValueError("ambiguous or unsafe root policy")
 
 
-SECRET = re.compile(rb"AKIA[0-9A-Z]{16}|-{5}BEGIN[^\n]*PRIVATE KEY-----|://[^\s/]+:[^\s/]+@")
+SECRET = re.compile(rb"AKIA[0-9A-Z]{16}|-{5}BEGIN[^\n]*PRIVATE KEY-----")
 WARN = re.compile(rb"OpenCue[ ]Provider|Remotion[ ]production|Spring AI[ ]active|Artifact DAG[ ]runtime")
 
 
@@ -93,7 +93,7 @@ def inventory(commit):
             raise ValueError("expected full commit ID")
         if git("rev-parse", "--verify", "HEAD^{commit}").strip() != commit.encode():
             raise ValueError("commit differs from checkout")
-        rows = records("ls-tree", "--full-tree", "-r", "-z", commit)
+        rows = records("ls-tree", "--full-tree", "-r", "-t", "-z", commit)
     for row in rows:
         meta, name = row.split(b"\t", 1)
         mode, second, third = meta.decode("ascii").split()
@@ -102,8 +102,12 @@ def inventory(commit):
                 raise ValueError("unmerged index entry " + ascii(name))
             oid = second
         else:
-            if (mode, second) == ("040000", "tree"):
+            if second == "tree":
+                if mode != "040000" or os.fsdecode(name.partition(b"/")[0]) not in DIRECTORIES:
+                    raise ValueError("unexpected directory " + ascii(name))
                 continue
+            if second != "blob":
+                raise ValueError("unexpected object " + ascii(name))
             oid = third
         yield os.fsdecode(name), mode, oid
 
@@ -128,16 +132,59 @@ def safe_example(data):
     return True
 
 
+BASELINE = "platform-app/src/main/resources/db/migration/V1__baseline.sql"
+
+
+def changed_paths(commit):
+    if commit is None:
+        compare = ["--cached"]
+    else:
+        base = os.environ.get("GITHUB_BASE_SHA")
+        if not base or not base.strip("0"):
+            parents = git("rev-list", "-1", "--parents", commit).split()[1:]
+            if not parents:
+                return set()
+            base = parents[0].decode()
+        if not re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", base):
+            raise ValueError("invalid event base")
+        compare = [base, commit]
+    return {os.fsdecode(p) for p in records("diff", *compare, "--name-only", "--no-renames", "-z", "--")}
+
+
+def read_blob(process, oid):
+    process.stdin.write(oid.encode() + b"\n")
+    process.stdin.flush()
+    identity, kind, size = process.stdout.readline().split()
+    if kind != b"blob" or identity.decode() != oid:
+        raise ValueError("unexpected blob")
+    data = process.stdout.read(int(size))
+    if len(data) != int(size) or process.stdout.read(1) != b"\n":
+        raise ValueError("truncated blob")
+    return data
+
+
 def check(commit):
+    with subprocess.Popen(["git", "--no-replace-objects", "cat-file", "--batch"],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
+        result = inspect(commit, process)
+        process.stdin.close()
+        if process.wait():
+            raise ValueError("blob read failed")
+        return result
+
+
+def inspect(commit, process):
     validate_policy()
     policy = {**REQUIRED, **CONDITIONAL}
-    changed = set() if commit is not None else {os.fsdecode(p) for p in records(
-        "diff", "--cached", "--name-only", "--no-renames", "--diff-filter=ACMRT", "-z", "--")}
+    entries = list(inventory(commit))
+    changed = changed_paths(commit)
     root = set()
     directories = set()
     paths = set()
     errors = []
-    for path, mode, oid in inventory(commit):
+    if BASELINE in changed:
+        errors.append("protected Flyway baseline")
+    for path, mode, oid in entries:
         name = path.rsplit("/", 1)[-1]
         top = name == path
         paths.add(path)
@@ -156,34 +203,36 @@ def check(commit):
             if policy.get(path) != mode:
                 errors.append("unapproved name or mode " + ascii(path))
                 continue
-        elif path not in changed:
-            continue
-        elif (name in {"AGENT_TASK.md", "ARCHITECTURE_MAP_LINKS.md", ".env"}
-              or name.startswith(".env.")
-              or path == "platform-app/src/main/resources/db/migration/V1__baseline.sql"):
+        elif (name in {"AGENT_TASK.md", "ARCHITECTURE_MAP_LINKS.md"}
+              or (path in changed and name.startswith(".env."))):
             errors.append("protected path " + ascii(path))
             continue
-        data = git("cat-file", "blob", oid)
+        elif commit is None and path not in changed:
+            continue
+        data = read_blob(process, oid)
         if top:
             text = data.decode("utf-8")
             if path == "settings.gradle.kts":
                 configured = {p.strip(":").replace(":", "/")
                               for block in re.findall(r"(?m)^\s*include\s*\(([^)]*)\)", text)
                               for p in re.findall(r'"([^"]+)"', block)}
-                if configured != PROJECTS:
+                if configured != PROJECTS or re.search(r"\bprojectDir\s*=", text):
                     errors.append("review project roots against Gradle includes")
-            if b"\0" in data or (path == ".env.example" and not safe_example(data)):
+            if (b"\0" in data or re.search(rb"://[^\s/]+:[^\s/]+@", data)
+                    or (path == ".env.example" and not safe_example(data))):
                 errors.append("unsafe root content " + ascii(path))
         elif b"\0" in data:
             continue
         if (top or ("test" not in path.lower() and not path.endswith(".md"))) and SECRET.search(data):
             errors.append("possible credential in " + ascii(path))
-        if not path.endswith((".md", ".txt")) and "semgrep" not in path.lower() and WARN.search(data):
+        if (path in changed and not path.endswith((".md", ".txt"))
+                and "semgrep" not in path.lower() and WARN.search(data)):
             print("Review wording in", ascii(path), file=sys.stderr)
     errors.extend("missing " + ascii(path) for path in sorted(REQUIRED.keys() - root))
     errors.extend("stale directory " + ascii(name) for name in sorted(DIRECTORIES - directories))
-    errors.extend("missing project build " + ascii(p) for p in sorted(PROJECTS)
-                  if p + "/build.gradle.kts" not in paths)
+    builds = {p for p in paths if p.rsplit("/", 1)[-1] in {"build.gradle", "build.gradle.kts"}}
+    expected = {"build.gradle.kts"} | {p + "/build.gradle.kts" for p in PROJECTS}
+    errors.extend("unexpected or missing build " + ascii(p) for p in sorted(builds ^ expected))
     if not commit:
         for entry in os.scandir("."):
             if entry.name != ".git" and entry.name not in root and entry.name not in directories:

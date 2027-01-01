@@ -139,7 +139,7 @@ Formal product ingress and legacy retirement: [Unified execution](../testing/uni
 
 ## Packaging and scope
 
-Default settings declare 56 direct names and the graph subproject. Gradle adds the implicit platform-algorithms parent. The optional spring-ai-adapter remains on hold. These are build paths, not runtime modules. PostgreSQL 18 runs the reviewed Flyway baseline and forward migrations through V14. Authentik has its own PostgreSQL lifecycle. Keep old local PostgreSQL 16 volumes separate.
+Use settings.gradle.kts and ./gradlew projects to identify active builds. Count the graph subproject once and exclude its implicit platform-algorithms parent from source totals. The optional spring-ai-adapter remains on hold. PostgreSQL 18 runs the reviewed Flyway baseline and forward migrations through V14. Authentik has its own PostgreSQL lifecycle. Keep old local PostgreSQL 16 volumes separate.
 
 Use repository-root contexts for the API, remote render and sandbox images. Each stages its own bootJar via stageContainerJar. The API also supports the Compose migration entry. The obsolete once-mode runner was removed by the clean-forward guard. Do not use the API JAR as a one-shot worker. The isolated thumbnail runtime uses infra/docker/Dockerfile.ffmpeg-worker with platform-ffmpeg-worker.jar and the pinned [runtime contract](../dev/ffmpeg-worker-runtime-contract.md). The former Natron example required a missing renderer and passed an unsupported fallback flag. Natron, JavaCV and OFX are retired under [ADR 007](../render/adr/ADR-007-deprecate-ofx-javacv-natron.md).
 
@@ -160,11 +160,10 @@ For an interactive session use an OIDC-configured API and the project account on
 Choose the [supported local entry](../deployment/DEPLOY.md) and check [service boundaries](../architecture/08-deployment-architecture.md). The optional development Compose file exercises services separately. It does not issue interactive OIDC accounts or start a Temporal cluster. Supply independent private values for POSTGRES_PASSWORD, SPRING_FLYWAY_PASSWORD, SPRING_DATASOURCE_PASSWORD, WORKER_DATASOURCE_PASSWORD, APP_JWT_SECRET, APP_REMOTE_WORKER_API_KEY, RUSTFS_ACCESS_KEY and RUSTFS_SECRET_KEY in the shell. Use a unique project name, a fresh APP_REMOTE_WORKER_INCARNATION_ID for each start and a private Linux host. Compose expands the RustFS inputs even without the s3 profile. Do not print resolved configuration containing those values. Reserve loopback 5432, 8080, 8090 and 8091. Check the 9000 conflict with Authentik before adding object storage. On new PG18 data verify role initialization, database health, then migration before the API.
 
 ```sh
-docker compose -p "$PRIVATE_PROJECT" -f docker-compose.dev.yml config --quiet
-docker compose -p "$PRIVATE_PROJECT" -f docker-compose.dev.yml up --build
-# After stopping foreground services
-docker compose -p "$PRIVATE_PROJECT" -f docker-compose.dev.yml stop
+docker compose --env-file /dev/null -p "$PRIVATE_PROJECT" -f docker-compose.dev.yml config --quiet
 ```
+
+This checks configuration only. For runtime work use an authorized isolated rootless Podman environment with a verified Compose provider, namespace support and resource limits. Check the selected project and volume ownership before any start or stop. Do not connect it to a host Docker socket. See the [startup and recovery guide](../deployment/DEPLOY.md).
 
 Local worker endpoints use loopback ports 8090 and 8091. The development target packages the FFmpeg plugin and the exact Linux GPL runtime. It accepts authenticated, bound execution requests against inputs already materialized under its workspace. The release image expects the deployment to supply runtime identities, plugins and executables. An HTTP health check alone cannot verify execution. Both CPU sandbox probes require a non-setuid bubblewrap installation with working nested unprivileged user, mount and PID namespaces and private proc mounts. If that probe is denied, keep the restriction and use a supported isolated host. Never add privileged mode.
 
