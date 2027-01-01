@@ -357,6 +357,7 @@ def main() -> int:
         guard = ['scripts/guards/check-local-guardrails.sh']
         results = [
             run_command(guard, run_dir, 'root-index', 120),
+            run_command(['python3', '-IB', 'scripts/dev/test_render_cache.py'], run_dir, 'render-cache', 180),
             run_command([*guard, '--commit', git('rev-parse', 'HEAD')], run_dir, 'root-commit', 120),
             run_command(['python3', '-IB', 'scripts/guards/test_root_admission.py'],
                         run_dir, 'root-admission-selftest', 120),
