@@ -1835,9 +1835,35 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
         }
         // 10. Production patch path materializes the three semantic ops.
         val patchApplier = file("timeline-module/src/main/java/com/example/platform/timeline/diff/application/TimelinePatchApplier.java").readText()
-        require(patchApplier.contains("applyEffectChanged") && patchApplier.contains("applyTransitionChanged")
-                && patchApplier.contains("applyAutomationChanged")) {
+        fun normalized(source: String) = source.replace(Regex("\\s+"), " ").trim()
+        fun hasSemanticPatchPath(source: String): Boolean {
+            val code = normalized(source)
+            val clip = code.substringAfter("private TimelinePatchApplicationResult applyClip(", "")
+                .substringBefore("private TimelinePatchApplicationResult applyClipAdded(")
+            val effects = code.substringAfter("case \"effects\" -> {", "").substringBefore("}")
+            return code.contains("case EFFECT_CHANGED -> applyClip(s, op, \"effects\");")
+                && clip.contains("clips.set(index, applyClipFieldOp(clips.get(index), field, afterVal(op), op));")
+                && clip.contains("return ok(withUpdatedTrack(s, trackId, newTrackWithClips(track, clips)));")
+                && clip.contains("return fail(TimelinePatchApplicationIssueCode.INVALID_PAYLOAD,")
+                && effects.contains("op.safeMetadata().get(\"effects\")")
+                && effects.contains("if (encoded == null || encoded.isBlank()) throw new IllegalArgumentException(")
+                && effects.contains("parseEffects(encoded),")
+                && code.contains("parseEffects(String encoded) { return EffectCanonicalSemantics.decodeEffects(encoded);")
+                && code.contains("case TRANSITION_CHANGED -> applyTransitionChanged(s, op);")
+                && code.contains("case AUTOMATION_CHANGED -> applyAutomationChanged(s, op);")
+        }
+        require(hasSemanticPatchPath(patchApplier)) {
             "FAIL: production patch path must apply EFFECT/TRANSITION/AUTOMATION ops"
+        }
+        for (fragment in listOf(
+            "EFFECT_CHANGED -> applyClip", "clips.set(index, applyClipFieldOp",
+            "newTrackWithClips(track, clips)", "encoded.isBlank()", "parseEffects(encoded)",
+            "EffectCanonicalSemantics.decodeEffects(encoded)", "TRANSITION_CHANGED -> applyTransitionChanged",
+            "AUTOMATION_CHANGED -> applyAutomationChanged"
+        )) {
+            require(!hasSemanticPatchPath(normalized(patchApplier).replace(fragment, "removed"))) {
+                "FAIL: missing patch behavior escaped guard: $fragment"
+            }
         }
         // 11. V2 canonical materialization is a typed, whole-document path:
         //     applied snapshot -> TimelineDocument -> canonical payload.  The
@@ -1847,7 +1873,6 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
         val snapshotConverter = file("timeline-module/src/main/java/com/example/platform/timeline/diff/calculation/TimelineSnapshotConverter.java").readText()
         val documentSerializer = file("timeline-module/src/main/java/com/example/platform/timeline/app/TimelineDocumentJsonSerializer.java").readText()
         val timelineDocument = file("timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineDocument.java").readText()
-        fun normalized(source: String) = source.replace(Regex("\\s+"), " ").trim()
         fun hasCanonicalMaterializationPath(
             engineSource: String,
             converterSource: String,
