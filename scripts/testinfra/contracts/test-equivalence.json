@@ -160,7 +160,7 @@
       "migrated-test-bodies.json": "40d369e9197cc1957cf5d7caf0912056e5d601070032667df7669b08fd41c94e"
     },
     "files": {
-      "media-module/src/test/java/com/example/platform/media/infrastructure/persistence/SourceVisualDescriptionSnapshotIT.java": "b7346b15cae81dd8cc3771b4d6106c77a382b524e993737d33b23182be2f384f",
+      "media-module/src/test/java/com/example/platform/media/infrastructure/persistence/SourceVisualDescriptionSnapshotIT.java": "3a6804e82412d9683104fa39b1d79c4741e1bc94d14da336a61fa735a9291575",
       "media-module/src/test/java/com/example/platform/media/infrastructure/persistence/SourceVisualOwnershipIntegrityIT.java": "46e79cd1b60bde0df4b8781c7890f2425c2d8447c8c0a09074c9f38e27aa3d90",
       "media-module/src/test/java/com/example/platform/media/infrastructure/persistence/SourceVisualSnapshotFixture.java": "296726ccf7533865958392f578c16b8d61b1f10e2b5af9bbe9410781d8943466",
       "platform-app/src/test/java/com/example/platform/CanonicalMigrationInventory.java": "bf1a30a99626135d893781cba7405ac00c680de3b9d3664459255b4db1d08772",
