@@ -711,16 +711,17 @@ class BmfCpuWorkerRuntimeIntegrationTest {
                 Duration.ofSeconds(45), 2_000_000, launcher.capabilities());
         var executor = new SandboxRuntimeCommandExecutor(launcher, policy, SandboxCancellation.never(),
                 workspace.outputStagingRoot());
+        Path tools = Path.of(System.getProperty("bmf.test.scoringRuntime"));
         Path background = temp.resolve("background.mp4");
         Path overlay = temp.resolve("overlay.mp4");
         Path sound = temp.resolve("sound.wav");
         for (Path clip : List.of(background, overlay)) {
             String color = clip.equals(overlay) ? "blue" : "red";
             runFfmpeg(List.of("-f", "lavfi", "-i", "color=" + color + ":s=320x240:r=24:d=2",
-                    "-c:v", "libx264", clip.toString()), temp.resolve(color + ".log"));
+                    "-c:v", "libx264", clip.toString()), temp.resolve(color + ".log"), tools.resolve("ffmpeg"));
         }
         runFfmpeg(List.of("-f", "lavfi", "-i", "sine=sample_rate=48000:duration=2",
-                "-ac", "2", sound.toString()), temp.resolve("tone.log"));
+                "-ac", "2", sound.toString()), temp.resolve("tone.log"), tools.resolve("ffmpeg"));
         var end = MediaTime.parse("2/1");
         var top = new ExecutionInputId("top");
         var audio = new ExecutionInputId("audio");
@@ -740,7 +741,7 @@ class BmfCpuWorkerRuntimeIntegrationTest {
             try (var output = executor.execute(new BmfCpuRuntimeAdapter(python).adapt(plan, context(tag)), inputs)) {
                 Files.copy(output.content(), file);
             }
-            var probe = Path.of(System.getProperty("bmf.test.scoringRuntime")).resolve("ffprobe");
+            var probe = tools.resolve("ffprobe");
             Path result = temp.resolve(tag + ".streams");
             var process = new ProcessBuilder(probe.toString(), "-v", "error", "-count_frames",
                     "-show_entries", "stream=codec_type,duration,nb_read_frames", "-of", "csv=p=0", file.toString())
