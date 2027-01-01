@@ -13,7 +13,7 @@
 /ai-module/ @soul142857
 
 # Platform application entry point
-/platform-app/ @soul142857
+/applications/platform-app/ @soul142857
 
 # Database migrations (critical — never auto-modify)
 /flyway/ @soul142857

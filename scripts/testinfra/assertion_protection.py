@@ -1,12 +1,11 @@
 """Exact PG18 assertion inventory shared by offline unit checks and contract A28."""
 import hashlib
 import json
-from pathlib import Path
+import re
 import runpy
+from pathlib import Path
 
 _layout = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'project_paths.py'))
-
-import re
 
 
 def test_bodies(text):

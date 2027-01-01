@@ -165,13 +165,13 @@
       "media-module/src/test/java/com/example/platform/media/infrastructure/persistence/SourceVisualSnapshotFixture.java": "296726ccf7533865958392f578c16b8d61b1f10e2b5af9bbe9410781d8943466",
       "platform-app/src/test/java/com/example/platform/CanonicalMigrationInventory.java": "bf1a30a99626135d893781cba7405ac00c680de3b9d3664459255b4db1d08772",
       "platform-app/src/test/java/com/example/platform/H7V2CanonicalOwnershipInvariantTest.java": "760ef678e08a47b32be3193db0a5b3b8e70ad60398360aa0a562a84626af3c1a",
-      "platform-app/src/test/java/com/example/platform/SchemaEquivalenceVerificationTest.java": "3f7994058bcc3e546f3753bf5bc9dc135eca2d238a9104e1c3d351453c65eee9",
+      "platform-app/src/test/java/com/example/platform/SchemaEquivalenceVerificationTest.java": "54078e67c8e1a206f9913efc8786a2708544da575f02fff2a8d4f29aec4ec89a",
       "platform-app/src/test/java/com/example/platform/migration/CanonicalRevisionTransactions.java": "e3b2a085ec0f8ef1f5ad33a377cecbe3b052671fbb009566c7797f5d0eeaaef3",
       "platform-app/src/test/java/com/example/platform/persistence/binding/JooqBoundGraphInputStoreIT.java": "0081fcae473166a058c8c36583240b2872789d85b1e891e3935b5bd81ad8e171",
       "platform-app/src/test/java/com/example/platform/runtime/LocalHostRegistrationRoundTripIT.java": "1191b1299d1fb6f16dd7b43990a3d8677065098f1053a11aa1072c5c188b0d7d",
       "platform-app/src/test/java/com/example/platform/runtime/mediatask/MediaTaskActivityIntegrationTest.java": "7949cfda65b0b800503f9fa8e23b7e8c30c854c42e62d9a79a61fa9daf96aec9",
       "platform-app/src/test/java/com/example/platform/runtime/mediatask/MediaTaskExecuteTaskIntegrationTest.java": "f8515cc69bb8696efb1b3c16ae4194bae45e76af3d9a8635db242cfe2677e1ad",
-      "shared-kernel/src/testFixtures/java/com/example/platform/shared/test/TestDatabaseSchema.java": "104ee5b9057f9b3fb805e936e17890ff304a14eac81531dfe6193f640a525a4f"
+      "shared-kernel/src/testFixtures/java/com/example/platform/shared/test/TestDatabaseSchema.java": "d2fa3903652ee5bdae67f6d00adb92a97b854d8129e87032b0f2ddbc032842e0"
     },
     "methods": {
       "H7V2CanonicalOwnershipInvariantTest.postgresqlServerMajorIs18AndOnlyExactClasspathFlywayV1IsApplied": {

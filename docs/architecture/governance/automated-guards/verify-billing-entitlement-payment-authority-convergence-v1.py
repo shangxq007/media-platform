@@ -83,8 +83,8 @@ REQUIRED_PRODUCTION_PATHS = {
     "billing-module/src/main/java/com/example/platform/usage/infrastructure/ObservedRuntimeUsageJdbcRepository.java",
     "billing-module/src/main/java/com/example/platform/billing/usage/BillableUsage.java",
     "billing-module/src/main/java/com/example/platform/billing/infrastructure/BillableUsageJdbcRepository.java",
-    "platform-app/src/main/java/com/example/platform/capability/effective/EffectiveCapabilityView.java",
-    "platform-app/src/main/java/com/example/platform/capability/effective/EffectiveCapabilityInputs.java",
+    "applications/platform-app/src/main/java/com/example/platform/capability/effective/EffectiveCapabilityView.java",
+    "applications/platform-app/src/main/java/com/example/platform/capability/effective/EffectiveCapabilityInputs.java",
 }
 
 RETIRED_JAVA_SHADOW_PATHS = {
@@ -351,7 +351,7 @@ def validate_implementation(files: dict[str, str]) -> tuple[list[str], dict[str,
 
     effective_sources = {
         path: source for path, source in files.items()
-        if path.startswith("platform-app/src/main/java/com/example/platform/capability/effective/")
+        if path.startswith("applications/platform-app/src/main/java/com/example/platform/capability/effective/")
     }
     effective_text = "\n".join(effective_sources.values())
     persistence_pattern = re.compile(
@@ -472,7 +472,7 @@ def validate_contract(text: str) -> list[str]:
 def _delete_shadow_retired(entry_id: str, path: str, files: dict[str, str]) -> bool:
     if entry_id == "INV-010":
         settings = (REPO / "settings.gradle.kts").read_text(encoding="utf-8")
-        platform_build = (REPO / "platform-app/build.gradle.kts").read_text(encoding="utf-8")
+        platform_build = (REPO / "applications/platform-app/build.gradle.kts").read_text(encoding="utf-8")
         return "quota-billing-module" not in settings + platform_build and not (REPO / "quota-billing-module").exists()
     if entry_id == "INV-036":
         source = files.get(path, "")
@@ -584,7 +584,7 @@ def mutation_self_test(files: dict[str, str]) -> list[str]:
         'class X { boolean capability(String tier){ return "PRO".equals(tier); } }'),
         "PLAN_SPECIFIC_CAPABILITY_BRANCH_COUNT"))
     controls.append(("effective_capability_persistence", mutated(
-        "platform-app/src/main/java/com/example/platform/capability/effective/InjectedStore.java",
+        "applications/platform-app/src/main/java/com/example/platform/capability/effective/InjectedStore.java",
         "class X { JdbcTemplate jdbcTemplate; }"), "EFFECTIVE_CAPABILITY_PERSISTENCE_HITS"))
     controls.append(("raw_webhook_payload", mutated(
         "payment-module/src/main/java/com/example/platform/payment/infrastructure/InjectedWebhookWriter.java",

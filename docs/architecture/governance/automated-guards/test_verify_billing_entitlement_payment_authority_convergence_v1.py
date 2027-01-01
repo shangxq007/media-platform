@@ -45,7 +45,7 @@ class ImplementationGuardMutationTest(unittest.TestCase):
                     writers, _ = guard._writers({guard.CATALOG_READER: mutation})
                     self.assertEqual({guard.CATALOG_READER}, writers[table])
         self.assert_mutation_rejected(
-            "platform-app/src/main/java/example/UnexpectedCatalog.java",
+            "applications/platform-app/src/main/java/example/UnexpectedCatalog.java",
             'class X { void write() { dsl.insertInto(Tables.COMMERCIAL_OFFERING); } }',
             "WRITER_commercial_offering",
         )
@@ -73,7 +73,7 @@ class ImplementationGuardMutationTest(unittest.TestCase):
             "credit_reservation", "credit_wallet_command", "payment_transaction", "payment_command",
             "provider_webhook_receipt", "payment_refund", "payment_outbox",
         )
-        path = "platform-app/src/main/java/example/UnexpectedWriter.java"
+        path = "applications/platform-app/src/main/java/example/UnexpectedWriter.java"
         for table in tables:
             self.assertIsNone(guard.TABLE_WRITERS[table])
             for operation in (f"UPDATE {table} SET version = 2", f"dsl.insertInto(Tables.{table.upper()})"):
@@ -111,7 +111,7 @@ class ImplementationGuardMutationTest(unittest.TestCase):
 
     def test_effective_capability_persistence_is_rejected(self) -> None:
         self.assert_mutation_rejected(
-            "platform-app/src/main/java/com/example/platform/capability/effective/InjectedStore.java",
+            "applications/platform-app/src/main/java/com/example/platform/capability/effective/InjectedStore.java",
             "class InjectedStore { JdbcTemplate jdbcTemplate; void save() {} }",
             "EFFECTIVE_CAPABILITY_PERSISTENCE_HITS",
         )

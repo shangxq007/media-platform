@@ -50,7 +50,7 @@ EXPECTED = {
 }
 EXPECTED_RESULT_ROOTS = {
     (ROOT / "sandbox-isolation-module/build/test-results/phase17SandboxConformanceTest").resolve(),
-    (ROOT / "platform-app/build/test-results/phase17SandboxConformanceTest").resolve(),
+    (ROOT / "applications/platform-app/build/test-results/phase17SandboxConformanceTest").resolve(),
 }
 EXPECTED_MARKER = (ROOT / "build/phase17-sandbox-conformance/started.json").resolve()
 SHA = re.compile(r"[0-9a-f]{40}")
