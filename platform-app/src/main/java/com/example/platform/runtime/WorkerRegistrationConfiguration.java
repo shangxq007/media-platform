@@ -121,8 +121,8 @@ public class WorkerRegistrationConfiguration {
     @Bean
     public LocalHostRegistrationScheduler localHostRegistrationScheduler(
             LocalHostRegistrationLoop localHostRegistrationLoop, NativeWorkerInventory inventory, WorkerNodeStore store, DSLContext db,
-            PlatformTransactionManager manager) {
-        return new LocalHostRegistrationScheduler(localHostRegistrationLoop,inventory,store,db,new TransactionTemplate(manager));
+            PlatformTransactionManager manager, FfmpegWorkerPluginConfiguration.RemoteTransport transport) {
+        return new LocalHostRegistrationScheduler(localHostRegistrationLoop,inventory,store,db,new TransactionTemplate(manager),transport);
     }
 
     /** Worker-local timer; one registration tick every 10 s. */
@@ -134,9 +134,11 @@ public class WorkerRegistrationConfiguration {
         private final WorkerNodeStore store;
         private final DSLContext db;
         private final TransactionTemplate transactions;
+        private final FfmpegWorkerPluginConfiguration.RemoteTransport transport;
 
         LocalHostRegistrationScheduler(LocalHostRegistrationLoop loop, NativeWorkerInventory inventory, WorkerNodeStore store,
-                DSLContext db, TransactionTemplate transactions) {
+                DSLContext db, TransactionTemplate transactions, FfmpegWorkerPluginConfiguration.RemoteTransport transport) {
+            this.transport = transport;
             this.loop=loop;this.inventory=inventory;this.store=store;this.db=db;this.transactions=transactions;
         }
 
@@ -146,6 +148,7 @@ public class WorkerRegistrationConfiguration {
                 var node=store.ownEnrollment().orElseThrow(()->new IllegalStateException("Worker login has no trusted enrollment"));
                 if(!node.id().equals(loop.workerRuntimeId().value()) || !node.host().equals(loop.physicalHostId().value()))
                     throw new IllegalStateException("Enrollment changed; restart the Worker");
+                if (transport.executor() != null) transport.executor().verifyPair();
                 var observed=inventory.sample(node);
                 transactions.executeWithoutResult(status->{
                     db.fetch("select pg_advisory_xact_lock(hashtextextended(?, 19))",node.host());

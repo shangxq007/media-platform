@@ -40,6 +40,11 @@ class WorkerRegistrationConfigurationTest {
     @org.springframework.boot.test.context.TestConfiguration
     static class RuntimeBindings {
         @org.springframework.context.annotation.Bean
+        FfmpegWorkerPluginConfiguration.RemoteTransport localTransport() {
+            return new FfmpegWorkerPluginConfiguration.RemoteTransport(null, null);
+        }
+
+        @org.springframework.context.annotation.Bean
         java.util.Map<com.example.platform.execution.domain.provider.ProviderBindingPin,com.example.platform.workerfabric.domain.providernative.ProviderNativeRuntimeBinding<?>> providerNativeRuntimeBindings() {
             return java.util.Map.of();
         }

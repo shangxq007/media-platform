@@ -131,8 +131,7 @@ public class FfmpegWorkerPluginConfiguration {
             throw new IllegalStateException("Approved FFmpeg binding missing or incompatible");
         var node = nodes.getObject().ownEnrollment().orElseThrow(
                 () -> new IllegalStateException("Remote command transport requires native enrollment"));
-        var executor = new HttpWorkerRuntimeCommandExecutor(endpoint, WorkerRuntimeId.of(node.id()),
-                WorkerRuntimeIncarnationId.of(env.getRequiredProperty("platform.worker.process-queue")),
+        var executor = HttpWorkerRuntimeCommandExecutor.pair(endpoint, WorkerRuntimeId.of(node.id()), pin,
                 env.getRequiredProperty(prefix + "api-key"),
                 WorkerHttpTimeouts.boundedBy(Duration.parse(env.getProperty(
                         "platform.ffmpeg-worker.plugin-timeout", "PT1M"))), PhysicalHostId.of(node.host()));

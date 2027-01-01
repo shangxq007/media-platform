@@ -1,5 +1,6 @@
 package com.example.platform.remoterender.app;
 
+import com.example.platform.execution.domain.provider.ProviderBindingPin;
 import com.example.platform.providerplugin.*;
 import com.example.platform.providerplugin.remote.*;
 import com.example.platform.workerfabric.domain.*;
@@ -72,6 +73,26 @@ public final class RemoteRenderService {
         }
     }
 
+    public String rendererIdentity(String node, ProviderBindingPin pin) {
+        if (!runtime.id().value().equals(node)) {
+            throw failure(ProviderNativeFailureCode.RUNTIME_BINDING_MISMATCH, "Worker runtime identity mismatch");
+        }
+        supported(pin);
+        return incarnation.value();
+    }
+
+    private ProviderPluginContribution supported(ProviderBindingPin pin) {
+        var contribution = catalog.find(pin).orElseThrow(() ->
+                failure(ProviderNativeFailureCode.PROVIDER_BINDING_MISMATCH, "Exact provider binding unavailable"));
+        var requirement = contribution.workerRuntimeSupportRequirement();
+        if (requirement == null || !requirement.providerBindingPin().equals(pin)
+                || !RuntimeSupportAdvertisementEvaluator.evaluate(runtime, Optional.of(advertisement), Optional.of(requirement))
+                        .acceptedAsCandidateEvidence()) {
+            throw failure(ProviderNativeFailureCode.SANDBOX_POLICY_REJECTED, "Installed runtime support does not match requirement");
+        }
+        return contribution;
+    }
+
     public void requireRuntime(String runtimeId, String incarnationId) {
         if (!runtime.id().value().equals(runtimeId) || !incarnation.value().equals(incarnationId)) {
             throw failure(ProviderNativeFailureCode.RUNTIME_BINDING_MISMATCH, "Worker runtime identity mismatch");
@@ -82,14 +103,7 @@ public final class RemoteRenderService {
         requireRuntime(runtimeId, incarnationId);
         var bundle = invocation.bundle();
         var context = WorkerInvocationCodec.context(bundle);
-        var contribution = catalog.find(bundle.providerBindingPin()).orElseThrow(() ->
-                failure(ProviderNativeFailureCode.PROVIDER_BINDING_MISMATCH, "Exact provider binding unavailable"));
-        var requirement = contribution.workerRuntimeSupportRequirement();
-        if (requirement == null || !requirement.providerBindingPin().equals(bundle.providerBindingPin())
-                || !RuntimeSupportAdvertisementEvaluator.evaluate(runtime, Optional.of(advertisement), Optional.of(requirement))
-                        .acceptedAsCandidateEvidence()) {
-            throw failure(ProviderNativeFailureCode.SANDBOX_POLICY_REJECTED, "Installed runtime support does not match requirement");
-        }
+        var contribution = supported(bundle.providerBindingPin());
         var cancellation = new AtomicBoolean();
         if (active.putIfAbsent(context, cancellation) != null) {
             throw failure(ProviderNativeFailureCode.RUNTIME_BINDING_MISMATCH, "Execution context already active");

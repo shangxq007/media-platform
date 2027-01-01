@@ -1,5 +1,6 @@
 package com.example.platform.providerplugin.remote;
 
+import com.example.platform.execution.domain.provider.ProviderBindingPin;
 import com.example.platform.workerfabric.domain.*;
 import com.example.platform.workerfabric.domain.providernative.*;
 import com.example.platform.workerfabric.reuse.MaterializedExecutionInput;
@@ -22,6 +23,8 @@ public final class HttpWorkerRuntimeCommandExecutor implements RuntimeCommandExe
     private final WorkerRuntimeId runtime;
     private final WorkerRuntimeIncarnationId incarnation;
     private final String apiKey;
+    private final ProviderBindingPin pairedPin;
+    private final String nonce;
     private final WorkerHttpTimeouts timeouts;
     private final java.util.concurrent.ConcurrentMap<String,java.util.Set<BoundedWorkerOutputStream>> outputs=new java.util.concurrent.ConcurrentHashMap<>();
     public HttpWorkerRuntimeCommandExecutor(URI endpoint, WorkerRuntimeId runtime,
@@ -31,6 +34,20 @@ public final class HttpWorkerRuntimeCommandExecutor implements RuntimeCommandExe
 
     public HttpWorkerRuntimeCommandExecutor(URI endpoint, WorkerRuntimeId runtime,
             WorkerRuntimeIncarnationId incarnation, String apiKey, WorkerHttpTimeouts timeouts, PhysicalHostId host) {
+        this(endpoint, runtime, Objects.requireNonNull(incarnation), apiKey, timeouts, host, null);
+    }
+
+    public static HttpWorkerRuntimeCommandExecutor pair(URI endpoint, WorkerRuntimeId runtime, ProviderBindingPin pin,
+            String apiKey, WorkerHttpTimeouts timeouts, PhysicalHostId host) {
+        if (!"https".equals(endpoint.getScheme()) || endpoint.getPort() != 8090) {
+            throw new IllegalArgumentException("Expected HTTPS renderer on port 8090");
+        }
+        return new HttpWorkerRuntimeCommandExecutor(endpoint, runtime, null, apiKey, timeouts,
+                Objects.requireNonNull(host), Objects.requireNonNull(pin));
+    }
+
+    private HttpWorkerRuntimeCommandExecutor(URI endpoint, WorkerRuntimeId runtime, WorkerRuntimeIncarnationId id,
+            String apiKey, WorkerHttpTimeouts timeouts, PhysicalHostId host, ProviderBindingPin pin) {
         this.endpoint = Objects.requireNonNull(endpoint);
         this.host = host;
         if (endpoint.getHost() == null || endpoint.getQuery()!=null || endpoint.getFragment()!=null
@@ -44,11 +61,54 @@ public final class HttpWorkerRuntimeCommandExecutor implements RuntimeCommandExe
             throw new IllegalArgumentException("Explicit worker credentials and bounded timeout required");
         }
         this.runtime = Objects.requireNonNull(runtime);
-        this.incarnation = Objects.requireNonNull(incarnation);
+        this.pairedPin = pin;
+        this.nonce = pin == null ? null : java.util.UUID.randomUUID().toString();
         this.apiKey = apiKey;
         this.timeouts = Objects.requireNonNull(timeouts);
         client = HttpClient.newBuilder().connectTimeout(timeouts.connect()).followRedirects(HttpClient.Redirect.NEVER).build();
+        try {
+            incarnation = pin == null ? id : exchange(null);
+        } catch (RuntimeException failure) {
+            client.close();
+            throw failure;
+        }
     }
+
+    public void verifyPair() {
+        if (pairedPin == null || !incarnation.equals(exchange(incarnation))) {
+            throw new IllegalStateException("Renderer process changed");
+        }
+    }
+
+    private WorkerRuntimeIncarnationId exchange(WorkerRuntimeIncarnationId expected) {
+        try {
+            String path = expected == null ? "pair" : "pair/check";
+            var builder = HttpRequest.newBuilder(endpoint.resolve("/api/remote-worker/" + path))
+                    .timeout(timeouts.connect()).header("Content-Type", "application/json")
+                    .header("X-Worker-Api-Key", apiKey).header("X-Worker-Runtime-Id", runtime.value())
+                    .header("X-Worker-Host", host.value()).header("X-Worker-Pair", nonce);
+            if (expected != null) builder.header("X-Worker-Incarnation", expected.value());
+            var request = builder.POST(HttpRequest.BodyPublishers.ofByteArray(WorkerInvocationCodec.encode(pairedPin))).build();
+            var response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            try (var ignored = response.body()) {
+                var headers = response.headers();
+                var ids = headers.allValues("X-Worker-Incarnation");
+                if (response.statusCode() != 204 || ids.size() != 1
+                        || !headers.allValues("X-Worker-Runtime-Id").equals(List.of(runtime.value()))
+                        || !headers.allValues("X-Worker-Host").equals(List.of(host.value()))
+                        || !headers.allValues("X-Worker-Pair").equals(List.of(nonce))) {
+                    throw new IllegalStateException("Renderer pairing rejected");
+                }
+                return WorkerRuntimeIncarnationId.of(ids.getFirst());
+            }
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Renderer pairing interrupted", ex);
+        } catch (IOException ex) {
+            throw new IllegalStateException("Renderer pairing unavailable", ex);
+        }
+    }
+
     @Override public RuntimeCommandExecutor withCancellation(SandboxCancellation signal) {
         Objects.requireNonNull(signal);
         return (bundle, inputs) -> execute(bundle, inputs, signal);
@@ -160,7 +220,7 @@ public final class HttpWorkerRuntimeCommandExecutor implements RuntimeCommandExe
         try {
             var response = client.send(request("executions/cancel", WorkerInvocationCodec.encode(context)), HttpResponse.BodyHandlers.ofInputStream());
             try(var body=response.body()) {
-                if (response.statusCode() != 202) throw new IOException("Worker did not acknowledge cancellation request");
+                if (response.statusCode() != 202 || (nonce != null && !matches(response.headers(), WorkerInvocationCodec.correlation(context)))) throw new IOException("Worker did not acknowledge cancellation request");
             }
         } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); throw new IOException("Cancellation interrupted", interrupted); }
     }
@@ -169,6 +229,7 @@ public final class HttpWorkerRuntimeCommandExecutor implements RuntimeCommandExe
                 .header("Content-Type", "application/json").header("X-Worker-Api-Key", apiKey)
                 .header("X-Worker-Runtime-Id", runtime.value()).header("X-Worker-Incarnation", incarnation.value())
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body));
+        if (nonce != null) builder.header("X-Worker-Pair", nonce);
         if (host != null) builder.header("X-Worker-Host", host.value());
         return builder.build();
     }

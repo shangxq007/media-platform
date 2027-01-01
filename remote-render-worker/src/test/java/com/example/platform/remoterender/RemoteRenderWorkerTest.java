@@ -174,6 +174,69 @@ class RemoteRenderWorkerTest {
         assertEquals(ProviderNativeFailureCode.INVALID_MATERIALIZED_INPUT_BINDING, failure.code());
         assertEquals(0, executions.get());
     }
+    private static final String NONCE = java.util.UUID.randomUUID().toString();
+
+    private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder pairing(String nonce) throws Exception {
+        return post("/api/remote-worker/pair").secure(true).header("X-Worker-Api-Key", "test-key")
+                .header("X-Worker-Host", "host-a").header("X-Worker-Runtime-Id", RUNTIME.value())
+                .header("X-Worker-Pair", nonce).content(WorkerInvocationCodec.encode(PIN));
+    }
+
+    @Test void pairingIsAuthenticatedExactAndBoundToOneLifetime() throws Exception {
+        var filter = new WorkerApiKeyFilter();
+        ReflectionTestUtils.setField(filter, "configuredApiKey", "test-key");
+        var mvc = MockMvcBuilders.standaloneSetup(new RemoteWorkerController(service)).addFilters(filter).build();
+        var wrong = java.util.UUID.randomUUID().toString();
+        mvc.perform(pairing(wrong).secure(false)).andExpect(status().isForbidden());
+        mvc.perform(pairing(wrong).header("X-Worker-Api-Key", "other")).andExpect(status().isUnauthorized());
+        mvc.perform(pairing(wrong).header("X-Worker-Host", "host-b")).andExpect(status().isUnprocessableEntity());
+        mvc.perform(pairing(wrong).header("X-Worker-Runtime-Id", "other")).andExpect(status().isUnprocessableEntity());
+        mvc.perform(pairing(wrong).content(WorkerInvocationCodec.encode(new ProviderBindingPin(
+                ProviderId.of("other"), ProviderImplementationId.of("test.process"), ProviderVersion.of("1.0.0"),
+                ProviderExecutionContractVersion.of(1, 0),
+                ProviderCapabilityProfileVersionOrDigest.version(ProviderCapabilityProfileVersion.of(1, 0)), List.of()))))
+                .andExpect(status().isUnprocessableEntity());
+        for (String path : List.of("/pair/check", "/executions", "/executions/cancel")) {
+            byte[] body = switch (path) {
+                case "/pair/check" -> WorkerInvocationCodec.encode(PIN);
+                case "/executions" -> WorkerInvocationCodec.encode(invocation());
+                default -> WorkerInvocationCodec.encode(WorkerInvocationCodec.context(bundle));
+            };
+            mvc.perform(post("/api/remote-worker" + path).secure(true).header("X-Worker-Api-Key", "test-key")
+                    .header("X-Worker-Host", "host-a").header("X-Worker-Runtime-Id", RUNTIME.value())
+                    .header("X-Worker-Pair", wrong).header("X-Worker-Incarnation", INCARNATION.value()).content(body))
+                    .andExpect(status().isConflict());
+        }
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(pairing(NONCE)).andExpect(status().isNoContent())
+                    .andExpect(header().string("X-Worker-Incarnation", INCARNATION.value()))
+                    .andExpect(header().string("X-Worker-Pair", NONCE));
+        }
+        mvc.perform(pairing(wrong)).andExpect(status().isConflict());
+        for (String id : List.of("old", INCARNATION.value())) {
+            mvc.perform(post("/api/remote-worker/pair/check").secure(true).header("X-Worker-Api-Key", "test-key")
+                    .header("X-Worker-Host", "host-a").header("X-Worker-Runtime-Id", RUNTIME.value())
+                    .header("X-Worker-Pair", NONCE).header("X-Worker-Incarnation", id).content(WorkerInvocationCodec.encode(PIN)))
+                    .andExpect(status().is(id.equals("old") ? 422 : 204));
+        }
+        assertEquals(0, executions.get());
+    }
+
+    @Test void competingClientsCannotBothClaimTheSameRenderer() throws Exception {
+        var mvc = MockMvcBuilders.standaloneSetup(new RemoteWorkerController(service)).build();
+        var barrier = new CyclicBarrier(2);
+        Callable<Integer> attempt = () -> {
+            var claim = pairing(java.util.UUID.randomUUID().toString());
+            barrier.await(5, TimeUnit.SECONDS);
+            return mvc.perform(claim).andReturn().getResponse().getStatus();
+        };
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(attempt);
+            var second = pool.submit(attempt);
+            assertEquals(List.of(204, 409), java.util.stream.Stream.of(first.get(), second.get()).sorted().toList());
+        }
+    }
+
     @Test void oldJobAndCallbackRoutesAreGoneAndUnconfiguredKeyFailsClosed() throws Exception {
         var filter = new WorkerApiKeyFilter();
         var mvc = MockMvcBuilders.standaloneSetup(new RemoteWorkerController(service)).addFilters(filter).build();
@@ -182,7 +245,9 @@ class RemoteRenderWorkerTest {
         mvc.perform(post("/api/remote-worker/executions")).andExpect(status().isUnauthorized());
         mvc.perform(post("/api/remote-worker/jobs/old/callback").header("X-Worker-Api-Key", "test-key")).andExpect(status().isNotFound());
         mvc.perform(post("/api/remote-worker/workers/old/jobs").header("X-Worker-Api-Key", "test-key")).andExpect(status().isNotFound());
-        mvc.perform(post("/api/remote-worker/executions").header("X-Worker-Host", "host-a").header("X-Worker-Api-Key", "test-key")
+        mvc.perform(pairing(NONCE)).andExpect(status().isNoContent());
+        mvc.perform(post("/api/remote-worker/executions").secure(true).header("X-Worker-Pair", NONCE)
+                .header("X-Worker-Host", "host-a").header("X-Worker-Api-Key", "test-key")
                 .header("X-Worker-Runtime-Id", RUNTIME.value()).header("X-Worker-Incarnation", INCARNATION.value())
                 .contentType("application/json").content(WorkerInvocationCodec.encode(invocation())))
                 .andExpect(status().isOk())
@@ -213,6 +278,10 @@ class RemoteRenderWorkerTest {
         var response = mock(jakarta.servlet.http.HttpServletResponse.class);
         when(response.getOutputStream()).thenThrow(new IOException("client disconnected"));
         var controller = new RemoteWorkerController(service);
+        var claim = pairing(NONCE).buildRequest(new org.springframework.mock.web.MockServletContext());
+        assertEquals(204, controller.pair(claim).getStatusCode().value());
+        request.setSecure(true);
+        request.addHeader("X-Worker-Pair", NONCE);
         assertThrows(IOException.class, () -> controller.execute(request, response));
         assertEquals(1, executions.get());
         assertFalse(service.cancel(RUNTIME.value(), INCARNATION.value(), WorkerInvocationCodec.context(bundle)));
@@ -305,7 +374,9 @@ class RemoteRenderWorkerTest {
 
     @Test void canonicalTimelineIsNotAWorkerExecutionInput() throws Exception {
         var mvc = MockMvcBuilders.standaloneSetup(new RemoteWorkerController(service)).build();
-        mvc.perform(post("/api/remote-worker/executions").header("X-Worker-Host", "host-a")
+        mvc.perform(pairing(NONCE)).andExpect(status().isNoContent());
+        mvc.perform(post("/api/remote-worker/executions").secure(true).header("X-Worker-Pair", NONCE)
+                .header("X-Worker-Host", "host-a")
                 .header("X-Worker-Runtime-Id", RUNTIME.value()).header("X-Worker-Incarnation", INCARNATION.value())
                 .contentType("application/json").content("{\"profile\":\"default\",\"timelineJson\":\"{}\"}"))
                 .andExpect(status().isBadRequest());

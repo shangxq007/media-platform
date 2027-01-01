@@ -1,5 +1,6 @@
 package com.example.platform.remoterender.api;
 
+import com.example.platform.execution.domain.provider.ProviderBindingPin;
 import com.example.platform.remoterender.app.RemoteRenderService;
 import com.example.platform.providerplugin.remote.*;
 import com.example.platform.workerfabric.domain.providernative.*;
@@ -18,11 +19,63 @@ public class RemoteWorkerController {
     private final RemoteRenderService execution;
     public RemoteWorkerController(RemoteRenderService execution) { this.execution = execution; }
 
+    // One authenticated client for this renderer lifetime. A check can never acquire a new renderer.
+    private volatile Pair owner;
+    private record Pair(String nonce, ProviderBindingPin pin) {}
+
+    private static String single(HttpServletRequest request, String field) {
+        var values = java.util.Collections.list(request.getHeaders(field));
+        if (values.size() != 1 || values.getFirst().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Expected one worker identity");
+        }
+        return values.getFirst();
+    }
+
+    private Pair peer(HttpServletRequest request, ProviderBindingPin pin) {
+        if (!request.isSecure()) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        requireHost(request);
+        var nonce = single(request, "X-Worker-Pair");
+        if (!java.util.UUID.fromString(nonce).toString().equals(nonce)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        return new Pair(nonce, pin);
+    }
+
+    @PostMapping("/pair")
+    public ResponseEntity<Void> pair(HttpServletRequest request) throws IOException {
+        return verify(request, false);
+    }
+
+    @PostMapping("/pair/check")
+    public ResponseEntity<Void> check(HttpServletRequest request) throws IOException {
+        return verify(request, true);
+    }
+
+    private ResponseEntity<Void> verify(HttpServletRequest request, boolean check) throws IOException {
+        var node = single(request, "X-Worker-Runtime-Id");
+        var candidate = peer(request, WorkerInvocationCodec.decode(body(request), ProviderBindingPin.class));
+        var incarnation = execution.rendererIdentity(node, candidate.pin());
+        if (check) execution.requireRuntime(node, single(request, "X-Worker-Incarnation"));
+        else if (request.getHeader("X-Worker-Incarnation") != null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        synchronized (this) {
+            if (!check && owner == null) owner = candidate;
+            if (!candidate.equals(owner)) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore())
+                .header("X-Worker-Runtime-Id", node).header("X-Worker-Host", execution.physicalHost())
+                .header("X-Worker-Incarnation", incarnation).header("X-Worker-Pair", candidate.nonce()).build();
+    }
+
+    private void requireOwner(HttpServletRequest request, ProviderBindingPin pin) {
+        if (!peer(request, pin).equals(owner)) throw new ResponseStatusException(HttpStatus.CONFLICT);
+    }
+
     @PostMapping("/executions")
     public void execute(HttpServletRequest request, HttpServletResponse response) throws IOException {
-        execution.requireRuntime(request.getHeader("X-Worker-Runtime-Id"), request.getHeader("X-Worker-Incarnation"));
+        execution.requireRuntime(single(request, "X-Worker-Runtime-Id"), single(request, "X-Worker-Incarnation"));
         requireHost(request);
         var invocation = WorkerInvocationCodec.decode(body(request), RemoteWorkerInvocation.class);
+        requireOwner(request, invocation.bundle().providerBindingPin());
         String correlation = WorkerInvocationCodec.correlation(WorkerInvocationCodec.context(invocation.bundle()));
         request.setAttribute("executionCorrelation", correlation);
         // Keep ownership in this request, including header failures and interrupted writes.
@@ -54,13 +107,17 @@ public class RemoteWorkerController {
 
     @PostMapping("/executions/cancel")
     public ResponseEntity<Map<String, String>> cancel(HttpServletRequest request) throws IOException {
-        execution.requireRuntime(request.getHeader("X-Worker-Runtime-Id"), request.getHeader("X-Worker-Incarnation"));
+        execution.requireRuntime(single(request, "X-Worker-Runtime-Id"), single(request, "X-Worker-Incarnation"));
         requireHost(request);
         var context = WorkerInvocationCodec.decode(body(request), RuntimeExecutionContext.class);
+        requireOwner(request, context.providerBindingPin());
         if (!execution.cancel(request.getHeader("X-Worker-Runtime-Id"), request.getHeader("X-Worker-Incarnation"), context)) {
             return ResponseEntity.notFound().build();
         }
-        return ResponseEntity.accepted().body(Map.of("observation", "CANCELLATION_REQUESTED"));
+        return ResponseEntity.accepted().header("X-Worker-Host", execution.physicalHost())
+                .header("X-Worker-Runtime-Id", request.getHeader("X-Worker-Runtime-Id"))
+                .header("X-Worker-Incarnation", request.getHeader("X-Worker-Incarnation"))
+                .header("X-Execution-Context", WorkerInvocationCodec.correlation(context)).body(Map.of("observation", "CANCELLATION_REQUESTED"));
     }
 
     private static byte[] body(HttpServletRequest request) throws IOException {

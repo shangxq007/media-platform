@@ -25,7 +25,8 @@ public class WorkerApiKeyFilter implements Filter {
         HttpServletRequest httpRequest = (HttpServletRequest) request;
         String providedKey = httpRequest.getHeader("X-Worker-Api-Key");
 
-        if (providedKey != null && java.security.MessageDigest.isEqual(
+        if (providedKey != null && java.util.Collections.list(httpRequest.getHeaders("X-Worker-Api-Key")).size() == 1
+                && java.security.MessageDigest.isEqual(
                 configuredApiKey.getBytes(java.nio.charset.StandardCharsets.UTF_8),
                 providedKey.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
             chain.doFilter(request, response);
