@@ -77,17 +77,28 @@ class ReuseTest(unittest.TestCase):
             root = Path(tmp)
             outputs = root/'03-build/outputs'
             outputs.mkdir(parents=True)
+            ca = root/'07-runtime/private-correction/ca.crt'
+            ca.parent.mkdir(parents=True)
+            ca.touch()
             (outputs.parent/'source-identity.json').write_text(json.dumps({'sha256': 'a'*64}))
             for name in ('04-tests/pg18/s1/scratch', '07-runtime/apps-42'):
                 scratch = root/name
                 scratch.mkdir(parents=True)
-                verify([str(outputs)], scratch, 'a'*64)
+                verify([str(outputs)], scratch, 'a'*64, ca)
                 with self.assertRaisesRegex(ValueError, 'source changed'):
-                    verify([str(outputs)], scratch, 'b'*64)
+                    verify([str(outputs)], scratch, 'b'*64, ca)
                 with self.assertRaisesRegex(ValueError, 'exactly one'):
-                    verify([str(outputs)]*2, scratch, 'a'*64)
+                    verify([str(outputs)]*2, scratch, 'a'*64, ca)
                 with self.assertRaisesRegex(ValueError, 'another run'):
-                    verify([str(outputs)], root, 'a'*64)
+                    verify([str(outputs)], root, 'a'*64, ca)
+
+            ci = [str(root/'classes'), str(root/'deps')]
+            (outputs.parent/'source-identity.json').write_text(json.dumps(dict(
+                owner='artifact-isolation', sha256='a'*64,
+                inputs=hashlib.sha256(json.dumps(ci).encode()).hexdigest())))
+            verify(ci, root/'04-tests', 'a'*64, ca)
+            with self.assertRaisesRegex(ValueError, 'isolation inputs'):
+                verify(ci[::-1], root/'04-tests', 'a'*64, ca)
 
     def test_compile_cache_rejects_writes_and_cached_verdicts(self):
         with tempfile.TemporaryDirectory() as tmp:

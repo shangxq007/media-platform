@@ -85,7 +85,7 @@ def sandbox_prefix(path):
                     or source.is_relative_to(p)):
                 raise PolicyError('refuse redirected or overlapping checkout mount')
         mounts, identity = view['source_view'](source, source)
-        view['verify_build'](d['runtime_dirs'], Path(d['scratch']), identity)
+        view['verify_build'](d['runtime_dirs'], Path(d['scratch']), identity, Path(d['ca']))
         prefix.extend(mounts)
     else:
         paths.insert(0, source)

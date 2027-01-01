@@ -279,6 +279,13 @@ try:
     assert binding["network_namespace"] != os.readlink("/proc/self/ns/net")
     if not java_home.is_relative_to("/usr"):
         binding["runtime_dirs"].append(str(java_home))
+    import hashlib
+    import runpy
+    view = runpy.run_path(str(source / "scripts/dev/_local_validation/service_images.py"))
+    _, source_id = view["source_view"](source, source)
+    with (root / "03-build/source-identity.json").open("x") as receipt:
+        json.dump(dict(owner="artifact-isolation", sha256=source_id,
+                       inputs=hashlib.sha256(json.dumps(binding["runtime_dirs"]).encode()).hexdigest()), receipt)
     # Same mounts, identities and namespaces as the test. No database
     # credential or launch descriptor is issued to the version probe.
     probe_binding = priv / "probe.json"
