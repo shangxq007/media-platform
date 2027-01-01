@@ -63,7 +63,7 @@ class ReadinessTest(unittest.TestCase):
             (OVERLAY, "internal: true", "internal: false"),
             (OVERLAY, "networks: [sandbox]", "networks: [api-proxy]"),
             (OVERLAY, "read_only: true", "read_only: false"),
-            (OVERLAY, "no-new-privileges:true", "no-new-privileges:false"),
+            (OVERLAY, "no-new-privileges", "no-new-privileges:false"),
             (OVERLAY, "cap_drop: [ALL]", "cap_drop: []"),
             (OVERLAY, "http://egress-proxy:3128", "http://bad:8081"),
             (OVERLAY, "6.6-22.04_stable", "latest"),

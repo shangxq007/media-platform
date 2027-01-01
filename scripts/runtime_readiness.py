@@ -116,7 +116,7 @@ def validate(root, env, strict=False):
         if role in ("db", "migrate", "object-storage"):
             continue
         require(s["read_only"] is True and s["cap_drop"] == ["ALL"] and
-                s["security_opt"] == ["no-new-privileges:true"] and s["tmpfs"] and
+                s["security_opt"] == ["no-new-privileges"] and s["tmpfs"] and
                 0 < s["pids_limit"] == s["deploy"]["resources"]["limits"]["pids"] <= 256 and "ports" not in s, "missing containment")
         for key in ("reservations", "limits"):
             budget = s["deploy"]["resources"][key]
