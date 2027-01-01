@@ -720,6 +720,7 @@ def main() -> int:
     if args.command == 'guards':
         results = [
             run_command(['python3', '-IB', 'scripts/dev/test_storage_guard.py'], run_dir, 'storage-admission', 180),
+            run_command(['python3', '-IB', 'scripts/dev/test_render_cache.py'], run_dir, 'render-cache', 180),
             run_command(['bash', 'scripts/check-architecture-drift.sh', '--quiet'], run_dir, 'architecture-drift', 900),
             run_command(['bash', 'scripts/guards/test_credential_residue_pattern.sh'],
                         run_dir, 'credential-residue-pattern', 120),

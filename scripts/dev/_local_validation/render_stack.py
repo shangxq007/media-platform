@@ -258,6 +258,7 @@ if __name__ == '__main__':
     storage = runpy.run_path(str(W/"scripts/dev/storage_guard.py"))
     storage["check"]([R])
     image_source=storage["immutable_images"](a.image_store,a.image_index_sha256) if a.image_store else None
+    cache_owner = runpy.run_path(str(W / "scripts/dev/_local_validation/render_cache.py"))["RenderCache"](storage, R)
     R.mkdir(mode=0o700,parents=True)
     for name in ['03-build','04-tests','07-runtime','07-runtime/private-correction','07-runtime/private','03-build/home','03-build/outputs','03-build/gradle-home/caches','03-build/podman/home','03-build/podman/runtime','03-build/podman/runroot']:(R/name).mkdir(mode=0o700,parents=True,exist_ok=True)
     run=time.strftime('%Y%m%dt%H%M%Sz',time.gmtime())+'-'+secrets.token_hex(3);(R/'07-runtime/run.json').write_text(json.dumps({'id':run,'source':str(W),'media_provider':a.provider,'scenario':a.scenario}));env={'PATH':'/usr/bin:/bin','HOME':str(R/'03-build/home'),'LANG':'C.UTF-8','PYTHONDONTWRITEBYTECODE':'1','MEDIA_PLATFORM_VALIDATION_OUTPUT':str(R),'MEDIA_PLATFORM_SOURCE_FFMPEG':str(a.source_ffmpeg),'MEDIA_PLATFORM_MEDIA_PROVIDER':a.provider,'MEDIA_PLATFORM_SCENARIO':a.scenario,**({'MEDIA_PLATFORM_BMF_RUNTIME_ROOT':str(bmf_root)} if bmf_root else {})};records=[];clients=None;B=None;E=None;cid=None;tid=None;volume='f8-pg18-'+run+'-data'
@@ -316,7 +317,8 @@ if __name__ == '__main__':
     } } }
     ''')
      storage["check"]([R])
-     command('build',args+['--',gradle,*(['--offline'] if a.offline else []),'--no-daemon','--max-workers=2','--project-cache-dir','/build/project-cache','--init-script','/build/external-build.gradle','-PbuildRoot=/build/outputs','-Dorg.gradle.java.installations.auto-download=false','-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m','compileJava','testClasses','assemble',':shared-kernel:testFixturesJar',':ffmpeg-provider-module:stageFfmpegLinuxRuntime',':exportValidationClasspath'],timeout=1200)
+     with cache_owner.build():
+         command('build',args+['--',gradle,*(['--offline'] if a.offline else []),'--no-daemon','--max-workers=2','--project-cache-dir','/build/project-cache','--init-script','/build/external-build.gradle','-PbuildRoot=/build/outputs','-Dorg.gradle.java.installations.auto-download=false','-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m','compileJava','testClasses','assemble',':shared-kernel:testFixturesJar',':ffmpeg-provider-module:stageFfmpegLinuxRuntime',':exportValidationClasspath'],timeout=1200)
      for relative,expected in source_hashes.items():
       target=source_copy/relative
       if target.is_symlink() or not target.is_file():raise RuntimeError('candidate source removed or replaced during build')
