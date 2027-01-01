@@ -20,7 +20,7 @@ login = "mp_worker" if mode == "WORKER" else "mp_combined"
 contracts = {
     "5b89363599f35b86b63f3eb4828e2be4fd9fa71a9100c4abb27bd9a9b0b671a7":
         ["media.cover-image", "media.thumbnail", "media.transcode", "render.composite", "render.output", "subtitle.rasterize", "video.decode"],
-    "19146570278caa42bf4141a478cd661f07f47568b06349017b7124376627ff98":
+    "ad0bde33e99893a90a46224eac73dc4ff0e1d6977c234d74f85991b1c671cc9a":
         ["audio.decode", "media.transcode", "render.composite", "render.multitrack-composite", "render.output", "video.decode"],
 }
 policy = {"enabled": sorted(cap + "@" + pin for pin, caps in contracts.items() for cap in caps),
