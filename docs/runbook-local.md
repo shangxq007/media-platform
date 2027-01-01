@@ -90,7 +90,7 @@ This runs:
 
 ## 3. Docker Compose (Optional)
 
-Follow the [local Compose guide](../DEPLOY.md) for PostgreSQL 18, private inputs, roles, port conflicts and volume preservation.
+Follow the [local Compose guide](deployment/DEPLOY.md) for PostgreSQL 18, private inputs, roles, port conflicts and volume preservation.
 
 ## 4. API Documentation
 

@@ -72,7 +72,7 @@ the exact Artifact and digest, stream and source range. Only authorized, reviewe
 can retarget a clip. As with OpenTimelineIO clips and media references, occurrence identity and
 source ranges are distinct from media identity. A locator alone cannot reconstruct a scoped pin.
 Verify historical bytes in their original format and isolate any unresolved link. See the
-[capability map](../../ARCHITECTURE_AND_CAPABILITIES.md) and [verification entry](../dev/verify.md).
+[capability map](../architecture/ARCHITECTURE_AND_CAPABILITIES.md) and [verification entry](../dev/verify.md).
 
 ### OD-033 dependencies and updates
 

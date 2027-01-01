@@ -52,6 +52,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Verify root entries on the event commit
+        env:
+          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -eu
+          scripts/guards/check-local-guardrails.sh --commit "$GITHUB_SHA"
+          python3 -IB scripts/guards/test_root_admission.py
+
       - name: Prove classifier RED matrix
         run: python3 scripts/ci/test_change_impact_classifier.py --selection-only
 

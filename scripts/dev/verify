@@ -753,7 +753,12 @@ def main() -> int:
         return 0 if results[0]['exit_code'] == 0 else 1
 
     if args.command == 'guards':
+        guard = ['scripts/guards/check-local-guardrails.sh']
         results = [
+            run_command(guard, run_dir, 'root-index', 120),
+            run_command([*guard, '--commit', git('rev-parse', 'HEAD')], run_dir, 'root-commit', 120),
+            run_command(['python3', '-IB', 'scripts/guards/test_root_admission.py'],
+                        run_dir, 'root-admission-selftest', 120),
             run_command(['python3', '-IB', 'scripts/dev/test_storage_guard.py'], run_dir, 'storage-admission', 180),
             run_command(['python3', '-IB', 'scripts/dev/test_service_images.py'], run_dir, 'service-inputs', 180),
             run_command(['python3', '-IB', 'scripts/dev/test_render_cache.py'], run_dir, 'render-cache', 180),

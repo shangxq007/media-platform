@@ -10,4 +10,4 @@
 
 [组合目录](../../composition-module/src/main/java/com/example/platform/composition/app/RegistryAvailabilityProjection.java) 确定平台是否具备对应的类型适配器。[宿主查询](../../provider-plugin-runtime-module/src/main/java/com/example/platform/extension/api/port/PluginRegistries.java) 按实现标识排序，查找符合契约版本、输入输出和健康要求的声明，并重新核对实现与清单。内部绑定仅供规划使用。注册成功不能证明工作节点可用或执行成功。执行前仍要完成授权、额度、工作节点和内容绑定检查。
 
-完整调用路径和负例见[架构与能力检索](../../ARCHITECTURE_AND_CAPABILITIES.md#怎样判断能力是否可用)。
+完整调用路径和负例见[架构与能力检索](ARCHITECTURE_AND_CAPABILITIES.md#怎样判断能力是否可用)。

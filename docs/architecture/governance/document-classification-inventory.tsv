@@ -1565,5 +1565,5 @@ CURRENT_OPERATIONAL	policies/secret-handling-policy.md	docs/documentation/docume
 CURRENT_OPERATIONAL	policies/security-scanning-policy.md	docs/documentation/documentation-index.md	CURRENT	supporting current documentation
 CURRENT_OPERATIONAL	policies/tooling-governance.md	docs/documentation/documentation-index.md	CURRENT	supporting current documentation
 CURRENT_OPERATIONAL	README.md	docs/documentation/documentation-index.md	CURRENT	repository entrypoint/supporting guidance
-CURRENT_OPERATIONAL	DEPLOY.md	docs/documentation/documentation-index.md	CURRENT	repository entrypoint/supporting guidance
-CURRENT_OPERATIONAL	ARCHITECTURE_AND_CAPABILITIES.md	docs/documentation/documentation-index.md	CURRENT	repository entrypoint/supporting guidance
+CURRENT_OPERATIONAL	docs/deployment/DEPLOY.md	docs/documentation/documentation-index.md	CURRENT	repository entrypoint/supporting guidance
+CURRENT_OPERATIONAL	docs/architecture/ARCHITECTURE_AND_CAPABILITIES.md	docs/documentation/documentation-index.md	CURRENT	repository entrypoint/supporting guidance

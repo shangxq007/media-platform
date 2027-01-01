@@ -2,7 +2,7 @@
 
 # Local Docker Runbook
 
-Choose a [Compose combination and private inputs](../DEPLOY.md) first. Use a private Linux host. The API and two remote execution services build from the repository root. Run these scripts from that root.
+Choose a [Compose combination and private inputs](deployment/DEPLOY.md) first. Use a private Linux host. The API and two remote execution services build from the repository root. Run these scripts from that root.
 
 | Command | Scope |
 | --- | --- |

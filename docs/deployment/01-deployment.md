@@ -7,7 +7,7 @@
 
 ## Docker Deployment
 
-Use the [local service matrix](../../DEPLOY.md) for required inputs, dedicated migration, fixed ports and persistent storage. Follow the [development baseline](../development/canonical-baseline.md#private-startup-and-recovery) for a private startup and the [local troubleshooting guide](../runbook-local-docker.md) for probes.
+Use the [local service matrix](DEPLOY.md) for required inputs, dedicated migration, fixed ports and persistent storage. Follow the [development baseline](../development/canonical-baseline.md#private-startup-and-recovery) for a private startup and the [local troubleshooting guide](../runbook-local-docker.md) for probes.
 
 ## Production Checklist
 

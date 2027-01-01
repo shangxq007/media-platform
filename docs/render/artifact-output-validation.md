@@ -1,6 +1,6 @@
 > Historical instructions. The preview upload, two-step execution and old smoke commands
 > have retired. Use [the supported verification entry](../dev/verify.md) and the
-> [current capability map](../../ARCHITECTURE_AND_CAPABILITIES.md). These notes grant no deployment authority.
+> [current capability map](../architecture/ARCHITECTURE_AND_CAPABILITIES.md). These notes grant no deployment authority.
 
 # Artifact Output Validation
 

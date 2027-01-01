@@ -22,4 +22,4 @@ repos:
         entry: scripts/guards/check-local-guardrails.sh
         language: system
         always_run: true
-        pass_filenames: true
+        pass_filenames: false

@@ -5,7 +5,7 @@ Location: `docs/architecture/governance/project-state/`
 Persisted by: PROJECT_ARCHITECTURE_STATE_V1 CONSOLIDATED GOVERNANCE BOOTSTRAP REVISION 2
 
 Start with the [Owner decisions](../../../governance/OWNER_DECISIONS.md) and the
-[capability map](../../../../ARCHITECTURE_AND_CAPABILITIES.md). In the mutable registry,
+[capability map](../../ARCHITECTURE_AND_CAPABILITIES.md). In the mutable registry,
 REJECTED statements are historical. RESOLVED items may record cancellation. Neither state
 establishes implementation or approval. Read validation status on the tested subject.
 
