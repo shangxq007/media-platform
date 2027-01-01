@@ -21,11 +21,11 @@ class BmfArchitectureGuardTest {
 
     private static final List<String> CORE_MODULES = List.of(
             "applications/platform-app",
-            "timeline-module",
-            "render-module",
-            "operation-module",
-            "media-execution-plan-module",
-            "worker-fabric-module",
+            "modules/editing/timeline-module",
+            "modules/rendering/render-module",
+            "modules/editing/operation-module",
+            "modules/rendering/media-execution-plan-module",
+            "modules/execution/worker-fabric-module",
             "media-capability-contracts",
             "provider-plugin-runtime-module");
 
@@ -229,11 +229,11 @@ class BmfArchitectureGuardTest {
     void canonical_and_h1_modules_have_zero_bmf_private_topology() throws Exception {
         Path root = repositoryRoot();
         List<String> canonicalH1SourceRoots = List.of(
-                "timeline-module/src/main/java",
-                "operation-module/src/main/java",
-                "render-module/src/main/java/com/example/platform/render/domain/renderplan",
-                "media-execution-plan-module/src/main/java",
-                "worker-fabric-module/src/main/java",
+                "modules/editing/timeline-module/src/main/java",
+                "modules/editing/operation-module/src/main/java",
+                "modules/rendering/render-module/src/main/java/com/example/platform/render/domain/renderplan",
+                "modules/rendering/media-execution-plan-module/src/main/java",
+                "modules/execution/worker-fabric-module/src/main/java",
                 "media-capability-contracts/src/main/java",
                 "provider-plugin-runtime-module/src/main/java/com/example/platform/extension");
         List<String> bmfTopologyTokens = List.of(

@@ -757,7 +757,7 @@ project-export-v1/
 - **读取时清洗 (Scrub-on-read)**: 读取时再次清洗（防御纵深）
 - **前端清洗 (sanitizeForDisplay)**: 前端展示前再次清洗
 
-**代码位置**: `identity-access-module/src/main/java/com/example/platform/identity/app/MetadataScrubber.java`
+**代码位置**: `modules/access/identity-access-module/src/main/java/com/example/platform/identity/app/MetadataScrubber.java`
 
 ### 4.8 安全措施
 

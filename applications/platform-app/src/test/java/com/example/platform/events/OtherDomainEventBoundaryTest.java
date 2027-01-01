@@ -23,9 +23,9 @@ class OtherDomainEventBoundaryTest {
                 String path=p.toString().replace('\\','/'),s=Files.readString(p);
                 for(String name:RETIRED)if((path.contains("shared-kernel/")&&p.getFileName().toString().equals(name+".java"))
                     ||s.contains("com.example.platform.shared.events."+name))found.add(path);
-                if(path.contains("outbox-event-module/")&&s.matches("(?s).*import com.example.platform.(?:artifact|delivery|audit)\\..*"))found.add(path);
+                if(path.contains("modules/delivery/outbox-event-module/")&&s.matches("(?s).*import com.example.platform.(?:artifact|delivery|audit)\\..*"))found.add(path);
                 if(p.getFileName().toString().equals("RenderOutboxEvents.java")&&s.matches("(?s).*OutboxEventType<(?:ArtifactCreated|AssetEnriched|AssetRegistered|AssetMetadataUpdated)Event>.*"))found.add(path);
-                if(path.contains("render-module/")&&s.contains("new ArtifactCreatedEvent("))found.add(path);
+                if(path.contains("modules/rendering/render-module/")&&s.contains("new ArtifactCreatedEvent("))found.add(path);
             }
         }
         return found;
@@ -40,9 +40,9 @@ class OtherDomainEventBoundaryTest {
     @Test void guardsDetectRetiredDefinitionsCatalogAndReverseDependency(@TempDir Path root) throws Exception {
         Map<String,String> cases=Map.of(
             "shared-kernel/src/main/java/ArtifactCreatedEvent.java","record ArtifactCreatedEvent(){}",
-            "render-module/src/main/java/RenderOutboxEvents.java","OutboxEventType<AssetEnrichedEvent> X;",
-            "outbox-event-module/src/main/java/Bad.java","import com.example.platform.artifact.api.event.ArtifactCreatedEvent;",
-            "render-module/src/main/java/Producer.java","new ArtifactCreatedEvent(result,now);");
+            "modules/rendering/render-module/src/main/java/RenderOutboxEvents.java","OutboxEventType<AssetEnrichedEvent> X;",
+            "modules/delivery/outbox-event-module/src/main/java/Bad.java","import com.example.platform.artifact.api.event.ArtifactCreatedEvent;",
+            "modules/rendering/render-module/src/main/java/Producer.java","new ArtifactCreatedEvent(result,now);");
         for(var e:cases.entrySet()){Path p=root.resolve(e.getKey());Files.createDirectories(p.getParent());Files.writeString(p,e.getValue());}
         assertEquals(cases.size(),violations(root).size());
     }

@@ -83,28 +83,28 @@ class ImplementationGuardMutationTest(unittest.TestCase):
 
     def test_added_quota_writer_is_rejected(self) -> None:
         self.assert_mutation_rejected(
-            "render-module/src/main/java/example/InjectedQuotaWriter.java",
+            "modules/rendering/render-module/src/main/java/example/InjectedQuotaWriter.java",
             "class InjectedQuotaWriter { void write() { dsl.insertInto(QUOTA_USAGE); } }",
             "WRITER_quota_usage",
         )
 
     def test_canonical_money_float_is_rejected(self) -> None:
         self.assert_mutation_rejected(
-            "billing-module/src/main/java/com/example/platform/billing/domain/InjectedMoney.java",
+            "modules/operations/billing-module/src/main/java/com/example/platform/billing/domain/InjectedMoney.java",
             "record InjectedMoney(double priceAmount) {}",
             "CANONICAL_MONEY_FLOATING_POINT_AUTHORITY_COUNT",
         )
 
     def test_render_commercial_shadow_is_rejected(self) -> None:
         self.assert_mutation_rejected(
-            "render-module/src/main/java/com/example/platform/render/infrastructure/billing/decision/BillingDecisionEngine.java",
+            "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/billing/decision/BillingDecisionEngine.java",
             "class BillingDecisionEngine {}",
             "RENDER_COMMERCIAL_SHADOW_COUNT",
         )
 
     def test_plan_specific_capability_fork_is_rejected(self) -> None:
         self.assert_mutation_rejected(
-            "entitlement-module/src/main/java/com/example/platform/entitlement/app/InjectedCapabilityPolicy.java",
+            "modules/access/entitlement-module/src/main/java/com/example/platform/entitlement/app/InjectedCapabilityPolicy.java",
             'class InjectedCapabilityPolicy { boolean capability(String tier) { return "PRO".equals(tier); } }',
             "PLAN_SPECIFIC_CAPABILITY_BRANCH_COUNT",
         )
@@ -152,7 +152,7 @@ class ImplementationGuardMutationTest(unittest.TestCase):
 
     def test_observed_runtime_usage_mutation_is_rejected(self) -> None:
         self.assert_mutation_rejected(
-            "billing-module/src/main/java/com/example/platform/usage/infrastructure/InjectedObservationMutation.java",
+            "modules/operations/billing-module/src/main/java/com/example/platform/usage/infrastructure/InjectedObservationMutation.java",
             'class InjectedObservationMutation { String sql = "UPDATE observed_runtime_usage SET quantity = 0"; }',
             "OBSERVED_RUNTIME_USAGE_MUTATION_WRITER_COUNT",
         )

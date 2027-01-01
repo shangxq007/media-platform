@@ -21,7 +21,7 @@ class ObservationBoundaryTest {
     }
 
     @Test void identityAndAuditUsePublishedObservationBoundary() throws Exception {
-        for (String module : List.of("identity-access-module", "audit-compliance-module")) {
+        for (String module : List.of("modules/access/identity-access-module", "modules/operations/audit-compliance-module")) {
             Path root = Path.of("../..", module, "src/main/java");
             assertTrue(Files.isDirectory(root));
             try (var paths = Files.walk(root)) {
@@ -30,8 +30,8 @@ class ObservationBoundaryTest {
                 for (Path path : sources) assertFalse(dependsOnInternal(Files.readString(path)), path.toString());
             }
         }
-        assertFalse(Files.exists(Path.of("../../observability-module/src/main/java/com/example/platform/observability/app/TraceKeys.java")));
-        assertFalse(Files.exists(Path.of("../../identity-access-module/src/main/java/com/example/platform/identity/authorization/MdcCanonicalActorResolver.java")));
+        assertFalse(Files.exists(Path.of("../../modules/operations/observability-module/src/main/java/com/example/platform/observability/app/TraceKeys.java")));
+        assertFalse(Files.exists(Path.of("../../modules/access/identity-access-module/src/main/java/com/example/platform/identity/authorization/MdcCanonicalActorResolver.java")));
     }
 
     @Test void ruleRejectsImportsAndFullyQualifiedInternalReferences() {

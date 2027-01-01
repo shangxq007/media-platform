@@ -50,9 +50,9 @@
     {
       "identity_key": "01cf6ef4f2b672d1",
       "source_path": "docs/runbook-five-capabilities.md",
-      "raw_target": "../observability-module/src/main/java/com/example/platform/observability/app/TraceCorrelationFilter.java",
-      "normalized_target": "../observability-module/src/main/java/com/example/platform/observability/app/TraceCorrelationFilter.java",
-      "resolved_target": "observability-module/src/main/java/com/example/platform/observability/app/TraceCorrelationFilter.java",
+      "raw_target": "../modules/operations/observability-module/src/main/java/com/example/platform/observability/app/TraceCorrelationFilter.java",
+      "normalized_target": "../modules/operations/observability-module/src/main/java/com/example/platform/observability/app/TraceCorrelationFilter.java",
+      "resolved_target": "modules/operations/observability-module/src/main/java/com/example/platform/observability/app/TraceCorrelationFilter.java",
       "reason": "missing",
       "occurrences": [
         "docs/runbook-five-capabilities.md"
@@ -337,9 +337,9 @@
     {
       "identity_key": "bca0de1582ba831c",
       "source_path": "docs/archive/runbook-five-capabilities.md",
-      "raw_target": "../outbox-event-module/src/main/java/com/example/platform/outbox/",
-      "normalized_target": "../outbox-event-module/src/main/java/com/example/platform/outbox/",
-      "resolved_target": "docs/outbox-event-module/src/main/java/com/example/platform/outbox",
+      "raw_target": "../modules/delivery/outbox-event-module/src/main/java/com/example/platform/outbox/",
+      "normalized_target": "../modules/delivery/outbox-event-module/src/main/java/com/example/platform/outbox/",
+      "resolved_target": "docs/modules/delivery/outbox-event-module/src/main/java/com/example/platform/outbox",
       "reason": "missing",
       "occurrences": [
         "docs/archive/runbook-five-capabilities.md"
@@ -348,9 +348,9 @@
     {
       "identity_key": "cb735ac834b92639",
       "source_path": "docs/archive/runbook-five-capabilities.md",
-      "raw_target": "../observability-module/src/main/java/com/example/platform/observability/app/TraceCorrelationFilter.java",
-      "normalized_target": "../observability-module/src/main/java/com/example/platform/observability/app/TraceCorrelationFilter.java",
-      "resolved_target": "docs/observability-module/src/main/java/com/example/platform/observability/app/TraceCorrelationFilter.java",
+      "raw_target": "../modules/operations/observability-module/src/main/java/com/example/platform/observability/app/TraceCorrelationFilter.java",
+      "normalized_target": "../modules/operations/observability-module/src/main/java/com/example/platform/observability/app/TraceCorrelationFilter.java",
+      "resolved_target": "docs/modules/operations/observability-module/src/main/java/com/example/platform/observability/app/TraceCorrelationFilter.java",
       "reason": "missing",
       "occurrences": [
         "docs/archive/runbook-five-capabilities.md"
@@ -359,9 +359,9 @@
     {
       "identity_key": "089efb01bbb02908",
       "source_path": "docs/archive/runbook-five-capabilities.md",
-      "raw_target": "../audit-compliance-module/src/main/java/com/example/platform/audit/",
-      "normalized_target": "../audit-compliance-module/src/main/java/com/example/platform/audit/",
-      "resolved_target": "docs/audit-compliance-module/src/main/java/com/example/platform/audit",
+      "raw_target": "../modules/operations/audit-compliance-module/src/main/java/com/example/platform/audit/",
+      "normalized_target": "../modules/operations/audit-compliance-module/src/main/java/com/example/platform/audit/",
+      "resolved_target": "docs/modules/operations/audit-compliance-module/src/main/java/com/example/platform/audit",
       "reason": "missing",
       "occurrences": [
         "docs/archive/runbook-five-capabilities.md"
@@ -370,9 +370,9 @@
     {
       "identity_key": "21b9203f1cd3d8df",
       "source_path": "docs/archive/runbook-five-capabilities.md",
-      "raw_target": "../identity-access-module/src/main/java/com/example/platform/identity/app/ApiKeyAuthFilter.java",
-      "normalized_target": "../identity-access-module/src/main/java/com/example/platform/identity/app/ApiKeyAuthFilter.java",
-      "resolved_target": "docs/identity-access-module/src/main/java/com/example/platform/identity/app/ApiKeyAuthFilter.java",
+      "raw_target": "../modules/access/identity-access-module/src/main/java/com/example/platform/identity/app/ApiKeyAuthFilter.java",
+      "normalized_target": "../modules/access/identity-access-module/src/main/java/com/example/platform/identity/app/ApiKeyAuthFilter.java",
+      "resolved_target": "docs/modules/access/identity-access-module/src/main/java/com/example/platform/identity/app/ApiKeyAuthFilter.java",
       "reason": "missing",
       "occurrences": [
         "docs/archive/runbook-five-capabilities.md"
@@ -381,9 +381,9 @@
     {
       "identity_key": "5c54eef5259a121c",
       "source_path": "docs/archive/runbook-five-capabilities.md",
-      "raw_target": "../identity-access-module/src/main/java/com/example/platform/identity/app/IdentityProperties.java",
-      "normalized_target": "../identity-access-module/src/main/java/com/example/platform/identity/app/IdentityProperties.java",
-      "resolved_target": "docs/identity-access-module/src/main/java/com/example/platform/identity/app/IdentityProperties.java",
+      "raw_target": "../modules/access/identity-access-module/src/main/java/com/example/platform/identity/app/IdentityProperties.java",
+      "normalized_target": "../modules/access/identity-access-module/src/main/java/com/example/platform/identity/app/IdentityProperties.java",
+      "resolved_target": "docs/modules/access/identity-access-module/src/main/java/com/example/platform/identity/app/IdentityProperties.java",
       "reason": "missing",
       "occurrences": [
         "docs/archive/runbook-five-capabilities.md"
@@ -821,8 +821,8 @@
     {
       "identity_key": "1a075ed83454991a",
       "source_path": "docs/documentation/documentation-index.md",
-      "raw_target": "render-module/",
-      "normalized_target": "render-module/",
+      "raw_target": "modules/rendering/render-module/",
+      "normalized_target": "modules/rendering/render-module/",
       "resolved_target": "docs/documentation/render-module",
       "reason": "missing",
       "occurrences": [
@@ -1052,9 +1052,9 @@
     {
       "identity_key": "c8f88c8beb9df0e4",
       "source_path": "docs/roadmap/ai-provider-ecosystem-roadmap.md",
-      "raw_target": "../../prompt-module/README.md",
-      "normalized_target": "../../prompt-module/README.md",
-      "resolved_target": "prompt-module/README.md",
+      "raw_target": "../../modules/intelligence/prompt-module/README.md",
+      "normalized_target": "../../modules/intelligence/prompt-module/README.md",
+      "resolved_target": "modules/intelligence/prompt-module/README.md",
       "reason": "missing",
       "occurrences": [
         "docs/roadmap/ai-provider-ecosystem-roadmap.md"
@@ -1350,9 +1350,9 @@
     {
       "identity_key": "b1fbb12d11f12759",
       "source_path": "docs/zh/authentik-property-mapping-and-migration.md",
-      "raw_target": "../../platform/identity-access-module/src/main/java/com/example/platform/identity/app/BuiltinDataInitializer.java",
-      "normalized_target": "../../platform/identity-access-module/src/main/java/com/example/platform/identity/app/BuiltinDataInitializer.java",
-      "resolved_target": "platform/identity-access-module/src/main/java/com/example/platform/identity/app/BuiltinDataInitializer.java",
+      "raw_target": "../../platform/modules/access/identity-access-module/src/main/java/com/example/platform/identity/app/BuiltinDataInitializer.java",
+      "normalized_target": "../../platform/modules/access/identity-access-module/src/main/java/com/example/platform/identity/app/BuiltinDataInitializer.java",
+      "resolved_target": "platform/modules/access/identity-access-module/src/main/java/com/example/platform/identity/app/BuiltinDataInitializer.java",
       "reason": "missing",
       "occurrences": [
         "docs/zh/authentik-property-mapping-and-migration.md"

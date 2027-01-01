@@ -90,15 +90,15 @@ KNOWN_BACKEND_VERIFICATION_PATHS = {AUTHORITY_TEST_ENTRYPOINT, H8_GUARD_PATH, H7
 
 
 LOCAL_GROUPS = (
-    (("identity-access-module/", "delivery-module/", "workflow-module/"), ("identity",)),
-    (("observability-module/", "audit-compliance-module/"), ("observation",)),
-    (("billing-module/", "entitlement-module/", "ai-module/"), ("billing",)),
+    (("modules/access/identity-access-module/", "modules/delivery/delivery-module/", "modules/execution/workflow-module/"), ("identity",)),
+    (("modules/operations/observability-module/", "modules/operations/audit-compliance-module/"), ("observation",)),
+    (("modules/operations/billing-module/", "modules/access/entitlement-module/", "modules/intelligence/ai-module/"), ("billing",)),
     (("provider-plugin-runtime-module/", "media-capability-contracts/"), ("execution", "identity", "billing")),
-    (("bmf-provider-module/", "worker-fabric-module/", "sandbox-isolation-module/"), ("execution",)),
-    (("outbox-event-module/", "delivery-module/"), ("outbox",)),
-    (("artifact-module/", "storage-module/", "media-module/", "applications/remote-render-worker/"), ("execution",)),
-    (("timeline-module/", "operation-module/"), ("identity", "execution")),
-    (("render-module/",), ("identity", "execution", "outbox", "render-read")),
+    (("bmf-provider-module/", "modules/execution/worker-fabric-module/", "modules/execution/sandbox-isolation-module/"), ("execution",)),
+    (("modules/delivery/outbox-event-module/", "modules/delivery/delivery-module/"), ("outbox",)),
+    (("modules/assets/artifact-module/", "modules/assets/storage-module/", "modules/assets/media-module/", "applications/remote-render-worker/"), ("execution",)),
+    (("modules/editing/timeline-module/", "modules/editing/operation-module/"), ("identity", "execution")),
+    (("modules/rendering/render-module/",), ("identity", "execution", "outbox", "render-read")),
     (("applications/platform-app/",), AUTHORITY_GROUPS),
 )
 LOCAL_GROUP_OWNERS = tuple(prefix for prefixes, _ in LOCAL_GROUPS for prefix in prefixes)
@@ -267,7 +267,7 @@ class Classification:
             path = _normalise_path(raw)
             if path == AUTHORITY_TEST_ENTRYPOINT or path.startswith(("shared-kernel/", "typed-schema-module/", "applications/platform-app/src/main/java/com/example/platform/security/")):
                 return AUTHORITY_GROUPS
-            if path.startswith("identity-access-module/"):
+            if path.startswith("modules/access/identity-access-module/"):
                 selected.add("render-read")
             if path in {H8_GUARD_PATH, H7_V2_GUARD_PATH}:
                 selected.add("identity")

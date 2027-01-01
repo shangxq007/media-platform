@@ -36,13 +36,13 @@ fail() { printf "❌ FAIL: %s\n" "$1" >&2; FAILED=1; CHECKS=$((CHECKS + 1)); }
 # Shared single-execution assertions. Several roadmap rule ids below protect the same
 # current invariant; the source is inspected once and every rule id keeps its own
 # PASS/FAIL line, so coverage and failure attribution do not change.
-HAS_JGIT=$(grep -rl 'org.eclipse.jgit' render-module/src/main applications/platform-app/src/main 2>/dev/null | head -1 || true)
+HAS_JGIT=$(grep -rl 'org.eclipse.jgit' modules/rendering/render-module/src/main applications/platform-app/src/main 2>/dev/null | head -1 || true)
 # CIPG1/CIPG2EG1 credential residue: the pattern lives in scripts/guards/credential-pattern.sh so the
 # guard and its positive/negative regression test share one authority.
 . "$ROOT_DIR/scripts/guards/credential-pattern.sh"
 CREDENTIAL_RESIDUE_COUNT=$(git grep -InE "$CREDENTIAL_RESIDUE_PATTERN" -- '*.java' '*.kt' '*.sql' '*.md' '*.sh' '*.yml' '*.yaml' '*.json' '*.kts' '*.gradle' 2>/dev/null | grep -vE "$CREDENTIAL_RESIDUE_EXCLUSIONS" | wc -l || true)
 COLOR_PRIMARIES_STATES=no
-COLOR_PRIMARIES_FILE=color-image-module/src/main/java/com/example/platform/colorimage/ColorPrimaries.java
+COLOR_PRIMARIES_FILE=modules/rendering/color-image-module/src/main/java/com/example/platform/colorimage/ColorPrimaries.java
 if grep -q 'UNSPECIFIED' "$COLOR_PRIMARIES_FILE" 2>/dev/null && grep -q 'UNKNOWN' "$COLOR_PRIMARIES_FILE" 2>/dev/null; then
     COLOR_PRIMARIES_STATES=yes
 fi
@@ -511,17 +511,17 @@ echo ""
 echo "--- MCMV2-C Media Canonical Model ---"
 
 # MEDIA_DOMAIN_DOES_NOT_DEPEND_ON_PROVIDER_OR_WORKER / frozen direction Render -> Media
-if grep -R "com.example.platform.render" media-module/src/main --include='*.java' 2>/dev/null | grep -q .; then
+if grep -R "com.example.platform.render" modules/assets/media-module/src/main --include='*.java' 2>/dev/null | grep -q .; then
     fail "media-module production imports render-module (frozen direction violated)"
 else
     pass "media-module does not depend on render-module"
 fi
-if grep -R "com.example.platform.remoterender|com.example.platform.worker" media-module/src/main --include='*.java' 2>/dev/null | grep -q .; then
+if grep -R "com.example.platform.remoterender|com.example.platform.worker" modules/assets/media-module/src/main --include='*.java' 2>/dev/null | grep -q .; then
     fail "media-module production imports worker/provider packages"
 else
     pass "media-module does not depend on worker/provider packages"
 fi
-if grep -R "com.example.platform.render" media-module/build.gradle.kts 2>/dev/null | grep -q .; then
+if grep -R "com.example.platform.render" modules/assets/media-module/build.gradle.kts 2>/dev/null | grep -q .; then
     fail "media-module build depends on render-module"
 else
     pass "media-module build has no render-module dependency"
@@ -552,14 +552,14 @@ echo "--- TIMELINE_V2 SourceBinding / Exactness ---"
 
 # T14 Gate 1: no legacy mediaReference String authority in canonical Timeline domain
 # (javadoc references to the retired field are documentation, not authority)
-if grep -rn 'mediaReference' timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/ timeline-module/src/main/java/com/example/platform/timeline/semantics/serialization/ --include='*.java' 2>/dev/null | grep -vE ':\s*\*|/\*|^\s*[0-9]+:\s*\*' | grep -q .; then
+if grep -rn 'mediaReference' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/ modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/serialization/ --include='*.java' 2>/dev/null | grep -vE ':\s*\*|/\*|^\s*[0-9]+:\s*\*' | grep -q .; then
     fail "legacy mediaReference String present in canonical Timeline domain"
 else
     pass "mediaReference String retired from canonical Timeline domain"
 fi
 
 # T14 Gate 2: TimelineClip must not expose legacy assetId String getter
-if grep -q 'getAssetId' timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineClip.java; then
+if grep -q 'getAssetId' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineClip.java; then
     fail "legacy TimelineClip.getAssetId still present"
 else
     pass "TimelineClip typed source binding fields only"
@@ -567,7 +567,7 @@ fi
 
 # T14 Gate 3: canonical serializer must not emit double PLAYBACK RATE / time fields
 # (doubleField remains legal for non-time automation keyframe values)
-if grep -q 'doubleField(sb, "playbackRate"\|playbackRate().doubleValue()' timeline-module/src/main/java/com/example/platform/timeline/semantics/serialization/CanonicalSerializer.java; then
+if grep -q 'doubleField(sb, "playbackRate"\|playbackRate().doubleValue()' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/serialization/CanonicalSerializer.java; then
     fail "double playback rate in canonical serializer"
 else
     pass "canonical serializer exact rational rate"
@@ -575,7 +575,7 @@ fi
 
 # T14 Gate 4: legacy parser alias assetRef.storageUri retired (explicit execution-only
 # storageUri reading is legal; the ALIAS that injected storageUri into mediaRef is not)
-if grep -q 'mediaRef = textOr(assetRefNode, "storageUri"' render-module/src/main/java/com/example/platform/render/domain/interchange/TimelineScriptParser.java; then
+if grep -q 'mediaRef = textOr(assetRefNode, "storageUri"' modules/rendering/render-module/src/main/java/com/example/platform/render/domain/interchange/TimelineScriptParser.java; then
     fail "legacy assetRef.storageUri alias still present in parser"
 else
     pass "legacy parser alias retired"
@@ -586,7 +586,7 @@ echo "Checks: $CHECKS"
 echo "Failed: $FAILED"
 
 # T15 Gate 1 (A16): legacy TimelineAudioSpec.volume/normalize retired
-if grep -q 'double volume\|boolean normalize' render-module/src/main/java/com/example/platform/render/domain/interchange/TimelineAudioSpec.java; then
+if grep -q 'double volume\|boolean normalize' modules/rendering/render-module/src/main/java/com/example/platform/render/domain/interchange/TimelineAudioSpec.java; then
     fail "legacy TimelineAudioSpec volume/normalize still present"
 else
     pass "legacy TimelineAudioSpec volume/normalize retired"
@@ -595,7 +595,7 @@ fi
 # T15 Gate 2 (A15/A9): no FFmpeg filter strings in canonical audio domain.
 # Keep scanning the entire independent module while it exists.
 audio_roots=()
-for source in audio-module/src/main/java timeline-module/src/{main,audio}/java/com/example/platform/audio/domain/mix; do
+for source in modules/editing/audio-module/src/main/java modules/editing/timeline-module/src/{main,audio}/java/com/example/platform/audio/domain/mix; do
     if [[ -d "$source" ]]; then audio_roots+=("$source"); fi
 done
 if (( ${#audio_roots[@]} == 0 )); then
@@ -618,7 +618,7 @@ else
 fi
 
 # T15 Gate 4 (A3/A13): AudioMix integrated into TimelineDocument canonical content
-if grep -q 'AudioMix audioMix\|getAudioMix' timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineDocument.java; then
+if grep -q 'AudioMix audioMix\|getAudioMix' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineDocument.java; then
     pass "AudioMix in TimelineDocument canonical content"
 else
     fail "AudioMix missing from TimelineDocument canonical content"
@@ -675,49 +675,49 @@ else
 fi
 
 # T17 Gate 1 (S1): TimelineSourceBinding is the canonical source root
-if grep -q 'sealed interface TimelineSourceBinding' timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/TimelineSourceBinding.java; then
+if grep -q 'sealed interface TimelineSourceBinding' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/TimelineSourceBinding.java; then
     pass "TimelineSourceBinding canonical source root"
 else
     fail "TimelineSourceBinding root missing"
 fi
 
 # T17 Gate 2 (S2): MediaStreamSourceBinding carries #14 immutable source semantics
-if grep -q 'record MediaStreamSourceBinding' timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/MediaStreamSourceBinding.java && grep -q 'contentDigest' timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/MediaStreamSourceBinding.java; then
+if grep -q 'record MediaStreamSourceBinding' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/MediaStreamSourceBinding.java && grep -q 'contentDigest' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/MediaStreamSourceBinding.java; then
     pass "MediaStreamSourceBinding preserves #14 semantics"
 else
     fail "MediaStreamSourceBinding missing"
 fi
 
 # T17 Gate 3 (S3): legacy SourceBinding canonical type/path gone
-if grep -rq 'record SourceBinding' render-module/src/main 2>/dev/null; then
+if grep -rq 'record SourceBinding' modules/rendering/render-module/src/main 2>/dev/null; then
     fail "legacy SourceBinding still present"
 else
     pass "legacy SourceBinding retired (greenfield)"
 fi
 
 # T17 Gate 4 (S8): OTIO remains adapter/projection, not canonical authority
-if grep -q 'class OpenTimelineioAdapter' render-module/src/main/java/com/example/platform/render/domain/interchange/OpenTimelineioAdapter.java; then
+if grep -q 'class OpenTimelineioAdapter' modules/rendering/render-module/src/main/java/com/example/platform/render/domain/interchange/OpenTimelineioAdapter.java; then
     pass "OTIO adapter boundary intact"
 else
     fail "OTIO adapter missing"
 fi
 
 # T17 Gate 5 (S12): serialization/hash source-kind aware
-if grep -q 'sourceKind' timeline-module/src/main/java/com/example/platform/timeline/semantics/serialization/CanonicalSerializer.java && grep -q 'sourceKind' timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineClip.java; then
+if grep -q 'sourceKind' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/serialization/CanonicalSerializer.java && grep -q 'sourceKind' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineClip.java; then
     pass "source-kind aware serialization/hash"
 else
     fail "source-kind discriminator missing"
 fi
 
 # T17 Gate 7 (S18): no universal nullable source object
-if grep -q 'permits MediaStreamSourceBinding' timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/TimelineSourceBinding.java; then
+if grep -q 'permits MediaStreamSourceBinding' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/TimelineSourceBinding.java; then
     pass "sealed typed source root (no god object)"
 else
     fail "source root not sealed/typed"
 fi
 
 # T17 Gate 8 (S10): TemporalMapping remains outside #17
-if grep -rq 'class TemporalMapping' render-module/src/main 2>/dev/null; then
+if grep -rq 'class TemporalMapping' modules/rendering/render-module/src/main 2>/dev/null; then
     fail "TemporalMapping implemented inside #17"
 else
     pass "TemporalMapping not implemented (deferred)"
@@ -878,15 +878,15 @@ print(f"ZG_EP31_COMPATIBILITY_SURFACE_COUNT={compatibility}")
 
 retired = all(definitions[name] == 0 and callers[name] == 0 for name in RETIRED)
 operation_version = (
-    (ROOT / "operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinitionVersion.java").is_file()
-    and re.search(r"\brecord\s+OperationDefinitionVersion\b", (ROOT / "operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinitionVersion.java").read_text(encoding="utf-8")) is not None
-    and re.search(r"\bOperationDefinitionVersion\b", (ROOT / "operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinition.java").read_text(encoding="utf-8")) is not None
+    (ROOT / "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinitionVersion.java").is_file()
+    and re.search(r"\brecord\s+OperationDefinitionVersion\b", (ROOT / "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinitionVersion.java").read_text(encoding="utf-8")) is not None
+    and re.search(r"\bOperationDefinitionVersion\b", (ROOT / "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinition.java").read_text(encoding="utf-8")) is not None
     and not any("com.example.platform.extension.domain.ContractVersion" in path.read_text(encoding="utf-8")
                 for path in (ROOT / "operation-module").rglob("*.java"))
 )
 local_provenance = (
-    re.search(r"\brecord\s+ProviderVersion\b", (ROOT / "media-execution-plan-module/src/main/java/com/example/platform/execution/domain/provider/ProviderVersion.java").read_text(encoding="utf-8")) is not None
-    and re.search(r"\brecord\s+WorkerRuntimeReporterRef\b", (ROOT / "worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/WorkerRuntimeReporterRef.java").read_text(encoding="utf-8")) is not None
+    re.search(r"\brecord\s+ProviderVersion\b", (ROOT / "modules/rendering/media-execution-plan-module/src/main/java/com/example/platform/execution/domain/provider/ProviderVersion.java").read_text(encoding="utf-8")) is not None
+    and re.search(r"\brecord\s+WorkerRuntimeReporterRef\b", (ROOT / "modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/WorkerRuntimeReporterRef.java").read_text(encoding="utf-8")) is not None
 )
 results = {
     "GRD_G_RETIRED": retired,
@@ -925,95 +925,95 @@ else
 fi
 
 # TMG-1/2: no IdentityTemporalMapping subtype, no IDENTITY discriminator (R1 hard gate)
-if grep -rq 'class IdentityTemporalMapping\|record IdentityTemporalMapping\|interface IdentityTemporalMapping' render-module/src/main 2>/dev/null; then
+if grep -rq 'class IdentityTemporalMapping\|record IdentityTemporalMapping\|interface IdentityTemporalMapping' modules/rendering/render-module/src/main 2>/dev/null; then
     fail "IdentityTemporalMapping subtype present (R1 violation)"
 else
     pass "no IdentityTemporalMapping subtype"
 fi
-if grep -q '"kind":"IDENTITY"\|kind.*"IDENTITY"' timeline-module/src/main/java/com/example/platform/timeline/semantics/serialization/CanonicalSerializer.java 2>/dev/null; then
+if grep -q '"kind":"IDENTITY"\|kind.*"IDENTITY"' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/serialization/CanonicalSerializer.java 2>/dev/null; then
     fail "IDENTITY discriminator present (R1 violation)"
 else
     pass "no IDENTITY discriminator"
 fi
 
 # TMG-3: identity canonicalizes to ConstantRate 1/1 FORWARD
-if grep -q 'ConstantRateTemporalMapping identity()' timeline-module/src/main/java/com/example/platform/timeline/semantics/temporal/ConstantRateTemporalMapping.java; then
+if grep -q 'ConstantRateTemporalMapping identity()' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/temporal/ConstantRateTemporalMapping.java; then
     pass "identity factory present (normalized 1/1 FORWARD)"
 else
     fail "identity factory missing"
 fi
 
 # TMG-4: positive rational rate + explicit direction
-if grep -q 'record ConstantRateTemporalMapping' timeline-module/src/main/java/com/example/platform/timeline/semantics/temporal/ConstantRateTemporalMapping.java && grep -q 'enum PlaybackDirection' timeline-module/src/main/java/com/example/platform/timeline/semantics/temporal/PlaybackDirection.java; then
+if grep -q 'record ConstantRateTemporalMapping' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/temporal/ConstantRateTemporalMapping.java && grep -q 'enum PlaybackDirection' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/temporal/PlaybackDirection.java; then
     pass "constant-rate + direction model"
 else
     fail "constant-rate/direction model missing"
 fi
 
 # TMG-5: legacy playbackRate retired
-if grep -rq 'playbackRate' render-module/src/main --include='*.java' 2>/dev/null | grep -v 'TIMELINE_PLAYBACK_RATE_INVALID\|MediaClip.java' | grep -qv 'playbackRate' ; then
-    N=$(grep -r 'playbackRate' render-module/src/main --include='*.java' 2>/dev/null | grep -vc 'TIMELINE_PLAYBACK_RATE_INVALID\|MediaClip.java')
+if grep -rq 'playbackRate' modules/rendering/render-module/src/main --include='*.java' 2>/dev/null | grep -v 'TIMELINE_PLAYBACK_RATE_INVALID\|MediaClip.java' | grep -qv 'playbackRate' ; then
+    N=$(grep -r 'playbackRate' modules/rendering/render-module/src/main --include='*.java' 2>/dev/null | grep -vc 'TIMELINE_PLAYBACK_RATE_INVALID\|MediaClip.java')
     fail "legacy playbackRate refs remain ($N)"
 else
     pass "legacy playbackRate retired"
 fi
 
 # TMG-6/7: sourceRange sole authority, no duplication in TemporalMapping
-if grep -q 'sourceRange' timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/MediaStreamSourceBinding.java; then
+if grep -q 'sourceRange' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/MediaStreamSourceBinding.java; then
     pass "sourceRange authority in binding"
 else
     fail "sourceRange authority missing"
 fi
-if grep -q 'sourceRange\|sourceStart\|sourceEnd' timeline-module/src/main/java/com/example/platform/timeline/semantics/temporal/ConstantRateTemporalMapping.java; then
+if grep -q 'sourceRange\|sourceStart\|sourceEnd' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/temporal/ConstantRateTemporalMapping.java; then
     fail "sourceRange duplicated into TemporalMapping"
 else
     pass "no duplicated sourceRange in TemporalMapping"
 fi
 
 # TMG-8: constant-rate duration consistency fail-closed
-if grep -q 'constant-rate duration mismatch' timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/MediaClip.java; then
+if grep -q 'constant-rate duration mismatch' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/MediaClip.java; then
     pass "duration consistency fail-closed"
 else
     fail "duration consistency missing"
 fi
 
 # TMG-9: freeze = exact source position (no rate=0, no fake range)
-if grep -q 'record FreezeTemporalMapping' timeline-module/src/main/java/com/example/platform/timeline/semantics/temporal/FreezeTemporalMapping.java; then
+if grep -q 'record FreezeTemporalMapping' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/temporal/FreezeTemporalMapping.java; then
     pass "freeze = exact source position"
 else
     fail "freeze model missing"
 fi
 
 # TMG-10: serialization/hash participation
-if grep -q 'temporalMapping' timeline-module/src/main/java/com/example/platform/timeline/semantics/serialization/CanonicalSerializer.java; then
+if grep -q 'temporalMapping' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/serialization/CanonicalSerializer.java; then
     pass "temporalMapping in canonical serialization"
 else
     fail "temporalMapping serialization missing"
 fi
 
 # TMG-12: no float rate/time in canonical model
-if grep -rq 'double rate\|float rate' timeline-module/src/main/java/com/example/platform/timeline/semantics/temporal/ 2>/dev/null; then
+if grep -rq 'double rate\|float rate' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/temporal/ 2>/dev/null; then
     fail "float rate in canonical model"
 else
     pass "no float rate in canonical temporal model"
 fi
 
 # TMG-14: audio non-identity fail-closed guard
-if grep -q 'requireAudioIdentity' timeline-module/src/main/java/com/example/platform/timeline/semantics/temporal/TemporalAudioExecutionGuard.java; then
+if grep -q 'requireAudioIdentity' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/temporal/TemporalAudioExecutionGuard.java; then
     pass "audio non-identity fail-closed guard"
 else
     fail "audio guard missing"
 fi
 
 # TMG-15/16/18: no piecewise/relationship/operation/dual model
-if grep -rq 'PiecewiseTemporalMapping\|class AudioTemporalBehavior\|LegacyPlaybackRate\|TemporalMappingV2' render-module/src/main 2>/dev/null; then
+if grep -rq 'PiecewiseTemporalMapping\|class AudioTemporalBehavior\|LegacyPlaybackRate\|TemporalMappingV2' modules/rendering/render-module/src/main 2>/dev/null; then
     fail "forbidden temporal foundation type present"
 else
     pass "no piecewise/audio-behavior/legacy dual model"
 fi
 
 # SRG-1: TimelineClip canonical identity typed TimelineClipId
-if grep -q 'private final TimelineClipId clipId' timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineClip.java; then
+if grep -q 'private final TimelineClipId clipId' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineClip.java; then
     pass "TimelineClipId typed canonical identity"
 else
     fail "TimelineClipId missing"
@@ -1021,96 +1021,96 @@ fi
 
 # SRG-2/27: no raw String endpoint/identity authority (field declaration only;
 # @JsonCreator String params are the allowed boundary conversion)
-if grep -q 'private final String clipId' timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineClip.java; then
+if grep -q 'private final String clipId' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineClip.java; then
     fail "raw String clipId remains"
 else
     pass "no raw String clip identity"
 fi
 
 # SRG-3: no universal TimelineObjectId
-if grep -rq 'class TimelineObjectId\|record TimelineObjectId' render-module/src/main 2>/dev/null; then
+if grep -rq 'class TimelineObjectId\|record TimelineObjectId' modules/rendering/render-module/src/main 2>/dev/null; then
     fail "universal TimelineObjectId present"
 else
     pass "no universal TimelineObjectId"
 fi
 
 # SRG-4: sealed root permits exactly Sync + Group
-if grep -q 'sealed interface SemanticRelationship permits' timeline-module/src/main/java/com/example/platform/timeline/semantics/relationship/SemanticRelationship.java; then
+if grep -q 'sealed interface SemanticRelationship permits' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/relationship/SemanticRelationship.java; then
     pass "sealed SemanticRelationship root"
 else
     fail "SemanticRelationship root missing"
 fi
 
 # SRG-6/7: sync normalized pair + anchor moves with endpoint
-if grep -q 'identityKey' timeline-module/src/main/java/com/example/platform/timeline/semantics/relationship/SyncRelationship.java && grep -q 'a.compareTo(b)' timeline-module/src/main/java/com/example/platform/timeline/semantics/relationship/SyncRelationship.java; then
+if grep -q 'identityKey' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/relationship/SyncRelationship.java && grep -q 'a.compareTo(b)' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/relationship/SyncRelationship.java; then
     pass "sync normalized endpoint identity"
 else
     fail "sync normalization missing"
 fi
 
 # SRG-9/10: GroupId typed stable, independent of members
-if grep -q 'record GroupId' timeline-module/src/main/java/com/example/platform/timeline/semantics/relationship/GroupId.java; then
+if grep -q 'record GroupId' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/relationship/GroupId.java; then
     pass "typed GroupId"
 else
     fail "GroupId missing"
 fi
 
 # SRG-11/12: group members TimelineClipId, flat
-if grep -q 'Set<TimelineClipId> members' timeline-module/src/main/java/com/example/platform/timeline/semantics/relationship/GroupRelationship.java; then
+if grep -q 'Set<TimelineClipId> members' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/relationship/GroupRelationship.java; then
     pass "typed group members"
 else
     fail "group member type wrong"
 fi
 
 # SRG-13/14: relationships revisioned with Timeline + hash participation
-if grep -q 'semanticRelationships' timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineDocument.java; then
+if grep -q 'semanticRelationships' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineDocument.java; then
     pass "relationships in Timeline revision content"
 else
     fail "relationship revision integration missing"
 fi
 
 # SRG-16: sync anchors object-local MediaTime
-if grep -q 'MediaTime localAnchorA' timeline-module/src/main/java/com/example/platform/timeline/semantics/relationship/SyncRelationship.java; then
+if grep -q 'MediaTime localAnchorA' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/relationship/SyncRelationship.java; then
     pass "exact object-local sync anchors"
 else
     fail "sync anchor model wrong"
 fi
 
 # SRG-17: sync has no sourceRange/temporal fields
-if grep -q 'sourceRange\|playbackRate\|direction' timeline-module/src/main/java/com/example/platform/timeline/semantics/relationship/SyncRelationship.java; then
+if grep -q 'sourceRange\|playbackRate\|direction' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/relationship/SyncRelationship.java; then
     fail "sync carries forbidden temporal/source fields"
 else
     pass "sync contains no temporal/source semantics"
 fi
 
 # SRG-19: no generic attribute map
-if grep -rq 'Map<String, Object> attributes' timeline-module/src/main/java/com/example/platform/timeline/semantics/relationship/ 2>/dev/null; then
+if grep -rq 'Map<String, Object> attributes' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/relationship/ 2>/dev/null; then
     fail "generic attribute map present"
 else
     pass "no generic relationship attribute map"
 fi
 
 # SRG-23/24: scope resolution revision-bound, no latest
-if grep -q 'baseRevisionId' timeline-module/src/main/java/com/example/platform/timeline/semantics/selection/ResolvedScope.java && grep -q 'revision-bound' timeline-module/src/main/java/com/example/platform/timeline/semantics/selection/ResolvedScope.java; then
+if grep -q 'baseRevisionId' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/selection/ResolvedScope.java && grep -q 'revision-bound' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/selection/ResolvedScope.java; then
     pass "revision-bound scope resolution"
 else
     fail "scope resolution not revision-bound"
 fi
-if grep -rq 'latestRevision()\|currentTimeline()' timeline-module/src/main/java/com/example/platform/timeline/semantics/selection/ScopeResolver.java 2>/dev/null; then
+if grep -rq 'latestRevision()\|currentTimeline()' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/selection/ScopeResolver.java 2>/dev/null; then
     fail "mutable-latest fallback present"
 else
     pass "no mutable-latest fallback"
 fi
 
 # SRG-21: no provenance relationship variant
-if grep -rq 'DerivedRelationship\|SourceAssociationRelationship\|LinkedRelationship' timeline-module/src/main/java/com/example/platform/timeline/semantics/relationship/ 2>/dev/null; then
+if grep -rq 'DerivedRelationship\|SourceAssociationRelationship\|LinkedRelationship' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/relationship/ 2>/dev/null; then
     fail "forbidden relationship variant present"
 else
     pass "no provenance/derived/source-association variants"
 fi
 
 # OMG-1: typed namespaced OperationDefinitionId
-if grep -q 'record OperationDefinitionId' operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinitionId.java; then
+if grep -q 'record OperationDefinitionId' modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinitionId.java; then
     pass "typed namespaced OperationDefinitionId"
 else
     fail "OperationDefinitionId missing"
@@ -1118,162 +1118,162 @@ fi
 
 # OMG-2 (GCR-1 §13): OperationDefinitionVersion is the sole definition-version
 # authority; zero extension-domain version dependency
-if grep -q 'OperationDefinitionVersion' operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinition.java \
-    && ! grep -rq 'com.example.platform.extension' operation-module/src/main/java/com/example/platform/operation/operation/; then
+if grep -q 'OperationDefinitionVersion' modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinition.java \
+    && ! grep -rq 'com.example.platform.extension' modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/; then
     pass "OperationDefinitionVersion sole version authority (no extension ContractVersion)"
 else
     fail "OperationDefinitionVersion authority missing or extension version dependency remains"
 fi
 
 # OMG-3: no generic parameter Map/Object/JsonNode in operation model
-if grep -rn 'Map<String, Object>\|Map<String,String>\|JsonNode' operation-module/src/main/java/com/example/platform/operation/operation/ 2>/dev/null | grep -v '^[^:]*:[0-9]*: *\*' | grep -q .; then
+if grep -rn 'Map<String, Object>\|Map<String,String>\|JsonNode' modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/ 2>/dev/null | grep -v '^[^:]*:[0-9]*: *\*' | grep -q .; then
     fail "generic parameter map present"
 else
     pass "no generic parameter maps"
 fi
 
 # OMG-4/5: operation is not Patch/Diff
-if grep -rq 'TimelinePatchOperation\|TimelineChangeType' operation-module/src/main/java/com/example/platform/operation/operation/ 2>/dev/null; then
+if grep -rq 'TimelinePatchOperation\|TimelineChangeType' modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/ 2>/dev/null; then
     fail "operation depends on patch/diff types"
 else
     pass "operation independent of patch/diff"
 fi
 
 # OMG-6: operation not in Timeline canonical serialization/hash
-if grep -q 'operation' timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineDocument.java; then
+if grep -q 'operation' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineDocument.java; then
     fail "operation entered TimelineDocument"
 else
     pass "operation absent from Timeline canonical model"
 fi
 
 # OMG-7/8: variant-specific target, ResolvedScope not universal
-if grep -q 'sealed interface OperationTarget' operation-module/src/main/java/com/example/platform/operation/operation/OperationTarget.java && grep -q 'GroupTarget\|SyncTarget\|AudioTarget' operation-module/src/main/java/com/example/platform/operation/operation/OperationTarget.java; then
+if grep -q 'sealed interface OperationTarget' modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationTarget.java && grep -q 'GroupTarget\|SyncTarget\|AudioTarget' modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationTarget.java; then
     pass "variant-specific operation targets"
 else
     fail "universal target model"
 fi
 
 # OMG-9: no universal TimelineObjectId/MediaObjectId
-if grep -rq 'class TimelineObjectId\|record TimelineObjectId\|class MediaObjectId\|record MediaObjectId' render-module/src/main 2>/dev/null; then
+if grep -rq 'class TimelineObjectId\|record TimelineObjectId\|class MediaObjectId\|record MediaObjectId' modules/rendering/render-module/src/main 2>/dev/null; then
     fail "god object id present"
 else
     pass "no universal object id"
 fi
 
 # OMG-10: every definition has target contract
-if grep -q 'TargetKind targetKind' operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinition.java && grep -q 'minCardinality' operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinition.java; then
+if grep -q 'TargetKind targetKind' modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinition.java && grep -q 'minCardinality' modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinition.java; then
     pass "definition-owned target/cardinality contract"
 else
     fail "target contract missing"
 fi
 
 # OMG-11/12/13: temporal single-authority parameters
-if grep -q 'SetTemporalRateParameters(com.example.platform.timeline.semantics.clip.MediaClip.Rational rate)' operation-module/src/main/java/com/example/platform/operation/operation/OperationParameters.java; then
+if grep -q 'SetTemporalRateParameters(com.example.platform.timeline.semantics.clip.MediaClip.Rational rate)' modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationParameters.java; then
     pass "set-rate rate-only"
 else
     fail "set-rate parameter contract wrong"
 fi
-if grep -q 'SetTemporalDirectionParameters(PlaybackDirection direction)' operation-module/src/main/java/com/example/platform/operation/operation/OperationParameters.java; then
+if grep -q 'SetTemporalDirectionParameters(PlaybackDirection direction)' modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationParameters.java; then
     pass "set-direction direction-only"
 else
     fail "set-direction parameter contract wrong"
 fi
-if grep -q 'FreezeParameters(MediaTime sourcePosition)' operation-module/src/main/java/com/example/platform/operation/operation/OperationParameters.java; then
+if grep -q 'FreezeParameters(MediaTime sourcePosition)' modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationParameters.java; then
     pass "freeze sourcePosition-only"
 else
     fail "freeze parameter contract wrong"
 fi
 
 # OMG-15/16/17: request resolution exact-base, instance bound, no latest
-if grep -q 'baseRevisionId == null || baseRevisionId.isBlank()' operation-module/src/main/java/com/example/platform/operation/operation/OperationRequest.java; then
+if grep -q 'baseRevisionId == null || baseRevisionId.isBlank()' modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationRequest.java; then
     pass "request carries explicit base"
 else
     fail "request base binding missing"
 fi
-if grep -q 'STALE_BASE_REVISION' operation-module/src/main/java/com/example/platform/operation/operation/OperationRequestResolver.java; then
+if grep -q 'STALE_BASE_REVISION' modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationRequestResolver.java; then
     pass "stale base fail-closed"
 else
     fail "stale base handling missing"
 fi
-if grep -rq 'latestRevision()\|currentTimeline()' operation-module/src/main/java/com/example/platform/operation/operation/ 2>/dev/null; then
+if grep -rq 'latestRevision()\|currentTimeline()' modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/ 2>/dev/null; then
     fail "mutable-latest fallback present"
 else
     pass "no mutable-latest fallback"
 fi
 
 # OMG-18/19/20/21: one ordered batch contract, non-empty, one exact base per batch
-if grep -q 'EMPTY_BATCH' operation-module/src/main/java/com/example/platform/operation/batch/OperationBatchRequest.java && grep -q 'MIXED_BASE' operation-module/src/main/java/com/example/platform/operation/batch/OperationBatchRequest.java; then
+if grep -q 'EMPTY_BATCH' modules/editing/operation-module/src/main/java/com/example/platform/operation/batch/OperationBatchRequest.java && grep -q 'MIXED_BASE' modules/editing/operation-module/src/main/java/com/example/platform/operation/batch/OperationBatchRequest.java; then
     pass "flat single-base non-empty batch"
 else
     fail "batch constraints missing"
 fi
 
 # OMG-22/23/24/25: no provider/entitlement/workflow/render semantics
-if grep -rn 'ffmpeg\|FFmpeg\|OpenCV\|TensorRT' operation-module/src/main/java/com/example/platform/operation/operation/ 2>/dev/null | grep -v '^[^:]*:[0-9]*: *\*' | grep -q .; then
+if grep -rn 'ffmpeg\|FFmpeg\|OpenCV\|TensorRT' modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/ 2>/dev/null | grep -v '^[^:]*:[0-9]*: *\*' | grep -q .; then
     fail "provider semantics in operation model"
 else
     pass "no provider/FFmpeg semantics"
 fi
-if grep -rq 'proOnly\|enterpriseOnly\|planName' operation-module/src/main/java/com/example/platform/operation/operation/ 2>/dev/null; then
+if grep -rq 'proOnly\|enterpriseOnly\|planName' modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/ 2>/dev/null; then
     fail "entitlement in operation model"
 else
     pass "no entitlement/tier semantics"
 fi
-if grep -rq 'retry\|timeout\|callback' operation-module/src/main/java/com/example/platform/operation/batch/ 2>/dev/null; then
+if grep -rq 'retry\|timeout\|callback' modules/editing/operation-module/src/main/java/com/example/platform/operation/batch/ 2>/dev/null; then
     fail "workflow semantics in batch"
 else
     pass "no workflow semantics in batch"
 fi
 
 # OMG-26: no CRUD SetField/JsonPath operation
-if grep -rq 'SetField\|SetJsonPath\|PatchDocument' operation-module/src/main/java/com/example/platform/operation/operation/ 2>/dev/null; then
+if grep -rq 'SetField\|SetJsonPath\|PatchDocument' modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/ 2>/dev/null; then
     fail "CRUD operation present"
 else
     pass "no generic CRUD operations"
 fi
 
 # OMG-28: invocationId/digest not in Timeline hash
-if grep -q 'operation' timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineDocument.java; then
+if grep -q 'operation' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineDocument.java; then
     fail "operation in canonical hash"
 else
     pass "operation never in Timeline hash"
 fi
 
 # OMG-30: exactly 25 definitions
-if grep -q 'MOVE, DELETE, TRIM, SET_TEMPORAL_RATE, SET_TEMPORAL_DIRECTION, FREEZE' operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinition.java; then
+if grep -q 'MOVE, DELETE, TRIM, SET_TEMPORAL_RATE, SET_TEMPORAL_DIRECTION, FREEZE' modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinition.java; then
     pass "frozen 25-operation vocabulary"
 else
     fail "operation vocabulary drifted"
 fi
 
 # OPTG-2: OperationPlan != TimelinePatch (no patch list as plan model)
-if grep -q 'List<TimelinePatchOperation> operations' operation-module/src/main/java/com/example/platform/operation/plan/OperationPlan.java 2>/dev/null; then
+if grep -q 'List<TimelinePatchOperation> operations' modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/OperationPlan.java 2>/dev/null; then
     fail "plan modeled as patch list"
 else
     pass "plan is semantic transition model, not patch list"
 fi
 
 # OPTG-4: plan immutable record
-if grep -q 'record OperationPlan(' operation-module/src/main/java/com/example/platform/operation/plan/OperationPlan.java; then
+if grep -q 'record OperationPlan(' modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/OperationPlan.java; then
     pass "immutable OperationPlan record"
 else
     fail "plan not immutable"
 fi
 
 # OPTG-5/6: digest deterministic, excludes principal/auth/target ref
-if grep -q 'operation-plan-format-v1' operation-module/src/main/java/com/example/platform/operation/plan/OperationPlan.java && grep -q 'baseRevisionId' operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanDigest.java; then
+if grep -q 'operation-plan-format-v1' modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/OperationPlan.java && grep -q 'baseRevisionId' modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanDigest.java; then
     pass "deterministic domain-separated PlanDigest"
 else
     fail "PlanDigest missing"
 fi
-if grep -rn 'principal' operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanDigest.java | grep -vE '^[0-9]*: *[*]' | grep -q .; then
+if grep -rn 'principal' modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanDigest.java | grep -vE '^[0-9]*: *[*]' | grep -q .; then
     fail "principal in PlanDigest"
 else
     pass "PlanDigest excludes principal/auth/target ref"
 fi
 
 # OPTG-7: candidate hash via TimelineContentDigester
-if grep -q 'new TimelineContentDigester()' operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanner.java; then
+if grep -q 'new TimelineContentDigester()' modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanner.java; then
     pass "candidate hash uses TimelineContentDigester"
 else
     fail "candidate hash authority wrong"
@@ -1313,7 +1313,7 @@ else
 fi
 
 # OPTG-18: AuthorizationDecision immutable record
-if grep -q 'record AuthorizationDecision(' operation-module/src/main/java/com/example/platform/operation/plan/AuthorizationDecision.java; then
+if grep -q 'record AuthorizationDecision(' modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/AuthorizationDecision.java; then
     pass "immutable AuthorizationDecision"
 else
     fail "authorization not immutable"
@@ -1334,35 +1334,35 @@ else
 fi
 
 # OPTG-27/28: no revision command / merge folded in
-if grep -rq 'class MergeCommand\|class RevertCommand\|class BranchCommand' operation-module/src/main/java/com/example/platform/operation/plan/ 2>/dev/null; then
+if grep -rq 'class MergeCommand\|class RevertCommand\|class BranchCommand' modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/ 2>/dev/null; then
     fail "revision command implemented"
 else
     pass "no revision command implementation"
 fi
 
 # OPTG-32: delete consequences explicit in planner
-if grep -q 'RelationshipRemoved(s.identityKey())' operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanner.java && grep -q 'remaining.size() < 2' operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanner.java; then
+if grep -q 'RelationshipRemoved(s.identityKey())' modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanner.java && grep -q 'remaining.size() < 2' modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanner.java; then
     pass "delete sync/group consequences planner-owned"
 else
     fail "delete consequences missing"
 fi
 
 # OPTG-33: trim invalid sync -> reject
-if grep -q 'SYNC_ANCHOR_INVALIDATED' operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanner.java; then
+if grep -q 'SYNC_ANCHOR_INVALIDATED' modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanner.java; then
     pass "trim invalid sync anchor -> reject"
 else
     fail "trim sync policy missing"
 fi
 
 # OPTG-34: set-rate unsupported audio -> reject
-if grep -q 'UNSUPPORTED_AUDIO_TEMPORAL_BEHAVIOR' operation-module/src/main/java/com/example/platform/operation/plan/PlanErrorCode.java; then
+if grep -q 'UNSUPPORTED_AUDIO_TEMPORAL_BEHAVIOR' modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/PlanErrorCode.java; then
     pass "set-rate audio consequence typed"
 else
     fail "audio temporal consequence missing"
 fi
 
 # OPTG-37: plan/preview/authorization same digest
-if grep -q 'planDigest' operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanPreview.java && grep -q 'planDigest' operation-module/src/main/java/com/example/platform/operation/plan/AuthorizationDecision.java; then
+if grep -q 'planDigest' modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanPreview.java && grep -q 'planDigest' modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/AuthorizationDecision.java; then
     pass "preview/authorization bind plan digest"
 else
     fail "same-plan binding missing"
@@ -1377,7 +1377,7 @@ else
 fi
 
 # OPCG-8/9: OperationPlan semantics have zero PostgreSQL identity dependency
-if grep -q 'org.jooq\|PGobject\|postgres' operation-module/src/main/java/com/example/platform/operation/plan/OperationPlan.java operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanDigest.java operation-module/src/main/java/com/example/platform/operation/plan/AuthorizationDecision.java operation-module/src/main/java/com/example/platform/operation/plan/ApplyResult.java operation-module/src/main/java/com/example/platform/operation/plan/PlannedChange.java 2>/dev/null; then
+if grep -q 'org.jooq\|PGobject\|postgres' modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/OperationPlan.java modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanDigest.java modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/AuthorizationDecision.java modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/ApplyResult.java modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/PlannedChange.java 2>/dev/null; then
     fail "postgres/jooq leakage into domain plan model"
 else
     pass "zero postgres/jooq leakage into domain plan model"
@@ -1391,7 +1391,7 @@ else
 fi
 
 # OPCG-18/19: revision command / integrity = 0
-if grep -rq 'class MergeCommand\|class RevertCommand\|IntegrityFinding\|RepairPlan' operation-module/src/main/java/com/example/platform/operation/plan/ 2>/dev/null; then
+if grep -rq 'class MergeCommand\|class RevertCommand\|IntegrityFinding\|RepairPlan' modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/ 2>/dev/null; then
     fail "revision command/integrity implemented"
 else
     pass "no revision command / integrity implementation"
@@ -1405,29 +1405,29 @@ else
 fi
 
 # RCG-2: RevisionCommandPlan != OperationPlan
-if grep -q 'record OperationPlan(' timeline-module/src/main/java/com/example/platform/timeline/revisioncommand/RevisionCommandPlan.java 2>/dev/null; then
+if grep -q 'record OperationPlan(' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/revisioncommand/RevisionCommandPlan.java 2>/dev/null; then
     fail "revision command plan is operation plan"
 else
     pass "RevisionCommandPlan independent of OperationPlan"
 fi
 
 # RCG-3/4: context not a command plan variant; variants bounded
-if grep -q 'ContextPlan' timeline-module/src/main/java/com/example/platform/timeline/revisioncommand/RevisionCommandPlan.java 2>/dev/null; then
+if grep -q 'ContextPlan' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/revisioncommand/RevisionCommandPlan.java 2>/dev/null; then
     fail "ContextPlan in RevisionCommandPlan"
 else
     pass "RevisionContext outside RevisionCommand (RCI1)"
 fi
-grep -q 'CreateRefPlan' timeline-module/src/main/java/com/example/platform/timeline/revisioncommand/RevisionCommandPlan.java && grep -q 'MergeRevisionPlan' timeline-module/src/main/java/com/example/platform/timeline/revisioncommand/RevisionCommandPlan.java; ck=$?; if [ $ck -eq 0 ]; then pass "V1 command plan variants bounded"; else fail "plan variants incomplete"; fi
+grep -q 'CreateRefPlan' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/revisioncommand/RevisionCommandPlan.java && grep -q 'MergeRevisionPlan' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/revisioncommand/RevisionCommandPlan.java; ck=$?; if [ $ck -eq 0 ]; then pass "V1 command plan variants bounded"; else fail "plan variants incomplete"; fi
 
 # RCG-6: no generic force move command
-if grep -rq 'forceMoveRef\|FORCE_UPDATE_REF\|class MoveRefCommand' timeline-module/src/main/java/com/example/platform/timeline/revisioncommand/ 2>/dev/null; then
+if grep -rq 'forceMoveRef\|FORCE_UPDATE_REF\|class MoveRefCommand' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/revisioncommand/ 2>/dev/null; then
     fail "generic force/move ref command present"
 else
     pass "no generic force/move ref command"
 fi
 
 # RCG-13/14: merge semantic owner + engine purity (no revision writes in semantic path)
-if grep -q 'mergeSemantic' timeline-module/src/main/java/com/example/platform/timeline/app/TimelineMergeEngine.java; then
+if grep -q 'mergeSemantic' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineMergeEngine.java; then
     pass "pure semantic merge path present"
 else
     fail "mergeSemantic missing"
@@ -1439,7 +1439,7 @@ else
 fi
 
 # RCG-26/27/28: parent edge authority; legacy fields not authoritative
-if grep -q 'timeline_revision_parent' timeline-module/src/main/java/com/example/platform/timeline/adapter/RevisionGraphService.java; then
+if grep -q 'timeline_revision_parent' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/adapter/RevisionGraphService.java; then
     pass "graph reads timeline_revision_parent only"
 else
     fail "graph authority missing"
@@ -1465,7 +1465,7 @@ else
 fi
 
 # RCG-40/41/42: no true revert / rebase / batch
-if grep -rq 'class TrueRevertCommand\|class RebaseCommand\|class BatchCommand' timeline-module/src/main/java/com/example/platform/timeline/revisioncommand/ 2>/dev/null; then
+if grep -rq 'class TrueRevertCommand\|class RebaseCommand\|class BatchCommand' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/revisioncommand/ 2>/dev/null; then
     fail "deferred command implemented"
 else
     pass "true revert/rebase/batch = 0"
@@ -1503,28 +1503,28 @@ else
 fi
 
 # RCFG-12: parent edge remains graph authority
-if grep -q 'timeline_revision_parent' timeline-module/src/main/java/com/example/platform/timeline/adapter/RevisionGraphService.java; then
+if grep -q 'timeline_revision_parent' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/adapter/RevisionGraphService.java; then
     pass "parent edge graph authority preserved"
 else
     fail "graph authority lost"
 fi
 
 # RCFG-13: merge engine purity
-if grep -q 'mergeSemantic' timeline-module/src/main/java/com/example/platform/timeline/app/TimelineMergeEngine.java; then
+if grep -q 'mergeSemantic' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineMergeEngine.java; then
     pass "merge engine purity preserved"
 else
     fail "engine purity lost"
 fi
 
 # ROADMAP_18 CIG gates
-CIM="color-image-module/src/main/java/com/example/platform/colorimage"
+CIM="modules/rendering/color-image-module/src/main/java/com/example/platform/colorimage"
 if [ -d "$CIM" ]; then
     pass "CIG1 color-image-module exists"
 else
     fail "CIG1 color-image-module missing"
 fi
 # CIG2: no outward dependencies (module has empty dependencies block)
-if grep -q 'implementation(project(' color-image-module/build.gradle.kts; then
+if grep -q 'implementation(project(' modules/rendering/color-image-module/build.gradle.kts; then
     fail "CIG2 color-image-module outward dependency"
 else
     pass "CIG2 zero outward domain dependencies"
@@ -1546,20 +1546,20 @@ grep -q 'INCONSISTENT_ALPHA_DESCRIPTION' "$CIM/SourceVisualDescription.java"; ck
 # CIG13: static HDR non-empty
 grep -q 'must contain at least one semantic component' "$CIM/StaticHdrMetadata.java"; ck13=$?; if [ $ck13 -eq 0 ]; then pass "CIG13 static HDR non-empty"; else fail "CIG13"; fi
 # CIG14: HDR boolean authority = 0 (ColorProbeMetadata has no hdr)
-if grep -q 'boolean hdr' render-module/src/main/java/com/example/platform/render/infrastructure/ColorProbeMetadata.java; then fail "CIG14 hdr boolean remains"; else pass "CIG14 hdr boolean deleted"; fi
+if grep -q 'boolean hdr' modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/ColorProbeMetadata.java; then fail "CIG14 hdr boolean remains"; else pass "CIG14 hdr boolean deleted"; fi
 # CIG15: raw String color authority removed from ColorProbeMetadata
-if grep -q 'toTimelineMetadata' render-module/src/main/java/com/example/platform/render/infrastructure/ColorProbeMetadata.java; then fail "CIG15 toTimelineMetadata remains"; else pass "CIG15 Timeline leakage removed"; fi
+if grep -q 'toTimelineMetadata' modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/ColorProbeMetadata.java; then fail "CIG15 toTimelineMetadata remains"; else pass "CIG15 Timeline leakage removed"; fi
 # CIG16: silent inference removed
-if grep -q 'inferFromPixelFormat' render-module/src/main/java/com/example/platform/render/ -r; then fail "CIG16 inferFromPixelFormat remains"; else pass "CIG16 silent pix_fmt inference deleted"; fi
+if grep -q 'inferFromPixelFormat' modules/rendering/render-module/src/main/java/com/example/platform/render/ -r; then fail "CIG16 inferFromPixelFormat remains"; else pass "CIG16 silent pix_fmt inference deleted"; fi
 # CIG17: no platform.color.* writes into Timeline
-if grep -rq 'platform.color.' render-module/src/main/java/com/example/platform/render/app/; then fail "CIG17 platform.color.* leakage"; else pass "CIG17 zero source-color Timeline writes"; fi
+if grep -rq 'platform.color.' modules/rendering/render-module/src/main/java/com/example/platform/render/app/; then fail "CIG17 platform.color.* leakage"; else pass "CIG17 zero source-color Timeline writes"; fi
 # CIG20: canonical float/double authority = 0 in color-image module
 F=$(grep -rn 'double\|float' "$CIM" --include='*.java' 2>/dev/null | grep -v 'toDouble\|doubleValue' | grep -vE 'binary float conversion|float conversion' | grep -vE '^[^:]+:[0-9]+: (\*|/|$)' | wc -l || true)
 if [ "$F" = "0" ]; then pass "CIG20 zero float/double authority in canonical module"; else fail "CIG20 float/double present ($F)"; fi
 # CIG21/22/23: dynamic HDR / clean aperture / ICC execution = 0
 if grep -rn 'DynamicHdrMetadata\|CleanAperture\|LittleCMS' "$CIM" --include='*.java' 2>/dev/null | grep -vE '^[^:]+:[0-9]+: (\*|/|$)' | grep -q .; then fail "CIG21-23 scope leak"; else pass "CIG21-23 dynamic HDR/clean aperture/ICC execution = 0"; fi
 # CIG30: SourceBinding unchanged (no source technical metadata fields added)
-SB="timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/MediaStreamSourceBinding.java"
+SB="modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/MediaStreamSourceBinding.java"
 if [ -f "$SB" ] && ! grep -qE 'ColorDescription|RasterSampleDescription|StaticHdrMetadata|profileDigest|colorSpace' "$SB"; then
     pass "CIG30 SourceBinding unchanged (no source metadata god object)"
 else
@@ -1573,24 +1573,24 @@ if [ "$COLOR_PRIMARIES_STATES" = yes ]; then
 else
     fail "CIPG5-7 primaries missing/unknown states incomplete"
 fi
-if grep -qi 'collapsed into UNKNOWN' color-image-module/src/main/java/com/example/platform/colorimage/ColorPrimaries.java; then
+if grep -qi 'collapsed into UNKNOWN' modules/rendering/color-image-module/src/main/java/com/example/platform/colorimage/ColorPrimaries.java; then
     pass "CIPG6 missing primaries = UNSPECIFIED (documented)"
 else
     fail "CIPG6 missing-primaries semantics missing"
 fi
-if grep -q 'primariesDistinguishMissingAndUnknown' color-image-module/src/test/java/com/example/platform/colorimage/PostCloseCorrectionTest.java; then
+if grep -q 'primariesDistinguishMissingAndUnknown' modules/rendering/color-image-module/src/test/java/com/example/platform/colorimage/PostCloseCorrectionTest.java; then
     pass "CIPG8/CIPG9 UNSPECIFIED != UNKNOWN (equality + serialization test)"
 else
     fail "CIPG8-9 missing test"
 fi
 # CIPG2/3: reproducibility — zero mutable-latest dependency in SourceVisualDescription
-if grep -q 'reproducibilityHasNoMutableLatestDependency' color-image-module/src/test/java/com/example/platform/colorimage/PostCloseCorrectionTest.java; then
+if grep -q 'reproducibilityHasNoMutableLatestDependency' modules/rendering/color-image-module/src/test/java/com/example/platform/colorimage/PostCloseCorrectionTest.java; then
     pass "CIPG2/CIPG3 reproducible description, zero mutable-latest dependency (structural test)"
 else
     fail "CIPG2-3 missing test"
 fi
 # CIPG4: profile identity exact digest
-if grep -q 'profileIdentityIsExactDigest' color-image-module/src/test/java/com/example/platform/colorimage/PostCloseCorrectionTest.java; then
+if grep -q 'profileIdentityIsExactDigest' modules/rendering/color-image-module/src/test/java/com/example/platform/colorimage/PostCloseCorrectionTest.java; then
     pass "CIPG4 historical profile identity = exact digest"
 else
     fail "CIPG4 missing test"
@@ -1605,13 +1605,13 @@ fi
 
 # ROADMAP_18 CIP2 gates
 # CIP2G1: durable snapshot persistence exists
-if grep -q 'source_visual_description_snapshot' applications/platform-app/src/main/resources/db/migration/V1__baseline.sql && [ -f media-module/src/main/java/com/example/platform/media/app/sourcevisual/SourceVisualDescriptionSnapshotRepository.java ]; then
+if grep -q 'source_visual_description_snapshot' applications/platform-app/src/main/resources/db/migration/V1__baseline.sql && [ -f modules/assets/media-module/src/main/java/com/example/platform/media/app/sourcevisual/SourceVisualDescriptionSnapshotRepository.java ]; then
     pass "CIP2G1 durable snapshot persistence exists"
 else
     fail "CIP2G1 durable persistence missing"
 fi
 # CIP2G2/G3: historical reload path has no normalizer/probe dependency
-if grep -q 'ffprobe\|Probe\|Normalizer' media-module/src/main/java/com/example/platform/media/app/sourcevisual/SourceVisualDescriptionCodec.java media-module/src/main/java/com/example/platform/media/infrastructure/persistence/JooqSourceVisualDescriptionSnapshotRepository.java 2>/dev/null; then
+if grep -q 'ffprobe\|Probe\|Normalizer' modules/assets/media-module/src/main/java/com/example/platform/media/app/sourcevisual/SourceVisualDescriptionCodec.java modules/assets/media-module/src/main/java/com/example/platform/media/infrastructure/persistence/JooqSourceVisualDescriptionSnapshotRepository.java 2>/dev/null; then
     fail "CIP2G2/G3 normalizer/probe dependency in reload path"
 else
     pass "CIP2G2/G3 historical reload: zero normalizer/probe dependency"
@@ -1623,18 +1623,18 @@ else
     fail "CIP2G4 artifact binding missing"
 fi
 # CIP2G5/6: SourceBinding unchanged + no Timeline color-image authority
-if grep -qE 'ColorDescription|RasterSampleDescription|StaticHdrMetadata' timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/MediaStreamSourceBinding.java; then
+if grep -qE 'ColorDescription|RasterSampleDescription|StaticHdrMetadata' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/MediaStreamSourceBinding.java; then
     fail "CIP2G5 SourceBinding changed"
 else
     pass "CIP2G5 SourceBinding unchanged"
 fi
-if grep -R '^[[:space:]]*import com\.example\.platform\.colorimage\.' timeline-module/src/main --include='*.java' 2>/dev/null | grep -q .; then
+if grep -R '^[[:space:]]*import com\.example\.platform\.colorimage\.' modules/editing/timeline-module/src/main --include='*.java' 2>/dev/null | grep -q .; then
     fail "CIP2G6 color/image semantic authority leaked into Timeline production code"
 else
     pass "CIP2G6 Timeline production code has zero color-image authority imports"
 fi
 # CIP2G9: color-image-module persistence dependency = 0
-if grep -q 'implementation(project(' color-image-module/build.gradle.kts; then
+if grep -q 'implementation(project(' modules/rendering/color-image-module/build.gradle.kts; then
     fail "CIP2G9 color-image outward dependency"
 else
     pass "CIP2G9 color-image-module zero outward dependency"
@@ -1672,18 +1672,18 @@ else
     pass "CIP2DG8 ARTIFACT_ID_CONTENT_REBINDABLE = NO (zero digest update paths)"
 fi
 # CIP2DG10: historical renormalization still zero
-if grep -q 'ffprobe\|Probe\|Normalizer' media-module/src/main/java/com/example/platform/media/app/sourcevisual/SourceVisualDescriptionCodec.java media-module/src/main/java/com/example/platform/media/infrastructure/persistence/JooqSourceVisualDescriptionSnapshotRepository.java 2>/dev/null; then
+if grep -q 'ffprobe\|Probe\|Normalizer' modules/assets/media-module/src/main/java/com/example/platform/media/app/sourcevisual/SourceVisualDescriptionCodec.java modules/assets/media-module/src/main/java/com/example/platform/media/infrastructure/persistence/JooqSourceVisualDescriptionSnapshotRepository.java 2>/dev/null; then
     fail "CIP2DG10 normalizer/probe in reload path"
 else
     pass "CIP2DG10 zero renormalization (unchanged)"
 fi
 # CIP2DG11/12: SourceBinding shape and Timeline module dependency unchanged
-if grep -qE 'ColorDescription|RasterSampleDescription|StaticHdrMetadata' timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/MediaStreamSourceBinding.java; then
+if grep -qE 'ColorDescription|RasterSampleDescription|StaticHdrMetadata' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/MediaStreamSourceBinding.java; then
     fail "CIP2DG11 SourceBinding changed"
 else
     pass "CIP2DG11 SourceBinding unchanged"
 fi
-if grep -Eq '^[[:space:]]*(api|implementation)\(project\(":color-image-module"\)\)' timeline-module/build.gradle.kts; then
+if grep -Eq '^[[:space:]]*(api|implementation)\(project\(":color-image-module"\)\)' modules/editing/timeline-module/build.gradle.kts; then
     fail "CIP2DG12 Timeline production dependency on color-image-module"
 else
     pass "CIP2DG12 Timeline module has zero production color-image dependency"
@@ -1710,13 +1710,13 @@ else
     fail "CIP2FG3/4 immutability trigger missing"
 fi
 # CIP2FG6: same exact content conflicting description rejected
-if grep -q 'SOURCE_VISUAL_SNAPSHOT_CONFLICT' media-module/src/main/java/com/example/platform/media/infrastructure/persistence/JooqSourceVisualDescriptionSnapshotRepository.java; then
+if grep -q 'SOURCE_VISUAL_SNAPSHOT_CONFLICT' modules/assets/media-module/src/main/java/com/example/platform/media/infrastructure/persistence/JooqSourceVisualDescriptionSnapshotRepository.java; then
     pass "CIP2FG6 same-key conflicting description fails closed"
 else
     fail "CIP2FG6 conflict guard missing"
 fi
 # CIP2FG8/GG2: zero upsert-by-stream (append-only save)
-if grep -q 'on conflict (media_stream_id) do update' media-module/src/main/java/com/example/platform/media/infrastructure/persistence/JooqSourceVisualDescriptionSnapshotRepository.java; then
+if grep -q 'on conflict (media_stream_id) do update' modules/assets/media-module/src/main/java/com/example/platform/media/infrastructure/persistence/JooqSourceVisualDescriptionSnapshotRepository.java; then
     fail "CIP2FG8 upsert-by-stream still present"
 else
     pass "CIP2FG8/GG2 zero upsert-by-stream; append-only snapshot write"
@@ -1736,60 +1736,60 @@ fi
 
 # ROADMAP_19 FTG gates (FTG1-FTG37 core set)
 # FTG2/33-36: no canonical font path/url/raw-family authority in font-text domain
-if grep -rn 'Path\\|Uri\\|URL\\|host\\|registry' font-text-module/src/main/java/com/example/platform/fonttext/resource --include='*.java' 2>/dev/null | grep -v 'import\\|//' | grep -q 'String path\\|String url\\|String host\\|Path \\|URI '; then
+if grep -rn 'Path\\|Uri\\|URL\\|host\\|registry' modules/rendering/font-text-module/src/main/java/com/example/platform/fonttext/resource --include='*.java' 2>/dev/null | grep -v 'import\\|//' | grep -q 'String path\\|String url\\|String host\\|Path \\|URI '; then
     fail "FTG2/34/35/36 path/url/host authority in font domain"
 else
     pass "FTG2/34/35/36 zero path/url/host canonical authority in font-text domain"
 fi
 # FTG3: RAW font cannot enter resolver (security state model)
-if grep -q 'RAW font cannot be a validated execution reference' font-text-module/src/main/java/com/example/platform/fonttext/resource/ValidatedFontExecutionReference.java; then
+if grep -q 'RAW font cannot be a validated execution reference' modules/rendering/font-text-module/src/main/java/com/example/platform/fonttext/resource/ValidatedFontExecutionReference.java; then
     pass "FTG3 raw font never enters resolver/shaper (type boundary)"
 else
     fail "FTG3 raw font boundary missing"
 fi
 # FTG7: no binary float axis values
-if grep -rn 'double \\|float \\|Double \\|Float ' font-text-module/src/main/java/com/example/platform/fonttext/typography --include='*.java' 2>/dev/null | grep -v 'import\\|//\\|toDouble' | grep -q .; then
+if grep -rn 'double \\|float \\|Double \\|Float ' modules/rendering/font-text-module/src/main/java/com/example/platform/fonttext/typography --include='*.java' 2>/dev/null | grep -v 'import\\|//\\|toDouble' | grep -q .; then
     fail "FTG7 float authority in typography"
 else
     pass "FTG7 zero binary-float canonical typography values"
 fi
 # FTG10: UTF-16 not canonical range
-if grep -q 'utf16OffsetForScalar' font-text-module/src/main/java/com/example/platform/fonttext/text/TextContent.java && grep -q 'scalarCount' font-text-module/src/main/java/com/example/platform/fonttext/text/TextContent.java; then
+if grep -q 'utf16OffsetForScalar' modules/rendering/font-text-module/src/main/java/com/example/platform/fonttext/text/TextContent.java && grep -q 'scalarCount' modules/rendering/font-text-module/src/main/java/com/example/platform/fonttext/text/TextContent.java; then
     pass "FTG10 canonical scalar ranges (UTF-16 projection only)"
 else
     fail "FTG10 scalar range model missing"
 fi
 # FTG14/FTG19/FTG30: ShapedGlyphRun not Timeline canonical; text affects hash; profile not hashed
-if grep -q 'textElements' timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineDocument.java && grep -q 'NON_EMPTY' timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineDocument.java; then
+if grep -q 'textElements' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineDocument.java && grep -q 'NON_EMPTY' modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineDocument.java; then
     pass "FTG19 Timeline text affects hash (TextElement, backward-stable NON_EMPTY)"
 else
     fail "FTG19 TextElement hash integration missing"
 fi
-if grep -q 'SHAPED_GLYPH_RUN_IN_TIMELINE_CANONICAL_STATE' font-text-module/src/main/java/com/example/platform/fonttext/execution/ShapedGlyphRun.java; then
+if grep -q 'SHAPED_GLYPH_RUN_IN_TIMELINE_CANONICAL_STATE' modules/rendering/font-text-module/src/main/java/com/example/platform/fonttext/execution/ShapedGlyphRun.java; then
     pass "FTG14 ShapedGlyphRun excluded from Timeline canonical state"
 else
     fail "FTG14 shaped-glyph boundary missing"
 fi
 # FTG25/26: lineHeight sole ParagraphStyle authority
-if grep -q 'private final LineHeight lineHeight' font-text-module/src/main/java/com/example/platform/fonttext/typography/ParagraphStyle.java && ! grep -q 'private final LineHeight' font-text-module/src/main/java/com/example/platform/fonttext/typography/TextStyle.java; then
+if grep -q 'private final LineHeight lineHeight' modules/rendering/font-text-module/src/main/java/com/example/platform/fonttext/typography/ParagraphStyle.java && ! grep -q 'private final LineHeight' modules/rendering/font-text-module/src/main/java/com/example/platform/fonttext/typography/TextStyle.java; then
     pass "FTG25/26 lineHeight sole ParagraphStyle authority (TextStyle zero)"
 else
     fail "FTG25/26 lineHeight authority violated"
 fi
 # FTG27: selection fields only in FontSelectionIntent
-if grep -q 'weight' font-text-module/src/main/java/com/example/platform/fonttext/typography/FontSelectionIntent.java && ! grep -q 'WeightIntent weight' font-text-module/src/main/java/com/example/platform/fonttext/typography/TextStyle.java; then
+if grep -q 'weight' modules/rendering/font-text-module/src/main/java/com/example/platform/fonttext/typography/FontSelectionIntent.java && ! grep -q 'WeightIntent weight' modules/rendering/font-text-module/src/main/java/com/example/platform/fonttext/typography/TextStyle.java; then
     pass "FTG27 selection properties only in FontSelectionIntent"
 else
     fail "FTG27 selection duplication"
 fi
 # FTG17/23/24: no Rights authority in font-text
-if grep -rn 'RightsResolver\\|LicenseAuthorizer\\|AllowAll\\|isCommercialUseAllowed' font-text-module/src/main --include='*.java' 2>/dev/null | grep -q .; then
+if grep -rn 'RightsResolver\\|LicenseAuthorizer\\|AllowAll\\|isCommercialUseAllowed' modules/rendering/font-text-module/src/main --include='*.java' 2>/dev/null | grep -q .; then
     fail "FTG17/23/24 rights authority in font-text"
 else
     pass "FTG17/23/24 zero font-local Rights authority; resolver technical only"
 fi
 # FTG31/32: no text fill / duplicate color model
-if grep -q 'private final.*fill\|private final FontRational fill' font-text-module/src/main/java/com/example/platform/fonttext/typography/TextStyle.java; then
+if grep -q 'private final.*fill\|private final FontRational fill' modules/rendering/font-text-module/src/main/java/com/example/platform/fonttext/typography/TextStyle.java; then
     fail "FTG31 text fill present"
 else
     pass "FTG31/32 no TextStyle fill; no duplicate color model"

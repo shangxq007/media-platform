@@ -48,10 +48,10 @@ subprojects {
 ./gradlew :render-module:test jacocoTestReport
 
 # View HTML report
-open platform/render-module/build/reports/jacoco/test/html/index.html
+open platform/modules/rendering/render-module/build/reports/jacoco/test/html/index.html
 
 # View XML report (for CI integration)
-cat platform/render-module/build/reports/jacoco/test/jacocoTestReport.xml
+cat platform/modules/rendering/render-module/build/reports/jacoco/test/jacocoTestReport.xml
 ```
 
 ### Report Locations
@@ -160,7 +160,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: backend-coverage
-          path: platform/render-module/build/reports/jacoco/test/html/
+          path: platform/modules/rendering/render-module/build/reports/jacoco/test/html/
 
   frontend-coverage:
     runs-on: ubuntu-latest

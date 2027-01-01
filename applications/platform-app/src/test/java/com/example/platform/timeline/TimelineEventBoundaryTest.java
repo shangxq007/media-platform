@@ -16,10 +16,10 @@ public class TimelineEventBoundaryTest {
     String path=p.toString().replace('\\','/'),s=Files.readString(p);
     for(String name:OLD)if((path.contains("shared-kernel/")&&p.getFileName().toString().equals(name+".java"))||s.contains("com.example.platform.shared.events."+name))found.add(path);
     if(p.getFileName().toString().equals("TimelineReviewEventPublisher.java")||p.getFileName().toString().equals("TimelineReviewOutboxEvents.java"))found.add(path);
-    if(path.contains("render-module/")&&s.matches("(?s).*OutboxEventType<Timeline(?:Review\\w+|Merged|Restored|RevisionCreated)Event>.*"))found.add(path);
+    if(path.contains("modules/rendering/render-module/")&&s.matches("(?s).*OutboxEventType<Timeline(?:Review\\w+|Merged|Restored|RevisionCreated)Event>.*"))found.add(path);
     if(path.contains("/web/")&&s.matches("(?s).*new\\s+(?:[\\w.]+\\.)?Timeline(?:Review\\w+|Merged|Restored|RevisionCreated)Event\\s*\\(.*"))found.add(path);
     if(path.contains("/timeline/api/event/")&&s.matches("(?s).*\\bString\\s+(?:targetType|targetId)\\b.*"))found.add(path);
-    if(path.contains("outbox-event-module/")&&s.contains("import com.example.platform.timeline."))found.add(path);
+    if(path.contains("modules/delivery/outbox-event-module/")&&s.contains("import com.example.platform.timeline."))found.add(path);
    }
   }return found;
  }
@@ -30,10 +30,10 @@ public class TimelineEventBoundaryTest {
  }
  @Test void guardRejectsReintroducedSharedGenericControllerAndTransportAuthorities(@TempDir Path root)throws Exception{
   Map<String,String> cases=Map.of("shared-kernel/src/main/java/ReviewCreatedEvent.java","record ReviewCreatedEvent(){}",
-   "render-module/src/main/java/RenderOutboxEvents.java","OutboxEventType<TimelineRestoredEvent> X;",
+   "modules/rendering/render-module/src/main/java/RenderOutboxEvents.java","OutboxEventType<TimelineRestoredEvent> X;",
    "applications/platform-app/src/main/java/web/Controller.java","new TimelineRestoredEvent(result,source,actor,now);",
-   "outbox-event-module/src/main/java/Bad.java","import com.example.platform.timeline.api.event.TimelineMergedEvent;",
-   "timeline-module/src/main/java/com/example/platform/timeline/api/event/Bad.java","record Bad(String targetType){}" );
+   "modules/delivery/outbox-event-module/src/main/java/Bad.java","import com.example.platform.timeline.api.event.TimelineMergedEvent;",
+   "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/api/event/Bad.java","record Bad(String targetType){}" );
   for(var e:cases.entrySet()){Path p=root.resolve(e.getKey());Files.createDirectories(p.getParent());Files.writeString(p,e.getValue());}assertEquals(cases.size(),violations(root).size());
  }
  @Test void nineOwnerContractsRoundTripAndRejectMalformedOrRetiredInputs(){

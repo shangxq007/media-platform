@@ -75,7 +75,7 @@ Project planning versions preserve narrative scenes, spatial setting references,
    [The runtime test](../../../ffmpeg-provider-module/src/test/java/com/example/platform/ffmpeg/FfmpegClosedLoopIntegrationTest.java)
    compares its filter inventory with registration. A font on the host cannot add that capability.
    For editable captions follow the saved revision through
-   [materialization](../../../render-module/src/main/java/com/example/platform/render/domain/renderplan/DefaultRenderMaterializer.java),
+   [materialization](../../../modules/rendering/render-module/src/main/java/com/example/platform/render/domain/renderplan/DefaultRenderMaterializer.java),
    [BMF lowering](../../../bmf-provider-module/src/main/java/com/example/platform/bmf/BmfCpuTranscodeLowerer.java) and
    [multitrack composition](../../../bmf-provider-module/src/main/python/gbmf_v1/multitrack.py).
    Check the [subtitle scenario](../../testing/first-render.md) against the downloaded master.

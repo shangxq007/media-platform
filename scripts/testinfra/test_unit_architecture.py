@@ -20,7 +20,7 @@ class Boundaries(unittest.TestCase):
         for path in WORK.rglob('*.java'):
             if re.search(r'^import org\.testcontainers',path.read_text(),re.M):hits.append(str(path.relative_to(WORK)))
         self.assertEqual([],hits)
-        for name in ('build.gradle.kts','media-module/build.gradle.kts'):
+        for name in ('build.gradle.kts','modules/assets/media-module/build.gradle.kts'):
             self.assertNotIn('org.testcontainers:',(WORK/name).read_text())
         for name in ('scripts/local-test.sh','infra/scripts/local-test.sh','scripts/test/observe-connections.sh','scripts/test/observe-connections-state.sh','scripts/neon'):
             self.assertFalse((WORK/name).exists(),name)

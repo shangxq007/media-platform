@@ -591,9 +591,9 @@ tasks.register("verifyC1TimelineMergeConvergence") {
     group = "verification"
     description = "C1-RED: single canonical Timeline semantic merge authority (engine wired, legacy merge residue 0)"
     doLast {
-        val appDir = file("render-module/src/main/java/com/example/platform/render/app/timeline")
-        val timelineAppDir = file("timeline-module/src/main/java/com/example/platform/timeline/app")
-        val timelineDomainDir = file("timeline-module/src/main/java/com/example/platform/timeline")
+        val appDir = file("modules/rendering/render-module/src/main/java/com/example/platform/render/app/timeline")
+        val timelineAppDir = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app")
+        val timelineDomainDir = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline")
         // C1-RED-01/10: exactly one production merge authority; legacy Stack A merge machinery absent
         require(!file(appDir.resolve("TimelineMergeService.java")).exists()) { "FAIL: legacy TimelineMergeService still exists" }
         require(file(timelineAppDir.resolve("TimelineMergeEngine.java")).exists()) { "FAIL: canonical TimelineMergeEngine missing" }
@@ -605,12 +605,12 @@ tasks.register("verifyC1TimelineMergeConvergence") {
         require(file(timelineDomainDir.resolve("diff/TimelineChangePath.java")).exists()) { "FAIL: typed TimelineChangePath missing" }
         require(file(timelineDomainDir.resolve("diff/merge/TimelineMergeConflictDetector.java")).exists()) { "FAIL: domain conflict detector missing" }
         // C1-RED-05/06: behavioral proofs must exist (JUnit)
-        val engineTest = file("timeline-module/src/test/java/com/example/platform/timeline/app/TimelineMergeEngineTest.java")
+        val engineTest = file("modules/editing/timeline-module/src/test/java/com/example/platform/timeline/app/TimelineMergeEngineTest.java")
         require(engineTest.exists()) { "FAIL: TimelineMergeEngineTest missing (C1-RED-05/06 behavioral proof)" }
         require(engineTest.readText().contains("semanticMergeReturnsReloadableTimelineDocumentForSourceChange")) { "FAIL: canonical merge materialization/reload proof missing" }
         require(engineTest.readText().contains("persistentMergeLowersToSoleBoundaryWithTargetThenSourceParents")) { "FAIL: canonical merge parent-order lowering proof missing" }
         // C1-RED-08: workflow must not own Timeline semantic merge
-        val workflowFiles = fileTree("workflow-module/src/main") { include("**/*.java") }.files
+        val workflowFiles = fileTree("modules/execution/workflow-module/src/main") { include("**/*.java") }.files
         val workflowMergeHits = workflowFiles.filter {
             val t = it.readText()
             t.contains("TimelineMergeEngine") || t.contains("TimelineMergeService") || t.contains("TimelineDiffEngine")
@@ -632,7 +632,7 @@ tasks.register("verifyC1CrrPayloadContract") {
     group = "verification"
     description = "C1-CRR-RED: canonical payload contract (gate domain == merge conversion domain, no bypass flag, no fallback parser)"
     doLast {
-        val engine = file("timeline-module/src/main/java/com/example/platform/timeline/app/TimelineMergeEngine.java")
+        val engine = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineMergeEngine.java")
         require(engine.exists()) { "FAIL: TimelineMergeEngine missing" }
         val engineSrc = engine.readText()
         // C1-CRR-RED-04: no production gate bypass flag
@@ -645,7 +645,7 @@ tasks.register("verifyC1CrrPayloadContract") {
         // C1-CRR-RED-06: engine remains sole semantic merge authority
         require(engineSrc.contains("class TimelineMergeEngine")) { "FAIL: TimelineMergeEngine missing" }
         // C1-CRR-RED-01/02/03: behavioral proofs must exist (JUnit, gates naturally active)
-        val regression = file("timeline-module/src/test/java/com/example/platform/timeline/app/TimelineMergePayloadContractRegressionTest.java")
+        val regression = file("modules/editing/timeline-module/src/test/java/com/example/platform/timeline/app/TimelineMergePayloadContractRegressionTest.java")
         require(regression.exists()) { "FAIL: payload contract regression missing" }
         val regSrc = regression.readText()
         require(regSrc.contains("productionPayloadUsesTimelineDocumentReaderValidatorAndMergeBridge")) { "FAIL: TimelineDocument payload authority proof missing" }
@@ -660,7 +660,7 @@ tasks.register("verifyC1CrrPayloadContract") {
             "FAIL: merge composition proof must be registered once in the local PostgreSQL suite"
         }
         // C1-CRR-RED-10: no schema/module change (jOOQ generated tables unchanged)
-        require(!file("render-module/src/main/java/com/example/platform/render/app/timeline/TimelineRenderExecutionMode.java").exists()) { "note: baseline check" }
+        require(!file("modules/rendering/render-module/src/main/java/com/example/platform/render/app/timeline/TimelineRenderExecutionMode.java").exists()) { "note: baseline check" }
         println("OK: C1-CRR payload contract verified (single TimelineDocument reader/serializer, no fallback)")
     }
 }
@@ -680,25 +680,25 @@ tasks.register("verifyC1Cnm1RedGates") {
         // ── RED-02: no live double->integer fps truncation ──
         // GCR-1 CORRECTION V2: canonical construction authority moved to
         // timeline-module TimelineImportService (render InternalTimelineWriter deleted).
-        val writer = file("timeline-module/src/main/java/com/example/platform/timeline/app/TimelineImportService.java")
+        val writer = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineImportService.java")
         val w = writer.readText()
         require(!w.contains("(int) spec.outputSpec().frameRate()") && !w.contains("(int) request.output().frameRate()")) {
             "FAIL: (int) doubleFps truncation in canonical import service"
         }
-        val mapper = file("render-module/src/main/java/com/example/platform/render/app/timeline/TimelineRenderJobMapper.java")
+        val mapper = file("modules/rendering/render-module/src/main/java/com/example/platform/render/app/timeline/TimelineRenderJobMapper.java")
         require(!mapper.exists()) { "FAIL: retired legacy Render mapper reintroduced" }
 
         // ── RED-03: canonical merge time path contains no integer-ms authority ──
-        val engine = file("timeline-module/src/main/java/com/example/platform/timeline/app/TimelineMergeEngine.java")
+        val engine = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineMergeEngine.java")
         val e = engine.readText()
         require(!e.contains("millisToFrame") && !e.contains("mediaTimeToMillis")) { "FAIL: integer-ms authority in merge engine" }
         require(!e.contains("TimelineTimeQuantization")) { "FAIL: retired quantization authority referenced in engine" }
-        val converter = file("timeline-module/src/main/java/com/example/platform/timeline/diff/calculation/TimelineSnapshotConverter.java")
+        val converter = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/diff/calculation/TimelineSnapshotConverter.java")
         val c = converter.readText()
         require(c.contains("MediaTime") && !c.contains("TimelineTimeQuantization")) { "FAIL: converter must be exact MediaTime, no quantization" }
 
         // ── RED-04/05: fractional-rate + repeated-merge behavioral proofs exist ──
-        val behavioral = file("render-module/src/test/java/com/example/platform/render/app/timeline/C1Cnm1RedBehavioralTest.java")
+        val behavioral = file("modules/rendering/render-module/src/test/java/com/example/platform/render/app/timeline/C1Cnm1RedBehavioralTest.java")
         require(behavioral.exists()) { "FAIL: CNM1 behavioral proof test missing" }
         val bt = behavioral.readText()
         require(bt.contains("fractionalRateDenominatorSurvivesMerge")) { "FAIL: RED-04 fractional roundtrip proof missing" }
@@ -708,7 +708,7 @@ tasks.register("verifyC1Cnm1RedGates") {
         require(bt.contains("24000") && bt.contains("30000") && bt.contains("60000")) { "FAIL: fractional fixtures missing" }
 
         // ── RED-06: effect preservation wiring (adapter -> converter -> engine) ──
-        val adapter = file("timeline-module/src/main/java/com/example/platform/timeline/app/InternalTimelineCandidateAdapter.java")
+        val adapter = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/InternalTimelineCandidateAdapter.java")
         require(adapter.readText().contains("mapEffects")) { "FAIL: import adapter effect parse missing" }
         require(c.contains("clip.getEffects()") && c.contains("clip.effects()")) { "FAIL: TimelineDocument effect round-trip missing" }
 
@@ -716,7 +716,7 @@ tasks.register("verifyC1Cnm1RedGates") {
         require(!w.contains("double fps =") && !w.contains("(int) fps")) { "FAIL: canonical double fps residue in canonical import service" }
 
         // ── RED-09: no dual parser / legacy rate compatibility path ──
-        val parser = file("render-module/src/main/java/com/example/platform/render/domain/interchange/TimelineScriptParser.java")
+        val parser = file("modules/rendering/render-module/src/main/java/com/example/platform/render/domain/interchange/TimelineScriptParser.java")
         val p = parser.readText()
         require(p.contains("parseFrameRateNode")) { "FAIL: exact rational rate parse missing" }
         require(!p.contains("treeToValue(output, TimelineOutputSpec.class)")) { "FAIL: legacy blind treeToValue rate parse" }
@@ -727,18 +727,18 @@ tasks.register("verifyC1Cnm1RedGates") {
         require(!e.contains("InternalTimelineCandidateAdapter.map")) { "FAIL: dual internal payload parser present" }
 
         // ── RED-11: schema/module zero delta ──
-        require(!file("render-module/src/main/java/com/example/platform/render/app/timeline/TimelineRenderExecutionMode.java").exists()) { "note: baseline check" }
+        require(!file("modules/rendering/render-module/src/main/java/com/example/platform/render/app/timeline/TimelineRenderExecutionMode.java").exists()) { "note: baseline check" }
 
         // ── RED-12: R1 quarantine contamination = 0 ──
         // R1 lives in a separate quarantined worktree (.worktrees/r1-canonicalization),
         // NOT in the candidate source tree. No candidate source may reference
         // R1's quarantine branch identity as production code.
-        require(!file("render-module/src/main/java/com/example/platform/render/app/timeline/R1TimelineMigration.java").exists()) { "note: R1 residue baseline check" }
+        require(!file("modules/rendering/render-module/src/main/java/com/example/platform/render/app/timeline/R1TimelineMigration.java").exists()) { "note: R1 residue baseline check" }
 
         // ── RED-13: source-binding preservation wiring ──
         // R4-B: the persisted identity comes from the typed pin. An imported asset reference
         // or the clip id cannot stand in for a pinned artifact.
-        val clipSnapshot = file("timeline-module/src/main/java/com/example/platform/timeline/diff/calculation/CanonicalTimelineClipSnapshot.java").readText()
+        val clipSnapshot = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/diff/calculation/CanonicalTimelineClipSnapshot.java").readText()
         fun preservesPin(converter: String, snapshot: String): Boolean {
             val construction = converter.substringAfter("public static TimelineDocument toDocument(", "")
                 .replace(Regex("\\s+"), " ")
@@ -769,8 +769,8 @@ tasks.register("verifyC1Cnm1Red14") {
     doLast {
         require(!file("shared-kernel/src/main/java/com/example/platform/shared/time/CanonicalFrameRateCodec.java").exists()) { "FAIL: shared rate codec must be retired" }
         for (path in listOf(
-            "timeline-module/src/main/java/com/example/platform/timeline/api/serialization/TimelineFrameRateCodec.java",
-            "render-module/src/main/java/com/example/platform/render/domain/interchange/RenderFrameRateCodec.java")) {
+            "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/api/serialization/TimelineFrameRateCodec.java",
+            "modules/rendering/render-module/src/main/java/com/example/platform/render/domain/interchange/RenderFrameRateCodec.java")) {
             val codec = file(path)
             require(codec.exists()) { "FAIL: owner rate adapter missing: $path" }
             val cc = codec.readText()
@@ -782,22 +782,22 @@ tasks.register("verifyC1Cnm1Red14") {
         }
 
         // Consumers must route through the codec (no unsafe asInt narrowing on rate).
-        val adapter = file("timeline-module/src/main/java/com/example/platform/timeline/app/InternalTimelineCandidateAdapter.java").readText()
+        val adapter = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/InternalTimelineCandidateAdapter.java").readText()
         require(adapter.contains("TimelineFrameRateCodec.parse")) { "FAIL: adapter must parse rate via codec" }
         require(!adapter.contains("rate.get(\"num\").asInt") && !adapter.contains("rate.get(\"den\").asInt")) {
             "FAIL: adapter must not use asInt as rate validator"
         }
-        val parser = file("render-module/src/main/java/com/example/platform/render/domain/interchange/TimelineScriptParser.java").readText()
+        val parser = file("modules/rendering/render-module/src/main/java/com/example/platform/render/domain/interchange/TimelineScriptParser.java").readText()
         require(parser.contains("RenderFrameRateCodec.parse")) { "FAIL: script parser must parse rate via codec" }
         require(parser.contains("InvalidCanonicalRateException")) { "FAIL: script parser must propagate invalid-rate rejection" }
         require(!parser.contains("asLong(0)") || !parser.contains("parseFrameRateNode")) { "note: parser rate reads must be codec-bounded" }
 
         // Legacy int-fps projection readers must validate before narrowing.
         for (f in listOf(
-            "render-module/src/main/java/com/example/platform/render/app/timeline/InternalTimelineAdapter.java",
-            "render-module/src/main/java/com/example/platform/render/app/timeline/InternalTimelineToEditorConverter.java",
-            "render-module/src/main/java/com/example/platform/render/app/timeline/SegmentTimelinePlanner.java",
-            "render-module/src/main/java/com/example/platform/render/domain/interchange/TimelineExtensionsReader.java")) {
+            "modules/rendering/render-module/src/main/java/com/example/platform/render/app/timeline/InternalTimelineAdapter.java",
+            "modules/rendering/render-module/src/main/java/com/example/platform/render/app/timeline/InternalTimelineToEditorConverter.java",
+            "modules/rendering/render-module/src/main/java/com/example/platform/render/app/timeline/SegmentTimelinePlanner.java",
+            "modules/rendering/render-module/src/main/java/com/example/platform/render/domain/interchange/TimelineExtensionsReader.java")) {
             val src = file(f).readText()
             require(src.contains("TimelineFrameRateCodec.parse")) { "FAIL: $f must validate rate via codec" }
             require(!src.contains("asInt(30) / rate.get(\"den\").asInt(1)") && !src.contains("asInt(defaultFps) / rate.get(\"den\").asInt(1)")) {
@@ -806,7 +806,7 @@ tasks.register("verifyC1Cnm1Red14") {
         }
 
         // Behavioral parity proof must exist and cover both paths.
-        val behavioral = file("render-module/src/test/java/com/example/platform/render/app/timeline/C1Cnm1Cr1RateContractTest.java")
+        val behavioral = file("modules/rendering/render-module/src/test/java/com/example/platform/render/app/timeline/C1Cnm1Cr1RateContractTest.java")
         require(behavioral.exists()) { "FAIL: RED-14 behavioral parity test missing" }
         val bt = behavioral.readText()
         require(bt.contains("outOfInt32RateRejectsOnBothPaths")) { "FAIL: out-of-int32 behavioral proof missing" }
@@ -849,9 +849,9 @@ tasks.register("verifyArtifactProvenanceValidationAuthority") {
     description = "Artifact V1: fail-closed canonical provenance validation precedes the sole relation write"
     doLast {
         val canonicalPath =
-            "artifact-module/src/main/java/com/example/platform/artifact/infrastructure/JooqArtifactCommitService.java"
+            "modules/assets/artifact-module/src/main/java/com/example/platform/artifact/infrastructure/JooqArtifactCommitService.java"
         val validatorPath =
-            "artifact-module/src/main/java/com/example/platform/artifact/domain/ProvenanceValidator.java"
+            "modules/assets/artifact-module/src/main/java/com/example/platform/artifact/domain/ProvenanceValidator.java"
         val canonicalSource = file(canonicalPath).readText()
         val validatorSource = file(validatorPath).readText()
         val productionSources = fileTree(".").matching {
@@ -1027,7 +1027,7 @@ tasks.register("verifyArtifactProvenanceValidationAuthority") {
             "direct production relation writer added",
             "direct production relation writer",
             sourcesMutation = productionSources + (
-                "artifact-module/src/main/java/hostile/SecondRelationWriter.java" to
+                "modules/assets/artifact-module/src/main/java/hostile/SecondRelationWriter.java" to
                     "class SecondRelationWriter { void write() { relations.save(new ArtifactRelation()); } }")
         )
         requireMutationRejected(
@@ -1325,7 +1325,7 @@ tasks.register("verifyR1RenderCanonicalizationReissue") {
     description = "R1-REISSUE-RED: render canonicalization reissue — no production mock/noop residue, no dead execution pipeline types, no test-only production support, no render-owned Timeline merge authority, reissued types confined to testFixtures"
     doLast {
         // ── R1-REISSUE-RED-01: no production Mock/Noop provider residue ──
-        val productionProviderDir = file("render-module/src/main/java/com/example/platform/render/infrastructure")
+        val productionProviderDir = file("modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure")
         val productionMockNoop = mutableListOf<File>()
         productionProviderDir.walkTopDown()
             .filter { it.isFile && it.extension == "java" }
@@ -1341,13 +1341,13 @@ tasks.register("verifyR1RenderCanonicalizationReissue") {
             "ExecutionPipelineService.java",
             "ExecutionHint.java",
             "ExecutionResourceHints.java")) {
-            val gone = file("render-module/src/main/java/com/example/platform/render/app/execution/$deadType").exists()
-                || file("render-module/src/main/java/com/example/platform/render/domain/execution/$deadType").exists()
+            val gone = file("modules/rendering/render-module/src/main/java/com/example/platform/render/app/execution/$deadType").exists()
+                || file("modules/rendering/render-module/src/main/java/com/example/platform/render/domain/execution/$deadType").exists()
             require(!gone) { "FAIL R1-REISSUE-RED-02: dead type $deadType must not exist in production" }
         }
 
         // ── R1-REISSUE-RED-03: production test-only font toggle absent ──
-        val fontConfig = file("render-module/src/main/java/com/example/platform/render/infrastructure/font/FontSecurityConfiguration.java").readText()
+        val fontConfig = file("modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/font/FontSecurityConfiguration.java").readText()
         require(!fontConfig.contains("render.font.security.scanner")) {
             "FAIL R1-REISSUE-RED-03: test-only font security scanner toggle must not exist in production"
         }
@@ -1356,15 +1356,15 @@ tasks.register("verifyR1RenderCanonicalizationReissue") {
         }
 
         // ── R1-REISSUE-RED-04: mock provider registration absent ──
-        require(!file("render-module/src/main/java/com/example/platform/render/infrastructure/RenderProviderAutoConfiguration.java").exists()) {
+        require(!file("modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/RenderProviderAutoConfiguration.java").exists()) {
             "FAIL: retired legacy Provider registry reintroduced"
         }
-        require(file("media-execution-plan-module/src/main/java/com/example/platform/execution/binding/ProviderBindingEntryService.java").exists()) {
+        require(file("modules/rendering/media-execution-plan-module/src/main/java/com/example/platform/execution/binding/ProviderBindingEntryService.java").exists()) {
             "FAIL: formal Provider Binding entry missing"
         }
 
         // ── R1-REISSUE-RED-05: reissued test-only types confined to testFixtures ──
-        val testFixtureDir = file("render-module/src/testFixtures/java/com/example/platform/render")
+        val testFixtureDir = file("modules/rendering/render-module/src/testFixtures/java/com/example/platform/render")
         val reissued = listOf(
             "MockWhisperAsrProvider.java",
             "NoopFontSecurityScanner.java",
@@ -1372,7 +1372,7 @@ tasks.register("verifyR1RenderCanonicalizationReissue") {
             "NoopFontSubsetter.java",
             "NoopFontValidator.java",
             "NoopMissingGlyphDetector.java")
-        require(!file("render-module/src/testFixtures/java/com/example/platform/render/domain/planning/GoldenRenderPlanAdapter.java").exists()) {
+        require(!file("modules/rendering/render-module/src/testFixtures/java/com/example/platform/render/domain/planning/GoldenRenderPlanAdapter.java").exists()) {
             "FAIL: legacy golden execution adapter reintroduced"
         }
         val fixtureMatches = testFixtureDir.walkTopDown()
@@ -1383,7 +1383,7 @@ tasks.register("verifyR1RenderCanonicalizationReissue") {
             "FAIL R1-REISSUE-RED-05: expected $reissued in testFixtures, found $fixtureMatches"
         }
         // and none in production
-        val prodResidue = file("render-module/src/main").walkTopDown()
+        val prodResidue = file("modules/rendering/render-module/src/main").walkTopDown()
             .filter { it.isFile && it.name in reissued }
             .map { it.name }
             .toList()
@@ -1392,7 +1392,7 @@ tasks.register("verifyR1RenderCanonicalizationReissue") {
         }
 
         // ── R1-REISSUE-RED-06: render owns no canonical Timeline merge authority ──
-        val renderTimelineRoot = file("timeline-module/src/main/java/com/example/platform/timeline/diff")
+        val renderTimelineRoot = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/diff")
         require(renderTimelineRoot.exists()) {
             "FAIL R1-REISSUE-RED-06: canonical Timeline diff/merge domain must exist"
         }
@@ -1403,7 +1403,7 @@ tasks.register("verifyR1RenderCanonicalizationReissue") {
         // The C1 canonical merge engine (TimelineMergeEngine) lives in
         // timeline-module (GCR-1 CORRECTION V1: authority extraction) — the gate
         // asserts it is NOT duplicated: only one production engine source.
-        val engineSources = file("timeline-module/src/main/java").walkTopDown()
+        val engineSources = file("modules/editing/timeline-module/src/main/java").walkTopDown()
             .filter { it.isFile && it.name == "TimelineMergeEngine.java" }
             .toList()
         require(engineSources.size == 1) {
@@ -1418,9 +1418,9 @@ tasks.register("verifyGcr1CorrectionV2IngressAuthority") {
     group = "verification"
     description = "GCR-1 CORRECTION V2: render owns zero canonical Timeline ingress authority (validation / authoring write / import conversion); Timeline-owned constructor + validator are the sole authorities; manifest matches final reality"
     doLast {
-        val renderTimelineDir = file("render-module/src/main/java/com/example/platform/render/app/timeline")
-        val renderAppDir = file("render-module/src/main/java/com/example/platform/render/app")
-        val timelineAppDir = file("timeline-module/src/main/java/com/example/platform/timeline/app")
+        val renderTimelineDir = file("modules/rendering/render-module/src/main/java/com/example/platform/render/app/timeline")
+        val renderAppDir = file("modules/rendering/render-module/src/main/java/com/example/platform/render/app")
+        val timelineAppDir = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app")
 
         // ── Render-owned canonical validation authority must be 0 ──
         require(!file(renderTimelineDir.resolve("InternalTimelineValidationService.java")).exists()) {
@@ -1436,11 +1436,11 @@ tasks.register("verifyGcr1CorrectionV2IngressAuthority") {
         // No production class outside timeline-module may construct canonical
         // internal-1.0 documents (deepCanonicalize is the canonicalization marker).
         val outsideMain = listOf(
-            file("render-module/src/main"),
+            file("modules/rendering/render-module/src/main"),
             file("applications/platform-app/src/main"),
-            file("operation-module/src/main"),
-            file("media-module/src/main"),
-            file("workflow-module/src/main")
+            file("modules/editing/operation-module/src/main"),
+            file("modules/assets/media-module/src/main"),
+            file("modules/execution/workflow-module/src/main")
         )
         val canonicalizeHits = outsideMain.flatMap { dir ->
             if (!dir.exists()) emptyList()
@@ -1457,7 +1457,7 @@ tasks.register("verifyGcr1CorrectionV2IngressAuthority") {
         require(file(timelineAppDir.resolve("TimelineImportService.java")).exists()) {
             "FAIL: TimelineImportService missing (canonical constructor authority)"
         }
-        require(file("timeline-module/src/main/java/com/example/platform/timeline/api/composition/TimelineImportRequest.java").exists()) {
+        require(file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/api/composition/TimelineImportRequest.java").exists()) {
             "FAIL: TimelineImportRequest missing (typed Timeline-owned import contract)"
         }
         require(file(timelineAppDir.resolve("InternalTimelineValidationService.java")).exists()) {
@@ -1468,13 +1468,13 @@ tasks.register("verifyGcr1CorrectionV2IngressAuthority") {
         require(!importSrc.contains("com.example.platform.render.")) {
             "FAIL: TimelineImportService depends on render-domain types"
         }
-        val requestSrc = file("timeline-module/src/main/java/com/example/platform/timeline/api/composition/TimelineImportRequest.java").readText()
+        val requestSrc = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/api/composition/TimelineImportRequest.java").readText()
         require(!requestSrc.contains("com.example.platform.render.")) {
             "FAIL: TimelineImportRequest depends on render-domain types"
         }
 
         // ── Timeline -> Render dependency must stay 0 ──
-        val timelineBuild = file("timeline-module/build.gradle.kts").readText()
+        val timelineBuild = file("modules/editing/timeline-module/build.gradle.kts").readText()
         require(!timelineBuild.contains("project(\":render-module\")")) {
             "FAIL: timeline-module depends on render-module"
         }
@@ -1521,13 +1521,13 @@ tasks.register("verifyGcr2ArtifactAuthority") {
         }
 
         // ── 2. timeline-module -> storage-module dependency removed ──
-        val timelineBuild = file("timeline-module/build.gradle.kts").readText()
+        val timelineBuild = file("modules/editing/timeline-module/build.gradle.kts").readText()
         require(!timelineBuild.contains("project(\":storage-module\")")) {
             "FAIL: timeline-module still depends on storage-module (TIMELINE_TO_STORAGE_DEPENDENCY_FOR_CONTENT_DIGEST_ONLY != 0)"
         }
 
         // ── 3. artifact-module -> render-module dependency removed ──
-        val artifactBuild = file("artifact-module/build.gradle.kts").readText()
+        val artifactBuild = file("modules/assets/artifact-module/build.gradle.kts").readText()
         val artifactMainDeps = artifactBuild.substringAfter("dependencies {").substringBefore("testImplementation(testFixtures")
         require(!artifactMainDeps.contains("project(\":render-module\")")) {
             "FAIL: artifact-module main scope still depends on render-module (ARTIFACT_TO_RENDER_DEPENDENCY_COUNT != 0)"
@@ -1537,14 +1537,14 @@ tasks.register("verifyGcr2ArtifactAuthority") {
         }
 
         // ── 4. storage-module has no canonical artifact write authority ──
-        val storageMain = fileTree("storage-module/src/main").matching { include("**/*.java") }
+        val storageMain = fileTree("modules/assets/storage-module/src/main").matching { include("**/*.java") }
                 .map { it.readText() }.joinToString("\n")
         require(!storageMain.contains("class ArtifactRepository")) {
             "FAIL: storage-module still owns an ArtifactRepository (STORAGE_ARTIFACT_CANONICAL_AUTHORITY_COUNT != 0)"
         }
 
         // ── 5. Artifact domain + persistence authority in artifact-module only ──
-        val artifactInfra = file("artifact-module/src/main/java/com/example/platform/artifact/infrastructure")
+        val artifactInfra = file("modules/assets/artifact-module/src/main/java/com/example/platform/artifact/infrastructure")
         require(file(artifactInfra.resolve("ArtifactRepository.java")).exists()) {
             "FAIL: artifact-module ArtifactRepository missing (canonical persistence adapter)"
         }
@@ -1557,7 +1557,7 @@ tasks.register("verifyGcr2ArtifactAuthority") {
         require(file(artifactInfra.resolve("ArtifactPinRepository.java")).exists()) {
             "FAIL: ArtifactPinRepository missing (historical revision protection projection)"
         }
-        require(file("artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactPinService.java").exists()) {
+        require(file("modules/assets/artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactPinService.java").exists()) {
             "FAIL: ArtifactPinService missing (pin protection registration API)"
         }
 
@@ -1569,15 +1569,15 @@ tasks.register("verifyGcr2ArtifactAuthority") {
         // regain artifact-pin write responsibility. Historical restore reissues the
         // already-verified historical pins (copyRevisionPinsTx) inside the canonical
         // restore transaction; it does NOT re-run an unrelated mutable pin lookup.
-        require(file("timeline-module/src/main/java/com/example/platform/timeline/app/TimelineArtifactPinValidator.java").exists()) {
+        require(file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineArtifactPinValidator.java").exists()) {
             "FAIL: TimelineArtifactPinValidator missing (TIMELINE_ARTIFACT_PIN_EXISTENCE_VALIDATION_COUNT != 1)"
         }
-        val validatorSrc = file("timeline-module/src/main/java/com/example/platform/timeline/app/TimelineArtifactPinValidator.java").readText()
+        val validatorSrc = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineArtifactPinValidator.java").readText()
         require(validatorSrc.contains("getArtifact") && validatorSrc.contains("contentDigest")) {
             "FAIL: TimelineArtifactPinValidator lacks existence+digest checks"
         }
         // A. canonical new-revision save path performs extract/validate/register
-        val saveSrc = file("timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionSaveService.java").readText()
+        val saveSrc = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionSaveService.java").readText()
         // line-level, comment-aware symbol checks (javadoc/`//` comments that merely
         // NAME the symbols must not satisfy the authority requirement)
         fun codeLineHas(line: String, pattern: Regex): Boolean {
@@ -1602,7 +1602,7 @@ tasks.register("verifyGcr2ArtifactAuthority") {
         // replacement closure. Its absence is a strictly stronger invariant than
         // "no pin write responsibility": no class means no legacy pin writes, no
         // recordRevision, no backfill, no compatibility shell can exist.
-        val revisionServiceFile = file("timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionService.java")
+        val revisionServiceFile = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionService.java")
         require(!revisionServiceFile.exists()) {
             "FAIL: TimelineRevisionService must be DELETED (CFRH-I2-E): LEGACY_TIMELINE_REVISION_QUERY_SERVICE_CLASS_COUNT != 0"
         }
@@ -1625,14 +1625,14 @@ tasks.register("verifyGcr2ArtifactAuthority") {
         }
 
         // ── 7. Historical pin GC protection ──
-        val lifecycleSrc = file("artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactLifecycleService.java").readText()
+        val lifecycleSrc = file("modules/assets/artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactLifecycleService.java").readText()
         require(lifecycleSrc.contains("isPinned")) {
             "FAIL: ArtifactLifecycleService does not consult pin protection (PINNED_ARTIFACT_GC_BYPASS_COUNT != 0)"
         }
         require(lifecycleSrc.contains("replicaDeleteCheck") && lifecycleSrc.contains("PINNED_LAST_USABLE_REPLICA")) {
             "FAIL: last-usable-replica deletion protection missing (PINNED_LAST_REPLICA_DELETE_BYPASS_COUNT != 0)"
         }
-        val gcSrc = file("artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactGcService.java").readText()
+        val gcSrc = file("modules/assets/artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactGcService.java").readText()
         require(gcSrc.contains("deleteCheck")) {
             "FAIL: ArtifactGcService does not route through pin-aware deleteCheck"
         }
@@ -1671,7 +1671,7 @@ tasks.register("verifyGcr2ArtifactAuthority") {
         }
 
         // ── 10. Artifact catalog is projection-only (no canonical write) ──
-        val catalogSrc = file("artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactCatalogRepository.java").readText()
+        val catalogSrc = file("modules/assets/artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactCatalogRepository.java").readText()
         require(!catalogSrc.contains("insertInto(ARTIFACT)") && !catalogSrc.contains("update(ARTIFACT)")) {
             "FAIL: ArtifactCatalogRepository still writes canonical artifact table (ARTIFACT_CATALOG_CANONICAL_AUTHORITY_COUNT != 0)"
         }
@@ -1684,10 +1684,10 @@ tasks.register("verifyGcr2CorrectionV1") {
     group = "verification"
     description = "GCR2-CORRECTION-V1: Artifact query tenant isolation (replica/relation/provenance/traversal DB-scoped; InMemory/Jooq conformance; maxDepth/limit normalized); no cross-tenant exposure"
     doLast {
-        val artifactRepo = file("artifact-module/src/main/java/com/example/platform/artifact/infrastructure/ArtifactRepository.java").readText()
-        val relationRepo = file("artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactRelationRepository.java").readText()
-        val jooqQuery = file("artifact-module/src/main/java/com/example/platform/artifact/infrastructure/JooqArtifactQueryService.java").readText()
-        val inMemory = file("artifact-module/src/main/java/com/example/platform/artifact/domain/InMemoryArtifactQueryService.java").readText()
+        val artifactRepo = file("modules/assets/artifact-module/src/main/java/com/example/platform/artifact/infrastructure/ArtifactRepository.java").readText()
+        val relationRepo = file("modules/assets/artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactRelationRepository.java").readText()
+        val jooqQuery = file("modules/assets/artifact-module/src/main/java/com/example/platform/artifact/infrastructure/JooqArtifactQueryService.java").readText()
+        val inMemory = file("modules/assets/artifact-module/src/main/java/com/example/platform/artifact/domain/InMemoryArtifactQueryService.java").readText()
 
         // 1. Replica queries tenant-scoped via canonical Artifact ownership (EXISTS).
         require(artifactRepo.contains("TENANT_ID.eq(tenantId)") && artifactRepo.split("ARTIFACT_REPLICA.ARTIFACT_ID.eq").size >= 3
@@ -1783,10 +1783,10 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
     group = "verification"
     description = "TIMELINE_EFFECT_TRANSITION_CANONICALIZATION_V1: Timeline owns Effect/Transition/Automation semantics; canonical serializer includes typed parameters (hash participation); no provider command leakage in authored semantics; transition is first-class (not clip effect); automation uses MediaTime"
     doLast {
-        val serializer = file("timeline-module/src/main/java/com/example/platform/timeline/semantics/serialization/CanonicalSerializer.java").readText()
-        val effect = file("timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectInstance.java").readText()
-        val transition = file("timeline-module/src/main/java/com/example/platform/timeline/semantics/transition/TransitionInstance.java").readText()
-        val automation = file("timeline-module/src/main/java/com/example/platform/timeline/semantics/automation/Automation.java").readText()
+        val serializer = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/serialization/CanonicalSerializer.java").readText()
+        val effect = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectInstance.java").readText()
+        val transition = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/transition/TransitionInstance.java").readText()
+        val automation = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/automation/Automation.java").readText()
 
         // 1. Typed parameter state participates in canonical serialization (hash).
         require(serializer.contains("stringMapField(sb, \"parameters\"") && serializer.contains("stringMapField(sb, \"automationBindings\"")) {
@@ -1806,7 +1806,7 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
             "FAIL: transition not first-class relationship (TRANSITION_AS_CLIP_EFFECT_COUNT != 0)"
         }
         // 5. No provider command leakage in timeline authored semantics.
-        val timelineMain = fileTree("timeline-module/src/main").matching { include("**/*.java") }
+        val timelineMain = fileTree("modules/editing/timeline-module/src/main").matching { include("**/*.java") }
                 .map { it.readText() }.joinToString("\n")
         require(!timelineMain.contains("ffmpeg") && !timelineMain.contains("filter_complex")
                 && !timelineMain.contains("eq=")) {
@@ -1817,7 +1817,7 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
             "FAIL: EffectInstance missing definition reference"
         }
         // 7. No Timeline V3 introduced.
-        val timelineDir = file("timeline-module/src/main/java/com/example/platform/timeline")
+        val timelineDir = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline")
         require(timelineDir.walkTopDown().none { it.name.contains("TimelineDocumentV3") }) {
             "FAIL: Timeline V3 introduced (TIMELINE_V3_INTRODUCED_COUNT != 0)"
         }
@@ -1827,14 +1827,14 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
         }
         // 9. SECOND CORRECTION: production merge diff path must emit semantic
         //    ops for effect/transition/automation (CanonicalTimelineDiffCalculator).
-        val diffCalc = file("timeline-module/src/main/java/com/example/platform/timeline/diff/calculation/CanonicalTimelineDiffCalculator.java").readText()
+        val diffCalc = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/diff/calculation/CanonicalTimelineDiffCalculator.java").readText()
         require(diffCalc.contains("TimelineChangeType.EFFECT_CHANGED")
                 && diffCalc.contains("TimelineChangeType.TRANSITION_CHANGED")
                 && diffCalc.contains("TimelineChangeType.AUTOMATION_CHANGED")) {
             "FAIL: production merge diff must emit EFFECT/TRANSITION/AUTOMATION semantic ops"
         }
         // 10. Production patch path materializes the three semantic ops.
-        val patchApplier = file("timeline-module/src/main/java/com/example/platform/timeline/diff/application/TimelinePatchApplier.java").readText()
+        val patchApplier = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/diff/application/TimelinePatchApplier.java").readText()
         fun normalized(source: String) = source.replace(Regex("\\s+"), " ").trim()
         fun hasSemanticPatchPath(source: String): Boolean {
             val code = normalized(source)
@@ -1869,10 +1869,10 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
         //     applied snapshot -> TimelineDocument -> canonical payload.  The
         //     converter must project transitions/automations explicitly and
         //     every merge output path must serialize that projected document.
-        val mergeEngine = file("timeline-module/src/main/java/com/example/platform/timeline/app/TimelineMergeEngine.java").readText()
-        val snapshotConverter = file("timeline-module/src/main/java/com/example/platform/timeline/diff/calculation/TimelineSnapshotConverter.java").readText()
-        val documentSerializer = file("timeline-module/src/main/java/com/example/platform/timeline/app/TimelineDocumentJsonSerializer.java").readText()
-        val timelineDocument = file("timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineDocument.java").readText()
+        val mergeEngine = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineMergeEngine.java").readText()
+        val snapshotConverter = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/diff/calculation/TimelineSnapshotConverter.java").readText()
+        val documentSerializer = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineDocumentJsonSerializer.java").readText()
+        val timelineDocument = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineDocument.java").readText()
         fun hasCanonicalMaterializationPath(
             engineSource: String,
             converterSource: String,
@@ -1950,8 +1950,8 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
         // 12. Field-level local semantics have one authoritative location:
         //     canonical snapshot records own local equality (no central switch
         //     duplication across serializer/diff/patch/merge).
-        val trSnapshot = file("timeline-module/src/main/java/com/example/platform/timeline/diff/calculation/CanonicalTimelineTransitionSnapshot.java").readText()
-        val autoSnapshot = file("timeline-module/src/main/java/com/example/platform/timeline/diff/calculation/CanonicalTimelineAutomationSnapshot.java").readText()
+        val trSnapshot = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/diff/calculation/CanonicalTimelineTransitionSnapshot.java").readText()
+        val autoSnapshot = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/diff/calculation/CanonicalTimelineAutomationSnapshot.java").readText()
         require(trSnapshot.contains("localSemanticsEquals") && autoSnapshot.contains("localSemanticsEquals")) {
             "FAIL: local semantic equality must be owned by the canonical component record"
         }
@@ -1965,7 +1965,7 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
         }
         // 14. THIRD CORRECTION: no unsafe incomplete snapshot constructor
         //     (silent transitions/automations erasure must be impossible).
-        val snapshotRec = file("timeline-module/src/main/java/com/example/platform/timeline/diff/calculation/CanonicalTimelineSnapshot.java").readText()
+        val snapshotRec = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/diff/calculation/CanonicalTimelineSnapshot.java").readText()
         require(snapshotRec.contains("withTracks(") && snapshotRec.contains("withTransitions(")
                 && snapshotRec.contains("withAutomations(")) {
             "FAIL: full-state snapshot copy helpers missing"
@@ -1990,7 +1990,7 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
         }
         // 16. FOURTH CORRECTION: Effect owns local semantic fingerprint
         //     (no central List.toString()/Map.toString() effect signatures).
-        val clipEffect = file("timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/TimelineClipEffect.java").readText()
+        val clipEffect = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/TimelineClipEffect.java").readText()
         require(clipEffect.contains("semanticFingerprint")) {
             "FAIL: Effect must own a deterministic local semantic fingerprint"
         }
@@ -1999,7 +1999,7 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
         }
         // 17. FOURTH CORRECTION: aggregate reference validation enforced by
         //     the canonical validator (transition endpoints + automation targets).
-        val validator = file("timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/TimelineCanonicalValidator.java").readText()
+        val validator = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/TimelineCanonicalValidator.java").readText()
         require(validator.contains("validateTransitions(candidate, clipsById, diagnostics);")
                 && validator.contains("clipsById.get(transition.outgoingClipId())")
                 && validator.contains("clipsById.get(transition.incomingClipId())")
@@ -2014,12 +2014,12 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
             "FAIL: no semantic convenience constructors may remain"
         }
         // 18. FOURTH CORRECTION: no Legacy Clip constructor remains.
-        val candidateModel = file("timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/TimelineCandidate.java").readText()
+        val candidateModel = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/TimelineCandidate.java").readText()
         require(!candidateModel.contains("Legacy constructor")) {
             "FAIL: TimelineCandidate Clip Legacy constructor must be removed"
         }
         // 19. FOURTH CORRECTION: real TimelineMergeEngine E2E test class exists.
-        val e2eTest = file("timeline-module/src/test/java/com/example/platform/timeline/app/EffectTransitionEndToEndMergeTest.java").readText()
+        val e2eTest = file("modules/editing/timeline-module/src/test/java/com/example/platform/timeline/app/EffectTransitionEndToEndMergeTest.java").readText()
         require(e2eTest.contains("e2eM1EffectSourceOnlySurvivesActualMerge")
                 && e2eTest.contains("e2eR1TransitionDeleteLastProducesEmptyMergedState")
                 && e2eTest.contains("e2eC1DivergentEffectEditDoesNotSilentlyMerge")
@@ -2038,7 +2038,7 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
         // 21. FIFTH CORRECTION (F2/F3): single local Effect semantic codec
         //     authority — deep typed encoding, no delimiter grammar in
         //     diff/patch.
-        val effectSemantics = file("timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/EffectCanonicalSemantics.java").readText()
+        val effectSemantics = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/EffectCanonicalSemantics.java").readText()
         require(effectSemantics.contains("deepSorted") && effectSemantics.contains("encodeEffects")
                 && effectSemantics.contains("decodeEffects")) {
             "FAIL: single local Effect canonical codec missing"
@@ -2054,17 +2054,17 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
         require(!candidateModel.contains("public TimelineCandidate(\n            String timelineId,\n            String projectId,\n            TimelineCanonicalProfile profile,\n            List<Track> tracks)")) {
             "FAIL: TimelineCandidate structural-only convenience constructor must be removed"
         }
-        require(!file("timeline-module/src/main/java/com/example/platform/timeline/api/composition/TimelineImportRequest.java").readText()
+        require(!file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/api/composition/TimelineImportRequest.java").readText()
                 .contains("Backward-compatible convenience constructor")) {
             "FAIL: TimelineImportRequest backward-compatible semantic constructor must be removed"
         }
-        require(!file("timeline-module/src/main/java/com/example/platform/timeline/app/InternalTimelineCandidateAdapter.java").readText()
+        require(!file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/InternalTimelineCandidateAdapter.java").readText()
                 .contains("effectKey = \"opaque\"")) {
             "FAIL: opaque effectKey fallback must be removed"
         }
         // 23. SIXTH CORRECTION (S1): whole-Effect fingerprint must be the
         //     complete canonical Effect value — no manual delimiter envelope.
-        val effectSemanticsSrc = file("timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/EffectCanonicalSemantics.java").readText()
+        val effectSemanticsSrc = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/EffectCanonicalSemantics.java").readText()
         require(effectSemanticsSrc.contains("canonicalEffectValue")
                 && effectSemanticsSrc.contains("writeValueAsString(canonicalEffectValue(effect))")) {
             "FAIL: semanticFingerprint must derive from the complete canonical Effect value"
@@ -2083,7 +2083,7 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
             "FAIL: Effect-delete × Automation-modify real three-way E2E missing"
         }
         // ── ROADMAP #19 (G-R19): TimedText local semantic authority ──
-        val timedText = file("timeline-module/src/main/java/com/example/platform/timeline/canonical/TimedTextCanonicalSemantics.java").readText()
+        val timedText = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonical/TimedTextCanonicalSemantics.java").readText()
         require(timedText.contains("canonicalValue") && timedText.contains("semanticFingerprint")
                 && timedText.contains("encodeElements") && timedText.contains("decodeElements")) {
             "FAIL (G-R19-1): TimedTextCanonicalSemantics must be the local authority with canonical/fingerprint/encode/decode"
@@ -2101,11 +2101,11 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
         require(patchApplier.contains("TimedTextCanonicalSemantics.decodeElements")) {
             "FAIL (G-R19-5): patch must delegate TimedText decode to the local authority"
         }
-        require(file("timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineDocument.java").readText()
+        require(file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineDocument.java").readText()
                 .contains("Duplicate TextElement id")) {
             "FAIL (G-R19-6): duplicate TextElement identity validation must exist"
         }
-        val timedTextE2E = file("timeline-module/src/test/java/com/example/platform/timeline/app/TimedTextMergeEngineTest.java").readText()
+        val timedTextE2E = file("modules/editing/timeline-module/src/test/java/com/example/platform/timeline/app/TimedTextMergeEngineTest.java").readText()
         require(timedTextE2E.contains("f1SourceOnlyTimedTextMerge") && timedTextE2E.contains("f3DivergentSameElementConflict")
                 && timedTextE2E.contains("f5DeleteLastEmptyState") && timedTextE2E.contains("f4DeleteVsModifyFailsClosed")) {
             "FAIL (G-R19-7/8/9): real TimelineMergeEngine TimedText E2E (source/divergent/delete-last/delete-vs-modify) missing"
@@ -2119,7 +2119,7 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
         require(!timelineMain.contains("SemanticComponent<")) {
             "FAIL (G-R19-12): no generic SemanticComponent framework introduced"
         }
-        require(!file("timeline-module/src/main/java/com/example/platform/timeline/canonical/TextElement.java").readText()
+        require(!file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonical/TextElement.java").readText()
                 .contains("drawtext") && !timedText.contains("drawtext")) {
             "FAIL (G-R19-14): no provider execution syntax in canonical TimedText"
         }
@@ -2150,7 +2150,7 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
             "FAIL (TT-C2): reflection-based canonical run construction must be removed"
         }
         // ── CHECKPOINT_A (G1-G7): combined semantic closure guards ──
-        val saveService = file("timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionSaveService.java").readText()
+        val saveService = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionSaveService.java").readText()
         require(saveService.contains("extractPinsFromDocument") && saveService.contains("artifactPinValidator.validate")
                 && saveService.contains("registerRevisionPins")) {
             "FAIL (G1): every canonical revision writer must enforce the artifact-pin boundary (extract→validate→register)"
@@ -2180,18 +2180,18 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
         require(!diffCalc.contains("Map<String, Object>") || !diffCalc.contains("new HashMap")) {
             "FAIL (G5): no Map-based generic semantic payload authority"
         }
-        require(!file("timeline-module/build.gradle.kts").readText().contains("render-module")) {
+        require(!file("modules/editing/timeline-module/build.gradle.kts").readText().contains("render-module")) {
             "FAIL (G6): timeline must not depend on render for semantic correctness"
         }
-        require(file("timeline-module/src/test/java/com/example/platform/timeline/app/CheckpointACombinedMergeTest.java").readText()
-                .contains("combinedEightFamilyMerge") && file("timeline-module/src/test/java/com/example/platform/timeline/app/CheckpointAPinInvariantTest.java").readText()
+        require(file("modules/editing/timeline-module/src/test/java/com/example/platform/timeline/app/CheckpointACombinedMergeTest.java").readText()
+                .contains("combinedEightFamilyMerge") && file("modules/editing/timeline-module/src/test/java/com/example/platform/timeline/app/CheckpointAPinInvariantTest.java").readText()
                 .contains("case1MissingArtifactFailsClosed")) {
             "FAIL (G7): combined E2E + pin invariant tests must exist"
         }
         // ── CHECKPOINT_A Round 3 (H1-H8): COMPONENT_LOCAL_SEMANTIC_AUTHORITY ──
-        val transitionAuthority = file("timeline-module/src/main/java/com/example/platform/timeline/semantics/transition/TransitionCanonicalSemantics.java").readText()
-        val automationAuthority = file("timeline-module/src/main/java/com/example/platform/timeline/semantics/automation/AutomationCanonicalSemantics.java").readText()
-        val relationshipAuthority = file("timeline-module/src/main/java/com/example/platform/timeline/semantics/relationship/RelationshipCanonicalSemantics.java").readText()
+        val transitionAuthority = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/transition/TransitionCanonicalSemantics.java").readText()
+        val automationAuthority = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/automation/AutomationCanonicalSemantics.java").readText()
+        val relationshipAuthority = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/relationship/RelationshipCanonicalSemantics.java").readText()
         require(transitionAuthority.contains("canonicalValue") && transitionAuthority.contains("semanticFingerprint")
                 && transitionAuthority.contains("fromCanonicalValue")) {
             "FAIL (H1): Transition-local canonical authority must exist (value/fingerprint/decode)"
@@ -2236,10 +2236,10 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
         require(!diffCalc.contains("GenericSemanticComponent") && !mergeEngine.contains("SemanticComponent")) {
             "FAIL (H6): no generic SemanticComponent framework"
         }
-        require(file("timeline-module/src/test/java/com/example/platform/timeline/semantics/ComponentLocalSemanticAuthorityCollisionTest.java").exists()) {
+        require(file("modules/editing/timeline-module/src/test/java/com/example/platform/timeline/semantics/ComponentLocalSemanticAuthorityCollisionTest.java").exists()) {
             "FAIL (H7): delimiter collision regression tests must exist"
         }
-        require(file("render-module/src/test/java/com/example/platform/render/app/timeline/CheckpointAPinRegistrationRollbackIT.java").exists()) {
+        require(file("modules/rendering/render-module/src/test/java/com/example/platform/render/app/timeline/CheckpointAPinRegistrationRollbackIT.java").exists()) {
             "FAIL (H8): same-path real-PG pin rollback IT must exist"
         }
         // ── CHECKPOINT_A Round 4 (H9-H16): strengthened locality guards over
@@ -2253,7 +2253,7 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
             "diff/calculation/TimelineSnapshotConverter.java"
         )
         val centralSrc = centralClasses.map { f ->
-            file("timeline-module/src/main/java/com/example/platform/timeline/" + f).readText()
+            file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/" + f).readText()
         }.joinToString("\n")
         // H9: zero System.identityHashCode canonical identity across ALL central classes.
         require(!centralSrc.contains("System.identityHashCode")) {
@@ -2274,7 +2274,7 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
         }
         // H12: typed TimelineSourceBinding is the clip source-semantics authority
         //     in BOTH the canonical snapshot and the candidate model.
-        require(file("timeline-module/src/main/java/com/example/platform/timeline/diff/calculation/CanonicalTimelineClipSnapshot.java").readText()
+        require(file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/diff/calculation/CanonicalTimelineClipSnapshot.java").readText()
                 .contains("TimelineSourceBinding sourceBinding")) {
             "FAIL (H12): CanonicalTimelineClipSnapshot must carry the typed TimelineSourceBinding"
         }
@@ -2306,11 +2306,11 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
             "CheckpointARound4TrueMergeE2ETest"
         )
         for (t in r4Tests) {
-            require(file("timeline-module/src/test/java/com/example/platform/timeline/app/" + t + ".java").exists()) {
+            require(file("modules/editing/timeline-module/src/test/java/com/example/platform/timeline/app/" + t + ".java").exists()) {
                 "FAIL (H15): R4 behavioral test " + t + " must exist"
             }
         }
-        require(file("timeline-module/src/test/java/com/example/platform/timeline/app/CheckpointARound4TrueMergeE2ETest.java").readText()
+        require(file("modules/editing/timeline-module/src/test/java/com/example/platform/timeline/app/CheckpointARound4TrueMergeE2ETest.java").readText()
                 .contains("trueEightFamilyProductionMergeE2E")) {
             "FAIL (H15): true eight-family production TimelineMergeEngine E2E missing"
         }
@@ -2321,7 +2321,7 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
             "CheckpointARound4PatchPathPinIT"
         )
         for (t in r4PinITs) {
-            require(file("render-module/src/test/java/com/example/platform/render/app/timeline/" + t + ".java").exists()) {
+            require(file("modules/rendering/render-module/src/test/java/com/example/platform/render/app/timeline/" + t + ".java").exists()) {
                 "FAIL (H16): real-PG pin IT " + t + " must exist"
             }
         }
@@ -2331,8 +2331,8 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
         // H17: CONSTRUCTOR_INJECTION_WITHOUT_EXPLICIT_AUTOWIRED_V1 — the two
         // Round-5 corrected production services must have exactly ONE public
         // constructor, no @Autowired, no test-convenience constructor.
-        val mergeEngineSrc = file("timeline-module/src/main/java/com/example/platform/timeline/app/TimelineMergeEngine.java").readText()
-        val saveServiceSrc = file("timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionSaveService.java").readText()
+        val mergeEngineSrc = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineMergeEngine.java").readText()
+        val saveServiceSrc = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionSaveService.java").readText()
         require(!mergeEngineSrc.contains("org.springframework.beans.factory.annotation.Autowired")
                 && !saveServiceSrc.contains("org.springframework.beans.factory.annotation.Autowired")) {
             "FAIL (H17): explicit @Autowired forbidden on R5-corrected production surfaces (EXPLICIT_AUTOWIRED_IN_ROUND5_CORRECTED_PRODUCTION_SURFACES must be 0)"
@@ -2366,8 +2366,8 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
 
         // H19: Transition/Automation authority must be defined over the DOMAIN
         // value, not the diff snapshot; no synthesized authored defaults.
-        val transitionAuth = file("timeline-module/src/main/java/com/example/platform/timeline/semantics/transition/TransitionCanonicalSemantics.java").readText()
-        val automationAuth = file("timeline-module/src/main/java/com/example/platform/timeline/semantics/automation/AutomationCanonicalSemantics.java").readText()
+        val transitionAuth = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/transition/TransitionCanonicalSemantics.java").readText()
+        val automationAuth = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/automation/AutomationCanonicalSemantics.java").readText()
         require(transitionAuth.contains("canonicalValue(CanonicalTransition")
                 && transitionAuth.contains("fromCanonicalValue(String transitionId, JsonNode node)")) {
             "FAIL (H19): Transition canonical authority must be defined over the CanonicalTransition DOMAIN value"
@@ -2389,7 +2389,7 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
 
         // H20: TimelineCandidate.Clip must carry exactly ONE typed source
         // binding authority — no flat source semantic fields.
-        val candidateSrc = file("timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/TimelineCandidate.java").readText()
+        val candidateSrc = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/TimelineCandidate.java").readText()
         val clipRecord = candidateSrc.substring(candidateSrc.indexOf("public record Clip("))
         require(!clipRecord.contains("String sourceKind") && !clipRecord.contains("String mediaAssetId")
                 && !clipRecord.contains("String mediaStreamId") && !clipRecord.contains("String artifactId")
@@ -2401,12 +2401,12 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
         }
 
         // H21: no silent catch→null narrowing for authored source binding.
-        val adapterSrc = file("timeline-module/src/main/java/com/example/platform/timeline/app/InternalTimelineCandidateAdapter.java").readText()
+        val adapterSrc = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/InternalTimelineCandidateAdapter.java").readText()
         require(!adapterSrc.contains("catch (IllegalArgumentException e) {\n            return null;")
                 && !adapterSrc.contains("catch (Exception e) {\n            return null;")) {
             "FAIL (H21): silent catch→null narrowing of source binding forbidden in adapter"
         }
-        val mapperSrc = file("timeline-module/src/main/java/com/example/platform/timeline/app/TimelineDocumentCandidateMapper.java").readText()
+        val mapperSrc = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineDocumentCandidateMapper.java").readText()
         require(!mapperSrc.contains("catch (IllegalArgumentException invalid) {\n            return null;")) {
             "FAIL (H21): silent catch→null narrowing of source binding forbidden in document mapper"
         }
@@ -2418,7 +2418,7 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
             "CheckpointARound5PersistentMergePinIT"
         )
         for (t in r5Tests) {
-            val searchRoot = if (t.endsWith("IT")) "render-module/src/test" else "timeline-module/src/test"
+            val searchRoot = if (t.endsWith("IT")) "modules/rendering/render-module/src/test" else "modules/editing/timeline-module/src/test"
             val found = file(searchRoot).walkTopDown().any { it.name == t + ".java" }
             require(found) {
                 "FAIL (H22): R5 test " + t + " must exist"
@@ -2445,18 +2445,18 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
             "FAIL (V2-F24): merge must not reproduce snapshot/revision/pin/ref write semantics"
         }
         // V2 F24f: the read repository exposes no revision writer or MAX+1 allocator.
-        val revisionRepoSrc = file("timeline-module/src/main/java/com/example/platform/timeline/adapter/TimelineRevisionRepository.java").readText()
+        val revisionRepoSrc = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/adapter/TimelineRevisionRepository.java").readText()
         require(!revisionRepoSrc.contains("public void insertTx(") && !revisionRepoSrc.contains("public int nextRevisionNumberTx(")) {
             "FAIL (V2-F24f): TimelineRevisionRepository must remain read-only"
         }
         // F24g: the TRUE production-path failure test exists (calls merge(request)).
-        val mergePinIt = file("render-module/src/test/java/com/example/platform/render/app/timeline/CheckpointARound5PersistentMergePinIT.java").readText()
+        val mergePinIt = file("modules/rendering/render-module/src/test/java/com/example/platform/render/app/timeline/CheckpointARound5PersistentMergePinIT.java").readText()
         require(mergePinIt.contains("mergeEngine.merge(request)")) {
             "FAIL (F24g): the real-PG merge failure test must call the actual merge entrypoint"
         }
 
         // ── FINAL_CLOSURE_F2 guards (post-Round-5): canonical strictness ──
-        val sourceBindingSrc = file("timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/TimelineSourceBindingCanonicalSemantics.java").readText()
+        val sourceBindingSrc = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/TimelineSourceBindingCanonicalSemantics.java").readText()
         // F25: canonical decoder consumes AND validates contentDigest.algorithm.
         require(sourceBindingSrc.contains("digestNode.path(\"algorithm\")")) {
             "FAIL (F25): canonical source-binding decoder must consume contentDigest.algorithm"
@@ -2471,8 +2471,8 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
             "FAIL (F27): flat source-range parser must not contain semantic defaults (asLong(30)/asLong(1)/asLong(0))"
         }
         // F28: Transition/Automation strict decoders require integral numeric nodes.
-        val transitionSrc = file("timeline-module/src/main/java/com/example/platform/timeline/semantics/transition/TransitionCanonicalSemantics.java").readText()
-        val automationSrc = file("timeline-module/src/main/java/com/example/platform/timeline/semantics/automation/AutomationCanonicalSemantics.java").readText()
+        val transitionSrc = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/transition/TransitionCanonicalSemantics.java").readText()
+        val automationSrc = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/automation/AutomationCanonicalSemantics.java").readText()
         require(transitionSrc.contains("isIntegralNumber()")) {
             "FAIL (F28a): Transition decoder must require integral JSON nodes for ticks/timeScale"
         }
@@ -2480,13 +2480,13 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
             "FAIL (F28b): Automation decoder must require integral JSON nodes for ticks/timeScale"
         }
         // F28c: the F2 strict-codec test matrix exists.
-        val f2Test = file("timeline-module/src/test/java/com/example/platform/timeline/semantics/CheckpointAFinalClosureF2StrictCodecTest.java").exists()
+        val f2Test = file("modules/editing/timeline-module/src/test/java/com/example/platform/timeline/semantics/CheckpointAFinalClosureF2StrictCodecTest.java").exists()
         require(f2Test) {
             "FAIL (F28c): F2 strict codec test matrix must exist"
         }
 
         // ── POST_FINAL_REVIEW_P1 guards (post-final-review): DB-enforced head CAS ──
-        val currentRevSrc = file("timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionRefMutation.java").readText()
+        val currentRevSrc = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionRefMutation.java").readText()
         // G29: expected revision participates in the UPDATE predicate.
         require(currentRevSrc.contains("HEAD_REVISION_ID.eq(expectedHeadRevisionId)")
                 && currentRevSrc.contains("HEAD_REVISION_ID.isNull()")) {
@@ -2508,7 +2508,7 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
             "FAIL (G30b): head CAS must enforce affected-row count == 1"
         }
         // G30c: the real-PG CAS concurrency test exists and uses the real service.
-        val casIt = file("render-module/src/test/java/com/example/platform/render/app/timeline/CheckpointAPostFinalReviewHeadCasIT.java").readText()
+        val casIt = file("modules/rendering/render-module/src/test/java/com/example/platform/render/app/timeline/CheckpointAPostFinalReviewHeadCasIT.java").readText()
         require(casIt.contains("concurrentWritersSingleWinner")) {
             "FAIL (G30c): real-PG head-CAS concurrency test must exist"
         }
@@ -2533,13 +2533,13 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
             "FAIL (G33): document mapper must not synthesize ZERO for missing source range"
         }
         // G34: TimelineClip must not default trimStart/trimEnd to ZERO.
-        val clipSrc = file("timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineClip.java").readText()
+        val clipSrc = file("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineClip.java").readText()
         require(clipSrc.contains("this.trimStart = trimStart;")
                 && clipSrc.contains("MISSING (null) must remain")) {
             "FAIL (G34): TimelineClip must preserve null trimStart/trimEnd (missing != zero)"
         }
         // G34b: the P2 boundary test matrix exists.
-        val p2Test = file("timeline-module/src/test/java/com/example/platform/timeline/app/CheckpointAPostFinalReviewSourceBindingBoundaryTest.java").exists()
+        val p2Test = file("modules/editing/timeline-module/src/test/java/com/example/platform/timeline/app/CheckpointAPostFinalReviewSourceBindingBoundaryTest.java").exists()
         require(p2Test) {
             "FAIL (G34b): P2 source-binding strict-boundary test matrix must exist"
         }
@@ -2553,13 +2553,13 @@ tasks.register("verifyUnifiedRenderExecutionRetirement") {
     group = "verification"
     doLast {
         val retired = listOf(
-            "render-module/src/main/java/com/example/platform/render/api/RenderController.java",
-            "render-module/src/main/java/com/example/platform/render/app/RenderJobExecutionService.java",
-            "render-module/src/main/java/com/example/platform/render/app/planner/PipelineDagExecutorService.java",
-            "render-module/src/main/java/com/example/platform/render/infrastructure/RenderProviderRouter.java",
-            "workflow-module/src/main/java/com/example/platform/workflow/temporal/RenderWorkflow.java",
-            "workflow-module/src/main/java/com/example/platform/workflow/temporal/RenderActivitiesImpl.java",
-            "delivery-module/src/main/java/com/example/platform/delivery/app/DeliveryJobService.java")
+            "modules/rendering/render-module/src/main/java/com/example/platform/render/api/RenderController.java",
+            "modules/rendering/render-module/src/main/java/com/example/platform/render/app/RenderJobExecutionService.java",
+            "modules/rendering/render-module/src/main/java/com/example/platform/render/app/planner/PipelineDagExecutorService.java",
+            "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/RenderProviderRouter.java",
+            "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/temporal/RenderWorkflow.java",
+            "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/temporal/RenderActivitiesImpl.java",
+            "modules/delivery/delivery-module/src/main/java/com/example/platform/delivery/app/DeliveryJobService.java")
         require(retired.none { file(it).exists() }) { "FAIL: legacy execution authority reintroduced" }
         val v1 = file("applications/platform-app/src/main/resources/db/migration/V1__baseline.sql").readText()
         for (table in listOf("delivery_job", "delivery_destination", "delivery_policy", "render_worker", "render_job_lease", "render_job_queue")) {
@@ -2570,11 +2570,11 @@ tasks.register("verifyUnifiedRenderExecutionRetirement") {
         require(v1.contains("wf_artifact_reuse_index") && v1.contains("create table delivery (")) {
             "FAIL: formal Artifact reuse or Delivery authority missing"
         }
-        val read = file("artifact-module/src/main/java/com/example/platform/artifact/infrastructure/ArtifactOutputReadService.java").readText()
+        val read = file("modules/assets/artifact-module/src/main/java/com/example/platform/artifact/infrastructure/ArtifactOutputReadService.java").readText()
         require(read.contains("AcceptedRenderOutputQuery") && read.contains("content.read(scope") && !read.contains("render-output:")) {
             "FAIL: result read bypasses formal accepted-output or Artifact content authority"
         }
-        val preview = file("artifact-module/src/main/java/com/example/platform/artifact/api/SourceArtifactContentController.java").readText()
+        val preview = file("modules/assets/artifact-module/src/main/java/com/example/platform/artifact/api/SourceArtifactContentController.java").readText()
         val authorize = preview.indexOf("projectAuthorization.requireRead(")
         require(authorize >= 0 && authorize < preview.indexOf("contents.readProjectSourceArtifact(")
                 && !preview.contains("@PostMapping")) {

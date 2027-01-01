@@ -4,7 +4,7 @@ import json,re,sys,argparse
 from pathlib import Path
 import yaml
 root=Path(__file__).resolve().parents[2]
-controller=(root/'composition-module/src/main/java/com/example/platform/composition/api/CompositionController.java').read_text()
+controller=(root/'modules/editing/composition-module/src/main/java/com/example/platform/composition/api/CompositionController.java').read_text()
 methods=re.findall(r'@(GetMapping|PostMapping|PutMapping|DeleteMapping)\("([^"]+)',controller)
 expected={('/composition'+path, method.removesuffix('Mapping').lower()) for method,path in methods}
 def load(p):

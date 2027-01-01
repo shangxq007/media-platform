@@ -17,10 +17,10 @@ REQUIRED_METHODS = (
 )
 REQUIRED_MODULES = (
     "ffmpeg-provider-module",
-    "sandbox-isolation-module",
-    "worker-fabric-module",
+    "modules/execution/sandbox-isolation-module",
+    "modules/execution/worker-fabric-module",
     "provider-plugin-runtime-module",
-    "artifact-module",
+    "modules/assets/artifact-module",
     "applications/platform-distribution",
 )
 MAX_MARKER_BYTES = 4096

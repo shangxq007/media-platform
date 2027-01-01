@@ -19,20 +19,20 @@ class H10R1RenderInitiatorGuardMutationTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.write(
-            "render-module/src/main/java/example/RenderSubmission.java",
+            "modules/rendering/render-module/src/main/java/example/RenderSubmission.java",
             "package example; final class RenderSubmission {}\n",
         )
-        self.write("render-module/build.gradle.kts", "dependencies {}\n")
+        self.write("modules/rendering/render-module/build.gradle.kts", "dependencies {}\n")
         self.write(
-            "identity-access-module/src/main/java/example/Identity.java",
+            "modules/access/identity-access-module/src/main/java/example/Identity.java",
             "package example; final class Identity {}\n",
         )
         self.write(
-            "delivery-module/src/main/java/example/DeliveryCompletion.java",
+            "modules/delivery/delivery-module/src/main/java/example/DeliveryCompletion.java",
             "package example; final class DeliveryCompletion {}\n",
         )
         self.write(
-            "delivery-module/src/main/java/com/example/platform/delivery/app/DeliveryJobService.java",
+            "modules/delivery/delivery-module/src/main/java/com/example/platform/delivery/app/DeliveryJobService.java",
             """package example;
 final class DeliveryJobService {
     int finalizeDeliveriesForRenderJob(String renderJobId) {
@@ -43,7 +43,7 @@ final class DeliveryJobService {
 """,
         )
         self.write(
-            "outbox-event-module/src/main/java/example/Outbox.java",
+            "modules/delivery/outbox-event-module/src/main/java/example/Outbox.java",
             "package example; final class Outbox {}\n",
         )
         self.write(
@@ -77,7 +77,7 @@ final class DeliveryJobService {
 
     def write_event(self, name: str, field: str = "RenderInitiator initiator") -> None:
         self.write(
-            f"render-module/src/main/java/com/example/platform/render/api/event/{name}.java",
+            f"modules/rendering/render-module/src/main/java/com/example/platform/render/api/event/{name}.java",
             f"package com.example.platform.render.api.event; public record {name}({field}) {{}}\n",
         )
 
@@ -102,71 +102,71 @@ final class DeliveryJobService {
         self.assertIn("H10_R1_RENDER_INITIATOR_GUARD=PASS", result.stdout)
 
     def test_rejects_render_notification_dependency(self) -> None:
-        self.write("render-module/build.gradle.kts", 'implementation(project(":notification-module"))\n')
+        self.write("modules/rendering/render-module/build.gradle.kts", 'implementation(project(":notification-module"))\n')
         self.assert_red("RENDER_TO_NOTIFICATION_PRODUCTION_DEPENDENCY_COUNT")
 
     def test_rejects_render_dependency_on_delivery_owner(self) -> None:
-        self.write("render-module/build.gradle.kts", 'implementation(project(":delivery-module"))\n')
+        self.write("modules/rendering/render-module/build.gradle.kts", 'implementation(project(":delivery-module"))\n')
         self.assert_red("RENDER_TO_NOTIFICATION_PRODUCTION_DEPENDENCY_COUNT")
 
     def test_rejects_render_novu_reference(self) -> None:
-        self.write("render-module/src/main/java/example/RenderSubmission.java", "class NovuRenderClient {}\n")
+        self.write("modules/rendering/render-module/src/main/java/example/RenderSubmission.java", "class NovuRenderClient {}\n")
         self.assert_red("RENDER_NOVU_REFERENCE_COUNT")
 
     def test_rejects_identity_novu_reference(self) -> None:
-        self.write("identity-access-module/src/main/java/example/Identity.java", "class NovuIdentityClient {}\n")
+        self.write("modules/access/identity-access-module/src/main/java/example/Identity.java", "class NovuIdentityClient {}\n")
         self.assert_red("IDENTITY_NOVU_REFERENCE_COUNT")
 
     def test_rejects_project_as_recipient(self) -> None:
         self.write(
-            "render-module/src/main/java/example/RenderSubmission.java",
+            "modules/rendering/render-module/src/main/java/example/RenderSubmission.java",
             "void notifyProject() { NotificationAudience.recipient(projectId); }\n",
         )
         self.assert_red("PROJECT_ID_AS_NOTIFICATION_AUDIENCE_COUNT")
 
     def test_rejects_tenant_as_subscriber(self) -> None:
         self.write(
-            "render-module/src/main/java/example/RenderSubmission.java",
+            "modules/rendering/render-module/src/main/java/example/RenderSubmission.java",
             "void notifyTenant() { NotificationAudience.subscriber(tenantId); }\n",
         )
         self.assert_red("TENANT_ID_AS_NOTIFICATION_AUDIENCE_COUNT")
 
     def test_rejects_arbitrary_tenant_user_fallback(self) -> None:
-        self.write("render-module/src/main/java/example/RenderSubmission.java", "var user = tenantMembers.findFirst();\n")
+        self.write("modules/rendering/render-module/src/main/java/example/RenderSubmission.java", "var user = tenantMembers.findFirst();\n")
         self.assert_red("ARBITRARY_TENANT_USER_FALLBACK_COUNT")
 
     def test_rejects_duplicate_principal_identity_authority(self) -> None:
-        self.write("render-module/src/main/java/example/PrincipalId.java", "record PrincipalId(String value) {}\n")
+        self.write("modules/rendering/render-module/src/main/java/example/PrincipalId.java", "record PrincipalId(String value) {}\n")
         self.assert_red("DUPLICATE_PRINCIPAL_ID_AUTHORITY_COUNT")
 
     def test_rejects_fake_human_system_principal(self) -> None:
-        self.write("render-module/src/main/java/example/RenderSubmission.java", 'var actor = CanonicalActor.user("system@example.com", tenantId, roles, "fake");\n')
+        self.write("modules/rendering/render-module/src/main/java/example/RenderSubmission.java", 'var actor = CanonicalActor.user("system@example.com", tenantId, roles, "fake");\n')
         self.assert_red("SYSTEM_RENDER_FAKE_PRINCIPAL_COUNT")
 
     def test_rejects_fake_system_fallback(self) -> None:
         self.write(
-            "render-module/src/main/java/example/RenderSubmission.java",
+            "modules/rendering/render-module/src/main/java/example/RenderSubmission.java",
             'var actor = RenderInitiator.restore(ActorType.SYSTEM, "system:missing", tenantId);\n',
         )
         self.assert_red("SYSTEM_RENDER_FAKE_PRINCIPAL_COUNT")
 
     def test_rejects_completion_time_ambient_actor(self) -> None:
         self.write(
-            "render-module/src/main/java/example/RenderCompletion.java",
+            "modules/rendering/render-module/src/main/java/example/RenderCompletion.java",
             "class RenderCompletion { CanonicalActorResolver resolver; void done() { resolver.resolveCurrentActor(); new RenderJobCompletedEvent(); } }\n",
         )
         self.assert_red("CURRENT_AMBIENT_ACTOR_AT_COMPLETION_COUNT")
 
     def test_rejects_delivery_render_initiator_table_read(self) -> None:
         self.write(
-            "delivery-module/src/main/java/example/DeliveryCompletion.java",
+            "modules/delivery/delivery-module/src/main/java/example/DeliveryCompletion.java",
             "class DeliveryCompletion { Object actor = RENDER_JOB.INITIATOR_ID; }\n",
         )
         self.assert_red("DELIVERY_RENDER_INITIATOR_RAW_TABLE_READ_COUNT")
 
     def test_rejects_failed_delivery_selection_in_finalizer(self) -> None:
         finalizer = self.root / (
-            "delivery-module/src/main/java/com/example/platform/delivery/app/DeliveryJobService.java"
+            "modules/delivery/delivery-module/src/main/java/com/example/platform/delivery/app/DeliveryJobService.java"
         )
         finalizer.write_text(
             finalizer.read_text(encoding="utf-8").replace(
@@ -180,14 +180,14 @@ final class DeliveryJobService {
 
     def test_rejects_failure_time_security_context_access(self) -> None:
         self.write(
-            "render-module/src/main/java/example/RenderFailure.java",
+            "modules/rendering/render-module/src/main/java/example/RenderFailure.java",
             "class RenderFailure { void fail() { SecurityContextHolder.getContext(); new RenderJobFailedEvent(); } }\n",
         )
         self.assert_red("CURRENT_AMBIENT_ACTOR_AT_FAILURE_COUNT")
 
     def test_rejects_missing_initiator_at_submission(self) -> None:
         self.write(
-            "render-module/src/main/java/example/RenderSubmission.java",
+            "modules/rendering/render-module/src/main/java/example/RenderSubmission.java",
             "class RenderSubmission { void submit() { orchestrator.submitRenderJob(request, null); } }\n",
         )
         self.assert_red("MISSING_INITIATOR_AT_SUBMISSION_COUNT")
@@ -224,9 +224,9 @@ final class DeliveryJobService {
 
     def test_excludes_generated_build_worktree_and_node_modules(self) -> None:
         for relative in (
-            "render-module/build/generated/Bad.java",
+            "modules/rendering/render-module/build/generated/Bad.java",
             "render-module/generated/Bad.java",
-            ".worktrees/other/render-module/src/main/java/Bad.java",
+            ".worktrees/other/modules/rendering/render-module/src/main/java/Bad.java",
             "render-module/node_modules/Bad.java",
             ".git/objects/Bad.java",
         ):
@@ -246,7 +246,7 @@ final class DeliveryJobService {
         self.assertIn("ERROR=EMPTY_SCAN_UNIVERSE", result.stdout)
 
     def test_accepts_persisted_actor_with_separate_tenant_scope(self):
-        self.write("render-module/src/main/java/example/RenderSubmission.java",
+        self.write("modules/rendering/render-module/src/main/java/example/RenderSubmission.java",
                    "var actor = new Principal(actorId, actorType, tenantId);\n")
         result=self.run_guard()
         self.assertEqual(0,result.returncode,result.stdout+result.stderr)
@@ -258,7 +258,7 @@ final class DeliveryJobService {
         self.assertEqual(0,result.returncode,result.stdout+result.stderr)
 
     def test_still_rejects_tenant_substitution_for_actor_identity(self):
-        self.write("render-module/src/main/java/example/RenderSubmission.java",
+        self.write("modules/rendering/render-module/src/main/java/example/RenderSubmission.java",
                    "var actor = new Principal(tenantId, actorType, tenantId);\n")
         self.assert_red("SYSTEM_RENDER_FAKE_PRINCIPAL_COUNT")
 

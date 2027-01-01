@@ -42,13 +42,13 @@ def strip_java_comments(text):
     return re.sub(r"(?m)//.*$", " ", re.sub(r"(?s)/\*.*?\*/", " ", text))
 
 
-artifact_cache = "render-module/src/main/java/com/example/platform/render/infrastructure/renderplan/ArtifactCache.java"
+artifact_cache = "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/renderplan/ArtifactCache.java"
 report("LEGACY_HASH_TO_URI_ARTIFACT_CACHE_AUTHORITY_COUNT", int((root / artifact_cache).exists()),
        [artifact_cache] if (root / artifact_cache).exists() else [])
 
 legacy_concurrent = regex_hits(
     r"ConcurrentHashMap\s*<\s*String\s*,\s*String\s*>",
-    lambda path: path.startswith("render-module/") and ("ArtifactCache" in path or "reuse" in path.lower()))
+    lambda path: path.startswith("modules/rendering/render-module/") and ("ArtifactCache" in path or "reuse" in path.lower()))
 report("LEGACY_CONCURRENT_HASHMAP_ARTIFACT_REUSE_AUTHORITY_COUNT", len(legacy_concurrent), legacy_concurrent)
 
 identity_files = [
@@ -64,14 +64,14 @@ report("RAW_STORAGE_URI_AS_REUSE_IDENTITY_COUNT", len(raw_uri_hits), raw_uri_hit
 
 direct_skip = regex_hits(
     r"skipExecution|reuseArtifactUri|shouldSkipIncrementalReuse|incrementalMode[^\n]{0,80}[\"']reuse[\"']",
-    lambda path: path.startswith("render-module/")
+    lambda path: path.startswith("modules/rendering/render-module/")
     and ("Incremental" in path or "SegmentPlanFilter" in path or "Pipeline" in path))
 report("INCREMENTAL_PLAN_DIRECT_SKIP_WITHOUT_ARTIFACT_VALIDATION_COUNT", len(direct_skip), direct_skip)
 
 # The former render-module ReusableArtifact (a URI-based direct reuse truth) was retired
 # and replaced by the worker-fabric ReusableArtifactRecord, which carries an Artifact pin
 # and never a storage location. The direct-reuse-truth law now inspects that record.
-reusable_value = read("worker-fabric-module/src/main/java/com/example/platform/workerfabric/reuse/ReusableArtifactRecord.java")
+reusable_value = read("modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric/reuse/ReusableArtifactRecord.java")
 direct_truth = 0 if ("ArtifactPin" in reusable_value
                      and "String uri" not in reusable_value
                      and "storageUri" not in reusable_value) else 1
@@ -80,43 +80,43 @@ report("INCREMENTAL_PLAN_DIRECT_REUSE_TRUTH_COUNT", direct_truth,
 
 opendal = regex_hits(
     r"org\.apache\.opendal|\bOpenDal\w*|\bOpenDAL\b",
-    lambda path: path.startswith("worker-fabric-module/") or "/providernative/" in path)
+    lambda path: path.startswith("modules/execution/worker-fabric-module/") or "/providernative/" in path)
 report("PROVIDER_DIRECT_OPENDAL_DEPENDENCY_COUNT", len(opendal), opendal)
 
 backend = regex_hits(
     r"software\.amazon\.awssdk|\bS3\w*|\bRustFS\b|\bR2\b|s3://|r2://|rustfs://",
-    lambda path: path.startswith("worker-fabric-module/") or "/providernative/" in path)
+    lambda path: path.startswith("modules/execution/worker-fabric-module/") or "/providernative/" in path)
 report("PROVIDER_DIRECT_S3_RUSTFS_R2_DEPENDENCY_COUNT", len(backend), backend)
 
-resolver = read("worker-fabric-module/src/main/java/com/example/platform/workerfabric/reuse/ArtifactReuseResolver.java")
+resolver = read("modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric/reuse/ArtifactReuseResolver.java")
 cache_authority = 0 if all(token in resolver for token in (
     "ArtifactQueryService", "getArtifact(tenantId", "ArtifactState.AVAILABLE", "contentDigest().matches")) else 1
 report("CACHE_AS_ARTIFACT_EXISTENCE_AUTHORITY_COUNT", cache_authority,
        ["ArtifactReuseResolver.java"] if cache_authority else [])
 
-index = read("worker-fabric-module/src/main/java/com/example/platform/workerfabric/infrastructure/JooqArtifactReuseIndex.java")
+index = read("modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric/infrastructure/JooqArtifactReuseIndex.java")
 eviction_delete = 0 if (
     "delete from worker_fabric.wf_artifact_reuse_index" in index
     and not re.search(r'delete\s+from\s+(?:"?artifacts"?\.)?"?artifact\b', index, re.I)) else 1
 report("CACHE_EVICTION_DIRECT_ARTIFACT_DELETE_AUTHORITY_COUNT", eviction_delete,
        ["JooqArtifactReuseIndex.java"] if eviction_delete else [])
 
-plan_lowerer = read("worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/providernative/PlanLowerer.java")
+plan_lowerer = read("modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/providernative/PlanLowerer.java")
 lowerer_reads = len(re.findall(
     r"ArtifactReuseIndex|ArtifactCache|cache\.|lookup\(|StorageProvider|Materializer", plan_lowerer))
 report("PLAN_LOWERER_MUTABLE_CACHE_READ_COUNT", lowerer_reads,
        ["PlanLowerer.java"] * lowerer_reads)
 
-redis = regex_hits(r"\bRedis\w*|redis://", lambda path: path.startswith("worker-fabric-module/"))
+redis = regex_hits(r"\bRedis\w*|redis://", lambda path: path.startswith("modules/execution/worker-fabric-module/"))
 report("REDIS_EXECUTION_AUTHORITY_COUNT", len(redis), redis)
 
 distributed_locks = regex_hits(
     r"Alluxio|JuiceFS|Dragonfly|distributed\s+cache\s+lock|single-flight.{0,40}execution\s+ownership",
-    lambda path: path.startswith("worker-fabric-module/"), re.I)
+    lambda path: path.startswith("modules/execution/worker-fabric-module/"), re.I)
 report("DISTRIBUTED_CACHE_EXECUTION_LOCK_AUTHORITY_COUNT", len(distributed_locks), distributed_locks)
 
 output_commit = read(
-    "worker-fabric-module/src/main/java/com/example/platform/workerfabric/reuse/ArtifactOutputCommitOrchestrator.java")
+    "modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric/reuse/ArtifactOutputCommitOrchestrator.java")
 staged_direct_commit = 0 if all(token in output_commit for token in (
     "provider.beginWrite(", "provider.write(", "provider.completeWrite(",
     "bindRequest(metadata, publication)")) and not re.search(
@@ -134,7 +134,7 @@ report("PROVIDER_DIRECT_STORAGE_OR_ARTIFACT_AUTHORITY_COUNT", provider_storage_a
        ["worker-fabric-module/domain/providernative"] * provider_storage_authority)
 
 closed_loop = read(
-    "worker-fabric-module/src/main/java/com/example/platform/workerfabric/reuse/RuntimeClosedLoopOrchestrator.java")
+    "modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric/reuse/RuntimeClosedLoopOrchestrator.java")
 closed_loop_code = strip_java_comments(closed_loop)
 unvalidated_pruning = 0 if all(token in closed_loop for token in (
     "decision.outcome() == ValidatedReuseDecision.Outcome.VALIDATED_HIT",
@@ -169,34 +169,34 @@ report("GENERIC_REUSE_INDEX_CAS_FRAMEWORK_COUNT", generic_reuse_cas,
 
 worker_runtime_code = "\n".join(
     strip_java_comments(text) for path, text in files
-    if path.startswith("worker-fabric-module/src/main/"))
+    if path.startswith("modules/execution/worker-fabric-module/src/main/"))
 multi_output_runtime = len(re.findall(
     r"\bProviderExecutionOutputs\b|(?:List|Collection|Set)\s*<\s*ProviderExecutionOutput\s*>",
     worker_runtime_code))
 report("MULTI_OUTPUT_RUNTIME_IMPLEMENTATION_COUNT", multi_output_runtime,
-       ["worker-fabric-module/src/main"] * multi_output_runtime)
+       ["modules/execution/worker-fabric-module/src/main"] * multi_output_runtime)
 
 tenant_guard = 0 if all(token in resolver for token in (
     "tenantId.equals(record.tenantId())", "getArtifact(tenantId")) else 1
 report("CROSS_TENANT_REUSE_WITHOUT_AUTHORIZATION_COUNT", tenant_guard,
        ["ArtifactReuseResolver.java"] if tenant_guard else [])
 
-deriver = read("media-execution-plan-module/src/main/java/com/example/platform/execution/taskgraph/ExecutionReuseKeyDeriver.java")
+deriver = read("modules/rendering/media-execution-plan-module/src/main/java/com/example/platform/execution/taskgraph/ExecutionReuseKeyDeriver.java")
 predecessor_section = deriver[deriver.find("private static String predecessorContribution"):]
 future_pin = len(re.findall(r"ArtifactId|ContentDigest|artifactPin", predecessor_section))
 report("FUTURE_ARTIFACT_PIN_REQUIRED_FOR_COMPUTED_REUSE_KEY_COUNT", future_pin,
        ["ExecutionReuseKeyDeriver.java"] * future_pin)
 
-media_build = read("media-execution-plan-module/build.gradle.kts")
+media_build = read("modules/rendering/media-execution-plan-module/build.gradle.kts")
 dependency_count = media_build.count("worker-fabric-module")
 report("MEDIA_EXECUTION_PLAN_TO_WORKER_FABRIC_DEPENDENCY_COUNT", dependency_count,
-       ["media-execution-plan-module/build.gradle.kts"] * dependency_count)
+       ["modules/rendering/media-execution-plan-module/build.gradle.kts"] * dependency_count)
 
 runtime_adapter_path = (
-    "worker-fabric-module/src/main/java/com/example/platform/workerfabric/"
+    "modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric/"
     "domain/providernative/RuntimeAdapter.java")
 runtime_binding_path = (
-    "worker-fabric-module/src/main/java/com/example/platform/workerfabric/"
+    "modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric/"
     "domain/providernative/ProviderNativeRuntimeBinding.java")
 runtime_adapter = read(runtime_adapter_path)
 runtime_binding = read(runtime_binding_path)
@@ -234,12 +234,12 @@ report("LOGICAL_RUNTIME_INPUT_DEDUP_BY_ARTIFACT_PIN_COUNT", logical_pin_dedup,
 worker_execution_type_leaks = regex_hits(
     r"execution\.planning\.ExecutionIoProjection\.InputBinding"
     r"|execution\.domain\.ExecutionStepId",
-    lambda path: path.startswith("worker-fabric-module/src/main/"))
+    lambda path: path.startswith("modules/execution/worker-fabric-module/src/main/"))
 report("WORKER_FABRIC_DIRECT_INTERNAL_EXECUTION_TYPE_DEPENDENCY_COUNT",
        len(worker_execution_type_leaks), worker_execution_type_leaks)
 
 task_dependency = read(
-    "media-execution-plan-module/src/main/java/com/example/platform/execution/"
+    "modules/rendering/media-execution-plan-module/src/main/java/com/example/platform/execution/"
     "taskgraph/ExecutableTaskDependency.java")
 input_binding_leaks = len(re.findall(r"\bInputBinding\s+consumerInput\b", task_dependency))
 report("TASKGRAPH_DEPENDENCY_INPUT_BINDING_LEAK_COUNT", input_binding_leaks,

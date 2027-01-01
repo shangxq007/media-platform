@@ -173,7 +173,7 @@ jobs:
           set -euo pipefail
           python3 docs/architecture/governance/automated-guards/check-phase17-sandbox-conformance-results.py \
             --manifest docs/architecture/governance/automated-guards/phase17-sandbox-conformance-tests.tsv \
-            --results-root sandbox-isolation-module/build/test-results/phase17SandboxConformanceTest \
+            --results-root modules/execution/sandbox-isolation-module/build/test-results/phase17SandboxConformanceTest \
             --results-root applications/platform-app/build/test-results/phase17SandboxConformanceTest \
             --freshness-marker build/phase17-sandbox-conformance/started.json \
             --expected-sha "${{ github.sha }}" \
@@ -196,8 +196,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           path: |
-            sandbox-isolation-module/build/test-results/phase17SandboxConformanceTest/TEST-com.example.platform.sandbox.BubblewrapSandboxProcessLauncherIntegrationTest.xml
-            sandbox-isolation-module/build/test-results/phase17SandboxConformanceTest/TEST-com.example.platform.sandbox.ContainerSandboxProcessLauncherIntegrationTest.xml
+            modules/execution/sandbox-isolation-module/build/test-results/phase17SandboxConformanceTest/TEST-com.example.platform.sandbox.BubblewrapSandboxProcessLauncherIntegrationTest.xml
+            modules/execution/sandbox-isolation-module/build/test-results/phase17SandboxConformanceTest/TEST-com.example.platform.sandbox.ContainerSandboxProcessLauncherIntegrationTest.xml
             applications/platform-app/build/test-results/phase17SandboxConformanceTest/TEST-com.example.platform.ingest.preflight.ffprobe.FFprobeMediaMetadataProviderTest.xml
             applications/platform-app/build/test-results/phase17SandboxConformanceTest/TEST-com.example.platform.ingest.preflight.IngestMetadataMergerTest.xml
             docs/architecture/governance/automated-guards/phase17-sandbox-conformance-tests.tsv

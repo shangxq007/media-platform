@@ -16,29 +16,29 @@ LEDGER_REL = Path("docs/architecture/governance/roadmap-22-phase-20-resource-acc
 CLOSURE_REL = Path("docs/architecture/governance/roadmap-22-phase-20-resource-accounting-hardware-provider-conformance-implementation-closure-v1.json")
 PHASE19_GUARD_REL = Path("scripts/phase19-render-zero-awareness-guard.py")
 PHYSICAL_PATHS = (
-    "media-execution-plan-module/src/main/java/com/example/platform/execution/planning/PhysicalExecutionPlan.java",
-    "media-execution-plan-module/src/main/java/com/example/platform/execution/planning/PhysicalPlannerV1.java",
+    "modules/rendering/media-execution-plan-module/src/main/java/com/example/platform/execution/planning/PhysicalExecutionPlan.java",
+    "modules/rendering/media-execution-plan-module/src/main/java/com/example/platform/execution/planning/PhysicalPlannerV1.java",
 )
 EXECUTION_RESOURCE_REQUIREMENT_PATH = Path(
-    "media-execution-plan-module/src/main/java/com/example/platform/execution/domain/"
+    "modules/rendering/media-execution-plan-module/src/main/java/com/example/platform/execution/domain/"
     "ExecutionResourceRequirement.java")
 EXECUTION_REQUIREMENT_PATH = Path(
-    "media-execution-plan-module/src/main/java/com/example/platform/execution/planning/"
+    "modules/rendering/media-execution-plan-module/src/main/java/com/example/platform/execution/planning/"
     "ExecutionRequirement.java")
 PROVIDER_COMPATIBILITY_GRAPH_PATH = Path(
-    "media-execution-plan-module/src/main/java/com/example/platform/execution/compatibility/"
+    "modules/rendering/media-execution-plan-module/src/main/java/com/example/platform/execution/compatibility/"
     "ProviderCompatibilityGraph.java")
 PROVIDER_COMPATIBILITY_GRAPH_DIGEST_PATH = Path(
-    "media-execution-plan-module/src/main/java/com/example/platform/execution/compatibility/"
+    "modules/rendering/media-execution-plan-module/src/main/java/com/example/platform/execution/compatibility/"
     "ProviderCompatibilityGraphDigest.java")
 PROVIDER_FEASIBILITY_VIEW_PATH = Path(
-    "media-execution-plan-module/src/main/java/com/example/platform/execution/compatibility/"
+    "modules/rendering/media-execution-plan-module/src/main/java/com/example/platform/execution/compatibility/"
     "ProviderFeasibilityView.java")
 REMOTION_RUNTIME_PROBE_PATH = Path(
-    "render-module/src/main/java/com/example/platform/render/domain/remotion/"
+    "modules/rendering/render-module/src/main/java/com/example/platform/render/domain/remotion/"
     "RemotionRuntimeProbe.java")
 RENDER_TOOL_CAPABILITY_INVENTORY_PATH = Path(
-    "render-module/src/main/java/com/example/platform/render/infrastructure/"
+    "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/"
     "RenderToolCapabilityInventory.java")
 EXPECTED_IDS = tuple(f"RA-{number:03d}" for number in range(1, 46))
 ALLOWED_OUTCOMES = {
@@ -258,7 +258,7 @@ def validate_execution_resource_requirement_delete_shadow(root: Path) -> None:
 
 def compatibility_production_files(root: Path) -> list[Path]:
     compatibility_root = (
-        root / "media-execution-plan-module/src/main/java/com/example/platform/execution/compatibility")
+        root / "modules/rendering/media-execution-plan-module/src/main/java/com/example/platform/execution/compatibility")
     files = sorted(compatibility_root.rglob("*.java")) if compatibility_root.is_dir() else []
     if not files:
         fail("provider compatibility production universe is empty")
@@ -321,15 +321,15 @@ def validate_remotion_runtime_probe_migration(root: Path) -> None:
     if (root / REMOTION_RUNTIME_PROBE_PATH).exists():
         fail("RemotionRuntimeProbe historical member still exists")
     for relative, type_name in (
-        (Path("worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/"
+        (Path("modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/"
               "RuntimeDependencyObservation.java"), "RuntimeDependencyObservation"),
-        (Path("worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/"
+        (Path("modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/"
               "ProviderHardwareObservation.java"), "ProviderHardwareObservation"),
-        (Path("worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/"
+        (Path("modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/"
               "ProviderProbeResult.java"), "ProviderProbeResult"),
     ):
         require_declared_type(root, relative, type_name, "canonical worker/provider runtime observation")
-    render_domain = root / "render-module/src/main/java/com/example/platform/render/domain"
+    render_domain = root / "modules/rendering/render-module/src/main/java/com/example/platform/render/domain"
     universe = sorted(render_domain.rglob("*.java")) if render_domain.is_dir() else []
     if not universe:
         fail("render-domain runtime-probe production universe is empty")
@@ -358,7 +358,7 @@ def validate_render_tool_capability_inventory_migration(root: Path) -> None:
     hits: list[str] = []
     for path in source_files(root):
         relative = path.relative_to(root).as_posix()
-        if not relative.startswith("render-module/src/main/java/"):
+        if not relative.startswith("modules/rendering/render-module/src/main/java/"):
             continue
         code = strip_java_non_code(path.read_text(encoding="utf-8", errors="replace"))
         if authority_identifier.search(code) or behavior.search(code):
@@ -377,8 +377,8 @@ def validate_current_tree_clean_forward_lifecycle(root: Path) -> None:
 
 def h1_kernel_files(root: Path) -> list[Path]:
     roots = (
-        root / "worker-fabric-module/src/main/java/com/example/platform/workerfabric",
-        root / "media-execution-plan-module/src/main/java/com/example/platform/execution/compatibility",
+        root / "modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric",
+        root / "modules/rendering/media-execution-plan-module/src/main/java/com/example/platform/execution/compatibility",
     )
     files = sorted(path for source_root in roots if source_root.is_dir() for path in source_root.rglob("*.java"))
     if not files:
@@ -388,8 +388,8 @@ def h1_kernel_files(root: Path) -> list[Path]:
 
 def h1_production_files(root: Path) -> list[Path]:
     roots = (
-        root / "worker-fabric-module/src/main/java/com/example/platform/workerfabric",
-        root / "media-execution-plan-module/src/main/java/com/example/platform/execution",
+        root / "modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric",
+        root / "modules/rendering/media-execution-plan-module/src/main/java/com/example/platform/execution",
     )
     files = sorted(path for source_root in roots if source_root.is_dir() for path in source_root.rglob("*.java"))
     if not files:
@@ -398,7 +398,7 @@ def h1_production_files(root: Path) -> list[Path]:
 
 
 def workerfabric_production_files(root: Path) -> list[Path]:
-    source_root = root / "worker-fabric-module/src/main/java/com/example/platform/workerfabric"
+    source_root = root / "modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric"
     files = sorted(source_root.rglob("*.java")) if source_root.is_dir() else []
     if not files:
         fail("workerfabric production Java universe is empty")
@@ -431,7 +431,7 @@ def validate_workerfabric_planning_isolation(root: Path) -> None:
 
 
 def validate_stage_separation(root: Path) -> None:
-    stage1_root = root / "media-execution-plan-module/src/main/java/com/example/platform/execution/compatibility"
+    stage1_root = root / "modules/rendering/media-execution-plan-module/src/main/java/com/example/platform/execution/compatibility"
     stage1_files = sorted(stage1_root.rglob("*.java")) if stage1_root.is_dir() else []
     if not stage1_files:
         fail("Stage-1 compatibility production universe is empty")
@@ -461,13 +461,13 @@ def validate_stage_separation(root: Path) -> None:
 def validate_h2_shared_type_shadows(root: Path) -> None:
     canonical = {
         "RuntimeDependencyFingerprint": (
-            "worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/"
+            "modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/"
             "RuntimeDependencyFingerprint.java"),
         "RuntimeDependencyObservation": (
-            "worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/"
+            "modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/"
             "RuntimeDependencyObservation.java"),
         "RuntimeDependencyRequirement": (
-            "worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/"
+            "modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/"
             "RuntimeDependencyRequirement.java"),
     }
     declarations = re.compile(
@@ -560,7 +560,7 @@ def validate_global_native_tool_authority(root: Path) -> None:
 
 
 def validate_ambient_render_process_discovery(root: Path) -> None:
-    render_root = root / "render-module/src/main/java"
+    render_root = root / "modules/rendering/render-module/src/main/java"
     universe = sorted(
         path for path in render_root.rglob("*.java")
         if not any(part in EXCLUDED_PARTS for part in path.relative_to(root).parts)
@@ -689,11 +689,11 @@ def validate_stage_mapping(root: Path, closure_by_id: dict[str, dict]) -> None:
     if mapping != expected:
         fail(f"RA-037 explicit typed mapping mismatch: {mapping}")
     stage1 = enum_constants(
-        root / "media-execution-plan-module/src/main/java/com/example/platform/execution/compatibility/StaticCompatibilityConstraint.java",
+        root / "modules/rendering/media-execution-plan-module/src/main/java/com/example/platform/execution/compatibility/StaticCompatibilityConstraint.java",
         "ProviderDeviceKind",
     )
     stage2 = enum_constants(
-        root / "worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/DeviceKind.java",
+        root / "modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/DeviceKind.java",
         "DeviceKind",
     )
     if stage1 != set(mapping) or stage2 != set(mapping.values()):
@@ -750,25 +750,25 @@ def validate_scope(root: Path) -> None:
         "scripts/test-phase20-resource-accounting-contract-guard.py",
         "scripts/phase20-resource-accounting-implementation-closure-guard.py",
         "scripts/test-phase20-resource-accounting-implementation-closure-guard.py",
-        "media-execution-plan-module/src/main/java/com/example/platform/execution/taskgraph/ProviderBoundExecutableTaskGraph.java",
-        "media-execution-plan-module/src/test/java/com/example/platform/execution/taskgraph/ProviderBoundExecutableTaskGraphTest.java",
-        "worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/NativeRuntimeEligibilityRequest.java",
-        "worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/RuntimeDependencyFingerprint.java",
-        "worker-fabric-module/src/test/java/com/example/platform/workerfabric/domain/RuntimeEligibilityEvaluatorTest.java",
-        "worker-fabric-module/src/test/java/com/example/platform/workerfabric/domain/RuntimeDependencyFingerprintTest.java",
+        "modules/rendering/media-execution-plan-module/src/main/java/com/example/platform/execution/taskgraph/ProviderBoundExecutableTaskGraph.java",
+        "modules/rendering/media-execution-plan-module/src/test/java/com/example/platform/execution/taskgraph/ProviderBoundExecutableTaskGraphTest.java",
+        "modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/NativeRuntimeEligibilityRequest.java",
+        "modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/RuntimeDependencyFingerprint.java",
+        "modules/execution/worker-fabric-module/src/test/java/com/example/platform/workerfabric/domain/RuntimeEligibilityEvaluatorTest.java",
+        "modules/execution/worker-fabric-module/src/test/java/com/example/platform/workerfabric/domain/RuntimeDependencyFingerprintTest.java",
         "docs/architecture/governance/automated-guards/phase17-sandbox-isolation-clean-forward-ledger.tsv",
         "docs/architecture/governance/roadmap-22-phase-17-sandbox-isolation-decision-recovery.md",
         "docs/architecture/governance/automated-guards/check-phase17-sandbox-architecture.py",
         "docs/review/render-tool-capability-inventory.md",
-        "render-module/src/main/java/com/example/platform/render/domain/remotion/RemotionRuntimeProbe.java",
-        "render-module/src/main/java/com/example/platform/render/infrastructure/NodeEnvironmentCheck.java",
-        "render-module/src/main/java/com/example/platform/render/infrastructure/RemotionEnvironmentCheck.java",
-        "render-module/src/main/java/com/example/platform/render/infrastructure/RenderToolCapabilityInventory.java",
-        "render-module/src/test/java/com/example/platform/render/domain/remotion/RemotionExecutionPolicyTest.java",
-        "render-module/src/test/java/com/example/platform/render/domain/remotion/RemotionLocalExecutionAuditTest.java",
-        "render-module/src/test/java/com/example/platform/render/domain/remotion/RemotionLocalExecutionRunnerTest.java",
-        "render-module/src/test/java/com/example/platform/render/domain/remotion/RemotionRuntimeAvailabilityTest.java",
-        "render-module/src/test/java/com/example/platform/render/infrastructure/RenderToolCapabilityInventoryTest.java",
+        "modules/rendering/render-module/src/main/java/com/example/platform/render/domain/remotion/RemotionRuntimeProbe.java",
+        "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/NodeEnvironmentCheck.java",
+        "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/RemotionEnvironmentCheck.java",
+        "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/RenderToolCapabilityInventory.java",
+        "modules/rendering/render-module/src/test/java/com/example/platform/render/domain/remotion/RemotionExecutionPolicyTest.java",
+        "modules/rendering/render-module/src/test/java/com/example/platform/render/domain/remotion/RemotionLocalExecutionAuditTest.java",
+        "modules/rendering/render-module/src/test/java/com/example/platform/render/domain/remotion/RemotionLocalExecutionRunnerTest.java",
+        "modules/rendering/render-module/src/test/java/com/example/platform/render/domain/remotion/RemotionRuntimeAvailabilityTest.java",
+        "modules/rendering/render-module/src/test/java/com/example/platform/render/infrastructure/RenderToolCapabilityInventoryTest.java",
     }
     status = git_output(root, "status", "--porcelain=v1", "--untracked-files=all")
     changed: set[str] = set()

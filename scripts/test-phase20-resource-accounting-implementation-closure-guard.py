@@ -17,8 +17,8 @@ LEDGER_REL = Path("docs/architecture/governance/roadmap-22-phase-20-resource-acc
 CLOSURE_REL = Path("docs/architecture/governance/roadmap-22-phase-20-resource-accounting-hardware-provider-conformance-implementation-closure-v1.json")
 PHASE19_REL = Path("scripts/phase19-render-zero-awareness-guard.py")
 PHYSICAL_PATHS = (
-    Path("media-execution-plan-module/src/main/java/com/example/platform/execution/planning/PhysicalExecutionPlan.java"),
-    Path("media-execution-plan-module/src/main/java/com/example/platform/execution/planning/PhysicalPlannerV1.java"),
+    Path("modules/rendering/media-execution-plan-module/src/main/java/com/example/platform/execution/planning/PhysicalExecutionPlan.java"),
+    Path("modules/rendering/media-execution-plan-module/src/main/java/com/example/platform/execution/planning/PhysicalPlannerV1.java"),
 )
 EXCLUDED = {".git", ".worktrees", "build", "bin", "generated", "out", ".gradle"}
 
@@ -200,7 +200,7 @@ def main() -> int:
             "INJECTED_COMMERCIAL_IMPORT",
             fixture,
             baseline,
-            Path("worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/InjectedCommercialFeasibility.java"),
+            Path("modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/InjectedCommercialFeasibility.java"),
             """package com.example.platform.workerfabric.domain;
 import com.example.platform.billing.usage.UsageRecord;
 final class InjectedCommercialFeasibility { UsageRecord usage; }
@@ -210,21 +210,21 @@ final class InjectedCommercialFeasibility { UsageRecord usage; }
             "INJECTED_WORKERFABRIC_PHYSICAL_PLAN_UNIT_REFERENCE",
             fixture,
             baseline,
-            Path("worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/InjectedPlanningLeak.java"),
+            Path("modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/InjectedPlanningLeak.java"),
             """package com.example.platform.workerfabric.domain;
 import com.example.platform.execution.planning.PhysicalExecutionPlan.PhysicalPlanUnit;
 final class InjectedPlanningLeak { PhysicalPlanUnit unit; }
 """,
             (
                 "workerfabric PhysicalPlanUnit references found",
-                "worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/InjectedPlanningLeak.java",
+                "modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/InjectedPlanningLeak.java",
             ),
         )
         file_mutation(
             "INJECTED_EXECUTION_RESOURCE_REQUIREMENT_SHADOW",
             fixture,
             baseline,
-            Path("media-execution-plan-module/src/main/java/com/example/platform/execution/domain/InjectedExecutionResourceRequirement.java"),
+            Path("modules/rendering/media-execution-plan-module/src/main/java/com/example/platform/execution/domain/InjectedExecutionResourceRequirement.java"),
             """package com.example.platform.execution.domain;
 record ExecutionResourceRequirement(long cpuMillis) {}
 """,
@@ -237,7 +237,7 @@ record ExecutionResourceRequirement(long cpuMillis) {}
             "INJECTED_PROVIDER_COMPATIBILITY_GRAPH_AUTHORITY",
             fixture,
             baseline,
-            Path("media-execution-plan-module/src/main/java/com/example/platform/execution/compatibility/InjectedProviderCompatibilityAuthority.java"),
+            Path("modules/rendering/media-execution-plan-module/src/main/java/com/example/platform/execution/compatibility/InjectedProviderCompatibilityAuthority.java"),
             """package com.example.platform.execution.compatibility;
 final class ProviderCompatibilityGraph {}
 record ProviderCompatibilityGraphDigest(String value) {}
@@ -251,7 +251,7 @@ record ProviderCompatibilityGraphDigest(String value) {}
             "INJECTED_AMBIENT_GLOBAL_PROBE",
             fixture,
             baseline,
-            Path("render-module/src/main/java/com/example/platform/render/infrastructure/Diagnostics.java"),
+            Path("modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/Diagnostics.java"),
             """package com.example.platform.render.infrastructure;
 final class Diagnostics {
   Process probe() throws Exception { return new ProcessBuilder("node", "--version").start(); }
@@ -272,7 +272,7 @@ final class Diagnostics {
             "INJECTED_MUTABLE_SEMANTIC_DIGEST",
             fixture,
             baseline,
-            Path("media-execution-plan-module/src/main/java/com/example/platform/execution/planning/InjectedSemanticDigest.java"),
+            Path("modules/rendering/media-execution-plan-module/src/main/java/com/example/platform/execution/planning/InjectedSemanticDigest.java"),
             """package com.example.platform.execution.planning;
 import com.example.platform.workerfabric.domain.RuntimeDependencyObservation;
 final class InjectedSemanticDigest { RuntimeDependencyObservation observation; }
@@ -282,7 +282,7 @@ final class InjectedSemanticDigest { RuntimeDependencyObservation observation; }
             "INJECTED_IDENTITY_COLLAPSE",
             fixture,
             baseline,
-            Path("worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/InjectedIdentityCollapse.java"),
+            Path("modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/InjectedIdentityCollapse.java"),
             """package com.example.platform.workerfabric.domain;
 import com.example.platform.execution.domain.provider.ProviderImplementationId;
 final class InjectedIdentityCollapse {
@@ -308,7 +308,7 @@ final class InjectedIdentityCollapse {
             "PHASE19_CONCRETE_AWARENESS",
             fixture,
             baseline,
-            Path("render-module/src/main/java/com/example/platform/render/FfmpegLeak.java"),
+            Path("modules/rendering/render-module/src/main/java/com/example/platform/render/FfmpegLeak.java"),
             "package com.example.platform.render; final class FfmpegLeak {}\n",
         )
 

@@ -190,7 +190,7 @@ def source_failures(path: Path, text: str) -> list[str]:
     code = executable(text)
     # A literal used only to reject a retired property is not a writable field.
     # Bind the two witnessed checks to their precise owner and denial statement.
-    readers = Path("timeline-module/src/main/java/com/example/platform/timeline/app")
+    readers = Path("modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app")
     inspected = code
     if path.parts[-len(readers.parts)-1:] == (*readers.parts, "InternalTimelineCandidateAdapter.java"):
         inspected = re.sub(r'if \(clipNode\.has\("mediaAssetId"\)\) \{\s*throw new TimelineCanonicalRejectionException\(',
@@ -451,19 +451,19 @@ def find_failures(root: Path) -> list[str]:
             if re.search(rf"\b{re.escape(deleted_type)}\b", text):
                 failures.append(f"resource component wiring names deleted legacy authority: {path}:{deleted_type}")
     for path in [
-        root / "composition-module/src/main/java/com/example/platform/composition/app/CompositionMaterializationAdapter.java",
-        root / "composition-module/src/main/java/com/example/platform/composition/app/CompositionMaterializationPort.java",
-        root / "composition-module/src/main/java/com/example/platform/composition/app/CompositionResultRepository.java",
-        root / "composition-module/src/main/java/com/example/platform/composition/app/OwnerPortCompositionMaterialization.java",
+        root / "modules/editing/composition-module/src/main/java/com/example/platform/composition/app/CompositionMaterializationAdapter.java",
+        root / "modules/editing/composition-module/src/main/java/com/example/platform/composition/app/CompositionMaterializationPort.java",
+        root / "modules/editing/composition-module/src/main/java/com/example/platform/composition/app/CompositionResultRepository.java",
+        root / "modules/editing/composition-module/src/main/java/com/example/platform/composition/app/OwnerPortCompositionMaterialization.java",
     ]:
         text = path.read_text()
         if "MediaAsset" in text or "mediaAsset" in text:
             failures.append(f"composition result boundary retains MediaAsset: {path}")
     for retired in [
-        root / "render-module/src/main/java/com/example/platform/render/api/MediaProbeController.java",
-        root / "render-module/src/main/java/com/example/platform/render/app/mediaprobe/MediaAssetProbeService.java",
+        root / "modules/rendering/render-module/src/main/java/com/example/platform/render/api/MediaProbeController.java",
+        root / "modules/rendering/render-module/src/main/java/com/example/platform/render/app/mediaprobe/MediaAssetProbeService.java",
         root / "applications/platform-app/src/main/java/com/example/platform/web/media/AssetIntegrityScanController.java",
-        root / "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineSourceReferenceValidator.java",
+        root / "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineSourceReferenceValidator.java",
     ]:
         if retired.exists(): failures.append(f"retired production MediaAsset authority remains: {retired}")
     if (root / "applications/platform-app/src/main/java/com/example/platform/web/media/MediaAssetLifecycleController.java").exists():

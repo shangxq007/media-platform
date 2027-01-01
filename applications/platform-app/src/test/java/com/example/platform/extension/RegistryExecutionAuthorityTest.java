@@ -57,7 +57,7 @@ class RegistryExecutionAuthorityTest {
     @Test
     void assetProvidersCannotExecuteGenericPlugins() throws IOException {
         Path providers = repoRoot().resolve(
-                "render-module/src/main/java/com/example/platform/render/infrastructure/asset/provider");
+                "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/asset/provider");
         try (var files = Files.walk(providers)) {
             var consumers = files.filter(f -> f.toString().endsWith(".java")).toList();
             assertFalse(consumers.isEmpty(), "expected render asset providers");

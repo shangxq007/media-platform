@@ -10,7 +10,7 @@ class TimelineAuthorityBoundaryTest {
   try(var files=Files.walk(root)){
    for(Path p:files.filter(x->x.toString().contains("/src/main/")&&x.toString().endsWith(".java")).toList()){
     String path=p.toString().replace('\\','/'),s=Files.readString(p);
-    if(path.contains("render-module/")){
+    if(path.contains("modules/rendering/render-module/")){
      if(s.matches("(?s).*com\\.example\\.platform\\.timeline\\.(?:app|adapter|infrastructure)\\..*"))result.add(path);
      if(s.contains("typedschema.jooq.generated.timeline.tables.TimelineReview")||s.contains("typedschema.jooq.generated.timeline.tables.TimelineComment")
         ||s.contains("typedschema.jooq.generated.timeline.tables.ReviewDecision")||s.contains("typedschema.jooq.generated.timeline.tables.ReviewThread"))result.add(path);
@@ -27,10 +27,10 @@ class TimelineAuthorityBoundaryTest {
   assertTrue(com.example.platform.timeline.api.revision.TimelineSnapshotQueries.class.isInterface());
  }
  @Test void guardDetectsReintroducedRepositoryForeignWriterAndImplementationImport(@TempDir Path root)throws Exception{
-  Map<String,String> cases=Map.of("render-module/src/main/java/TimelineReviewRepository.java","class TimelineReviewRepository {}",
-    "render-module/src/main/java/Writer.java","dsl.insertInto(\"timeline_comment\");",
-    "render-module/src/main/java/Caller.java","import com.example.platform.timeline.app.TimelineRevisionSaveService;",
-    "timeline-module/src/main/java/com/example/platform/timeline/api/Bad.java","import com.example.platform.timeline.adapter.TimelineSnapshotService;");
+  Map<String,String> cases=Map.of("modules/rendering/render-module/src/main/java/TimelineReviewRepository.java","class TimelineReviewRepository {}",
+    "modules/rendering/render-module/src/main/java/Writer.java","dsl.insertInto(\"timeline_comment\");",
+    "modules/rendering/render-module/src/main/java/Caller.java","import com.example.platform.timeline.app.TimelineRevisionSaveService;",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/api/Bad.java","import com.example.platform.timeline.adapter.TimelineSnapshotService;");
   for(var e:cases.entrySet()){Path p=root.resolve(e.getKey());Files.createDirectories(p.getParent());Files.writeString(p,e.getValue());}
   assertEquals(cases.size(),violations(root).size());
  }

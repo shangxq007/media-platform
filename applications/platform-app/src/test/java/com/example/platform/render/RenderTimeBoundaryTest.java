@@ -29,9 +29,9 @@ class RenderTimeBoundaryTest {
   assertEquals("com.example.platform.render.ir",com.example.platform.render.ir.RationalTime.class.getPackageName());
  }
  @Test void guardsDetectReintroducedSharedInfrastructure(@TempDir Path root)throws Exception {
-  Map<String,String> cases=Map.of("render-module/src/main/java/FrameRate.java","record FrameRate(double fps){}",
+  Map<String,String> cases=Map.of("modules/rendering/render-module/src/main/java/FrameRate.java","record FrameRate(double fps){}",
    "shared-kernel/src/main/java/CanonicalFrameRateCodec.java","class CanonicalFrameRateCodec{}",
-   "render-module/src/main/java/Bad.java","import com.example.platform.shared.events.RenderInitiator;",
+   "modules/rendering/render-module/src/main/java/Bad.java","import com.example.platform.shared.events.RenderInitiator;",
    "shared-kernel/src/main/java/FrameRate.java","import com.fasterxml.jackson.databind.JsonNode;");
   for(var e:cases.entrySet()){Path p=root.resolve(e.getKey());Files.createDirectories(p.getParent());Files.writeString(p,e.getValue());}assertEquals(cases.size(),violations(root).size());
  }

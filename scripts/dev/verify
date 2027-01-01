@@ -280,7 +280,7 @@ def render_filters(patterns):
     """
     from fnmatch import fnmatchcase
 
-    root = ROOT / 'render-module/src/test/java'
+    root = ROOT / 'modules/rendering/render-module/src/test/java'
     classes = [p.relative_to(root).with_suffix('').as_posix().replace('/', '.')
                for p in root.rglob('*.java')]
     font, ordinary = [], []

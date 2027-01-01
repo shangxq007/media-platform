@@ -63,7 +63,7 @@ class ArtifactAuthorityTest {
     /** PMPR-AR-A1R1-02: single Artifact authority — catalog must not be an independent Modulith authority. */
     @Test
     void a1r102SingleArtifactAuthority() {
-        Path catalogPkgInfo = repoRoot().resolve("artifact-module/src/main/java/com/example/platform/artifact/package-info.java");
+        Path catalogPkgInfo = repoRoot().resolve("modules/assets/artifact-module/src/main/java/com/example/platform/artifact/package-info.java");
         String content;
         try {
             content = Files.readString(catalogPkgInfo);
@@ -78,7 +78,7 @@ class ArtifactAuthorityTest {
     /** PMPR-AR-A1R1-03: artifact/catalog storage imports resolve through storage authority, never render. */
     @Test
     void a1r103NoArtifactStorageThroughRender() {
-        List<String> files = new java.util.ArrayList<>(filesUnder("artifact-module", "src/main"));
+        List<String> files = new java.util.ArrayList<>(filesUnder("modules/assets/artifact-module", "src/main"));
         files.addAll(filesUnder("artifact-catalog-module", "src/main"));
         for (String f : files) {
             try {
@@ -96,7 +96,7 @@ class ArtifactAuthorityTest {
     void a1r104NoNewRetirementCandidateDependencies() {
         List<String> candidates = List.of("quota-billing-module", "product-layer-module",
                 "sandbox-runtime-module");
-        Path build = repoRoot().resolve("artifact-module/build.gradle.kts");
+        Path build = repoRoot().resolve("modules/assets/artifact-module/build.gradle.kts");
         try {
             String content = Files.readString(build);
             for (String c : candidates) {

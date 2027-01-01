@@ -20,10 +20,10 @@ count_java_matches() {
 
 raw_storage_uri_product_projection_count() {
   count_matches 'storageUri|storage_uri|storageKey|storage_key|artifactUri|artifact_uri|objectKey|object_key|bucketName|bucket_name' \
-    "$1/artifact-module/src/main/java/com/example/platform/artifact/api" \
-    "$1/artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactSummary.java" \
-    "$1/artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactAccess.java" \
-    "$1/render-module/src/main/java/com/example/platform/render/app/dto" \
+    "$1/modules/assets/artifact-module/src/main/java/com/example/platform/artifact/api" \
+    "$1/modules/assets/artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactSummary.java" \
+    "$1/modules/assets/artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactAccess.java" \
+    "$1/modules/rendering/render-module/src/main/java/com/example/platform/render/app/dto" \
     "$1/applications/platform-app/src/main/java/com/example/platform/web/assets" \
     "$1/frontend/src/contracts/app/artifact.ts" \
     "$1/frontend/src/components" \
@@ -33,42 +33,42 @@ raw_storage_uri_product_projection_count() {
 
 unscoped_artifact_enumeration_count() {
   count_matches 'listArtifacts\(\)|listArtifactsBy(Project|RenderJob)|getArtifactsByJob\(|/render/jobs/\{jobId\}/artifacts|findAllArtifacts|listAllArtifacts' \
-    "$1/artifact-module/src/main" "$1/render-module/src/main" "$1/applications/platform-app/src/main" \
-    "$1/identity-access-module/src/main" "$1/frontend/src"
+    "$1/modules/assets/artifact-module/src/main" "$1/modules/rendering/render-module/src/main" "$1/applications/platform-app/src/main" \
+    "$1/modules/access/identity-access-module/src/main" "$1/frontend/src"
 }
 
 old_artifact_access_caller_count() {
   count_matches 'ArtifactAccessService|getArtifactContent\(|createAccessDescriptor\(|/render/jobs/\{jobId\}/artifacts/\{artifactId\}/(content|access)|getArtifactAccess\(' \
-    "$1/render-module/src/main" "$1/applications/platform-app/src/main" "$1/frontend/src"
+    "$1/modules/rendering/render-module/src/main" "$1/applications/platform-app/src/main" "$1/frontend/src"
 }
 
 old_storage_uri_dto_usage_count() {
   count_matches 'ArtifactInfoResponse|ProjectAssetRef|ArtifactTombstonedEvent|record RegisteredArtifact\([^)]*storageUri|ArtifactCatalogEntry\([^)]*storageUri|ArtifactCreatedEvent\([^)]*storageUri' \
-    "$1/artifact-module/src/main" "$1/render-module/src/main" "$1/identity-access-module/src/main" \
+    "$1/modules/assets/artifact-module/src/main" "$1/modules/rendering/render-module/src/main" "$1/modules/access/identity-access-module/src/main" \
     "$1/applications/platform-app/src/main" "$1/shared-kernel/src/main" "$1/frontend/src"
 }
 
 compatibility_wrapper_count() {
   count_matches 'class RenderArtifactQueryService|interface ClientExportArtifactPort|class ClientExportArtifactAdapter|class ArtifactAccessService|Artifact(Summary|Access)V2' \
-    "$1/artifact-module/src/main" "$1/render-module/src/main" "$1/applications/platform-app/src/main" \
-    "$1/identity-access-module/src/main" "$1/frontend/src"
+    "$1/modules/assets/artifact-module/src/main" "$1/modules/rendering/render-module/src/main" "$1/applications/platform-app/src/main" \
+    "$1/modules/access/identity-access-module/src/main" "$1/frontend/src"
 }
 
 dual_artifact_authority_count() {
   count_matches 'Map<String, *ArtifactCatalogEntry>|class ArtifactRepository|registerArtifact\(' \
-    "$1/storage-module/src/main" "$1/render-module/src/main" "$1/applications/platform-app/src/main" \
-    "$1/identity-access-module/src/main" "$1/artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactCatalogService.java"
+    "$1/modules/assets/storage-module/src/main" "$1/modules/rendering/render-module/src/main" "$1/applications/platform-app/src/main" \
+    "$1/modules/access/identity-access-module/src/main" "$1/modules/assets/artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactCatalogService.java"
 }
 
 mutable_latest_artifact_authority_count() {
   count_matches '(find|resolve|load)[A-Za-z0-9_]*Latest[A-Za-z0-9_]*Artifact|Artifact[A-Za-z0-9_]*(find|resolve|load)[A-Za-z0-9_]*Latest' \
-    "$1/timeline-module/src/main" "$1/artifact-module/src/main" "$1/render-module/src/main"
+    "$1/modules/editing/timeline-module/src/main" "$1/modules/assets/artifact-module/src/main" "$1/modules/rendering/render-module/src/main"
 }
 
 artifact_to_timeline_authority_count() {
   local artifact_count listener_count
   artifact_count="$(count_matches 'import com\.example\.platform\.timeline\.|Timeline(SourceBinding|Revision|Document|Clip)' \
-    "$1/artifact-module/src/main")"
+    "$1/modules/assets/artifact-module/src/main")"
   listener_count="$(count_matches 'ArtifactTombstonedEvent|onArtifactTombstoned|artifact.*tombstoneRegistryByStorageUri' \
     "$1/applications/platform-app/src/main")"
   printf '%s' "$((artifact_count + listener_count))"
@@ -76,7 +76,7 @@ artifact_to_timeline_authority_count() {
 
 storage_canonical_media_authority_count() {
   count_matches 'import com\.example\.platform\.(media|artifact)\.|class (MediaAsset|ArtifactRepository)|record (MediaAsset|Artifact)\(' \
-    "$1/storage-module/src/main"
+    "$1/modules/assets/storage-module/src/main"
 }
 
 web_direct_artifact_repository_dependency_count() {
@@ -91,17 +91,17 @@ web_direct_storage_maintenance_record_dependency_count() {
 
 artifact_catalog_canonical_write_authority_count() {
   count_java_matches 'relationRepository[[:space:]]*\.[[:space:]]*save[[:space:]]*\(' \
-    "$1/artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactCatalogService.java"
+    "$1/modules/assets/artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactCatalogService.java"
 }
 
 artifact_catalog_mutation_method_count() {
   count_java_matches 'public[^{;]*(relate|register|save|create|update|delete|remove|tombstone|purge)[A-Za-z0-9_]*[[:space:]]*\(' \
-    "$1/artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactCatalogService.java"
+    "$1/modules/assets/artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactCatalogService.java"
 }
 
 artifact_canonical_write_authority_count() {
   count_java_matches 'relationRepository[[:space:]]*\.[[:space:]]*save[[:space:]]*\(' \
-    "$1/artifact-module/src/main"
+    "$1/modules/assets/artifact-module/src/main"
 }
 
 known_storage_uri_direct_render_table_read_count() {
@@ -131,12 +131,12 @@ cross_owner_raw_table_semantic_authority_count() {
 
 storage_object_id_physical_coordinate_classification_count() {
   count_java_matches '[Ss]torageObjectId[^;]*(physical[[:space:]]+coordinate|storage[[:space:]]+URI)' \
-    "$1/artifact-module/src/main" "$1/applications/platform-app/src/main"
+    "$1/modules/assets/artifact-module/src/main" "$1/applications/platform-app/src/main"
 }
 
 storage_object_id_uri_parse_count() {
   count_java_matches '(parseUri|URI\.create|new[[:space:]]+URI|Paths\.get)[[:space:]]*\([^;]*[Ss]torageObjectId' \
-    "$1/artifact-module/src/main" "$1/applications/platform-app/src/main"
+    "$1/modules/assets/artifact-module/src/main" "$1/applications/platform-app/src/main"
 }
 
 storage_object_id_provider_bucket_key_inference_count() {
@@ -164,28 +164,28 @@ H6_PY
 
 artifact_placement_authority_count() {
   count_java_matches 'ArtifactStorageMaintenance(Entry|Query|Adapter)|class[[:space:]]+ArtifactPlacement' \
-    "$1/artifact-module/src/main" "$1/applications/platform-app/src/main"
+    "$1/modules/assets/artifact-module/src/main" "$1/applications/platform-app/src/main"
 }
 
 artifact_id_only_destructive_mutation_count() {
   count_java_matches 'public[[:space:]]+(long|void|boolean|int)[[:space:]]+(countReplicas|deleteReplica|updateState|markDeleting|markPurged)[[:space:]]*\([[:space:]]*String[[:space:]]+artifactId' \
-    "$1/artifact-module/src/main"
+    "$1/modules/assets/artifact-module/src/main"
 }
 
 artifact_destructive_without_tenant_ownership_predicate_count() {
   count_java_matches 'where\(ARTIFACT\.ID\.eq\(artifactId\)\)|findTombstonedBefore\((null|"\*")' \
-    "$1/artifact-module/src/main"
+    "$1/modules/assets/artifact-module/src/main"
 }
 
 ambient_tenant_fallback_count() {
   count_java_matches 'TenantContext\.get\(\)|tenantId[[:space:]]*!=[[:space:]]*null|tenantId\.equals\("\*"\)' \
-    "$1/artifact-module/src/main/java/com/example/platform/artifact/app" \
-    "$1/artifact-module/src/main/java/com/example/platform/artifact/infrastructure"
+    "$1/modules/assets/artifact-module/src/main/java/com/example/platform/artifact/app" \
+    "$1/modules/assets/artifact-module/src/main/java/com/example/platform/artifact/infrastructure"
 }
 
 invented_tenant_literal_count() {
   count_java_matches '(findTombstonedBefore|countReplicas|deleteReplica|updateState|markDeleting|markPurged|deleteCheck|tombstone)[[:space:]]*\([[:space:]]*(null|"\*"|"system")' \
-    "$1/artifact-module/src/main"
+    "$1/modules/assets/artifact-module/src/main"
 }
 
 unclassified_count() {
@@ -201,32 +201,32 @@ run_negative_controls() {
   mutation_root="$(mktemp -d /tmp/h6-boundary-guard.XXXXXX)"
   trap 'case "${mutation_root:-}" in /tmp/h6-boundary-guard.*) rm -rf -- "$mutation_root" ;; esac' RETURN
   mkdir -p \
-    "$mutation_root/artifact-module/src/main/java/com/example/platform/artifact/api" \
-    "$mutation_root/artifact-module/src/main/java/com/example/platform/artifact/app" \
-    "$mutation_root/artifact-module/src/main/java/com/example/platform/artifact/infrastructure" \
-    "$mutation_root/render-module/src/main/java/com/example/platform/render/app/dto" \
-    "$mutation_root/render-module/src/main/java/com/example/platform/render/app" \
-    "$mutation_root/render-module/src/main" \
+    "$mutation_root/modules/assets/artifact-module/src/main/java/com/example/platform/artifact/api" \
+    "$mutation_root/modules/assets/artifact-module/src/main/java/com/example/platform/artifact/app" \
+    "$mutation_root/modules/assets/artifact-module/src/main/java/com/example/platform/artifact/infrastructure" \
+    "$mutation_root/modules/rendering/render-module/src/main/java/com/example/platform/render/app/dto" \
+    "$mutation_root/modules/rendering/render-module/src/main/java/com/example/platform/render/app" \
+    "$mutation_root/modules/rendering/render-module/src/main" \
     "$mutation_root/applications/platform-app/src/main/java/com/example/platform/web/media" \
     "$mutation_root/applications/platform-app/src/main" \
-    "$mutation_root/identity-access-module/src/main" \
+    "$mutation_root/modules/access/identity-access-module/src/main" \
     "$mutation_root/frontend/src/contracts/app" \
     "$mutation_root/frontend/src/components" \
     "$mutation_root/frontend/src/pages" \
     "$mutation_root/shared-kernel/src/main/java/com/example/platform/shared/events" \
-    "$mutation_root/timeline-module/src/main" \
-    "$mutation_root/storage-module/src/main" \
+    "$mutation_root/modules/editing/timeline-module/src/main" \
+    "$mutation_root/modules/assets/storage-module/src/main" \
     "$mutation_root/docs/architecture/governance"
 
-  printf '%s\n' 'record LeakyArtifact(String storageUri) {}' > "$mutation_root/artifact-module/src/main/java/com/example/platform/artifact/api/LeakyArtifact.java"
-  printf '%s\n' 'class Bad { void x(){ listArtifacts(); } }' > "$mutation_root/render-module/src/main/Unscoped.java"
-  printf '%s\n' 'class ArtifactAccessService {}' > "$mutation_root/render-module/src/main/java/com/example/platform/render/app/ArtifactAccessService.java"
-  printf '%s\n' 'record ProjectAssetRef(String storageUri) {}' > "$mutation_root/identity-access-module/src/main/ProjectAssetRef.java"
-  printf '%s\n' 'interface ClientExportArtifactPort {}' > "$mutation_root/render-module/src/main/ClientExportArtifactPort.java"
+  printf '%s\n' 'record LeakyArtifact(String storageUri) {}' > "$mutation_root/modules/assets/artifact-module/src/main/java/com/example/platform/artifact/api/LeakyArtifact.java"
+  printf '%s\n' 'class Bad { void x(){ listArtifacts(); } }' > "$mutation_root/modules/rendering/render-module/src/main/Unscoped.java"
+  printf '%s\n' 'class ArtifactAccessService {}' > "$mutation_root/modules/rendering/render-module/src/main/java/com/example/platform/render/app/ArtifactAccessService.java"
+  printf '%s\n' 'record ProjectAssetRef(String storageUri) {}' > "$mutation_root/modules/access/identity-access-module/src/main/ProjectAssetRef.java"
+  printf '%s\n' 'interface ClientExportArtifactPort {}' > "$mutation_root/modules/rendering/render-module/src/main/ClientExportArtifactPort.java"
   printf '%s\n' 'class Bad { void registerArtifact(){} }' > "$mutation_root/applications/platform-app/src/main/Dual.java"
-  printf '%s\n' 'class Bad { void x(){ resolveLatestArtifact(); } }' > "$mutation_root/timeline-module/src/main/Latest.java"
+  printf '%s\n' 'class Bad { void x(){ resolveLatestArtifact(); } }' > "$mutation_root/modules/editing/timeline-module/src/main/Latest.java"
   printf '%s\n' 'class Bad { void onArtifactTombstoned(){ tombstoneRegistryByStorageUri(); } }' > "$mutation_root/applications/platform-app/src/main/java/com/example/platform/web/media/TimelineAuthority.java"
-  printf '%s\n' 'class ArtifactRepository {}' > "$mutation_root/storage-module/src/main/ArtifactRepository.java"
+  printf '%s\n' 'class ArtifactRepository {}' > "$mutation_root/modules/assets/storage-module/src/main/ArtifactRepository.java"
   printf '%s\n' \
     'import com.example.platform.artifact.infrastructure.ArtifactRepository;' \
     'class DirectArtifactRepositoryDependency { ArtifactRepository repository; }' \
@@ -242,7 +242,7 @@ run_negative_controls() {
     '  ArtifactRelationRepository relationRepository;' \
     '  public void relateArtifacts(){ relationRepository.save(null); }' \
     '}' \
-    > "$mutation_root/artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactCatalogService.java"
+    > "$mutation_root/modules/assets/artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactCatalogService.java"
   printf '%s\n' \
     'import org.jooq.DSLContext;' \
     'import static tables.RenderJob.RENDER_JOB;' \
@@ -252,7 +252,7 @@ run_negative_controls() {
     '  void index(){ try { dsl.select(RENDER_JOB.ARTIFACT_URI, DELIVERY_JOB.SOURCE_URI); } catch (Exception ignored) {} }' \
     '}' \
     > "$mutation_root/applications/platform-app/src/main/java/com/example/platform/web/media/KnownStorageUriIndexService.java"
-  local opaque_fixture="$mutation_root/artifact-module/src/main/java/com/example/platform/artifact/app/OpaqueIdentity.java"
+  local opaque_fixture="$mutation_root/modules/assets/artifact-module/src/main/java/com/example/platform/artifact/app/OpaqueIdentity.java"
   printf '%s\n' \
     'StorageObjectId storageObjectId, StorageReplicaId storageReplicaId, StorageProviderId providerId,' \
     'this(storageObjectId, storageReplicaId, providerId, role);' > "$opaque_fixture"
@@ -269,15 +269,15 @@ run_negative_controls() {
     '  // StorageObjectId is a physical coordinate with provider bucket objectKey.' \
     '  void parse(Binding binding){ BlobStorage.parseUri(binding.storageObjectId().value()); }' \
     '}' \
-    > "$mutation_root/artifact-module/src/main/java/com/example/platform/artifact/app/OpaqueIdentityViolation.java"
+    > "$mutation_root/modules/assets/artifact-module/src/main/java/com/example/platform/artifact/app/OpaqueIdentityViolation.java"
   printf '%s\n' 'class ArtifactStorageMaintenanceAdapter {}' \
-    > "$mutation_root/artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactStorageMaintenanceAdapter.java"
+    > "$mutation_root/modules/assets/artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactStorageMaintenanceAdapter.java"
   printf '%s\n' \
     'class ArtifactRepository {' \
     '  public void updateState(String artifactId, Object state){ where(ARTIFACT.ID.eq(artifactId)); }' \
     '  void gc(String tenantId){ if (tenantId != null) findTombstonedBefore(null, cutoff); }' \
     '}' \
-    > "$mutation_root/artifact-module/src/main/java/com/example/platform/artifact/infrastructure/ArtifactRepository.java"
+    > "$mutation_root/modules/assets/artifact-module/src/main/java/com/example/platform/artifact/infrastructure/ArtifactRepository.java"
 
   [[ "$(raw_storage_uri_product_projection_count "$mutation_root")" -gt 0 ]]
   [[ "$(unscoped_artifact_enumeration_count "$mutation_root")" -gt 0 ]]
@@ -307,7 +307,7 @@ run_negative_controls() {
   local original_count
   original_count="$(artifact_id_only_destructive_mutation_count "$mutation_root")"
   printf '%s\n' 'class Extra { public boolean markDeleting(String artifactId) { return true; } }' \
-    > "$mutation_root/artifact-module/src/main/java/com/example/platform/artifact/infrastructure/Extra.java"
+    > "$mutation_root/modules/assets/artifact-module/src/main/java/com/example/platform/artifact/infrastructure/Extra.java"
   [[ "$(artifact_id_only_destructive_mutation_count "$mutation_root")" -eq $((original_count + 1)) ]]
   [[ "$(artifact_destructive_without_tenant_ownership_predicate_count "$mutation_root")" -gt 0 ]]
   [[ "$(ambient_tenant_fallback_count "$mutation_root")" -gt 0 ]]

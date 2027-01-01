@@ -16,8 +16,8 @@ class MediaAuthorityBoundaryTest {
     }
     @Test void renderUsesPublicMediaAndHasNoMediaAssetWriter() throws Exception {
         Path root=Path.of(System.getProperty("user.dir")).toAbsolutePath();
-        while (root != null && !Files.isDirectory(root.resolve("render-module"))) root = root.getParent();
-        Path source=root.resolve("render-module/src/main/java");
+        while (root != null && !Files.isDirectory(root.resolve("modules/rendering/render-module"))) root = root.getParent();
+        Path source=root.resolve("modules/rendering/render-module/src/main/java");
         try(var files=Files.walk(source)) {
             for(Path file:files.filter(p->p.toString().endsWith(".java")).toList())
                 assertFalse(prohibitedRenderSource(Files.readString(file)),file.toString());
@@ -41,8 +41,8 @@ class MediaAuthorityBoundaryTest {
     }
     @Test void timelineDependsOnlyOnPublishedMediaContracts() throws Exception {
         Path root=Path.of(System.getProperty("user.dir")).toAbsolutePath();
-        while (root != null && !Files.isDirectory(root.resolve("timeline-module"))) root = root.getParent();
-        try(var files=Files.walk(root.resolve("timeline-module/src/main/java"))) {
+        while (root != null && !Files.isDirectory(root.resolve("modules/editing/timeline-module"))) root = root.getParent();
+        try(var files=Files.walk(root.resolve("modules/editing/timeline-module/src/main/java"))) {
             for(Path file:files.filter(p->p.toString().endsWith(".java")).toList())
                 assertFalse(foreignMediaImplementation(Files.readString(file)),file.toString());
         }

@@ -63,9 +63,9 @@ class StorageOwnershipArchitectureTest {
     @Test
     void renderMustNotOwnCanonicalStorageContracts() {
         List<String> renderOwned = List.of(
-                        filesUnder("render-module", "src/main/java/com/example/platform/render/domain/storage"),
-                        filesUnder("render-module", "src/main/java/com/example/platform/render/domain/storage/digest"),
-                        filesUnder("render-module", "src/main/java/com/example/platform/render/domain/storage/identity"))
+                        filesUnder("modules/rendering/render-module", "src/main/java/com/example/platform/render/domain/storage"),
+                        filesUnder("modules/rendering/render-module", "src/main/java/com/example/platform/render/domain/storage/digest"),
+                        filesUnder("modules/rendering/render-module", "src/main/java/com/example/platform/render/domain/storage/identity"))
                 .stream()
                 .flatMap(List::stream)
                 .filter(p -> CANONICAL_CONTRACTS.contains(Path.of(p).getFileName().toString()))
@@ -85,10 +85,10 @@ class StorageOwnershipArchitectureTest {
 
     @Test
     void storageModuleMustOwnCanonicalStorageContracts() {
-        List<String> storageOwned = filesUnder("storage-module", "src/main/java/com/example/platform/storage/contract");
+        List<String> storageOwned = filesUnder("modules/assets/storage-module", "src/main/java/com/example/platform/storage/contract");
         assertTrue(storageOwned.stream().filter(p -> Path.of(p).getFileName().toString().equals("StorageProvider.java"))
                 .toList().equals(List.of(repoRoot().resolve(
-                        "storage-module/src/main/java/com/example/platform/storage/contract/provider/StorageProvider.java").toString())));
+                        "modules/assets/storage-module/src/main/java/com/example/platform/storage/contract/provider/StorageProvider.java").toString())));
         List<String> found = CANONICAL_CONTRACTS.stream()
                 .filter(name -> storageOwned.stream().anyMatch(p -> Path.of(p).getFileName().toString().equals(name)))
                 .toList();

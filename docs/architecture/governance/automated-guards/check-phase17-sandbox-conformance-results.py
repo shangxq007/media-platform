@@ -49,7 +49,7 @@ EXPECTED = {
     ),
 }
 EXPECTED_RESULT_ROOTS = {
-    (ROOT / "sandbox-isolation-module/build/test-results/phase17SandboxConformanceTest").resolve(),
+    (ROOT / "modules/execution/sandbox-isolation-module/build/test-results/phase17SandboxConformanceTest").resolve(),
     (ROOT / "applications/platform-app/build/test-results/phase17SandboxConformanceTest").resolve(),
 }
 EXPECTED_MARKER = (ROOT / "build/phase17-sandbox-conformance/started.json").resolve()

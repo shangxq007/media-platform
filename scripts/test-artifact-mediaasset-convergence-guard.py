@@ -13,7 +13,7 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 for reader in ("InternalTimelineCandidateAdapter.java", "TimelineDocumentJsonSerializer.java"):
-    path = ROOT / "timeline-module/src/main/java/com/example/platform/timeline/app" / reader
+    path = ROOT / "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app" / reader
     body = path.read_text()
     if module.source_failures(path, body):
         raise SystemExit(f"explicit retired-field rejection flagged in {reader}")
@@ -104,12 +104,12 @@ for marker in (
         raise SystemExit(f"guard missing deletion marker: {marker}")
 
 for rel in (
-    "media-module/src/main/java/com/example/platform/media/app/MediaAuthorization.java",
-    "media-module/src/main/java/com/example/platform/media/app/MediaAssetService.java",
-    "media-module/src/main/java/com/example/platform/media/app/MediaProbeService.java",
-    "media-module/src/main/java/com/example/platform/media/api/MediaProbes.java",
-    "media-module/src/main/java/com/example/platform/media/domain/probe/MediaProbePort.java",
-    "render-module/src/main/java/com/example/platform/render/infrastructure/media/MediaProbePortAdapter.java",
+    "modules/assets/media-module/src/main/java/com/example/platform/media/app/MediaAuthorization.java",
+    "modules/assets/media-module/src/main/java/com/example/platform/media/app/MediaAssetService.java",
+    "modules/assets/media-module/src/main/java/com/example/platform/media/app/MediaProbeService.java",
+    "modules/assets/media-module/src/main/java/com/example/platform/media/api/MediaProbes.java",
+    "modules/assets/media-module/src/main/java/com/example/platform/media/domain/probe/MediaProbePort.java",
+    "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/media/MediaProbePortAdapter.java",
 ):
     if (ROOT / rel).exists():
         raise SystemExit(f"deleted legacy path still exists: {rel}")
@@ -318,9 +318,9 @@ with tempfile.TemporaryDirectory() as tmp:
         ("profiles/app.yaml", "app:\n  cloud-resource:\n    enabled: false"),
         ("profiles/application.yml", "---\napp:\n  'cloudResource': {enabled: true}"),
         ("profiles/application.yml", "app: {cloud-resource: {enabled: true}}"),
-        ("media-module/build.gradle.kts", 'api(project(":storage-module"))'),
-        ("media-module/build.gradle.kts", 'implementation(project(":identity-" + "access-module"))'),
-        ("media-module/build.gradle.kts", 'compileOnly(projects.storageModule)'),
+        ("modules/assets/media-module/build.gradle.kts", 'api(project(":storage-module"))'),
+        ("modules/assets/media-module/build.gradle.kts", 'implementation(project(":identity-" + "access-module"))'),
+        ("modules/assets/media-module/build.gradle.kts", 'compileOnly(projects.storageModule)'),
         ("application.yml", "app.cloud-resource.enabled: true"),
         ("settings.gradle.kts", 'include("composite-resource-module")'),
         ("NewPin.java", 'import com.example.platform.compositeresource.domain.CompositeResourceVersion;'),
@@ -335,7 +335,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for name, content in [
         ("audit/app/AuditCategory.java", "enum AuditCategory {\n GRAPHQL_OPERATION,\n OTHER }"),
         ("application.yml", "app:\n  storage: true\nother:\n  cloud-resource: false"),
-        ("media-module/build.gradle.kts", 'api(project(":shared-kernel")) // project(":storage-module")'),
+        ("modules/assets/media-module/build.gradle.kts", 'api(project(":shared-kernel")) // project(":storage-module")'),
         ("GraphAlgorithms.java", "class GraphAlgorithms { /* former /graphql route */ }"),
         ("Delivery.java", "class Delivery { void fetch(){delivery.read(artifactId);} }"),
     ]:

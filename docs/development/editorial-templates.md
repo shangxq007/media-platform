@@ -2,7 +2,7 @@
 
 The editor opens a neutral template panel on a verified saved revision. It
 works without a template installed. The sample definitions under
-`operation-module/src/main/resources/editorial-templates` are data. A user can
+`modules/editing/operation-module/src/main/resources/editorial-templates` are data. A user can
 load other definitions with the same schema without rebuilding the application.
 
 The authenticated read-only endpoint is

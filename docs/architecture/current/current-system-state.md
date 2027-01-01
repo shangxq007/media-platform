@@ -315,9 +315,9 @@ TimelineRevision
 
 P2C.0–P2C.6 记录了早期预览验证。提交和结果查询控制器已在 b77c767be 退役。旧版 caption-template 的 render 和 results 地址均不可调用。
 
-- 字幕模板仍是内部投影。显式字体、字幕片段和输出参数的约束见 [CaptionTemplateRenderContractValidator](../../../render-module/src/main/java/com/example/platform/render/domain/caption/CaptionTemplateRenderContractValidator.java)。
+- 字幕模板仍是内部投影。显式字体、字幕片段和输出参数的约束见 [CaptionTemplateRenderContractValidator](../../../modules/rendering/render-module/src/main/java/com/example/platform/render/domain/caption/CaptionTemplateRenderContractValidator.java)。
 - 输出产品标识只说明结果归属。私有下载仍须校验当前权限和实际制品。请沿[开发导航第 06、09 组](current-module-status.md)追踪提交和交付。
-- [结果契约测试](../../../render-module/src/test/java/com/example/platform/render/app/caption/CaptionTemplateRenderDownloadContractTest.java)检查状态、标识和敏感字段。运行时交付仍需独立验证。
+- [结果契约测试](../../../modules/rendering/render-module/src/test/java/com/example/platform/render/app/caption/CaptionTemplateRenderDownloadContractTest.java)检查状态、标识和敏感字段。运行时交付仍需独立验证。
 
 ## 10. General Template System Design (P2T.0)
 

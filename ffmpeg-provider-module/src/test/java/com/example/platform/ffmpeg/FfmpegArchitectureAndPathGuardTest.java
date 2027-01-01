@@ -65,7 +65,7 @@ class FfmpegArchitectureAndPathGuardTest {
         String settings = Files.readString(root.resolve("settings.gradle.kts"));
         assertThat(settings).contains("\"ffmpeg-provider-module\"");
         for (String core : List.of(
-                "media-execution-plan-module", "worker-fabric-module", "sandbox-isolation-module")) {
+                "modules/rendering/media-execution-plan-module", "modules/execution/worker-fabric-module", "modules/execution/sandbox-isolation-module")) {
             assertThat(Files.readString(root.resolve(core).resolve("build.gradle.kts")))
                     .doesNotContain("ffmpeg-provider-module");
             assertThat(readJava(root.resolve(core).resolve("src/main/java")))

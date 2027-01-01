@@ -1,6 +1,6 @@
 # P4 Import/Export Pipeline 技术文档
 
-> **现行范围**　[项目导出](../media-rendering/project-export.md)仅支持 `metadata_only`。JSON 可省略模式，ZIP 必须明示。获准读取项目后，请求 `linked_assets` 通常返回 501，超出 86400 秒上限则先返回 400。保留旧包读取能力。下文签发链接、远程下载和注册仅为历史设计。 [导入服务](../../identity-access-module/src/main/java/com/example/platform/identity/app/ProjectImportExecuteService.java)的 `recordImportAudit` 会捕获运行时异常并记录警告。审计异常本身不能证明已回滚，须核实实际事务结果。
+> **现行范围**　[项目导出](../media-rendering/project-export.md)仅支持 `metadata_only`。JSON 可省略模式，ZIP 必须明示。获准读取项目后，请求 `linked_assets` 通常返回 501，超出 86400 秒上限则先返回 400。保留旧包读取能力。下文签发链接、远程下载和注册仅为历史设计。 [导入服务](../../modules/access/identity-access-module/src/main/java/com/example/platform/identity/app/ProjectImportExecuteService.java)的 `recordImportAudit` 会捕获运行时异常并记录警告。审计异常本身不能证明已回滚，须核实实际事务结果。
 >
 > 当前迁移须核对[冻结基线](../database/flyway-migration-baseline.md)和[可执行脚本](../../applications/platform-app/src/main/resources/db/migration)。下文旧版本号仅供追溯。
 
@@ -256,7 +256,7 @@ ZIP Upload
 5. 构建 `ProjectExportResponse`
 6. 记录审计事件
 
-**代码位置**: `identity-access-module/src/main/java/com/example/platform/identity/app/ProjectExportService.java`
+**代码位置**: `modules/access/identity-access-module/src/main/java/com/example/platform/identity/app/ProjectExportService.java`
 
 #### 2.1.2 ProjectExportZipPackagingService
 
@@ -293,7 +293,7 @@ project-export-v1/
     └── audit-summary.json
 ```
 
-**代码位置**: `identity-access-module/src/main/java/com/example/platform/identity/app/ProjectExportZipPackagingService.java`
+**代码位置**: `modules/access/identity-access-module/src/main/java/com/example/platform/identity/app/ProjectExportZipPackagingService.java`
 
 #### 2.1.3 MetadataScrubber
 
@@ -313,7 +313,7 @@ project-export-v1/
 - **读取时清洗 (Scrub-on-read)**: 读取时再次清洗（防御纵深）
 - **前端清洗 (sanitizeForDisplay)**: 前端展示前再次清洗
 
-**代码位置**: `identity-access-module/src/main/java/com/example/platform/identity/app/MetadataScrubber.java`
+**代码位置**: `modules/access/identity-access-module/src/main/java/com/example/platform/identity/app/MetadataScrubber.java`
 
 #### 2.1.4 ProjectImportPreviewService
 

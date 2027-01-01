@@ -17,11 +17,11 @@ import sys
 EXCLUDED_PARTS = {".git", ".worktrees", "build", "generated", "node_modules"}
 
 PRODUCTION_SCOPE = (
-    "render-module/src/main",
-    "delivery-module/src/main",
-    "outbox-event-module/src/main",
+    "modules/rendering/render-module/src/main",
+    "modules/delivery/delivery-module/src/main",
+    "modules/delivery/outbox-event-module/src/main",
     "applications/platform-app/src/main",
-    "identity-access-module/src/main",
+    "modules/access/identity-access-module/src/main",
     "shared-kernel/src/main",
     "applications/platform-app/src/main/resources/db/migration/V1__baseline.sql",
 )
@@ -64,8 +64,8 @@ def is_excluded(path: Path, root: Path) -> bool:
 def scan_files(root: Path) -> list[Path]:
     candidates: set[Path] = set()
     for relative in (*PRODUCTION_SCOPE,
-        "render-module/build.gradle.kts",
-        "identity-access-module/build.gradle.kts",
+        "modules/rendering/render-module/build.gradle.kts",
+        "modules/access/identity-access-module/build.gradle.kts",
     ):
         path = root / relative
         if path.is_file() and not is_excluded(path, root):
@@ -191,7 +191,7 @@ def render_job_schema_block(text: str) -> str:
 
 def event_field_count(root: Path, event_name: str) -> int:
     path = root / (
-        "render-module/src/main/java/com/example/platform/render/api/event/"
+        "modules/rendering/render-module/src/main/java/com/example/platform/render/api/event/"
         f"{event_name}.java"
     )
     if not path.is_file():
@@ -203,9 +203,9 @@ def event_field_count(root: Path, event_name: str) -> int:
 
 def collect(root: Path) -> tuple[dict[str, int], dict[str, list[tuple[Path, int]]], int, bool]:
     files = scan_files(root)
-    render = source_files(files, root, "render-module/")
-    delivery = source_files(files, root, "delivery-module/src/main/")
-    identity = source_files(files, root, "identity-access-module/")
+    render = source_files(files, root, "modules/rendering/render-module/")
+    delivery = source_files(files, root, "modules/delivery/delivery-module/src/main/")
+    identity = source_files(files, root, "modules/access/identity-access-module/")
     production_java = [
         path for path in files
         if "/src/main/java/" in f"/{path.relative_to(root).as_posix()}"
@@ -217,7 +217,7 @@ def collect(root: Path) -> tuple[dict[str, int], dict[str, list[tuple[Path, int]
         r"\bRENDER_JOB\s*\.\s*INITIATOR_(?:TYPE|ID|TENANT_ID)\b",
     )
     delivery_service = root / (
-        "delivery-module/src/main/java/com/example/platform/delivery/app/DeliveryJobService.java"
+        "modules/delivery/delivery-module/src/main/java/com/example/platform/delivery/app/DeliveryJobService.java"
     )
     delivery_service_text = read(delivery_service) if delivery_service.is_file() else ""
     finalize_bodies = java_method_bodies(

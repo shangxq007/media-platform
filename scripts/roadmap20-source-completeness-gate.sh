@@ -8,41 +8,41 @@ cd "$REPO_ROOT"
 
 CRITICAL_FILES=(
   # version model / context (B1 — the exact files that were omitted before)
-  timeline-module/src/main/java/com/example/platform/timeline/version/TimelineRevision.java
-  timeline-module/src/main/java/com/example/platform/timeline/version/TimelineRevisionSemanticContext.java
-  timeline-module/src/main/java/com/example/platform/timeline/version/TimelineRevisionSemanticContextJsonCodec.java
-  timeline-module/src/main/java/com/example/platform/timeline/version/TimelineRevisionSemanticContextStore.java
+  modules/editing/timeline-module/src/main/java/com/example/platform/timeline/version/TimelineRevision.java
+  modules/editing/timeline-module/src/main/java/com/example/platform/timeline/version/TimelineRevisionSemanticContext.java
+  modules/editing/timeline-module/src/main/java/com/example/platform/timeline/version/TimelineRevisionSemanticContextJsonCodec.java
+  modules/editing/timeline-module/src/main/java/com/example/platform/timeline/version/TimelineRevisionSemanticContextStore.java
   # semantic context adapter
-  timeline-module/src/main/java/com/example/platform/timeline/adapter/JdbcTimelineRevisionSemanticContextStore.java
+  modules/editing/timeline-module/src/main/java/com/example/platform/timeline/adapter/JdbcTimelineRevisionSemanticContextStore.java
   # effect authority / model
-  timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectSemanticSnapshotAuthority.java
-  timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectSemanticSnapshotAuthorityInternal.java
-  timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectSemanticSnapshot.java
-  timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectSemanticSnapshotReference.java
-  timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectSemanticSnapshotStore.java
+  modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectSemanticSnapshotAuthority.java
+  modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectSemanticSnapshotAuthorityInternal.java
+  modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectSemanticSnapshot.java
+  modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectSemanticSnapshotReference.java
+  modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectSemanticSnapshotStore.java
   # durable adapters
-  timeline-module/src/main/java/com/example/platform/timeline/adapter/JdbcEffectSemanticSnapshotStore.java
-  timeline-module/src/main/java/com/example/platform/timeline/adapter/JdbcEffectDefinitionVersionRegistry.java
+  modules/editing/timeline-module/src/main/java/com/example/platform/timeline/adapter/JdbcEffectSemanticSnapshotStore.java
+  modules/editing/timeline-module/src/main/java/com/example/platform/timeline/adapter/JdbcEffectDefinitionVersionRegistry.java
   # canonical writer + ports (B2)
-  timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionSaveService.java
-  timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionPersistencePort.java
-  timeline-module/src/main/java/com/example/platform/timeline/app/DefaultTimelineRevisionPersistence.java
-  timeline-module/src/main/java/com/example/platform/timeline/app/HeadUpdatePort.java
-  timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionRefHeadUpdateAdapter.java
+  modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionSaveService.java
+  modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionPersistencePort.java
+  modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/DefaultTimelineRevisionPersistence.java
+  modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/HeadUpdatePort.java
+  modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionRefHeadUpdateAdapter.java
   # render verification
-  render-module/src/main/java/com/example/platform/render/domain/renderplan/VerifiedEffectSemanticSnapshotFactory.java
-  render-module/src/main/java/com/example/platform/render/domain/renderplan/VerifiedRenderSemanticSnapshotFactory.java
+  modules/rendering/render-module/src/main/java/com/example/platform/render/domain/renderplan/VerifiedEffectSemanticSnapshotFactory.java
+  modules/rendering/render-module/src/main/java/com/example/platform/render/domain/renderplan/VerifiedRenderSemanticSnapshotFactory.java
   # production wiring
-  timeline-module/src/main/java/com/example/platform/timeline/app/Roadmap20EffectAuthorityConfiguration.java
+  modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/Roadmap20EffectAuthorityConfiguration.java
   # closure tests
-  render-module/src/test/java/com/example/platform/render/app/timeline/Roadmap20E2ESaveReloadRenderIntegrationTest.java
-  render-module/src/test/java/com/example/platform/render/app/timeline/Roadmap20TransactionAtomicityTest.java
-  render-module/src/test/java/com/example/platform/render/app/timeline/Roadmap20SnapshotOwnershipAndCorruptionTest.java
-  render-module/src/test/java/com/example/platform/render/app/timeline/Roadmap20DefinitionConcurrencyAndCorruptionTest.java
-  render-module/src/test/java/com/example/platform/render/app/timeline/Roadmap20RevisionContextOwnershipAndRestoreTest.java
-  render-module/src/test/java/com/example/platform/render/domain/renderplan/Roadmap20AIIntegrationAcceptanceTest.java
-  render-module/src/test/java/com/example/platform/render/domain/renderplan/Roadmap20CleanForwardGuardTest.java
-  render-module/src/test/java/com/example/platform/render/domain/renderplan/Roadmap20MediaTypeAndParameterValidationTest.java
+  modules/rendering/render-module/src/test/java/com/example/platform/render/app/timeline/Roadmap20E2ESaveReloadRenderIntegrationTest.java
+  modules/rendering/render-module/src/test/java/com/example/platform/render/app/timeline/Roadmap20TransactionAtomicityTest.java
+  modules/rendering/render-module/src/test/java/com/example/platform/render/app/timeline/Roadmap20SnapshotOwnershipAndCorruptionTest.java
+  modules/rendering/render-module/src/test/java/com/example/platform/render/app/timeline/Roadmap20DefinitionConcurrencyAndCorruptionTest.java
+  modules/rendering/render-module/src/test/java/com/example/platform/render/app/timeline/Roadmap20RevisionContextOwnershipAndRestoreTest.java
+  modules/rendering/render-module/src/test/java/com/example/platform/render/domain/renderplan/Roadmap20AIIntegrationAcceptanceTest.java
+  modules/rendering/render-module/src/test/java/com/example/platform/render/domain/renderplan/Roadmap20CleanForwardGuardTest.java
+  modules/rendering/render-module/src/test/java/com/example/platform/render/domain/renderplan/Roadmap20MediaTypeAndParameterValidationTest.java
   applications/platform-app/src/test/java/com/example/platform/timeline/adapter/Roadmap20ProductionWiringTest.java
 )
 

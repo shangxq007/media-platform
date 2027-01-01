@@ -13,9 +13,9 @@ ROOT = Path(__file__).resolve().parents[1]
 PROVIDER = ROOT / "ffmpeg-provider-module"
 PLUGIN_RUNTIME = ROOT / "provider-plugin-runtime-module"
 CORE_MODULES = (
-    "media-execution-plan-module",
-    "worker-fabric-module",
-    "sandbox-isolation-module",
+    "modules/rendering/media-execution-plan-module",
+    "modules/execution/worker-fabric-module",
+    "modules/execution/sandbox-isolation-module",
     "provider-plugin-runtime-module",
 )
 RECORD = ROOT / "docs/architecture/governance/roadmap-22-phase-19-ffmpeg-cpu-native-pull-provider-bounded-implementation.md"
@@ -142,7 +142,7 @@ def semantic_test_path(target: str) -> Path:
     # The 49 historical renames are frozen. Their non-executable planning
     # contracts now live exclusively with the regression scenarios.
     if not re.fullmatch(
-            r"render-module/src/main/java/com/example/platform/render/domain/"
+            r"modules/rendering/render-module/src/main/java/com/example/platform/render/domain/"
             r"(?:effect|transition|plan)/[A-Za-z0-9_]+[.]java", target):
         fail(f"unexpected semantic successor path: {target}")
     if (ROOT / target).exists():
@@ -259,7 +259,7 @@ def main() -> None:
                                         "FfmpegCpuRenderPlan", "FfmpegRuntimeFiles")},
         **{key: worker_pkg for key in ("FfmpegWorkerPluginConfiguration", "FfmpegWorkerReadinessProbe",
                                       "FfmpegWorkerRuntimeConfiguration", "PlatformFfmpegWorkerApplication")},
-        "MediaProbeNormalizer": "media-module/src/main/java/com/example/platform/media/domain/probe",
+        "MediaProbeNormalizer": "modules/assets/media-module/src/main/java/com/example/platform/media/domain/probe",
     }
     for symbol, package in current.items():
         path = ROOT / package / f"{symbol}.java"
@@ -439,8 +439,8 @@ def main() -> None:
             "retained semantic reconciliation totals differ: "
             f"renamed={renamed_semantic_count} other={other_reconciled_count}")
 
-    baseline_source = "render-module/src/main/java/com/example/platform/render/domain/effect/FFmpegBaselineEffectOperation.java"
-    baseline_target = "render-module/src/main/java/com/example/platform/render/domain/effect/BaselineEffectOperation.java"
+    baseline_source = "modules/rendering/render-module/src/main/java/com/example/platform/render/domain/effect/FFmpegBaselineEffectOperation.java"
+    baseline_target = "modules/rendering/render-module/src/main/java/com/example/platform/render/domain/effect/BaselineEffectOperation.java"
     baseline_row = rename_rows.get(baseline_source)
     if baseline_row is None or baseline_row.get("rename_target") != baseline_target:
         fail("exact FFmpegBaselineEffectOperation provider-neutral mapping differs")
@@ -457,8 +457,8 @@ def main() -> None:
     if settings.count('"provider-plugin-runtime-module"') != 1:
         fail("provider plugin runtime module inclusion is missing or duplicated")
 
-    worker_build = (ROOT / "worker-fabric-module/build.gradle.kts").read_text()
-    worker_source = java_source(ROOT / "worker-fabric-module/src/main/java")
+    worker_build = (ROOT / "modules/execution/worker-fabric-module/build.gradle.kts").read_text()
+    worker_source = java_source(ROOT / "modules/execution/worker-fabric-module/src/main/java")
     if ("extension-module" in worker_build or "org.pf4j" in worker_build
             or "com.example.platform.extension" in worker_source
             or "org.pf4j" in worker_source
@@ -489,8 +489,8 @@ def main() -> None:
     if core_leaks:
         fail(f"CORE_TO_CONCRETE_FFMPEG_DEPENDENCY_COUNT={core_leaks}")
 
-    render_source = java_source(ROOT / "render-module" / "src/main/java")
-    render_build = (ROOT / "render-module" / "build.gradle.kts").read_text()
+    render_source = java_source(ROOT / "modules/rendering/render-module" / "src/main/java")
+    render_build = (ROOT / "modules/rendering/render-module" / "build.gradle.kts").read_text()
     render_concrete_dependencies = (
         render_build.count("ffmpeg-provider-module")
         + render_source.count("com.example.platform.ffmpeg")
@@ -539,7 +539,7 @@ def main() -> None:
         fail(f"FFMPEG_COMPATIBILITY_WRAPPER_COUNT={compatibility_count}")
 
     app_direct_authority = pattern_count(
-        java_source(ROOT / "render-module/src/main/java/com/example/platform/render/app")
+        java_source(ROOT / "modules/rendering/render-module/src/main/java/com/example/platform/render/app")
         + "\n" + platform_source,
         r"ToolExecutionRequest\.withTimeout\s*\(\s*[\"'][^\"']*ff(?:mpeg|probe)|"
         r"new\s+ProcessBuilder\s*\(\s*[\"']ff(?:mpeg|probe)[\"']")

@@ -15,18 +15,18 @@ import org.junit.jupiter.api.Test;
 class I9ShadowRetirementArchitectureTest {
 
     private static final List<String> ACCEPTED_DELETE_SHADOW_PATHS = List.of(
-            "render-module/src/main/java/com/example/platform/render/app/QuotaUsageRepository.java",
-            "render-module/src/main/java/com/example/platform/render/app/RenderQuotaService.java",
+            "modules/rendering/render-module/src/main/java/com/example/platform/render/app/QuotaUsageRepository.java",
+            "modules/rendering/render-module/src/main/java/com/example/platform/render/app/RenderQuotaService.java",
             "quota-billing-module/src/main/java/com/example/platform/quota/app/QuotaService.java",
-            "render-module/src/main/java/com/example/platform/render/infrastructure/queue/UsageRecordRepository.java",
-            "render-module/src/main/java/com/example/platform/render/infrastructure/billing/decision/BillingDecisionEngine.java",
-            "render-module/src/main/java/com/example/platform/render/infrastructure/billing/policy/PricingEngine.java",
-            "render-module/src/main/java/com/example/platform/render/infrastructure/billing/policy/CreditSystem.java",
-            "render-module/src/main/java/com/example/platform/render/infrastructure/billing/BillingEnforcementService.java",
-            "render-module/src/main/java/com/example/platform/render/infrastructure/billing/RenderBillingRecordRepository.java",
-            "billing-module/src/main/java/com/example/platform/billing/infrastructure/SubscriptionContractRepository.java",
+            "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/queue/UsageRecordRepository.java",
+            "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/billing/decision/BillingDecisionEngine.java",
+            "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/billing/policy/PricingEngine.java",
+            "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/billing/policy/CreditSystem.java",
+            "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/billing/BillingEnforcementService.java",
+            "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/billing/RenderBillingRecordRepository.java",
+            "modules/operations/billing-module/src/main/java/com/example/platform/billing/infrastructure/SubscriptionContractRepository.java",
             "payment-module/src/main/java/com/example/platform/payment/app/CheckoutPaymentBindingRegistry.java",
-            "billing-module/src/main/java/com/example/platform/billing/domain/PaymentLedgerEntry.java");
+            "modules/operations/billing-module/src/main/java/com/example/platform/billing/domain/PaymentLedgerEntry.java");
 
     @Test
     void deprecatedQuotaModuleHasNoBuildOrRuntimePresence() {
@@ -54,11 +54,11 @@ class I9ShadowRetirementArchitectureTest {
     void renderHasNoLocalCommercialDecisionOrPolicyAuthority() {
         Path root = repositoryRoot();
         assertFalse(Files.exists(root.resolve(
-                "render-module/src/main/java/com/example/platform/render/infrastructure/billing")));
+                "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/billing")));
         String submission = read(root.resolve(
-                "render-module/src/main/java/com/example/platform/render/app/RenderAcceptanceContextService.java"));
+                "modules/rendering/render-module/src/main/java/com/example/platform/render/app/RenderAcceptanceContextService.java"));
         String lifecycle = read(root.resolve(
-                "render-module/src/main/java/com/example/platform/render/app/GraphRenderLifecycleService.java"));
+                "modules/rendering/render-module/src/main/java/com/example/platform/render/app/GraphRenderLifecycleService.java"));
         assertFalse(submission.contains("BillingDecisionEngine") || submission.contains("RenderQuotaService"));
         assertTrue(submission.contains("CommercialAdmissionPort"));
         assertFalse(lifecycle.contains("BillingDecisionEngine") || lifecycle.contains("BillingDecisionRequest"));
@@ -70,20 +70,20 @@ class I9ShadowRetirementArchitectureTest {
     void renderConsumesOnlyNeutralCommercialContracts() {
         Path root = repositoryRoot();
         assertFalse(Files.exists(root.resolve(
-                "render-module/src/main/java/com/example/platform/render/app/RenderJobValidationService.java")));
-        String build = read(root.resolve("render-module/build.gradle.kts"));
+                "modules/rendering/render-module/src/main/java/com/example/platform/render/app/RenderJobValidationService.java")));
+        String build = read(root.resolve("modules/rendering/render-module/build.gradle.kts"));
         assertFalse(build.contains("project(\":billing-module\")"));
         assertTrue(build.contains("project(\":entitlement-module\")"),
                 "EP28 requires the Entitlement owner's published admission/quota contracts");
-        String submission = read(root.resolve("render-module/src/main/java/com/example/platform/render/app/RenderAcceptanceContextService.java"));
-        String execution = read(root.resolve("render-module/src/main/java/com/example/platform/render/app/GraphRenderLifecycleService.java"));
+        String submission = read(root.resolve("modules/rendering/render-module/src/main/java/com/example/platform/render/app/RenderAcceptanceContextService.java"));
+        String execution = read(root.resolve("modules/rendering/render-module/src/main/java/com/example/platform/render/app/GraphRenderLifecycleService.java"));
         assertTrue(submission.contains("import com.example.platform.entitlement.api.commercial.*;")
                 && submission.contains("CommercialAdmissionPort"));
         assertTrue(execution.contains("import com.example.platform.entitlement.api.commercial.*;")
                 && execution.contains("QuotaConsumptionPort"));
         assertFalse(submission.contains("import com.example.platform.entitlement.app."));
         assertFalse(execution.contains("import com.example.platform.entitlement.app."));
-        Path main = root.resolve("render-module/src/main/java");
+        Path main = root.resolve("modules/rendering/render-module/src/main/java");
         try (Stream<Path> paths = Files.walk(main)) {
             for (Path path : paths.filter(p -> p.toString().endsWith(".java")).toList()) {
                 String source = read(path);
@@ -100,9 +100,9 @@ class I9ShadowRetirementArchitectureTest {
     void renderDoesNotTurnCommercialAdmissionOrProviderCostIntoCustomerPrice() {
         Path root = repositoryRoot();
         String narrative = read(root.resolve(
-                "render-module/src/main/java/com/example/platform/render/infrastructure/semantic/NarrativeEngine.java"));
+                "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/semantic/NarrativeEngine.java"));
         String semanticNode = read(root.resolve(
-                "render-module/src/main/java/com/example/platform/render/infrastructure/semantic/SemanticNode.java"));
+                "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/semantic/SemanticNode.java"));
         assertFalse(narrative.contains("commercialNode.getDoubleData(\"estimatedCost\""));
         assertFalse(narrative.contains("Estimated from the commercial decision"));
         assertFalse(semanticNode.contains("\"estimatedCost\""));
@@ -112,7 +112,7 @@ class I9ShadowRetirementArchitectureTest {
     void billingDoesNotMaintainAPeerPaymentLedger() {
         Path root = repositoryRoot();
         String reconciliation = read(root.resolve(
-                "billing-module/src/main/java/com/example/platform/billing/app/ReconciliationService.java"));
+                "modules/operations/billing-module/src/main/java/com/example/platform/billing/app/ReconciliationService.java"));
         assertFalse(reconciliation.contains("paymentLedger"));
         assertFalse(reconciliation.contains("addPaymentEntry"));
         assertFalse(reconciliation.contains("PaymentLedgerEntry"));

@@ -32,67 +32,67 @@ AGGREGATE_FIELD = "RENDER_MODULE_CONCRETE_FFMPEG_AWARENESS_COUNT"
 LEGACY_RED_MUTATIONS: tuple[tuple[str, str, str | bytes, str], ...] = (
     (
         "production-reference-comment",
-        "render-module/src/main/java/example/NeutralRenderer.java",
+        "modules/rendering/render-module/src/main/java/example/NeutralRenderer.java",
         "package example; // concrete FFmpeg implementation detail\n",
         CATEGORY_FIELDS[0],
     ),
     (
         "test-reference-comment",
-        "render-module/src/test/java/example/NeutralRendererTest.java",
+        "modules/rendering/render-module/src/test/java/example/NeutralRendererTest.java",
         "package example; // this test requires FFPROBE\n",
         CATEGORY_FIELDS[1],
     ),
     (
         "build-task",
-        "render-module/build.gradle.kts",
+        "modules/rendering/render-module/build.gradle.kts",
         'tasks.register("nativeMediaTest")\n',
         CATEGORY_FIELDS[2],
     ),
     (
         "binary-discovery",
-        "render-module/src/main/java/example/BinaryDiscovery.java",
+        "modules/rendering/render-module/src/main/java/example/BinaryDiscovery.java",
         'String binary = System.getenv("FFMPEG_PATH");\n',
         CATEGORY_FIELDS[3],
     ),
     (
         "command-or-argv",
-        "render-module/src/main/java/example/CommandFactory.java",
+        "modules/rendering/render-module/src/main/java/example/CommandFactory.java",
         'var argv = List.of("ffmpeg", "-filter_complex", "drawtext=text=owned");\n',
         CATEGORY_FIELDS[4],
     ),
     (
         "process-invocation",
-        "render-module/src/main/java/example/ProcessInvoker.java",
+        "modules/rendering/render-module/src/main/java/example/ProcessInvoker.java",
         'new ProcessBuilder("ffprobe", "-version").start();\n',
         CATEGORY_FIELDS[5],
     ),
     (
         "configuration",
-        "render-module/src/main/resources/application.yml",
+        "modules/rendering/render-module/src/main/resources/application.yml",
         "ffmpeg.path: /usr/bin/ffmpeg\n",
         CATEGORY_FIELDS[6],
     ),
     (
         "fixture-script",
-        "render-module/src/test/resources/fixtures/generate-media.sh",
+        "modules/rendering/render-module/src/test/resources/fixtures/generate-media.sh",
         "#!/bin/sh\nffmpeg -f lavfi -i testsrc fixture.mp4\n",
         CATEGORY_FIELDS[7],
     ),
     (
         "provider-dependency",
-        "render-module/build.gradle.kts",
+        "modules/rendering/render-module/build.gradle.kts",
         'implementation(project(":ffmpeg-provider-module"))\n',
         CATEGORY_FIELDS[8],
     ),
     (
         "compatibility-surface",
-        "render-module/src/main/java/example/LegacyAdapter.java",
+        "modules/rendering/render-module/src/main/java/example/LegacyAdapter.java",
         "final class LegacyFFmpegCompatibilityAdapter {}\n",
         CATEGORY_FIELDS[9],
     ),
     (
         "tracked-generated-bin-path",
-        "render-module/bin/main/example/FfPrObEGenerated.class",
+        "modules/rendering/render-module/bin/main/example/FfPrObEGenerated.class",
         b"\xca\xfe\xba\xbe\xff\x00",
         CATEGORY_FIELDS[0],
     ),
@@ -103,146 +103,146 @@ LEGACY_RED_MUTATIONS: tuple[tuple[str, str, str | bytes, str], ...] = (
 CORRECTION_RED_MUTATIONS: tuple[tuple[str, str, str | bytes, str], ...] = (
     (
         "javacv-runtime-identity",
-        "render-module/src/main/java/example/NeutralRuntime.java",
+        "modules/rendering/render-module/src/main/java/example/NeutralRuntime.java",
         "final class JavaCVRuntime {}\n",
         CATEGORY_FIELDS[0],
     ),
     (
         "bytedeco-provider-identity",
-        "render-module/src/main/java/example/NeutralRuntime.java",
+        "modules/rendering/render-module/src/main/java/example/NeutralRuntime.java",
         "final class BytedecoProvider {}\n",
         CATEGORY_FIELDS[0],
     ),
     (
         "javacpp-wrapper-identity",
-        "render-module/src/main/java/example/NeutralRuntime.java",
+        "modules/rendering/render-module/src/main/java/example/NeutralRuntime.java",
         "final class JavaCppWrapper {}\n",
         CATEGORY_FIELDS[0],
     ),
     (
         "ffmpeg-frame-grabber-wrapper",
-        "render-module/src/main/java/example/NeutralRuntime.java",
+        "modules/rendering/render-module/src/main/java/example/NeutralRuntime.java",
         "FFmpegFrameGrabber grabber;\n",
         CATEGORY_FIELDS[9],
     ),
     (
         "ffmpeg-frame-recorder-wrapper",
-        "render-module/src/main/java/example/NeutralRuntime.java",
+        "modules/rendering/render-module/src/main/java/example/NeutralRuntime.java",
         "FFmpegFrameRecorder recorder;\n",
         CATEGORY_FIELDS[9],
     ),
     (
         "frame-grabber-in-javacv-context",
-        "render-module/src/main/java/example/NeutralRuntime.java",
+        "modules/rendering/render-module/src/main/java/example/NeutralRuntime.java",
         "FrameGrabber grabber; // JavaCV runtime\n",
         CATEGORY_FIELDS[9],
     ),
     (
         "frame-recorder-in-bytedeco-context",
-        "render-module/src/main/java/example/NeutralRuntime.java",
+        "modules/rendering/render-module/src/main/java/example/NeutralRuntime.java",
         "FrameRecorder recorder; // Bytedeco runtime\n",
         CATEGORY_FIELDS[9],
     ),
     (
         "javacv-frame-grabber-identity",
-        "render-module/src/main/java/example/NeutralRuntime.java",
+        "modules/rendering/render-module/src/main/java/example/NeutralRuntime.java",
         "JavaCVFrameGrabber grabber;\n",
         CATEGORY_FIELDS[9],
     ),
     (
         "bytedeco-frame-recorder-identity",
-        "render-module/src/main/java/example/NeutralRuntime.java",
+        "modules/rendering/render-module/src/main/java/example/NeutralRuntime.java",
         "BytedecoFrameRecorder recorder;\n",
         CATEGORY_FIELDS[9],
     ),
     (
         "bytedeco-import-dependency",
-        "render-module/src/main/java/example/NeutralRuntime.java",
+        "modules/rendering/render-module/src/main/java/example/NeutralRuntime.java",
         "import org.bytedeco.javacv.FFmpegFrameGrabber;\n",
         CATEGORY_FIELDS[8],
     ),
     (
         "javacv-build-dependency",
-        "render-module/build.gradle.kts",
+        "modules/rendering/render-module/build.gradle.kts",
         'implementation("org.bytedeco:javacv-platform")\n',
         CATEGORY_FIELDS[8],
     ),
     (
         "javacpp-build-dependency",
-        "render-module/build.gradle.kts",
+        "modules/rendering/render-module/build.gradle.kts",
         'implementation("org.bytedeco:javacpp-platform")\n',
         CATEGORY_FIELDS[8],
     ),
     (
         "filtergraph-lowercase-api",
-        "render-module/src/main/java/example/NeutralRuntime.java",
+        "modules/rendering/render-module/src/main/java/example/NeutralRuntime.java",
         'String filtergraph = "[0:v]scale=1280:720";\n',
         CATEGORY_FIELDS[4],
     ),
     (
         "filtergraph-type-case-api",
-        "render-module/src/main/java/example/NeutralRuntime.java",
+        "modules/rendering/render-module/src/main/java/example/NeutralRuntime.java",
         'String FilterGraph = "[0:v]scale=1280:720";\n',
         CATEGORY_FIELDS[4],
     ),
     (
         "filter-complex-camel-api",
-        "render-module/src/main/java/example/NeutralRuntime.java",
+        "modules/rendering/render-module/src/main/java/example/NeutralRuntime.java",
         'String filterComplex = "[0:v]scale=1280:720";\n',
         CATEGORY_FIELDS[4],
     ),
     (
         "filtergraph-upper-api",
-        "render-module/src/main/java/example/NeutralRuntime.java",
+        "modules/rendering/render-module/src/main/java/example/NeutralRuntime.java",
         'String FILTERGRAPH = "[0:v]scale=1280:720";\n',
         CATEGORY_FIELDS[4],
     ),
     (
         "raw-filtergraph-escape-hatch",
-        "render-module/src/main/java/example/NeutralRuntime.java",
+        "modules/rendering/render-module/src/main/java/example/NeutralRuntime.java",
         "String rawFilterGraph;\n",
         CATEGORY_FIELDS[4],
     ),
     (
         "custom-filtergraph-escape-hatch",
-        "render-module/src/main/java/example/NeutralRuntime.java",
+        "modules/rendering/render-module/src/main/java/example/NeutralRuntime.java",
         "String custom_filtergraph;\n",
         CATEGORY_FIELDS[4],
     ),
     (
         "arbitrary-filtergraph-escape-hatch",
-        "render-module/src/main/java/example/NeutralRuntime.java",
+        "modules/rendering/render-module/src/main/java/example/NeutralRuntime.java",
         "String arbitraryFiltergraph;\n",
         CATEGORY_FIELDS[4],
     ),
     (
         "quoted-subtitles-filter-fragment",
-        "render-module/src/main/java/example/NeutralRuntime.java",
+        "modules/rendering/render-module/src/main/java/example/NeutralRuntime.java",
         'String filter = "subtitles=filename=/tmp/a.srt";\n',
         CATEGORY_FIELDS[4],
     ),
     (
         "argv-vf-subtitles-pair",
-        "render-module/src/main/java/example/NeutralRuntime.java",
+        "modules/rendering/render-module/src/main/java/example/NeutralRuntime.java",
         'var argv = java.util.List.of("-vf", "subtitles=/tmp/a.srt");\n',
         CATEGORY_FIELDS[4],
     ),
     (
         "filter-append-subtitles-fragment",
-        "render-module/src/main/java/example/NeutralRuntime.java",
+        "modules/rendering/render-module/src/main/java/example/NeutralRuntime.java",
         'filter.append("subtitles=");\n',
         CATEGORY_FIELDS[4],
     ),
     (
         "arbitrary-ffmpeg-filtergraph-escape-hatch",
-        "render-module/src/main/java/example/NeutralRuntime.java",
+        "modules/rendering/render-module/src/main/java/example/NeutralRuntime.java",
         "String ARBITRARY_FFMPEG_FILTERGRAPH;\n",
         CATEGORY_FIELDS[0],
     ),
     *(
         (
             f"quoted-cli-flag-{flag.removeprefix('-').replace(':', '-')}",
-            "render-module/src/main/java/example/NeutralRuntime.java",
+            "modules/rendering/render-module/src/main/java/example/NeutralRuntime.java",
             f'var argv = java.util.List.of("{flag}");\n',
             CATEGORY_FIELDS[4],
         )
@@ -254,7 +254,7 @@ CORRECTION_RED_MUTATIONS: tuple[tuple[str, str, str | bytes, str], ...] = (
     *(
         (
             f"implementation-token-{token.replace(':', '-')}",
-            "render-module/src/main/java/example/NeutralRuntime.java",
+            "modules/rendering/render-module/src/main/java/example/NeutralRuntime.java",
             f'var argv = java.util.List.of("{token}");\n',
             CATEGORY_FIELDS[4],
         )
@@ -265,14 +265,14 @@ CORRECTION_RED_MUTATIONS: tuple[tuple[str, str, str | bytes, str], ...] = (
     ),
     (
         "avformat-protocol-prefix",
-        "render-module/src/main/java/example/NeutralRuntime.java",
+        "modules/rendering/render-module/src/main/java/example/NeutralRuntime.java",
         'String input = "avformat:rtsp";\n',
         CATEGORY_FIELDS[4],
     ),
     *(
         (
             f"config-symbol-{symbol.replace('.', '-')}",
-            "render-module/src/main/java/example/RenderSettings.java",
+            "modules/rendering/render-module/src/main/java/example/RenderSettings.java",
             f'String concreteSetting = "{symbol}";\n',
             CATEGORY_FIELDS[6],
         )
@@ -289,7 +289,7 @@ CORRECTION_RED_MUTATIONS: tuple[tuple[str, str, str | bytes, str], ...] = (
     *(
         (
             f"concrete-path-{name}",
-            f"render-module/src/main/java/example/{name}.java",
+            f"modules/rendering/render-module/src/main/java/example/{name}.java",
             "package example;\n",
             CATEGORY_FIELDS[0],
         )
@@ -314,7 +314,7 @@ HIDDEN_ALIAS_RED_MUTATIONS: tuple[tuple[str, str, str | bytes, str], ...] = (
     *(
         (
             f"hidden-libass-variant-{index}",
-            "render-module/src/main/java/example/NleLayerCatalogService.java",
+            "modules/rendering/render-module/src/main/java/example/NleLayerCatalogService.java",
             f'String layer = "{token}";\n',
             CATEGORY_FIELDS[0],
         )
@@ -324,20 +324,20 @@ HIDDEN_ALIAS_RED_MUTATIONS: tuple[tuple[str, str, str | bytes, str], ...] = (
     ),
     (
         "hidden-subtitle-renderer-alias",
-        "render-module/src/main/java/example/TimelineExecutorService.java",
+        "modules/rendering/render-module/src/main/java/example/TimelineExecutorService.java",
         'String executionOwner = "subtitle renderer";\n',
         CATEGORY_FIELDS[0],
     ),
     (
         "hidden-provider-subtitle-renderer-alias",
-        "render-module/src/main/java/example/TimelineRevisionRenderService.java",
+        "modules/rendering/render-module/src/main/java/example/TimelineRevisionRenderService.java",
         'String executionOwner = "provider-subtitle renderer";\n',
         CATEGORY_FIELDS[0],
     ),
     *(
         (
             f"hidden-subtitle-renderer-casing-or-separator-{index}",
-            "render-module/src/main/java/example/TimelineExecutorService.java",
+            "modules/rendering/render-module/src/main/java/example/TimelineExecutorService.java",
             f'String executionOwner = "{token}";\n',
             CATEGORY_FIELDS[0],
         )
@@ -347,190 +347,190 @@ HIDDEN_ALIAS_RED_MUTATIONS: tuple[tuple[str, str, str | bytes, str], ...] = (
     ),
     (
         "synthetic-subtitle-provider-identity",
-        "render-module/src/main/java/example/EffectToProviderMapper.java",
+        "modules/rendering/render-module/src/main/java/example/EffectToProviderMapper.java",
         'String provider = "SubtitleRendererSubtitleProvider";\n',
         CATEGORY_FIELDS[9],
     ),
     (
         "synthetic-overlay-provider-identity",
-        "render-module/src/main/java/example/OverlayProvider.java",
+        "modules/rendering/render-module/src/main/java/example/OverlayProvider.java",
         '/** Suitable for: SubtitleRendererOverlayProvider */\n',
         CATEGORY_FIELDS[9],
     ),
     (
         "final-composer-qualified-provider-member",
-        "render-module/src/main/java/example/RenderPlannerService.java",
+        "modules/rendering/render-module/src/main/java/example/RenderPlannerService.java",
         "var composer = FinalComposerHint.PROVIDER;\n",
         CATEGORY_FIELDS[9],
     ),
     (
         "final-composer-provider-enum-member",
-        "render-module/src/main/java/com/example/platform/render/domain/planning/FinalComposerHint.java",
+        "modules/rendering/render-module/src/main/java/com/example/platform/render/domain/planning/FinalComposerHint.java",
         "enum FinalComposerHint { AUTO, MLT, PROVIDER }\n",
         CATEGORY_FIELDS[9],
     ),
     (
         "final-composer-collapsed-provider-parser",
-        "render-module/src/main/java/com/example/platform/render/domain/planning/FinalComposerHint.java",
+        "modules/rendering/render-module/src/main/java/com/example/platform/render/domain/planning/FinalComposerHint.java",
         'case "provider" -> PROVIDER;\n',
         CATEGORY_FIELDS[9],
     ),
     (
         "opencue-concrete-backend-allowlist",
-        "render-module/src/main/java/example/OpenCueSubmissionRequest.java",
+        "modules/rendering/render-module/src/main/java/example/OpenCueSubmissionRequest.java",
         'static final Set<String> CANONICAL_BACKENDS = Set.of("provider", "remotion");\n',
         CATEGORY_FIELDS[8],
     ),
     (
         "opencue-multiline-concrete-backend-allowlist",
-        "render-module/src/main/java/com/example/platform/render/domain/environment/OpenCueSubmissionRequest.java",
+        "modules/rendering/render-module/src/main/java/com/example/platform/render/domain/environment/OpenCueSubmissionRequest.java",
         'static final Set<String> CANONICAL_BACKENDS = Set.of(\n'
         '        "provider", "remotion");\n',
         CATEGORY_FIELDS[8],
     ),
     (
         "pipeline-task-collapsed-provider-backend",
-        "render-module/src/main/java/example/RenderPlannerService.java",
+        "modules/rendering/render-module/src/main/java/example/RenderPlannerService.java",
         'var task = PipelineTask.of("id", "transcode", PipelineTaskType.TRANSCODE, "provider", List.of(), Map.of());\n',
         CATEGORY_FIELDS[8],
     ),
     (
         "pipeline-task-multiline-collapsed-provider-backend",
-        "render-module/src/main/java/com/example/platform/render/app/planner/RenderPlannerService.java",
+        "modules/rendering/render-module/src/main/java/com/example/platform/render/app/planner/RenderPlannerService.java",
         'var task = PipelineTask.of("id", "transcode", PipelineTaskType.TRANSCODE,\n'
         '        "provider", List.of(), Map.of());\n',
         CATEGORY_FIELDS[8],
     ),
     (
         "policy-collapsed-provider-backend",
-        "render-module/src/main/java/example/SimpleRenderPolicyEngine.java",
+        "modules/rendering/render-module/src/main/java/example/SimpleRenderPolicyEngine.java",
         'var decision = new RenderPolicyDecision("provider", "NORMAL");\n',
         CATEGORY_FIELDS[8],
     ),
     (
         "java2d-collapsed-provider-engine",
-        "render-module/src/main/java/example/RenderPlannerService.java",
+        "modules/rendering/render-module/src/main/java/example/RenderPlannerService.java",
         'String engine = "java2d+provider";\n',
         CATEGORY_FIELDS[9],
     ),
     (
         "invented-provider-javadoc-example",
-        "render-module/src/main/java/example/ProviderStatus.java",
+        "modules/rendering/render-module/src/main/java/example/ProviderStatus.java",
         "/** Example: Provider */\n",
         CATEGORY_FIELDS[9],
     ),
     (
         "deleted-remote-provider-javadoc-example",
-        "render-module/src/main/java/example/ProviderStatus.java",
+        "modules/rendering/render-module/src/main/java/example/ProviderStatus.java",
         "/** Example: RemoteRenderProvider */\n",
         CATEGORY_FIELDS[9],
     ),
     (
         "hidden-remote-provider-bean",
-        "render-module/src/main/java/com/example/platform/render/infrastructure/remote/RemoteRenderProvider.java",
+        "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/remote/RemoteRenderProvider.java",
         '@org.springframework.stereotype.Component("remote-provider")\n'
         'final class RemoteRenderProvider {}\n',
         CATEGORY_FIELDS[8],
     ),
     (
         "hidden-remote-provider-lookup",
-        "render-module/src/main/java/com/example/platform/render/app/MultiProviderPipelineService.java",
+        "modules/rendering/render-module/src/main/java/com/example/platform/render/app/MultiProviderPipelineService.java",
         'registry.getProvider("remote-provider");\n',
         CATEGORY_FIELDS[8],
     ),
     (
         "collapsed-provider-compatibility-list",
-        "render-module/src/main/java/com/example/platform/render/infrastructure/effects/EffectProviderRouter.java",
+        "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/effects/EffectProviderRouter.java",
         'var compatibility = java.util.List.of("provider", "provider");\n',
         CATEGORY_FIELDS[9],
     ),
     (
         "fake-provider-executable-availability",
-        "render-module/src/main/java/example/PlanBasedTimelineRevisionRenderService.java",
+        "modules/rendering/render-module/src/main/java/example/PlanBasedTimelineRevisionRenderService.java",
         'boolean available = toolInventory.isToolAvailable("provider");\n',
         CATEGORY_FIELDS[3],
     ),
     (
         "hidden-native-provider-enum-alias",
-        "render-module/src/main/java/example/EffectBackendKind.java",
+        "modules/rendering/render-module/src/main/java/example/EffectBackendKind.java",
         "enum EffectBackendKind { NATIVE_PROVIDER }\n",
         CATEGORY_FIELDS[9],
     ),
     (
         "hidden-native-subtitle-renderer-enum-alias",
-        "render-module/src/main/java/example/EffectBackendKind.java",
+        "modules/rendering/render-module/src/main/java/example/EffectBackendKind.java",
         "enum EffectBackendKind { NATIVE_SUBTITLE_RENDERER }\n",
         CATEGORY_FIELDS[9],
     ),
     (
         "mangled-non-provider-provider-identifier",
-        "render-module/src/main/java/example/ProviderStatus.java",
+        "modules/rendering/render-module/src/main/java/example/ProviderStatus.java",
         "static final String NON_PROVIDER_PROVIDER = \"forbidden\";\n",
         CATEGORY_FIELDS[9],
     ),
     (
         "mangled-arbitrary-provider-provider-expression",
-        "render-module/src/main/java/example/TemplateOperation.java",
+        "modules/rendering/render-module/src/main/java/example/TemplateOperation.java",
         "static final String ARBITRARY_PROVIDER_PROVIDER_EXPRESSION = \"forbidden\";\n",
         CATEGORY_FIELDS[9],
     ),
     (
         "concrete-pix-fmt-probe-field",
-        "render-module/src/main/java/com/example/platform/render/infrastructure/ColorProbeMetadataExtractor.java",
+        "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/ColorProbeMetadataExtractor.java",
         'String pixelFormat = fields.get("pix_fmt");\n',
         CATEGORY_FIELDS[0],
     ),
     (
         "hidden-provider-command-plan-how-alias",
-        "render-module/src/main/java/example/ProviderExecutionDocumentDraftType.java",
+        "modules/rendering/render-module/src/main/java/example/ProviderExecutionDocumentDraftType.java",
         "enum ProviderExecutionDocumentDraftType { PROVIDER_COMMAND_PLAN } // args/filter graph command HOW\n",
         CATEGORY_FIELDS[4],
     ),
     (
         "former-step-executor-process-runner-ownership",
-        "render-module/src/main/java/com/example/platform/render/app/timeline/compile/RenderExecutionStepExecutor.java",
+        "modules/rendering/render-module/src/main/java/com/example/platform/render/app/timeline/compile/RenderExecutionStepExecutor.java",
         "import com.example.platform.shared.process.ProcessToolRunner;\n",
         CATEGORY_FIELDS[5],
     ),
     (
         "former-step-executor-tool-request-ownership",
-        "render-module/src/main/java/com/example/platform/render/app/timeline/compile/RenderExecutionStepExecutor.java",
+        "modules/rendering/render-module/src/main/java/com/example/platform/render/app/timeline/compile/RenderExecutionStepExecutor.java",
         "import com.example.platform.shared.process.ToolExecutionRequest;\n",
         CATEGORY_FIELDS[5],
     ),
     (
         "former-timeline-service-process-runner-ownership",
-        "render-module/src/main/java/com/example/platform/render/app/timeline/TimelineRevisionRenderService.java",
+        "modules/rendering/render-module/src/main/java/com/example/platform/render/app/timeline/TimelineRevisionRenderService.java",
         "import com.example.platform.shared.process.ProcessToolRunner;\n",
         CATEGORY_FIELDS[5],
     ),
     (
         "former-timeline-service-tool-request-ownership",
-        "render-module/src/main/java/com/example/platform/render/app/timeline/TimelineRevisionRenderService.java",
+        "modules/rendering/render-module/src/main/java/com/example/platform/render/app/timeline/TimelineRevisionRenderService.java",
         "import com.example.platform.shared.process.ToolExecutionRequest;\n",
         CATEGORY_FIELDS[5],
     ),
     (
         "local-runner-provider-name-identity-equality",
-        "render-module/src/main/java/com/example/platform/render/app/timeline/compile/LocalExecutionPlanRunner.java",
+        "modules/rendering/render-module/src/main/java/com/example/platform/render/app/timeline/compile/LocalExecutionPlanRunner.java",
         'if ("provider".equals(step.providerName())) { return false; }\n',
         CATEGORY_FIELDS[8],
     ),
     (
         "plan-compiler-provider-name-identity-equality",
-        "render-module/src/main/java/com/example/platform/render/app/timeline/compile/RenderExecutionPlanCompiler.java",
+        "modules/rendering/render-module/src/main/java/com/example/platform/render/app/timeline/compile/RenderExecutionPlanCompiler.java",
         'if ("provider".equalsIgnoreCase(providerRef.providerName())) { return LOCAL; }\n',
         CATEGORY_FIELDS[8],
     ),
     (
         "export-preset-hardcoded-provider-identity",
-        "render-module/src/main/java/com/example/platform/render/infrastructure/ExportPolicyService.java",
+        "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/ExportPolicyService.java",
         'var preset = new ExportPreset("free", "Free", "1280x720", 30, "mp4", "h264", "aac", true, "FREE", "provider");\n',
         CATEGORY_FIELDS[8],
     ),
     (
         "export-policy-provider-fallback",
-        "render-module/src/main/java/com/example/platform/render/infrastructure/ExportPolicyService.java",
+        "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/ExportPolicyService.java",
         'return tier.level() >= 2 ? "ofx" : "provider";\n',
         CATEGORY_FIELDS[8],
     ),
@@ -638,7 +638,7 @@ class Phase19RenderZeroAwarenessGuardTest(unittest.TestCase):
     def make_clean_repository(self, directory: str) -> SyntheticGitRepository:
         repository = SyntheticGitRepository(Path(directory))
         repository.track(
-            "render-module/src/main/java/example/NeutralRuntime.java",
+            "modules/rendering/render-module/src/main/java/example/NeutralRuntime.java",
             NEUTRAL_SOURCE)
         return repository
 
@@ -660,7 +660,7 @@ class Phase19RenderZeroAwarenessGuardTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="phase19-render-zero-standards-") as directory:
             repository = SyntheticGitRepository(Path(directory))
             repository.track(
-                "render-module/src/main/java/example/SemanticRequest.java",
+                "modules/rendering/render-module/src/main/java/example/SemanticRequest.java",
                 NEUTRAL_MEDIA_STANDARDS_SOURCE)
             self.assert_clean_pass(self.run_guard(repository.root))
 
@@ -671,7 +671,7 @@ class Phase19RenderZeroAwarenessGuardTest(unittest.TestCase):
                         prefix=f"phase19-render-zero-neutral-{name}-") as directory:
                     repository = self.make_clean_repository(directory)
                     repository.track(
-                        "render-module/src/main/java/example/NeutralSemantics.java",
+                        "modules/rendering/render-module/src/main/java/example/NeutralSemantics.java",
                         content)
                     self.assert_clean_pass(self.run_guard(repository.root))
 
@@ -699,7 +699,7 @@ class Phase19RenderZeroAwarenessGuardTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="phase19-render-zero-untracked-") as directory:
             repository = self.make_clean_repository(directory)
             repository.write_untracked(
-                "render-module/src/main/java/example/UntrackedFfmpegLeak.java",
+                "modules/rendering/render-module/src/main/java/example/UntrackedFfmpegLeak.java",
                 "// FFmpeg is intentionally untracked\n")
             self.assert_clean_pass(self.run_guard(repository.root))
 

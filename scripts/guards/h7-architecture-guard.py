@@ -228,12 +228,12 @@ def production_sources(root: Path, snapshot: Snapshot | None = None) -> dict[str
                 or "/generated/" in qualified):
             continue
         relevant_render_source = (
-            relative.startswith(("render-module/src/main/java/com/example/platform/render/app/",
-                             "operation-module/src/main/java/com/example/platform/operation/application/"))
+            relative.startswith(("modules/rendering/render-module/src/main/java/com/example/platform/render/app/",
+                             "modules/editing/operation-module/src/main/java/com/example/platform/operation/application/"))
             and re.search(
                 r"\b(?:OperationPlan|TimelineMediaClipOperation|RevisionWriteCommand|"
                 r"saveRevisionForCommand|recordNoOpCommand)\b", source))
-        if (relative.startswith("timeline-module/src/main/java/")
+        if (relative.startswith("modules/editing/timeline-module/src/main/java/")
                 or relevant_render_source
                 or relative.endswith("/CanonicalCommandFingerprint.java")
                 or relative.endswith("/OperationPlanner.java")
@@ -268,8 +268,8 @@ def evaluate(raw_sources: dict[str, str]) -> Evaluation:
 
     render_h7 = {
         path: source for path, source in handwritten.items()
-        if path.startswith(("render-module/src/main/java/com/example/platform/render/app/",
-                             "operation-module/src/main/java/com/example/platform/operation/application/"))
+        if path.startswith(("modules/rendering/render-module/src/main/java/com/example/platform/render/app/",
+                             "modules/editing/operation-module/src/main/java/com/example/platform/operation/application/"))
         and re.search(
             r"\b(?:OperationPlan|TimelineMediaClipOperation|RevisionWriteCommand|"
             r"saveRevisionForCommand|recordNoOpCommand)\b", source)
@@ -278,7 +278,7 @@ def evaluate(raw_sources: dict[str, str]) -> Evaluation:
 
     timeline_transactions: list[str] = []
     for path, source in handwritten.items():
-        if path.startswith("timeline-module/src/main/java/"):
+        if path.startswith("modules/editing/timeline-module/src/main/java/"):
             timeline_transactions.extend(transaction_bodies(source))
     command_write_transactions = [body for body in timeline_transactions
                                   if "claimOrReplayCommand" in body
@@ -423,7 +423,7 @@ def evaluate(raw_sources: dict[str, str]) -> Evaluation:
     )
     revision_command_text = "\n".join(
         source for path, source in handwritten.items()
-        if path.startswith("timeline-module/src/main/java/")
+        if path.startswith("modules/editing/timeline-module/src/main/java/")
         and re.search(r"\bRevisionCommand(?:ApplyService|Plan)\b", source))
     revision_command_runtime_present = bool(re.search(
         r"class\s+(?:RevisionCommandApplyService|RevisionCommandPlanner)\b",
@@ -682,14 +682,14 @@ def run_self_test(sources: dict[str, str]) -> bool:
         raise RuntimeError("self-test cannot relocate OperationPlanApplyService")
     old_path, relocated_source = apply_match[0]
     del relocated[old_path]
-    relocated["render-module/src/main/java/com/example/platform/render/app/operation/"
+    relocated["modules/rendering/render-module/src/main/java/com/example/platform/render/app/operation/"
               "RelocatedOperationCoordinator.java"] = relocated_source
     save_match = class_sources(relocated, "TimelineRevisionSaveService")
     if len(save_match) != 1:
         raise RuntimeError("self-test cannot relocate TimelineRevisionSaveService")
     old_save_path, relocated_save_source = save_match[0]
     del relocated[old_save_path]
-    relocated["timeline-module/src/main/java/com/example/platform/timeline/app/internal/"
+    relocated["modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/internal/"
               "RelocatedTimelineRevisionSaveService.java"] = relocated_save_source.replace(
                   "saveRevisionInternal", "persistCommandRevision")
     cases.append(("shared_authority_delegation_survives_source_relocation",
@@ -716,7 +716,7 @@ def run_self_test(sources: dict[str, str]) -> bool:
 
     unclassified = dict(sources)
     unclassified[
-        "timeline-module/src/main/java/com/example/platform/timeline/app/ShadowHeadAccessor.java"
+        "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/ShadowHeadAccessor.java"
     ] = """
         package com.example.platform.timeline.app;
         final class ShadowHeadAccessor {

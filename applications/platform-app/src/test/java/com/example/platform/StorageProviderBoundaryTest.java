@@ -47,7 +47,7 @@ class StorageProviderBoundaryTest {
 
     @Test
     void odl1StorageModuleHasNoLegacyOpenDalPoc() {
-        List<String> poc = filesUnder("storage-module", "src/main/java")
+        List<String> poc = filesUnder("modules/assets/storage-module", "src/main/java")
                 .stream()
                 .filter(p -> p.contains("experimental/opendal"))
                 .toList();
@@ -57,7 +57,7 @@ class StorageProviderBoundaryTest {
     @Test
     void odl2StorageModuleHasNoDirectOpendalDependency() {
         try {
-            String build = Files.readString(Path.of(buildFile("storage-module")));
+            String build = Files.readString(Path.of(buildFile("modules/assets/storage-module")));
             assertFalse(build.contains("org.apache.opendal"),
                     "ODL-2: storage-module must not depend on opendal-java");
         } catch (IOException e) {
@@ -70,7 +70,7 @@ class StorageProviderBoundaryTest {
         assertFalse(Files.exists(Path.of(buildFile("storage-provider-opendal"))));
         assertTrue(filesUnder("storage-provider-opendal", "src").isEmpty());
         assertFalse(Files.readString(repoRoot().resolve("settings.gradle.kts")).contains("storage-provider-opendal"));
-        assertFalse(Files.readString(Path.of(buildFile("storage-module"))).contains("project(\":render-module\")"));
+        assertFalse(Files.readString(Path.of(buildFile("modules/assets/storage-module"))).contains("project(\":render-module\")"));
         for (String retired : List.of("org.apache.opendal.Operator",
                 "com.example.platform.storage.opendal.OpenDalStorageProvider",
                 "com.example.platform.storage.contract.StorageProvider")) {
@@ -83,7 +83,7 @@ class StorageProviderBoundaryTest {
     void authorityRenderOwnsNoCanonicalStorageContracts() {
         // Remaining storage contracts (namespace/error/provider/read/write/lease/...) must
         // all have left render authority — render/domain/storage must be empty.
-        List<String> remaining = filesUnder("render-module", "src/main/java/com/example/platform/render/domain/storage");
+        List<String> remaining = filesUnder("modules/rendering/render-module", "src/main/java/com/example/platform/render/domain/storage");
         assertTrue(remaining.isEmpty(),
                 "All canonical storage contracts must leave render authority, remaining: " + remaining);
     }

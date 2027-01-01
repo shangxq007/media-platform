@@ -58,14 +58,14 @@ class ArtifactCanonicalizationTest {
     /** PMPR-AR-A1R1-GC1-01: active production source must not expose "artifact-catalog-module" as runtime/module identity. */
     @Test
     void gc101NoRetiredModuleIdentityInActiveRuntime() {
-        assertFalse(anyMainSourceContains(repoRoot().resolve("artifact-module/src/main"), "\"artifact-catalog-module\""),
+        assertFalse(anyMainSourceContains(repoRoot().resolve("modules/assets/artifact-module/src/main"), "\"artifact-catalog-module\""),
                 "artifact-module production source must not expose retired module identity in runtime metadata");
     }
 
     /** PMPR-AR-A1R1-GC1-02: single Artifact authority — catalog is Artifact-owned capability. */
     @Test
     void gc102SingleArtifactAuthority() {
-        String pkgInfo = read("artifact-module/src/main/java/com/example/platform/artifact/package-info.java");
+        String pkgInfo = read("modules/assets/artifact-module/src/main/java/com/example/platform/artifact/package-info.java");
         assertFalse(pkgInfo.contains("@ApplicationModule(\"Artifact Catalog\")"),
                 "Artifact Catalog must not be a peer authority");
     }
@@ -82,7 +82,7 @@ class ArtifactCanonicalizationTest {
     /** PMPR-AR-A1R1-GC1-04: no compatibility alias preserving retired module identity. */
     @Test
     void gc104NoCompatibilityAlias() {
-        String service = read("artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactCatalogService.java");
+        String service = read("modules/assets/artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactCatalogService.java");
         assertFalse(service.contains("legacyModule") || service.contains("oldModuleName")
                         || service.contains("compatibilityModule") || service.contains("deprecatedModule"),
                 "no compatibility alias fields for retired module identity");

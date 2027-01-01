@@ -319,7 +319,7 @@ class PgDecisionTest(unittest.TestCase):
     def test_missing_cross_project_target_fails_full(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for module in ('applications/platform-app', 'artifact-module'):
+            for module in ('applications/platform-app', 'modules/assets/artifact-module'):
                 (root/module).parent.mkdir(parents=True, exist_ok=True)
                 (root/module).symlink_to(ROOT/module, target_is_directory=True)
             rel = Path('shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt')

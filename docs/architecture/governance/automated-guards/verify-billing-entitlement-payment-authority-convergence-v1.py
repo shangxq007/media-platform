@@ -65,69 +65,69 @@ REQUIRED_CONTRACT_TOKENS = {
 }
 
 CATALOG_READER = "commerce-module/src/main/java/com/example/platform/commerce/infrastructure/ProductCatalogJdbcRepository.java"
-RETIRED_CONTRACT_WRITER = "billing-module/src/main/java/com/example/platform/billing/infrastructure/SubscriptionJdbcRepository.java"
+RETIRED_CONTRACT_WRITER = "modules/operations/billing-module/src/main/java/com/example/platform/billing/infrastructure/SubscriptionJdbcRepository.java"
 READ_ONLY_CATALOG = ("commerce_product", "commercial_offering", "provider_product_mapping", "product_catalog_command")
 
 REQUIRED_PRODUCTION_PATHS = {
     "shared-kernel/src/main/java/com/example/platform/shared/commercial/Money.java",
     "shared-kernel/src/main/java/com/example/platform/shared/commercial/PrincipalRef.java",
-    "entitlement-module/src/main/java/com/example/platform/entitlement/api/commercial/CommercialDecision.java",
-    "entitlement-module/src/main/java/com/example/platform/entitlement/api/commercial/EntitlementDecision.java",
-    "entitlement-module/src/main/java/com/example/platform/entitlement/api/commercial/QuotaDecision.java",
-    "entitlement-module/src/main/java/com/example/platform/entitlement/api/commercial/CommercialAdmissionPort.java",
-    "entitlement-module/src/main/java/com/example/platform/entitlement/api/commercial/QuotaConsumptionPort.java",
-    "entitlement-module/src/main/java/com/example/platform/entitlement/app/EntitlementService.java",
-    "entitlement-module/src/main/java/com/example/platform/entitlement/app/QuotaUsageAuthority.java",
-    "entitlement-module/src/main/java/com/example/platform/entitlement/app/QuotaDecisionService.java",
-    "entitlement-module/src/main/java/com/example/platform/entitlement/app/CommercialAdmissionService.java",
-    "billing-module/src/main/java/com/example/platform/usage/infrastructure/ObservedRuntimeUsageJdbcRepository.java",
-    "billing-module/src/main/java/com/example/platform/billing/usage/BillableUsage.java",
-    "billing-module/src/main/java/com/example/platform/billing/infrastructure/BillableUsageJdbcRepository.java",
+    "modules/access/entitlement-module/src/main/java/com/example/platform/entitlement/api/commercial/CommercialDecision.java",
+    "modules/access/entitlement-module/src/main/java/com/example/platform/entitlement/api/commercial/EntitlementDecision.java",
+    "modules/access/entitlement-module/src/main/java/com/example/platform/entitlement/api/commercial/QuotaDecision.java",
+    "modules/access/entitlement-module/src/main/java/com/example/platform/entitlement/api/commercial/CommercialAdmissionPort.java",
+    "modules/access/entitlement-module/src/main/java/com/example/platform/entitlement/api/commercial/QuotaConsumptionPort.java",
+    "modules/access/entitlement-module/src/main/java/com/example/platform/entitlement/app/EntitlementService.java",
+    "modules/access/entitlement-module/src/main/java/com/example/platform/entitlement/app/QuotaUsageAuthority.java",
+    "modules/access/entitlement-module/src/main/java/com/example/platform/entitlement/app/QuotaDecisionService.java",
+    "modules/access/entitlement-module/src/main/java/com/example/platform/entitlement/app/CommercialAdmissionService.java",
+    "modules/operations/billing-module/src/main/java/com/example/platform/usage/infrastructure/ObservedRuntimeUsageJdbcRepository.java",
+    "modules/operations/billing-module/src/main/java/com/example/platform/billing/usage/BillableUsage.java",
+    "modules/operations/billing-module/src/main/java/com/example/platform/billing/infrastructure/BillableUsageJdbcRepository.java",
     "applications/platform-app/src/main/java/com/example/platform/capability/effective/EffectiveCapabilityView.java",
     "applications/platform-app/src/main/java/com/example/platform/capability/effective/EffectiveCapabilityInputs.java",
 }
 
 RETIRED_JAVA_SHADOW_PATHS = {
-    "billing-module/src/main/java/com/example/platform/billing/infrastructure/BillingInvoiceRepository.java",
-    "billing-module/src/main/java/com/example/platform/billing/infrastructure/BillingLedgerJdbcRepository.java",
+    "modules/operations/billing-module/src/main/java/com/example/platform/billing/infrastructure/BillingInvoiceRepository.java",
+    "modules/operations/billing-module/src/main/java/com/example/platform/billing/infrastructure/BillingLedgerJdbcRepository.java",
     "payment-module/src/main/java/com/example/platform/payment/infrastructure/PaymentTransactionJdbcRepository.java",
     CATALOG_READER,
     RETIRED_CONTRACT_WRITER,
     "shared-kernel/src/main/java/com/example/platform/shared/commercial/ExecutionCostProjection.java",
-    "render-module/src/main/java/com/example/platform/render/app/QuotaUsageRepository.java",
-    "render-module/src/main/java/com/example/platform/render/app/RenderQuotaService.java",
+    "modules/rendering/render-module/src/main/java/com/example/platform/render/app/QuotaUsageRepository.java",
+    "modules/rendering/render-module/src/main/java/com/example/platform/render/app/RenderQuotaService.java",
     "quota-billing-module/src/main/java/com/example/platform/quota/app/QuotaService.java",
-    "render-module/src/main/java/com/example/platform/render/infrastructure/queue/UsageRecordRepository.java",
-    "render-module/src/main/java/com/example/platform/render/infrastructure/billing/decision/BillingDecisionEngine.java",
-    "render-module/src/main/java/com/example/platform/render/infrastructure/billing/decision/BillingDecision.java",
-    "render-module/src/main/java/com/example/platform/render/infrastructure/billing/decision/BillingDecisionRequest.java",
-    "render-module/src/main/java/com/example/platform/render/infrastructure/billing/decision/BillingDecisionTraceNode.java",
-    "render-module/src/main/java/com/example/platform/render/infrastructure/billing/policy/PricingEngine.java",
-    "render-module/src/main/java/com/example/platform/render/infrastructure/billing/policy/CreditSystem.java",
-    "render-module/src/main/java/com/example/platform/render/infrastructure/billing/BillingEnforcementService.java",
-    "render-module/src/main/java/com/example/platform/render/infrastructure/billing/RenderBillingRecordRepository.java",
-    "billing-module/src/main/java/com/example/platform/billing/infrastructure/SubscriptionContractRepository.java",
+    "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/queue/UsageRecordRepository.java",
+    "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/billing/decision/BillingDecisionEngine.java",
+    "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/billing/decision/BillingDecision.java",
+    "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/billing/decision/BillingDecisionRequest.java",
+    "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/billing/decision/BillingDecisionTraceNode.java",
+    "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/billing/policy/PricingEngine.java",
+    "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/billing/policy/CreditSystem.java",
+    "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/billing/BillingEnforcementService.java",
+    "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/billing/RenderBillingRecordRepository.java",
+    "modules/operations/billing-module/src/main/java/com/example/platform/billing/infrastructure/SubscriptionContractRepository.java",
     "payment-module/src/main/java/com/example/platform/payment/app/CheckoutPaymentBindingRegistry.java",
-    "billing-module/src/main/java/com/example/platform/billing/domain/PaymentLedgerEntry.java",
-    "entitlement-module/src/main/java/com/example/platform/entitlement/domain/ExportCapabilityPolicy.java",
-    "entitlement-module/src/main/java/com/example/platform/entitlement/domain/ProviderAccessPolicy.java",
-    "entitlement-module/src/main/java/com/example/platform/entitlement/app/EntitlementPort.java",
+    "modules/operations/billing-module/src/main/java/com/example/platform/billing/domain/PaymentLedgerEntry.java",
+    "modules/access/entitlement-module/src/main/java/com/example/platform/entitlement/domain/ExportCapabilityPolicy.java",
+    "modules/access/entitlement-module/src/main/java/com/example/platform/entitlement/domain/ProviderAccessPolicy.java",
+    "modules/access/entitlement-module/src/main/java/com/example/platform/entitlement/app/EntitlementPort.java",
 }
 
 TABLE_WRITERS = {
-    "quota_usage": "entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/QuotaUsageJdbcRepository.java",
-    "quota_usage_operation": "entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/QuotaUsageJdbcRepository.java",
+    "quota_usage": "modules/access/entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/QuotaUsageJdbcRepository.java",
+    "quota_usage_operation": "modules/access/entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/QuotaUsageJdbcRepository.java",
     "subscription_contract": None,
     "subscription_command": None,
     "subscription_plan": None,
-    "entitlement_grant": "entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/EntitlementGrantRepository.java",
-    "entitlement_command_audit": "entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/EntitlementCommandAuditRepository.java",
-    "entitlement_override": "entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/EntitlementOverrideRepository.java",
-    "entitlement_bundle": "entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/EntitlementBundleRepository.java",
-    "quota_profile": "entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/QuotaProfileRepository.java",
-    "workspace_member_entitlement_grant": "entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/WorkspaceMemberEntitlementGrantRepository.java",
-    "observed_runtime_usage": "billing-module/src/main/java/com/example/platform/usage/infrastructure/ObservedRuntimeUsageJdbcRepository.java",
-    "billable_usage": "billing-module/src/main/java/com/example/platform/billing/infrastructure/BillableUsageJdbcRepository.java",
+    "entitlement_grant": "modules/access/entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/EntitlementGrantRepository.java",
+    "entitlement_command_audit": "modules/access/entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/EntitlementCommandAuditRepository.java",
+    "entitlement_override": "modules/access/entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/EntitlementOverrideRepository.java",
+    "entitlement_bundle": "modules/access/entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/EntitlementBundleRepository.java",
+    "quota_profile": "modules/access/entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/QuotaProfileRepository.java",
+    "workspace_member_entitlement_grant": "modules/access/entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/WorkspaceMemberEntitlementGrantRepository.java",
+    "observed_runtime_usage": "modules/operations/billing-module/src/main/java/com/example/platform/usage/infrastructure/ObservedRuntimeUsageJdbcRepository.java",
+    "billable_usage": "modules/operations/billing-module/src/main/java/com/example/platform/billing/infrastructure/BillableUsageJdbcRepository.java",
     "pricing_rule": None,
     "custom_pricing_rule": None,
     "discount_policy": None,
@@ -294,7 +294,7 @@ def validate_implementation(files: dict[str, str]) -> tuple[list[str], dict[str,
     retired_present = sorted(RETIRED_JAVA_SHADOW_PATHS & set(files))
     render_shadow_symbols = sum(
         len(re.findall(r"\b(?:BillingDecisionEngine|RenderQuotaService|PricingEngine|CreditSystem|BillingEnforcementService|RenderBillingRecordRepository)\b", source))
-        for path, source in files.items() if path.startswith("render-module/src/main/")
+        for path, source in files.items() if path.startswith("modules/rendering/render-module/src/main/")
     )
     metrics["RENDER_COMMERCIAL_SHADOW_COUNT"] = len(retired_present) + render_shadow_symbols
     if metrics["RENDER_COMMERCIAL_SHADOW_COUNT"]:
@@ -322,7 +322,7 @@ def validate_implementation(files: dict[str, str]) -> tuple[list[str], dict[str,
     )
     money_hits = 0
     for path, source in files.items():
-        if not path.startswith(("shared-kernel/", "billing-module/", "payment-module/", "commerce-module/")):
+        if not path.startswith(("shared-kernel/", "modules/operations/billing-module/", "payment-module/", "commerce-module/")):
             continue
         if (path.endswith("ExecutionCostProjection.java")
                 or "Cost" in Path(path).name):
@@ -340,7 +340,7 @@ def validate_implementation(files: dict[str, str]) -> tuple[list[str], dict[str,
     capability_term = re.compile(r"\b(?:capability|provider|runtime|gpu|preset|effect|feature)\b", re.I)
     plan_hits = 0
     for path, source in files.items():
-        if not path.startswith(("entitlement-module/src/main/", "commerce-module/src/main/")):
+        if not path.startswith(("modules/access/entitlement-module/src/main/", "commerce-module/src/main/")):
             continue
         stripped = _strip_java_comments(source)
         if plan_branch.search(stripped) and capability_term.search(stripped):
@@ -381,7 +381,7 @@ def validate_implementation(files: dict[str, str]) -> tuple[list[str], dict[str,
     if observed_mutations:
         errors.append(f"OBSERVED_RUNTIME_USAGE_MUTATION_WRITER_COUNT={observed_mutations} expected=0")
     billable = files.get(
-        "billing-module/src/main/java/com/example/platform/billing/usage/BillableUsage.java", ""
+        "modules/operations/billing-module/src/main/java/com/example/platform/billing/usage/BillableUsage.java", ""
     )
     required_billable = {
         "observedUsageId", "meteringRuleId", "meteringRuleVersion",
@@ -418,7 +418,7 @@ def validate_implementation(files: dict[str, str]) -> tuple[list[str], dict[str,
     )
     h5_h1_imports = sum(
         len(h1_import_pattern.findall(source)) for path, source in files.items()
-        if path.startswith(("billing-module/src/main/", "entitlement-module/src/main/",
+        if path.startswith(("modules/operations/billing-module/src/main/", "modules/access/entitlement-module/src/main/",
                             "payment-module/src/main/", "commerce-module/src/main/"))
     )
     metrics["H5_TO_H1_INTERNAL_IMPORT_HITS"] = h5_h1_imports
@@ -431,8 +431,8 @@ def validate_implementation(files: dict[str, str]) -> tuple[list[str], dict[str,
     )
     h1_h5_imports = sum(
         len(commercial_import_pattern.findall(source)) for path, source in files.items()
-        if path.startswith(("worker-fabric-module/src/main/", "media-execution-plan-module/src/main/",
-                            "render-module/src/main/"))
+        if path.startswith(("modules/execution/worker-fabric-module/src/main/", "modules/rendering/media-execution-plan-module/src/main/",
+                            "modules/rendering/render-module/src/main/"))
     )
     metrics["H1_TO_H5_COMMERCIAL_AUTHORITY_IMPORT_HITS"] = h1_h5_imports
     if h1_h5_imports:
@@ -444,7 +444,7 @@ def validate_implementation(files: dict[str, str]) -> tuple[list[str], dict[str,
         errors.append("RETIRED_MONEY_PROJECTION_COUNT=1 expected=0")
 
     billing_reconciliation = files.get(
-        "billing-module/src/main/java/com/example/platform/billing/app/ReconciliationService.java", ""
+        "modules/operations/billing-module/src/main/java/com/example/platform/billing/app/ReconciliationService.java", ""
     )
     payment_shadow_hits = sum(
         billing_reconciliation.count(token)
@@ -564,23 +564,23 @@ def mutation_self_test(files: dict[str, str]) -> list[str]:
         files.get(contracts, "") + '\nclass X { String sql="INSERT INTO billing.subscription_plan VALUES (?)"; }'),
         "WRITER_subscription_plan"))
     controls.append(("qualified_quota_writer", mutated(
-        "render-module/src/main/java/example/UnexpectedWriter.java",
+        "modules/rendering/render-module/src/main/java/example/UnexpectedWriter.java",
         'class X { String s = "INSERT INTO entitlement.quota_usage VALUES (?)"; }'), "WRITER_quota_usage"))
     controls.append(("private_commercial_import", mutated(
-        "render-module/src/main/java/example/UnexpectedAccess.java",
+        "modules/rendering/render-module/src/main/java/example/UnexpectedAccess.java",
         "import com.example.platform.entitlement.app.CommercialAdmissionService;"),
         "H1_TO_H5_COMMERCIAL_AUTHORITY_IMPORT_HITS"))
     controls.append(("added_quota_writer", mutated(
-        "render-module/src/main/java/example/InjectedQuotaWriter.java",
+        "modules/rendering/render-module/src/main/java/example/InjectedQuotaWriter.java",
         "class X { void x(){ dsl.insertInto(QUOTA_USAGE); } }"), "WRITER_quota_usage"))
     controls.append(("canonical_money_float", mutated(
-        "billing-module/src/main/java/com/example/platform/billing/domain/InjectedMoney.java",
+        "modules/operations/billing-module/src/main/java/com/example/platform/billing/domain/InjectedMoney.java",
         "record X(double priceAmount) {}"), "CANONICAL_MONEY_FLOATING_POINT_AUTHORITY_COUNT"))
     controls.append(("render_commercial_shadow", mutated(
-        "render-module/src/main/java/com/example/platform/render/infrastructure/billing/decision/BillingDecisionEngine.java",
+        "modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/billing/decision/BillingDecisionEngine.java",
         "class BillingDecisionEngine {}"), "RENDER_COMMERCIAL_SHADOW_COUNT"))
     controls.append(("plan_capability_fork", mutated(
-        "entitlement-module/src/main/java/com/example/platform/entitlement/app/InjectedCapabilityPolicy.java",
+        "modules/access/entitlement-module/src/main/java/com/example/platform/entitlement/app/InjectedCapabilityPolicy.java",
         'class X { boolean capability(String tier){ return "PRO".equals(tier); } }'),
         "PLAN_SPECIFIC_CAPABILITY_BRANCH_COUNT"))
     controls.append(("effective_capability_persistence", mutated(
@@ -591,7 +591,7 @@ def mutation_self_test(files: dict[str, str]) -> list[str]:
         'class X { String rawPayload; String sql="INSERT INTO provider_webhook_receipt(raw_payload)"; }'),
         "RAW_PAYMENT_WEBHOOK_PAYLOAD_PERSISTENCE_HITS"))
     controls.append(("observed_usage_mutation", mutated(
-        "billing-module/src/main/java/com/example/platform/usage/infrastructure/InjectedObservationMutation.java",
+        "modules/operations/billing-module/src/main/java/com/example/platform/usage/infrastructure/InjectedObservationMutation.java",
         'class X { String sql="UPDATE observed_runtime_usage SET quantity=0"; }'),
         "OBSERVED_RUNTIME_USAGE_MUTATION_WRITER_COUNT"))
     owner = TABLE_WRITERS["observed_runtime_usage"]

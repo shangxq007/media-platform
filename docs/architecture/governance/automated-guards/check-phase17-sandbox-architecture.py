@@ -6,9 +6,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[4]
 EXPECTED_PROCESS_BUILDER_SITES = {
-    "sandbox-isolation-module/src/main/java/com/example/platform/sandbox/BubblewrapProcess.java": 1,
-    "sandbox-isolation-module/src/main/java/com/example/platform/sandbox/ContainerEngineProcess.java": 1,
-    "sandbox-isolation-module/src/main/java/com/example/platform/sandbox/LocalBoundedProcessLauncher.java": 1,
+    "modules/execution/sandbox-isolation-module/src/main/java/com/example/platform/sandbox/BubblewrapProcess.java": 1,
+    "modules/execution/sandbox-isolation-module/src/main/java/com/example/platform/sandbox/ContainerEngineProcess.java": 1,
+    "modules/execution/sandbox-isolation-module/src/main/java/com/example/platform/sandbox/LocalBoundedProcessLauncher.java": 1,
 }
 
 def fail(message):
@@ -34,15 +34,15 @@ def main():
     if found != EXPECTED_PROCESS_BUILDER_SITES:
         fail(f"ProcessBuilder sites differ: expected={EXPECTED_PROCESS_BUILDER_SITES} actual={found}")
 
-    media_build = (ROOT / "media-execution-plan-module/build.gradle.kts").read_text()
+    media_build = (ROOT / "modules/rendering/media-execution-plan-module/build.gradle.kts").read_text()
     media_java = "\n".join(p.read_text() for p in
-            (ROOT / "media-execution-plan-module/src/main").rglob("*.java"))
+            (ROOT / "modules/rendering/media-execution-plan-module/src/main").rglob("*.java"))
     if "worker-fabric-module" in media_build or "com.example.platform.workerfabric" in media_java:
         fail("media-execution-plan depends on worker-fabric")
 
-    worker_build = (ROOT / "worker-fabric-module/build.gradle.kts").read_text()
+    worker_build = (ROOT / "modules/execution/worker-fabric-module/build.gradle.kts").read_text()
     worker_java = "\n".join(p.read_text() for p in
-            (ROOT / "worker-fabric-module/src/main").rglob("*.java"))
+            (ROOT / "modules/execution/worker-fabric-module/src/main").rglob("*.java"))
     if "project(\":extension-module\")" in worker_build or "com.example.platform.extension" in worker_java:
         fail("worker-fabric depends on extension")
     if "project(\":media-execution-plan-module\")" not in worker_build:
@@ -50,8 +50,8 @@ def main():
     if "project(\":sandbox-isolation-module\")" not in worker_build:
         fail("worker-fabric does not compose the sandbox-isolation module")
 
-    sandbox_build = (ROOT / "sandbox-isolation-module/build.gradle.kts").read_text()
-    sandbox_root = ROOT / "sandbox-isolation-module/src/main/java/com/example/platform/sandbox"
+    sandbox_build = (ROOT / "modules/execution/sandbox-isolation-module/build.gradle.kts").read_text()
+    sandbox_root = ROOT / "modules/execution/sandbox-isolation-module/src/main/java/com/example/platform/sandbox"
     sandbox_files = sorted(sandbox_root.glob("*.java"))
     if not sandbox_files:
         fail("sandbox-isolation module has no canonical production package")
@@ -111,7 +111,7 @@ def main():
         if "com.example.platform.workerfabric.sandbox" in java:
             fail(f"{consumer} imports the retired worker-fabric sandbox package")
 
-    retired_package = ROOT / "worker-fabric-module/src/main/java/com/example/platform/workerfabric/sandbox"
+    retired_package = ROOT / "modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric/sandbox"
     if retired_package.exists() and any(retired_package.rglob("*.java")):
         fail("worker-fabric sandbox wrappers or aliases remain")
     launcher_definitions = [
@@ -120,7 +120,7 @@ def main():
         if re.search(r"\bclass\s+LocalBoundedProcessLauncher\b", p.read_text())
     ]
     expected_launcher = [
-        "sandbox-isolation-module/src/main/java/com/example/platform/sandbox/LocalBoundedProcessLauncher.java"
+        "modules/execution/sandbox-isolation-module/src/main/java/com/example/platform/sandbox/LocalBoundedProcessLauncher.java"
     ]
     if launcher_definitions != expected_launcher:
         fail(f"canonical process launcher differs: {launcher_definitions}")

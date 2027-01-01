@@ -26,19 +26,19 @@ media-platform-workspace/
 platform/
 ├── platform-app/          # 组合根：REST、Security、Flyway、静态前端
 ├── shared-kernel/         # 错误码、租户上下文、共享事件
-├── render-module/         # 渲染编排、Internal Timeline、增量、AI 时间线编辑
-├── workflow-module/       # Temporal 适配、LiteFlow
-├── ai-module/             # ChatProvider SPI、ConfigurableModelRouter
-├── storage-module/        # S3/R2/本地 FS
-├── delivery-module/       # 出站交付
+├── modules/rendering/render-module/         # 渲染编排、Internal Timeline、增量、AI 时间线编辑
+├── modules/execution/workflow-module/       # Temporal 适配、LiteFlow
+├── modules/intelligence/ai-module/             # ChatProvider SPI、ConfigurableModelRouter
+├── modules/assets/storage-module/        # S3/R2/本地 FS
+├── modules/delivery/delivery-module/       # 出站交付
 ├── secrets-config-module/ # Vault
-├── prompt-module/
-├── entitlement-module/
-├── billing-module/
+├── modules/intelligence/prompt-module/
+├── modules/access/entitlement-module/
+├── modules/operations/billing-module/
 ├── artifact-catalog-module/
 ├── extension-module/      # PF4J
 ├── notification-module/
-├── identity-access-module/
+├── modules/access/identity-access-module/
 ├── remote-render-worker/
 ├── frontend/
 ├── docker-compose.yml

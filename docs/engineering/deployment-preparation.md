@@ -16,7 +16,7 @@ The June 4 checklist records the state at `140ba5a`. It grants no deployment aut
 
 ## 2. Project export
 
-JSON and ZIP provide metadata only. Neither includes media or download links. A storage backend capable of signing does not enable linked export. For a caller with project read access, check 501 for `linked_assets` and 400 for a requested lifetime above 86400 seconds. See the [archive and audit assertions](../../identity-access-module/src/test/java/com/example/platform/identity/api/ProjectExportControllerArchiveTest.java).
+JSON and ZIP provide metadata only. Neither includes media or download links. A storage backend capable of signing does not enable linked export. For a caller with project read access, check 501 for `linked_assets` and 400 for a requested lifetime above 86400 seconds. See the [archive and audit assertions](../../modules/access/identity-access-module/src/test/java/com/example/platform/identity/api/ProjectExportControllerArchiveTest.java).
 
 ## 3. Egress Smoke Strict Gate
 

@@ -15,9 +15,9 @@ REQUIRED_DECISIONS = {
 
 FILES = {
     "decisions": "docs/governance/OWNER_DECISIONS.md",
-    "definition": "operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinition.java",
-    "planner": "operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanner.java",
-    "materializer": "render-module/src/main/java/com/example/platform/render/domain/renderplan/DefaultRenderMaterializer.java",
+    "definition": "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinition.java",
+    "planner": "modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanner.java",
+    "materializer": "modules/rendering/render-module/src/main/java/com/example/platform/render/domain/renderplan/DefaultRenderMaterializer.java",
     "bmf": "bmf-provider-module/src/main/python/gbmf_v1/multitrack.py",
     "clip_editor": "frontend/src/product/timeline/ClipEditor.tsx",
 }
@@ -31,7 +31,7 @@ def read(root: Path, key: str) -> str:
 
 
 AUDIO_PACKAGE = Path("com/example/platform/audio/domain/mix")
-TIMELINE = Path("timeline-module/src/main/java/com/example/platform/timeline")
+TIMELINE = Path("modules/editing/timeline-module/src/main/java/com/example/platform/timeline")
 DELEGATES = {
     "app/InternalTimelineCandidateAdapter.java": ("fromCanonicalJson",),
     "diff/application/TimelinePatchApplier.java": ("fromCanonicalJson",),
@@ -41,7 +41,9 @@ DELEGATES = {
 
 def mix_sources(root: Path) -> dict[Path, str]:
     sources = {}
-    for pattern in ("*/src/*/java", "platform-algorithms/*/src/*/java"):
+    for pattern in ("*/src/*/java", "platform-algorithms/*/src/*/java", "applications/*/src/*/java",
+                    "modules/*/*/src/*/java", "providers/*/src/*/java",
+                    "foundation/*/src/*/java", "foundation/*/*/src/*/java"):
         for folder in root.glob(pattern):
             if folder.parent.name in {"test", "testFixtures"}:
                 continue
@@ -61,7 +63,7 @@ def check_mix(sources: dict[Path, str]) -> list[str]:
     if len(owners) != 1:
         return ["expected exactly one AudioMix codec and fingerprint owner"]
     owner = owners[0]
-    roots = ("audio-module/src/main/java", "timeline-module/src/main/java", "timeline-module/src/audio/java")
+    roots = ("modules/editing/audio-module/src/main/java", "modules/editing/timeline-module/src/main/java", "modules/editing/timeline-module/src/audio/java")
     if owner.parent not in {Path(folder) / AUDIO_PACKAGE for folder in roots}:
         failures.append("AudioMix authority outside the Audio package")
     code = sources[owner]

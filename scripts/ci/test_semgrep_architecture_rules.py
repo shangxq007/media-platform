@@ -21,14 +21,14 @@ PROVIDER_KEY_RULE = "arch-no-provider-key-exposure"
 
 EXPECTED_FINDINGS = {
     "applications/platform-app/src/main/java/contract/RemotionProductionPositive.java": REMOTION_RULE,
-    "render-module/src/main/java/contract/ArtifactDAGRuntimePositive.java": ARTIFACT_DAG_RULE,
+    "modules/rendering/render-module/src/main/java/contract/ArtifactDAGRuntimePositive.java": ARTIFACT_DAG_RULE,
     "applications/platform-app/src/main/java/contract/ProviderSecretResponse.java": PROVIDER_KEY_RULE,
     "applications/platform-app/src/main/java/contract/ProviderBearerResponse.java": PROVIDER_KEY_RULE,
 }
 
 NEGATIVE_CASES = (
     "applications/platform-app/src/main/java/contract/RemotionNegative.java",
-    "render-module/src/main/java/contract/ArtifactDAGNegative.java",
+    "modules/rendering/render-module/src/main/java/contract/ArtifactDAGNegative.java",
     "applications/platform-app/src/main/java/contract/ProviderTokenTypeResponse.java",
 )
 
@@ -58,7 +58,7 @@ FIXTURES = {
           }
         }
     """,
-    "render-module/src/main/java/contract/ArtifactDAGRuntimePositive.java": """
+    "modules/rendering/render-module/src/main/java/contract/ArtifactDAGRuntimePositive.java": """
         package contract;
         final class ArtifactDAGRuntimePositive {
           void activate() {
@@ -66,7 +66,7 @@ FIXTURES = {
           }
         }
     """,
-    "render-module/src/main/java/contract/ArtifactDAGNegative.java": """
+    "modules/rendering/render-module/src/main/java/contract/ArtifactDAGNegative.java": """
         package contract;
         final class ArtifactDAGNegative {
           ArtifactDAGImpact describe() {
@@ -74,7 +74,7 @@ FIXTURES = {
           }
         }
     """,
-    "render-module/src/test/java/contract/ArtifactDAGTestFixture.java": """
+    "modules/rendering/render-module/src/test/java/contract/ArtifactDAGTestFixture.java": """
         package contract;
         final class ArtifactDAGTestFixture {
           void exerciseDeferredRuntime() {

@@ -22,7 +22,7 @@ class AuditContractBoundaryTest {
                     && p.toString().endsWith(".java")).toList()) {
                 String code = Files.readString(path);
                 assertFalse(retiredReference(code), path.toString());
-                if (!path.toString().contains("/audit-compliance-module/")) {
+                if (!path.toString().contains("/modules/operations/audit-compliance-module/")) {
                     assertFalse(code.contains("import com.example.platform.audit.app.AuditPortAdapter"), path.toString());
                     assertFalse(code.contains("import com.example.platform.audit.app.AdminAuditPublisherImpl"), path.toString());
                 }

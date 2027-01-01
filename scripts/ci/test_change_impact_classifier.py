@@ -84,9 +84,9 @@ CASES = (
     ("frontend", "frontend/src/example.ts", {"frontend"}, {"frontend_ci", "architecture_drift"}),
     ("client-dependencies", "frontend/package-lock.json", {"frontend"}, {"frontend_ci", "architecture_drift"}),
     ("client-generator", "frontend/vite.config.ts", {"frontend"}, {"frontend_ci", "architecture_drift"}),
-    ("backend-test", "render-module/src/test/java/ExampleTest.java", {"backend_test"}, {"backend_ci"}),
-    ("backend-runtime", "render-module/src/main/java/Example.java", {"backend_runtime"}, {"backend_ci", "architecture_drift", "semgrep_validation", "runtime_image_publish"}),
-    ("build-graph", "render-module/build.gradle.kts", {"build_graph"}, {"backend_ci", "architecture_drift", "semgrep_validation", "runtime_image_publish"}),
+    ("backend-test", "modules/rendering/render-module/src/test/java/ExampleTest.java", {"backend_test"}, {"backend_ci"}),
+    ("backend-runtime", "modules/rendering/render-module/src/main/java/Example.java", {"backend_runtime"}, {"backend_ci", "architecture_drift", "semgrep_validation", "runtime_image_publish"}),
+    ("build-graph", "modules/rendering/render-module/build.gradle.kts", {"build_graph"}, {"backend_ci", "architecture_drift", "semgrep_validation", "runtime_image_publish"}),
     ("container", "applications/remote-render-worker/Dockerfile", {"container"}, {"backend_ci", "runtime_image_publish"}),
     ("root-dockerignore", ".dockerignore", {"container"}, {"backend_ci", "runtime_image_publish"}),
     ("gitops", "gitops/staging/deployment-api.yaml", {"gitops"}, {"gitops_validation"}),
@@ -475,7 +475,7 @@ def main() -> None:
     if set(empty.categories) != {"unknown"} or not empty.policy()["full_ci"] or empty.policy()["runtime_image_publish"]:
         raise AssertionError("empty change set did not fail closed without image publication")
     mixed = classifier.Classification.from_paths(
-        ["docs/architecture/governance/example.md", "render-module/src/test/java/ExampleTest.java"],
+        ["docs/architecture/governance/example.md", "modules/rendering/render-module/src/test/java/ExampleTest.java"],
         "matrix",
     )
     if mixed.policy()["runtime_image_publish"] or not mixed.policy()["backend_ci"]:
@@ -488,7 +488,7 @@ def main() -> None:
             or formal_only.policy()["runtime_image_publish"]):
         raise AssertionError("formal-only change did not remain formal-only and non-publishing")
     formal_runtime_mixed = classifier.Classification.from_paths(
-        ["formal/lean/Faof2Graph.lean", "render-module/src/main/java/Example.java"], "matrix"
+        ["formal/lean/Faof2Graph.lean", "modules/rendering/render-module/src/main/java/Example.java"], "matrix"
     )
     if (not formal_runtime_mixed.policy()["formal_verification"]
             or not formal_runtime_mixed.policy()["backend_ci"]
@@ -743,9 +743,9 @@ def assert_authority_test_selection() -> None:
     entry = classifier.Classification.from_paths([classifier.AUTHORITY_TEST_ENTRYPOINT])
     assert entry.authority_test_groups() == classifier.AUTHORITY_GROUPS
     assert not entry.policy()["full_ci"] and "docs" not in entry.categories
-    delivery = classifier.Classification.from_paths(["delivery-module/src/main/java/Notification.java"])
+    delivery = classifier.Classification.from_paths(["modules/delivery/delivery-module/src/main/java/Notification.java"])
     assert delivery.authority_test_groups() == ("identity", "outbox")
-    mixed = classifier.Classification.from_paths([classifier.H8_GUARD_PATH, "delivery-module/src/main/java/Notification.java", "frontend/src/app.tsx"])
+    mixed = classifier.Classification.from_paths([classifier.H8_GUARD_PATH, "modules/delivery/delivery-module/src/main/java/Notification.java", "frontend/src/app.tsx"])
     assert mixed.authority_test_groups() == ("identity", "outbox")
     assert mixed.policy()["frontend_ci"] and mixed.policy()["backend_ci"]
     for path in ["scripts/guards/new-unknown-guard.py", "scripts/test-new-unknown.sh"]:

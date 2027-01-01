@@ -19,10 +19,10 @@ def write(root: Path, relative: str, content: str) -> None:
 
 
 def baseline(root: Path) -> None:
-    write(root, "storage-module/src/main/java/com/example/platform/storage/contract/provider/StorageProvider.java", "interface StorageProvider {}\n")
-    write(root, "storage-module/src/main/java/com/example/platform/storage/api/StorageObjectIssuance.java", "// CANONICAL_STORAGE_OBJECT_ISSUANCE_AUTHORITY\n")
-    write(root, "storage-module/src/main/java/com/example/platform/storage/api/StorageWriteIntentRecovery.java", "// STORAGE_WRITE_INTENT_RECOVERY_AUTHORITY\n")
-    write(root, "storage-module/src/main/java/com/example/platform/storage/domain/identity/Allocator.java", "// CANONICAL_STORAGE_OBJECT_ID_ALLOCATOR_AUTHORITY\n")
+    write(root, "modules/assets/storage-module/src/main/java/com/example/platform/storage/contract/provider/StorageProvider.java", "interface StorageProvider {}\n")
+    write(root, "modules/assets/storage-module/src/main/java/com/example/platform/storage/api/StorageObjectIssuance.java", "// CANONICAL_STORAGE_OBJECT_ISSUANCE_AUTHORITY\n")
+    write(root, "modules/assets/storage-module/src/main/java/com/example/platform/storage/api/StorageWriteIntentRecovery.java", "// STORAGE_WRITE_INTENT_RECOVERY_AUTHORITY\n")
+    write(root, "modules/assets/storage-module/src/main/java/com/example/platform/storage/domain/identity/Allocator.java", "// CANONICAL_STORAGE_OBJECT_ID_ALLOCATOR_AUTHORITY\n")
     write(
         root,
         "applications/platform-app/src/main/resources/db/migration/V1__baseline.sql",
@@ -41,7 +41,7 @@ create table storage_write_intent (
     )
     write(
         root,
-        "storage-module/src/main/java/com/example/platform/storage/infrastructure/identity/JdbcStorageWriteIntentRepository.java",
+        "modules/assets/storage-module/src/main/java/com/example/platform/storage/infrastructure/identity/JdbcStorageWriteIntentRepository.java",
         """class JdbcStorageWriteIntentRepository {
     void lockOwnerKey(Object owner, Object key) {
         String project = owner.projectId();
@@ -60,7 +60,7 @@ create table storage_write_intent (
     )
     write(
         root,
-        "storage-module/src/main/java/com/example/platform/storage/infrastructure/identity/JdbcStorageObjectAuthorityRepository.java",
+        "modules/assets/storage-module/src/main/java/com/example/platform/storage/infrastructure/identity/JdbcStorageObjectAuthorityRepository.java",
         """class JdbcStorageObjectAuthorityRepository {
     Object findOriginalIssuance(Object owner, Object key) {
         return query("select r.replica_id, r.provider_id, r.placement_state, r.committed_digest "
@@ -97,60 +97,60 @@ def main() -> int:
 
         mutations = {
             "CANONICAL_STORAGE_OBJECT_ISSUANCE_AUTHORITY_COUNT": (
-                "storage-module/src/main/java/com/example/platform/storage/app/identity/SecondIssuance.java",
+                "modules/assets/storage-module/src/main/java/com/example/platform/storage/app/identity/SecondIssuance.java",
                 "// CANONICAL_STORAGE_OBJECT_ISSUANCE_AUTHORITY\n"),
             "CANONICAL_STORAGE_OBJECT_ID_ALLOCATOR_AUTHORITY_COUNT": (
-                "storage-module/src/main/java/com/example/platform/storage/domain/identity/Second.java",
+                "modules/assets/storage-module/src/main/java/com/example/platform/storage/domain/identity/Second.java",
                 "// CANONICAL_STORAGE_OBJECT_ID_ALLOCATOR_AUTHORITY\n"),
             "STORAGE_WRITE_INTENT_RECOVERY_AUTHORITY_COUNT": (
-                "storage-module/src/main/java/com/example/platform/storage/app/identity/SecondRecovery.java",
+                "modules/assets/storage-module/src/main/java/com/example/platform/storage/app/identity/SecondRecovery.java",
                 "// STORAGE_WRITE_INTENT_RECOVERY_AUTHORITY\n"),
             "RETIRED_STORAGE_PROVIDER_COUNT": (
                 "storage-provider-opendal/build.gradle.kts", "plugins {}\n"),
             "TYPED_STORAGE_PROVIDER_COUNT": (
-                "storage-module/src/main/java/com/example/platform/storage/contract/provider/StorageProvider.java",
+                "modules/assets/storage-module/src/main/java/com/example/platform/storage/contract/provider/StorageProvider.java",
                 "interface Other {}\n"),
             "RAW_STORAGE_PROVIDER_LOGICAL_ID_AUTHORITY_COUNT": (
-                "storage-module/src/main/java/com/example/platform/storage/contract/StorageProvider.java",
+                "modules/assets/storage-module/src/main/java/com/example/platform/storage/contract/StorageProvider.java",
                 "interface StorageProvider { StorageObjectId allocateLogicalStorageObjectId(); }\n"),
             "TYPED_PROVIDER_LOGICAL_ID_AUTHORITY_COUNT": (
-                "storage-module/src/main/java/com/example/platform/storage/contract/provider/StorageProvider.java",
+                "modules/assets/storage-module/src/main/java/com/example/platform/storage/contract/provider/StorageProvider.java",
                 "interface StorageProvider { StorageObjectId issueStorageObjectId(); }\n"),
             "PROVIDER_BACKEND_LOGICAL_ID_AUTHORITY_COUNT": (
-                "storage-module/src/main/java/com/example/platform/storage/infrastructure/Backend.java",
+                "modules/assets/storage-module/src/main/java/com/example/platform/storage/infrastructure/Backend.java",
                 "class Backend { StorageObjectId mintStorageObjectId() { return null; } }\n"),
             "PHYSICAL_REFERENCE_TO_LOGICAL_ID_CONSTRUCTION_NEW_CODE_COUNT": (
-                "storage-module/src/main/java/com/example/platform/storage/app/identity/Bad.java",
+                "modules/assets/storage-module/src/main/java/com/example/platform/storage/app/identity/Bad.java",
                 "class Bad { Object x(Object placement) { return new StorageObjectId(placement.opaqueLocator()); } }\n"),
             "PLACEMENT_NAMESPACE_OWNER_AUTHORITY_COUNT": (
-                "storage-module/src/main/java/com/example/platform/storage/app/identity/BadOwner.java",
+                "modules/assets/storage-module/src/main/java/com/example/platform/storage/app/identity/BadOwner.java",
                 "class BadOwner { Object x(Object placement) { return new StorageOwnershipScope(placement.namespace().tenantId(), null); } }\n"),
             "GENERIC_JSON_PLACEMENT_AUTHORITY_COUNT": (
                 "applications/platform-app/src/main/resources/db/migration/V1__baseline.sql",
                 "create table storage_object_placement (replica_id varchar(64), placement_json jsonb);\n"),
             "ARTIFACT_PHYSICAL_PLACEMENT_AUTHORITY_COUNT": (
-                "artifact-module/src/main/java/BadArtifactAuthority.java",
+                "modules/assets/artifact-module/src/main/java/BadArtifactAuthority.java",
                 "// STORAGE_PHYSICAL_PLACEMENT_AUTHORITY\n"),
             "NON_STORAGE_STORAGE_INFRASTRUCTURE_REPOSITORY_IMPORT_COUNT": (
-                "render-module/src/main/java/BadRepositoryImport.java",
+                "modules/rendering/render-module/src/main/java/BadRepositoryImport.java",
                 "import com.example.platform.storage.infrastructure.identity.JdbcStorageObjectAuthorityRepository;\n"),
             "DUAL_STORAGE_IDENTITY_AUTHORITY_COUNT": (
-                "storage-module/src/main/java/com/example/platform/storage/app/identity/Dual.java",
+                "modules/assets/storage-module/src/main/java/com/example/platform/storage/app/identity/Dual.java",
                 "// DUAL_STORAGE_IDENTITY_AUTHORITY\n"),
             "PERMANENT_STORAGE_FALLBACK_COUNT": (
-                "storage-module/src/main/java/com/example/platform/storage/app/identity/Fallback.java",
+                "modules/assets/storage-module/src/main/java/com/example/platform/storage/app/identity/Fallback.java",
                 "// PERMANENT_STORAGE_FALLBACK\n"),
             "M2_PLUS_RUNTIME_ACTIVATION_COUNT": (
-                "storage-module/src/main/java/com/example/platform/storage/app/migration/Adopt.java",
+                "modules/assets/storage-module/src/main/java/com/example/platform/storage/app/migration/Adopt.java",
                 "class Adopt { void adoptLegacyPlacement() {} }\n"),
             "CALLER_CANONICAL_BOOLEAN_AUTHORITY_COUNT": (
-                "storage-module/src/main/java/com/example/platform/storage/app/migration/CallerTrust.java",
+                "modules/assets/storage-module/src/main/java/com/example/platform/storage/app/migration/CallerTrust.java",
                 "record CallerTrust(boolean canonicalRequested) {}\n"),
             "ENDPOINT_STABLE_IDENTITY_AUTHORITY_COUNT": (
-                "storage-module/src/main/java/com/example/platform/storage/app/migration/EndpointIdentity.java",
+                "modules/assets/storage-module/src/main/java/com/example/platform/storage/app/migration/EndpointIdentity.java",
                 "class EndpointIdentity { Object x(Object endpoint) { return fingerprint(endpoint); } }\n"),
             "OBSERVATION_TIME_STABLE_IDENTITY_AUTHORITY_COUNT": (
-                "storage-module/src/main/java/com/example/platform/storage/app/migration/TimeIdentity.java",
+                "modules/assets/storage-module/src/main/java/com/example/platform/storage/app/migration/TimeIdentity.java",
                 "class TimeIdentity { Object x(Object observedAt) { return fingerprint(observedAt); } }\n"),
             "TENANT_ONLY_STORAGE_LOGICAL_OBJECT_UNIQUENESS_COUNT": (
                 "applications/platform-app/src/main/resources/db/migration/V1__baseline.sql",
@@ -181,7 +181,7 @@ create table storage_write_intent (
 );
 """),
             "OWNER_LOCK_PROJECT_DOMAIN_OMISSION_COUNT": (
-                "storage-module/src/main/java/com/example/platform/storage/infrastructure/identity/JdbcStorageWriteIntentRepository.java",
+                "modules/assets/storage-module/src/main/java/com/example/platform/storage/infrastructure/identity/JdbcStorageWriteIntentRepository.java",
                 """class JdbcStorageWriteIntentRepository {
     void lockOwnerKey(Object owner, Object key) {
         advisoryLock(owner.tenantId() + "|" + key.value());
@@ -193,7 +193,7 @@ create table storage_write_intent (
 }
 """),
             "OWNER_LOOKUP_PROJECT_PREDICATE_OMISSION_COUNT": (
-                "storage-module/src/main/java/com/example/platform/storage/infrastructure/identity/JdbcStorageWriteIntentRepository.java",
+                "modules/assets/storage-module/src/main/java/com/example/platform/storage/infrastructure/identity/JdbcStorageWriteIntentRepository.java",
                 """class JdbcStorageWriteIntentRepository {
     void lockOwnerKey(Object owner, Object key) {
         String project = owner.projectId();
@@ -210,7 +210,7 @@ create table storage_write_intent (
 }
 """),
             "ORIGINAL_REPLAY_MUTABLE_PLACEMENT_FACT_SELECTION_COUNT": (
-                "storage-module/src/main/java/com/example/platform/storage/infrastructure/identity/JdbcStorageObjectAuthorityRepository.java",
+                "modules/assets/storage-module/src/main/java/com/example/platform/storage/infrastructure/identity/JdbcStorageObjectAuthorityRepository.java",
                 """class JdbcStorageObjectAuthorityRepository {
     Object findOriginalIssuance(Object owner, Object key) {
         return query("select p.replica_id, p.provider_id, p.placement_state, p.committed_digest "

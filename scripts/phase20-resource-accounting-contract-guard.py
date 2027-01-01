@@ -212,8 +212,8 @@ def validate_global_versions(root: pathlib.Path) -> None:
 
 def validate_import_boundaries(root: pathlib.Path) -> None:
     checks = {
-        "worker-fabric-module": ("com.example.platform.billing.", "com.example.platform.entitlement.", "com.example.platform.quota.", "com.example.platform.observability."),
-        "media-execution-plan-module": ("com.example.platform.billing.", "com.example.platform.entitlement.", "com.example.platform.quota.", "com.example.platform.observability."),
+        "modules/execution/worker-fabric-module": ("com.example.platform.billing.", "com.example.platform.entitlement.", "com.example.platform.quota.", "com.example.platform.observability."),
+        "modules/rendering/media-execution-plan-module": ("com.example.platform.billing.", "com.example.platform.entitlement.", "com.example.platform.quota.", "com.example.platform.observability."),
     }
     hits = []
     for module, prefixes in checks.items():

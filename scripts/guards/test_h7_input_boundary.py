@@ -22,7 +22,7 @@ class BoundaryTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.git('init', '-q')
         self.put('settings.gradle.kts', 'rootProject.name = "fixture"\n')
-        self.name = 'timeline-module/src/main/java/Legitimate.java'
+        self.name = 'modules/editing/timeline-module/src/main/java/Legitimate.java'
         self.put(self.name, 'class Legitimate {}\n')
         self.tree = self.freeze()
     def tearDown(self):
@@ -38,16 +38,16 @@ class BoundaryTests(unittest.TestCase):
         from h7_input_boundary import Snapshot
         return Snapshot(self.root, self.tree)
     def test_exact_bytes_and_order(self):
-        self.put('timeline-module/src/main/java/A.java', 'class A {}\r\n')
+        self.put('modules/editing/timeline-module/src/main/java/A.java', 'class A {}\r\n')
         self.tree=self.freeze();s=self.snapshot()
         self.assertEqual(list(s.sources), sorted(s.sources))
-        self.assertEqual(s.sources['timeline-module/src/main/java/A.java'], 'class A {}\n')
+        self.assertEqual(s.sources['modules/editing/timeline-module/src/main/java/A.java'], 'class A {}\n')
         s.verify()
     def test_nested_copy_excluded_by_membership(self):
         self.put('.worktrees/copy/'+self.name, 'class Evil { String table = "timeline_revision_ref"; }')
         self.assertEqual(list(guard().production_sources(self.root, self.snapshot())), [self.name])
     def test_similar_legitimate_names(self):
-        self.put('timeline-module/src/main/java/worktrees/Canonical.java','class Canonical {}')
+        self.put('modules/editing/timeline-module/src/main/java/worktrees/Canonical.java','class Canonical {}')
         self.tree=self.freeze();self.assertEqual(len(self.snapshot().sources),2)
     def test_missing(self):
         (self.root/self.name).unlink()
@@ -65,7 +65,7 @@ class BoundaryTests(unittest.TestCase):
         (self.root/self.name).unlink();(self.root/self.name).symlink_to('/etc/hostname')
         with self.assertRaises(RuntimeError):self.snapshot()
     def test_parent_symlink(self):
-        d=self.root/'timeline-module/src/main/java';d.rename(d.with_name('saved'));d.symlink_to('saved')
+        d=self.root/'modules/editing/timeline-module/src/main/java';d.rename(d.with_name('saved'));d.symlink_to('saved')
         with self.assertRaises(RuntimeError):self.snapshot()
     def test_unresolved_root(self):
         from h7_input_boundary import Snapshot
@@ -96,9 +96,9 @@ class FilesystemCensusTests(unittest.TestCase):
         from h7_input_boundary import candidate_files
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp)
-            names=['operation-module/src/main/java/Authority.java',
-                   'operation-module/src/main/java/Untracked.java',
-                   '.worktrees/retained/operation-module/src/main/java/Authority.java',
+            names=['modules/editing/operation-module/src/main/java/Authority.java',
+                   'modules/editing/operation-module/src/main/java/Untracked.java',
+                   '.worktrees/retained/modules/editing/operation-module/src/main/java/Authority.java',
                    '.git/metadata/src/main/java/Authority.java']
             for name in names:
                 p=root/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text('class Authority {}')
@@ -108,8 +108,8 @@ class FilesystemCensusTests(unittest.TestCase):
         from h7_input_boundary import candidate_files
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp)
-            names=['operation-module/src/main/java/.worktrees/Escape.java',
-                   'operation-module/src/main/java/worktrees/Normal.java']
+            names=['modules/editing/operation-module/src/main/java/.worktrees/Escape.java',
+                   'modules/editing/operation-module/src/main/java/worktrees/Normal.java']
             for name in names:
                 p=root/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text('class Escape {}')
             self.assertEqual({str(p.relative_to(root)) for p in candidate_files(root,'*.java')},set(names))

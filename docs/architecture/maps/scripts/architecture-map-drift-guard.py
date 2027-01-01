@@ -101,7 +101,7 @@ for edge in [("workflowExecution", "temporal"), ("temporal", "pluginRuntime"),
              ("artifactProvenance", "storageModule"), ("delivery", "artifactProvenance")]:
     if edge not in edges:
         failures.append(f"missing relationship: {edge}")
-artifact = kotlin("artifact-module/build.gradle.kts")
+artifact = kotlin("modules/assets/artifact-module/build.gradle.kts")
 dependencies = re.findall(r'project\s*\(\s*":([^"]+)"\s*\)', artifact)
 if "storage-module" not in dependencies or "render-module" in dependencies:
     failures.append("artifact-module needs storage contracts directly")

@@ -16,13 +16,13 @@ GUARD = ROOT / "scripts/phase19-clean-forward-guards.py"
 MUTATION_CONTROL_TOTAL = 9
 FIXTURE_MODULES = (
     "ffmpeg-provider-module",
-    "render-module",
-    "media-execution-plan-module",
-    "worker-fabric-module",
+    "modules/rendering/render-module",
+    "modules/rendering/media-execution-plan-module",
+    "modules/execution/worker-fabric-module",
     "provider-plugin-runtime-module",
-    "sandbox-isolation-module",
-    "platform-app",
-    "media-module",
+    "modules/execution/sandbox-isolation-module",
+    "applications/platform-app",
+    "modules/assets/media-module",
 )
 FIXTURE_DOCUMENTS = (
     "docs/architecture/governance/roadmap-22-phase-19-c3-ffmpeg-authority-disposition-ledger.json",
@@ -138,7 +138,7 @@ class Phase19CleanForwardGuardMutationTest(unittest.TestCase):
     def test_exact_provider_neutral_successor_missing_fails(self) -> None:
         with self.fixture() as root:
             successor = root / (
-                "render-module/src/test/java/com/example/platform/render/domain/"
+                "modules/rendering/render-module/src/test/java/com/example/platform/render/domain/"
                 "effect/BaselineEffectOperation.java")
             successor.unlink()
 
@@ -147,7 +147,7 @@ class Phase19CleanForwardGuardMutationTest(unittest.TestCase):
     def test_reintroduced_legacy_baseline_effect_operation_fails(self) -> None:
         with self.fixture() as root:
             legacy = root / (
-                "render-module/src/main/java/com/example/platform/render/domain/"
+                "modules/rendering/render-module/src/main/java/com/example/platform/render/domain/"
                 "effect/FFmpegBaselineEffectOperation.java")
             legacy.parent.mkdir(parents=True, exist_ok=True)
             legacy.write_text(
@@ -160,7 +160,7 @@ class Phase19CleanForwardGuardMutationTest(unittest.TestCase):
     def test_provider_neutral_successor_execution_contamination_fails(self) -> None:
         with self.fixture() as root:
             successor = root / (
-                "render-module/src/test/java/com/example/platform/render/domain/"
+                "modules/rendering/render-module/src/test/java/com/example/platform/render/domain/"
                 "effect/BaselineEffectOperation.java")
             successor.write_text(
                 successor.read_text()
@@ -174,9 +174,9 @@ class Phase19CleanForwardGuardMutationTest(unittest.TestCase):
     def test_return_of_test_planner_to_production_fails(self) -> None:
         with self.fixture() as root:
             relative = "java/com/example/platform/render/domain/effect/BaselineEffectOperation.java"
-            production = root / "render-module/src/main" / relative
+            production = root / "modules/rendering/render-module/src/main" / relative
             production.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(root / "render-module/src/test" / relative, production)
+            shutil.copy2(root / "modules/rendering/render-module/src/test" / relative, production)
             self.assert_guard_fails(root, "test-only planner restored in production")
 
     def test_unexplained_new_ffmpeg_named_declaration_fails(self) -> None:
@@ -193,7 +193,7 @@ class Phase19CleanForwardGuardMutationTest(unittest.TestCase):
 
     def test_direct_process_builder_legacy_execution_fails(self) -> None:
         with self.fixture() as root:
-            injected = root / "render-module/src/main/java/LegacyRenderExecutionAuthority.java"
+            injected = root / "modules/rendering/render-module/src/main/java/LegacyRenderExecutionAuthority.java"
             injected.write_text(
                 "final class LegacyRenderExecutionAuthority { void run() throws Exception { "
                 "new ProcessBuilder(\"ffmpeg\", \"-version\").start(); } }\n")

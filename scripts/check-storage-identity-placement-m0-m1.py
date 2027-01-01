@@ -116,17 +116,17 @@ def unclassified_count(root: Path) -> int:
 
 
 def compute(root: Path) -> dict[str, int]:
-    raw_spi = read(root / "storage-module/src/main/java/com/example/platform/storage/contract/StorageProvider.java")
-    typed_spi = read(root / "storage-module/src/main/java/com/example/platform/storage/contract/provider/StorageProvider.java")
+    raw_spi = read(root / "modules/assets/storage-module/src/main/java/com/example/platform/storage/contract/StorageProvider.java")
+    typed_spi = read(root / "modules/assets/storage-module/src/main/java/com/example/platform/storage/contract/provider/StorageProvider.java")
     authority_signature = (
         r"LOGICAL_IDENTITY_AUTHORITY|"
         r"(?:allocate|issue|mint|createCanonical|createLogical)\w*StorageObjectId\s*\("
     )
 
     backend_paths = [
-        root / "storage-module/src/testFixtures/java/com/example/platform/storage/contract/memory",
-        root / "storage-module/src/main/java/com/example/platform/storage/contract/memory",
-        root / "storage-module/src/main/java/com/example/platform/storage/infrastructure",
+        root / "modules/assets/storage-module/src/testFixtures/java/com/example/platform/storage/contract/memory",
+        root / "modules/assets/storage-module/src/main/java/com/example/platform/storage/contract/memory",
+        root / "modules/assets/storage-module/src/main/java/com/example/platform/storage/infrastructure",
     ]
     backend_text = "\n".join(
         read(path)
@@ -138,14 +138,14 @@ def compute(root: Path) -> dict[str, int]:
     )
 
     new_authority_paths = [
-        "storage-module/src/main/java/com/example/platform/storage/api/StorageObjectIssuance.java",
-        "storage-module/src/main/java/com/example/platform/storage/api/StorageWriteIntentRecovery.java",
-        "storage-module/src/main/java/com/example/platform/storage/app/identity",
-        "storage-module/src/main/java/com/example/platform/storage/domain/identity",
-        "storage-module/src/main/java/com/example/platform/storage/infrastructure/identity",
-        "storage-module/src/main/java/com/example/platform/storage/app/migration",
-        "storage-module/src/main/java/com/example/platform/storage/domain/migration",
-        "storage-module/src/main/java/com/example/platform/storage/infrastructure/migration",
+        "modules/assets/storage-module/src/main/java/com/example/platform/storage/api/StorageObjectIssuance.java",
+        "modules/assets/storage-module/src/main/java/com/example/platform/storage/api/StorageWriteIntentRecovery.java",
+        "modules/assets/storage-module/src/main/java/com/example/platform/storage/app/identity",
+        "modules/assets/storage-module/src/main/java/com/example/platform/storage/domain/identity",
+        "modules/assets/storage-module/src/main/java/com/example/platform/storage/infrastructure/identity",
+        "modules/assets/storage-module/src/main/java/com/example/platform/storage/app/migration",
+        "modules/assets/storage-module/src/main/java/com/example/platform/storage/domain/migration",
+        "modules/assets/storage-module/src/main/java/com/example/platform/storage/infrastructure/migration",
     ]
     new_authority_text = "\n".join(
         read(path)
@@ -156,11 +156,11 @@ def compute(root: Path) -> dict[str, int]:
 
     schema = read(root / "applications/platform-app/src/main/resources/db/migration/V1__baseline.sql")
     write_intent_repository = read(
-        root / "storage-module/src/main/java/com/example/platform/storage/"
+        root / "modules/assets/storage-module/src/main/java/com/example/platform/storage/"
         "infrastructure/identity/JdbcStorageWriteIntentRepository.java"
     )
     object_authority_repository = read(
-        root / "storage-module/src/main/java/com/example/platform/storage/"
+        root / "modules/assets/storage-module/src/main/java/com/example/platform/storage/"
         "infrastructure/identity/JdbcStorageObjectAuthorityRepository.java"
     )
     owner_lock = method_body(write_intent_repository, "lockOwnerKey")
@@ -168,14 +168,14 @@ def compute(root: Path) -> dict[str, int]:
     original_replay = method_body(object_authority_repository, "findOriginalIssuance")
     target_ddl = target_storage_ddl(schema)
     artifact_text = "\n".join(
-        read(path) for path in java_sources(root, "artifact-module/src/main/java")
+        read(path) for path in java_sources(root, "modules/assets/artifact-module/src/main/java")
     )
     non_storage_module_text = "\n".join(
         read(path)
         for relative in (
-            "artifact-module/src/main/java",
-            "render-module/src/main/java",
-            "worker-fabric-module/src/main/java",
+            "modules/assets/artifact-module/src/main/java",
+            "modules/rendering/render-module/src/main/java",
+            "modules/execution/worker-fabric-module/src/main/java",
             "applications/platform-app/src/main/java/com/example/platform/web",
         )
         for path in java_sources(root, relative)
@@ -229,7 +229,7 @@ def compute(root: Path) -> dict[str, int]:
             r"\bSTORAGE_WRITE_INTENT_RECOVERY_AUTHORITY\b", new_authority_text),
         "RETIRED_STORAGE_PROVIDER_COUNT": (
             int((root / "storage-provider-opendal/build.gradle.kts").exists())
-            + int((root / "storage-module/src/main/java/com/example/platform/storage/contract/StorageProvider.java").exists())
+            + int((root / "modules/assets/storage-module/src/main/java/com/example/platform/storage/contract/StorageProvider.java").exists())
             + sum("org.apache.opendal" in read(p) for p in root.rglob("build.gradle.kts"))
             + int("storage-provider-opendal" in read(root / "settings.gradle.kts"))),
         "TYPED_STORAGE_PROVIDER_COUNT": occurrences(r"\binterface\s+StorageProvider\b", typed_spi),

@@ -214,7 +214,7 @@ COMPATIBILITY_PATTERNS = patterns((
 CONTEXTUAL_PATH_RULES: tuple[tuple[re.Pattern[str], str, tuple[Pattern, ...]], ...] = (
     (
         re.compile(
-            r"^render-module/src/main/java/com/example/platform/render/domain/planning/"
+            r"^modules/rendering/render-module/src/main/java/com/example/platform/render/domain/planning/"
             r"FinalComposerHint\.java$"),
         COMPATIBILITY,
         patterns((
@@ -224,7 +224,7 @@ CONTEXTUAL_PATH_RULES: tuple[tuple[re.Pattern[str], str, tuple[Pattern, ...]], .
     ),
     (
         re.compile(
-            r"^render-module/src/main/java/com/example/platform/render/(?:domain/environment/"
+            r"^modules/rendering/render-module/src/main/java/com/example/platform/render/(?:domain/environment/"
             r"OpenCueSubmissionRequest|infrastructure/environment/OpenCueExecutionEnvironment|"
             r"app/timeline/RenderJobRevisionPinningService)\.java$"),
         DEPENDENCY,
@@ -232,18 +232,18 @@ CONTEXTUAL_PATH_RULES: tuple[tuple[re.Pattern[str], str, tuple[Pattern, ...]], .
     ),
     (
         re.compile(
-            r"^render-module/src/main/java/com/example/platform/render/app/planner/"
+            r"^modules/rendering/render-module/src/main/java/com/example/platform/render/app/planner/"
             r"RenderPlannerService\.java$"),
         DEPENDENCY,
         patterns((("collapsed-provider-planner-backend", r"[\"']provider[\"']"),)),
     ),
     (
-        re.compile(r"^render-module/src/main/java/com/example/platform/render/infrastructure/remote/RemoteRenderProvider\.java$"),
+        re.compile(r"^modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/remote/RemoteRenderProvider\.java$"),
         DEPENDENCY,
         patterns((("hidden-remote-concrete-provider-file", r".*"),)),
     ),
     (
-        re.compile(r"^render-module/src/main/java/com/example/platform/render/app/MultiProviderPipelineService\.java$"),
+        re.compile(r"^modules/rendering/render-module/src/main/java/com/example/platform/render/app/MultiProviderPipelineService\.java$"),
         DEPENDENCY,
         patterns((
             ("hidden-remote-provider-selection", r"[\"']remote-provider[\"']"),
@@ -252,7 +252,7 @@ CONTEXTUAL_PATH_RULES: tuple[tuple[re.Pattern[str], str, tuple[Pattern, ...]], .
     ),
     (
         re.compile(
-            r"^render-module/src/main/java/com/example/platform/render/app/timeline/compile/"
+            r"^modules/rendering/render-module/src/main/java/com/example/platform/render/app/timeline/compile/"
             r"(?:LocalExecutionPlanRunner|RenderExecutionPlanCompiler)\.java$"),
         DEPENDENCY,
         patterns((
@@ -265,7 +265,7 @@ CONTEXTUAL_PATH_RULES: tuple[tuple[re.Pattern[str], str, tuple[Pattern, ...]], .
     ),
     (
         re.compile(
-            r"^render-module/src/main/java/com/example/platform/render/infrastructure/"
+            r"^modules/rendering/render-module/src/main/java/com/example/platform/render/infrastructure/"
             r"ExportPolicyService\.java$"),
         DEPENDENCY,
         patterns((
@@ -282,7 +282,7 @@ CONTEXTUAL_PATH_RULES: tuple[tuple[re.Pattern[str], str, tuple[Pattern, ...]], .
         )),
     ),
     (
-        re.compile(r"^render-module/src/main/java/com/example/platform/render/app/timeline/(?:compile/RenderExecutionStepExecutor|TimelineRevisionRenderService)\.java$"),
+        re.compile(r"^modules/rendering/render-module/src/main/java/com/example/platform/render/app/timeline/(?:compile/RenderExecutionStepExecutor|TimelineRevisionRenderService)\.java$"),
         PROCESS,
         patterns((
             ("former-concrete-process-runner-ownership", r"\bProcessToolRunner\b"),

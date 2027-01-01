@@ -22,28 +22,28 @@ H8_PRE_CANONICAL_BASE_SHA = "b82b0dadfbee56e0436c7623e8ebc18971dc953a"
 H8_ACCEPTED_CANONICAL_SHA = "16e0022e91e384fc05dfd8497c29640c8deec195"
 
 H8_AUTHORIZED_CHANGED_PATHS = frozenset({
-    "operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationContext.java",
-    "operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationException.java",
-    "operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationFailureCode.java",
-    "operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationPort.java",
-    "operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationResult.java",
-    "operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinitionId.java",
-    "operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinitionVersion.java",
-    "operation-module/src/main/java/com/example/platform/operation/operation/OperationParameters.java",
-    "operation-module/src/main/java/com/example/platform/operation/operation/OperationRequest.java",
-    "operation-module/src/main/java/com/example/platform/operation/operation/OperationTargetRequest.java",
-    "operation-module/src/test/java/com/example/platform/operation/invocation/OperationInvocationContractTest.java",
-    "render-module/src/main/java/com/example/platform/render/app/operation/CanonicalOperationInvocationService.java",
-    "render-module/src/main/java/com/example/platform/render/app/operation/TimelineMediaClipOperationService.java",
-    "render-module/src/main/java/com/example/platform/render/package-info.java",
-    "render-module/src/test/java/com/example/platform/render/app/operation/CanonicalOperationInvocationArchitectureTest.java",
-    "render-module/src/test/java/com/example/platform/render/app/operation/CanonicalOperationInvocationServiceTest.java",
-    "render-module/src/test/java/com/example/platform/render/app/operation/H7FirstRealMediaCutTest.java",
-    "render-module/src/test/java/com/example/platform/render/app/operation/H8OperationInvocationBoundaryGuardTest.java",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationContext.java",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationException.java",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationFailureCode.java",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationPort.java",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationResult.java",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinitionId.java",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinitionVersion.java",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationParameters.java",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationRequest.java",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationTargetRequest.java",
+    "modules/editing/operation-module/src/test/java/com/example/platform/operation/invocation/OperationInvocationContractTest.java",
+    "modules/rendering/render-module/src/main/java/com/example/platform/render/app/operation/CanonicalOperationInvocationService.java",
+    "modules/rendering/render-module/src/main/java/com/example/platform/render/app/operation/TimelineMediaClipOperationService.java",
+    "modules/rendering/render-module/src/main/java/com/example/platform/render/package-info.java",
+    "modules/rendering/render-module/src/test/java/com/example/platform/render/app/operation/CanonicalOperationInvocationArchitectureTest.java",
+    "modules/rendering/render-module/src/test/java/com/example/platform/render/app/operation/CanonicalOperationInvocationServiceTest.java",
+    "modules/rendering/render-module/src/test/java/com/example/platform/render/app/operation/H7FirstRealMediaCutTest.java",
+    "modules/rendering/render-module/src/test/java/com/example/platform/render/app/operation/H8OperationInvocationBoundaryGuardTest.java",
     "scripts/check-architecture-drift.sh",
     "scripts/guards/h8-operation-invocation-boundary-guard.py",
-    "workflow-module/src/main/java/com/example/platform/workflow/package-info.java",
-    "workflow-module/src/test/java/com/example/platform/workflow/architecture/OperationInvocationBoundaryArchitectureTest.java",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/package-info.java",
+    "modules/execution/workflow-module/src/test/java/com/example/platform/workflow/architecture/OperationInvocationBoundaryArchitectureTest.java",
 })
 
 REQUIRED_LAW_COUNT = 54
@@ -70,15 +70,15 @@ REQUIRED_GOVERNED_RUNTIME_SOURCE_COUNT = 137
 # exact Artifact, digest, stream, clip, restore and invocation boundaries. Creative
 # runs keep the same writer and reject retired targets in historical null slots.
 GOVERNED_RUNTIME_SOURCE_SHA256 = {
-    "operation-module/src/main/java/com/example/platform/operation/application/TimelineSourcePreflight.java": "10867c35e77adf3a8e0e40077cb3c9faa0e1d3ca1ed8443f931f1319bb1b966b",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/application/TimelineSourcePreflight.java": "10867c35e77adf3a8e0e40077cb3c9faa0e1d3ca1ed8443f931f1319bb1b966b",
     "applications/platform-app/src/main/java/com/example/platform/creative/ReviewedContent.java": "27ac44eba4d3c1f1de535321df4d9f72d9e131a6126b64f86159cabd77bbdda2",
-    "workflow-module/src/main/java/com/example/platform/workflow/Generation.java": "5de10da816c46573dd0f73b3acc9263509f2ab87af481df4a136ed037b95f6d7",
-    "workflow-module/src/main/java/com/example/platform/workflow/definition/api/dto/DefinitionMapping.java": "ea36b57d19998e8e34e9afd2de680a0914f20b35037dcadc23ed74230f17cb02",
-    "workflow-module/src/main/java/com/example/platform/workflow/CreativeProfile.java": "442dca925b5a2310385d5d8f7a1a356cfcd3672da362cd1a2794144b89a849da",
-    "workflow-module/src/main/java/com/example/platform/workflow/CreativeInputs.java": "18f44cb2e1215f3a537b8c395060dc238a6ab411952f2b89bfa1e4a0a576bf74",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/Generation.java": "5de10da816c46573dd0f73b3acc9263509f2ab87af481df4a136ed037b95f6d7",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/definition/api/dto/DefinitionMapping.java": "ea36b57d19998e8e34e9afd2de680a0914f20b35037dcadc23ed74230f17cb02",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/CreativeProfile.java": "442dca925b5a2310385d5d8f7a1a356cfcd3672da362cd1a2794144b89a849da",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/CreativeInputs.java": "18f44cb2e1215f3a537b8c395060dc238a6ab411952f2b89bfa1e4a0a576bf74",
     "applications/platform-app/src/main/java/com/example/platform/creative/ProjectCreativeVersions.java": "f1cdc5acfac13c281cb192f0db41d77cd6170391ec12839c1647247dcbe06130",
-    "workflow-module/src/main/java/com/example/platform/workflow/UserWorkflowDefinitionDto.java": "c256edd18eceb779c7cc1d1e6de3922893759377b2dee6732b3fb4355bb70584",
-    "workflow-module/src/main/java/com/example/platform/workflow/plan/CreativePorts.java": "c826c944700752c86419c35333b8a4ca46c7e36a1a2e32481843f91f5090344b",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/UserWorkflowDefinitionDto.java": "c256edd18eceb779c7cc1d1e6de3922893759377b2dee6732b3fb4355bb70584",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/plan/CreativePorts.java": "c826c944700752c86419c35333b8a4ca46c7e36a1a2e32481843f91f5090344b",
     "applications/platform-app/src/main/java/com/example/platform/creative/CreativeProcess.java": "53e7c57ee2250ffe36225cb2b3e852d40d3a6acf75867a0afdc3ccec3cc7686c",
     "applications/platform-app/src/main/java/com/example/platform/web/render/CreativeProcessController.java": "4c87db345090fea08b4f793448af867dabe274fabcf84a17a3fef6cc04fcdbee",
     "applications/platform-app/src/main/java/com/example/platform/creative/CreativeWorkflowCatalog.java": "6ae438dcb314ac7562c7724b72bad7316cb0c77748c99f0a7c8cef9abd0a7872",
@@ -86,46 +86,46 @@ GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "applications/platform-app/src/main/java/com/example/platform/creative/WorkflowEvidence.java": "ac3539dc0dc8c54f596d6f0c17b1081384da9084aec9a4b1e4a54927337335d9",
     "applications/platform-app/src/main/java/com/example/platform/web/render/WorkflowPackageController.java": "29b73cf18104d80f19e0c16bc5143205404f97f679de6b80df6d60cfdb05922d",
     "applications/platform-app/src/main/java/com/example/platform/creative/WorkflowPackages.java": "631cd3b22f86f8d0c38908d178d974b91bb07ca29d601671da7a49d835275eb2",
-    "workflow-module/src/main/java/com/example/platform/workflow/plan/CreativePlan.java": "a3f689e119b4d5617a1bdd785e6479f00522add509354177ecdaed1911b27266",
-    "workflow-module/src/main/java/com/example/platform/workflow/run/CreativeResults.java": "4f673e5ebc9589b558d2b39d20d1539995491630485fa00d576a2b18413db13e",
-    "artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactSourceFactsQuery.java": "57b8e873c6aa3793812769cfc32007795923b3f9979352f49934cdc46e56f63a",
-    "operation-module/src/main/java/com/example/platform/operation/application/SourcePlacementGeometry.java": "0066fa0fa8f779c838f41980318860a6b4a0843e84af6e7809d0f17cbbeeefc0",
-    "artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactPinService.java": "47d72af0d8ed215dcb54e1b0164b12ed665ef93a5256364ae77767a452ca4e58",
-    "identity-access-module/src/main/java/com/example/platform/identity/api/authorization/AuthorizationDecisionPort.java": "410bab27d6eada22316af5e9bf60b357db2f4adebb56c74c8687c995d822cc48",
-    "media-module/src/main/java/com/example/platform/media/domain/stream/MediaStreamId.java": "3b5ee2acae0e44de0a3e464ef89255bf39cc6e998efbae0cb1de06af9e846488",
-    "operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationContext.java": "a31da87ee2d1251acf4f22d4574f212f2dba00755ebea92913495d211d712445",
-    "operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationException.java": "5762eae13a5cf2f4ffb557896f13ae894dfd2e717206a75c1f0db3d02edb1e89",
-    "operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationFailureCode.java": "bfd5bb23139b8b8d98bd6db3617faa981834bbd2aad703cc853e07ca735dd744",
-    "operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationPort.java": "49bf945dd14511bae5c4e227c8e188ec759ca4c21c6b5169633183dc876be388",
-    "operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationResult.java": "fafc52a4cf555fdf5380fefcd1b7c51e52a71a11550f19a8bd00c926ee917ff4",
-    "operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinition.java": "151e8097e94a0e8577688cb738d876f67378b6ea334a7e7ae1d6d883ebbd85d3",
-    "operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinitionId.java": "2b8f1b6fb269f4008b056fbbf399bcd98b5826b8d670cfa77fa71be842b028eb",
-    "operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinitionVersion.java": "4fd8c29fcb4ab015b32d83f7b364fa527e1ff2936ad3be71a5ce244c76e197ce",
-    "operation-module/src/main/java/com/example/platform/operation/operation/OperationErrorCode.java": "3c87cc67c56966a0fa50032f405c56d89ec7659ef5c49e21e14239206404b13b",
-    "operation-module/src/main/java/com/example/platform/operation/operation/OperationInstance.java": "edb0498ebe979829a449c71dc9c90d5c16575b9cd41a42f731e7e5231913d2eb",
-    "operation-module/src/main/java/com/example/platform/operation/operation/OperationParameters.java": "29d16e31322049c5a2aa68cac1dcd1f24fa175947b5a1b7f5d35cc99ad440b71",
-    "operation-module/src/main/java/com/example/platform/operation/operation/OperationRequest.java": "ddda77c0e58bacd6de5d5e58aa93e5f690a10c1d110cc1d70540142a31def649",
-    "operation-module/src/main/java/com/example/platform/operation/operation/OperationRequestResolver.java": "886b83ca3ca6dea62bb166ef5323f8357fd3c3aea3456a1c81bb5fca6b2674c7",
-    "operation-module/src/main/java/com/example/platform/operation/operation/OperationResolutionException.java": "c7d7992a674eadd2a839fb8117a68e3a97fcc7d8a8969cd141f97696142902b6",
-    "operation-module/src/main/java/com/example/platform/operation/operation/OperationTargetRequest.java": "7dca0e19d7fea7dad49f7cedbf9ad663a7f6c2600fe66e3ef3850219423b1bc6",
-    "operation-module/src/main/java/com/example/platform/operation/plan/ApplyContext.java": "47b9505d83a9979cde5f92023a9a7dcbd4a2aeb8d51745c68b2e26bdf689ca65",
-    "operation-module/src/main/java/com/example/platform/operation/plan/ApplyResult.java": "c4ce033072c3df8fea05750928ef6c0faeb9a8eb23edb7365a8022113fa0120c",
-    "operation-module/src/main/java/com/example/platform/operation/plan/AuthorizationDecision.java": "c62672415600104ac13e4eefe05d5ca013f31566db395063bb754dde5fbec18c",
-    "operation-module/src/main/java/com/example/platform/operation/plan/OperationPlan.java": "0886dbdcb705e90b1f6dae782cc77c7397c19e3f5fc3a623f6f3b68afea8694f",
-    "operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanDigest.java": "aeb75df76a5427977c0f6a3d8d14511da6c140771a2ce44615c80d18df59e9c0",
-    "operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanPreview.java": "12475f907cd003853ca5cd054812c2f60a6702bcceb5b5968a68d18b79908b1d",
-    "operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanner.java": "c01e319a5dfd71a54fb05ee572f7d51e229b85d20e7787db999394e33a610277",
-    "operation-module/src/main/java/com/example/platform/operation/plan/PlanErrorCode.java": "65767188af0add681d1a7b1baf4a3fc36a60f6e943f18eeecfd3e72bdd9864fd",
-    "operation-module/src/main/java/com/example/platform/operation/plan/PlanException.java": "7ac7420787a16623891f8cab2bbff2e269fc9f8ebbfc67e6696fa067286fe5af",
-    "operation-module/src/main/java/com/example/platform/operation/plan/SubtitleCuePlanner.java": "ecc9a3b4026d51c3048ccd732bae69bcc67f7a9b041b5d45eba57a7e2f1648a6",
-    "operation-module/src/main/java/com/example/platform/operation/plan/TargetRevisionRef.java": "830ddf30c78343bb185b8cde6c9e446cc3569a376b5299600eda537e6a405b00",
-    "operation-module/src/main/java/com/example/platform/operation/application/AddMediaClipCommand.java": "d1c80fa1321d724fdfbfce8b3ebf3fb403748cc48ee70d80ff38ab1abf70c423",
-    "operation-module/src/main/java/com/example/platform/operation/application/AddMediaClipPreview.java": "ea81c64c9c9409e56c851bc32a145451ee3ff05f6519e49a5b127811cab8487c",
-    "operation-module/src/main/java/com/example/platform/operation/application/AddMediaClipResult.java": "1c95bc74d00783fdfbbb404b0229d6c77f61661379fe0a9aef9df8395304a730",
-    "operation-module/src/main/java/com/example/platform/operation/application/CanonicalOperationInvocationService.java": "dff6b2a3eff58d6ee7ddb8f8f39c6ec12aece625ad5e926d07b9fb173ef48709",
-    "operation-module/src/main/java/com/example/platform/operation/application/TimelineMediaClipOperationService.java": "3445e8a63b3dffe2bbda379475e900bc508051f84fac66e21625f5dc6252dff3",
-    "operation-module/src/main/java/com/example/platform/operation/application/TimelineOperationException.java": "a95327f79b06256dbd5964d9a6288035b2f22f1e9e2a48d3f57ce3817ec3cf72",
-    "operation-module/src/main/java/com/example/platform/operation/application/OperationPlanApplyService.java": "44d6dfb7fe81bf465145d0deff2f5f821df94bcb5311e2849a877f5b19bbae00",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/plan/CreativePlan.java": "a3f689e119b4d5617a1bdd785e6479f00522add509354177ecdaed1911b27266",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/run/CreativeResults.java": "4f673e5ebc9589b558d2b39d20d1539995491630485fa00d576a2b18413db13e",
+    "modules/assets/artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactSourceFactsQuery.java": "57b8e873c6aa3793812769cfc32007795923b3f9979352f49934cdc46e56f63a",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/application/SourcePlacementGeometry.java": "0066fa0fa8f779c838f41980318860a6b4a0843e84af6e7809d0f17cbbeeefc0",
+    "modules/assets/artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactPinService.java": "47d72af0d8ed215dcb54e1b0164b12ed665ef93a5256364ae77767a452ca4e58",
+    "modules/access/identity-access-module/src/main/java/com/example/platform/identity/api/authorization/AuthorizationDecisionPort.java": "410bab27d6eada22316af5e9bf60b357db2f4adebb56c74c8687c995d822cc48",
+    "modules/assets/media-module/src/main/java/com/example/platform/media/domain/stream/MediaStreamId.java": "3b5ee2acae0e44de0a3e464ef89255bf39cc6e998efbae0cb1de06af9e846488",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationContext.java": "a31da87ee2d1251acf4f22d4574f212f2dba00755ebea92913495d211d712445",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationException.java": "5762eae13a5cf2f4ffb557896f13ae894dfd2e717206a75c1f0db3d02edb1e89",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationFailureCode.java": "bfd5bb23139b8b8d98bd6db3617faa981834bbd2aad703cc853e07ca735dd744",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationPort.java": "49bf945dd14511bae5c4e227c8e188ec759ca4c21c6b5169633183dc876be388",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationResult.java": "fafc52a4cf555fdf5380fefcd1b7c51e52a71a11550f19a8bd00c926ee917ff4",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinition.java": "151e8097e94a0e8577688cb738d876f67378b6ea334a7e7ae1d6d883ebbd85d3",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinitionId.java": "2b8f1b6fb269f4008b056fbbf399bcd98b5826b8d670cfa77fa71be842b028eb",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinitionVersion.java": "4fd8c29fcb4ab015b32d83f7b364fa527e1ff2936ad3be71a5ce244c76e197ce",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationErrorCode.java": "3c87cc67c56966a0fa50032f405c56d89ec7659ef5c49e21e14239206404b13b",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationInstance.java": "edb0498ebe979829a449c71dc9c90d5c16575b9cd41a42f731e7e5231913d2eb",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationParameters.java": "29d16e31322049c5a2aa68cac1dcd1f24fa175947b5a1b7f5d35cc99ad440b71",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationRequest.java": "ddda77c0e58bacd6de5d5e58aa93e5f690a10c1d110cc1d70540142a31def649",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationRequestResolver.java": "886b83ca3ca6dea62bb166ef5323f8357fd3c3aea3456a1c81bb5fca6b2674c7",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationResolutionException.java": "c7d7992a674eadd2a839fb8117a68e3a97fcc7d8a8969cd141f97696142902b6",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationTargetRequest.java": "7dca0e19d7fea7dad49f7cedbf9ad663a7f6c2600fe66e3ef3850219423b1bc6",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/ApplyContext.java": "47b9505d83a9979cde5f92023a9a7dcbd4a2aeb8d51745c68b2e26bdf689ca65",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/ApplyResult.java": "c4ce033072c3df8fea05750928ef6c0faeb9a8eb23edb7365a8022113fa0120c",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/AuthorizationDecision.java": "c62672415600104ac13e4eefe05d5ca013f31566db395063bb754dde5fbec18c",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/OperationPlan.java": "0886dbdcb705e90b1f6dae782cc77c7397c19e3f5fc3a623f6f3b68afea8694f",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanDigest.java": "aeb75df76a5427977c0f6a3d8d14511da6c140771a2ce44615c80d18df59e9c0",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanPreview.java": "12475f907cd003853ca5cd054812c2f60a6702bcceb5b5968a68d18b79908b1d",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanner.java": "c01e319a5dfd71a54fb05ee572f7d51e229b85d20e7787db999394e33a610277",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/PlanErrorCode.java": "65767188af0add681d1a7b1baf4a3fc36a60f6e943f18eeecfd3e72bdd9864fd",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/PlanException.java": "7ac7420787a16623891f8cab2bbff2e269fc9f8ebbfc67e6696fa067286fe5af",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/SubtitleCuePlanner.java": "ecc9a3b4026d51c3048ccd732bae69bcc67f7a9b041b5d45eba57a7e2f1648a6",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/TargetRevisionRef.java": "830ddf30c78343bb185b8cde6c9e446cc3569a376b5299600eda537e6a405b00",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/application/AddMediaClipCommand.java": "d1c80fa1321d724fdfbfce8b3ebf3fb403748cc48ee70d80ff38ab1abf70c423",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/application/AddMediaClipPreview.java": "ea81c64c9c9409e56c851bc32a145451ee3ff05f6519e49a5b127811cab8487c",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/application/AddMediaClipResult.java": "1c95bc74d00783fdfbbb404b0229d6c77f61661379fe0a9aef9df8395304a730",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/application/CanonicalOperationInvocationService.java": "dff6b2a3eff58d6ee7ddb8f8f39c6ec12aece625ad5e926d07b9fb173ef48709",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/application/TimelineMediaClipOperationService.java": "3445e8a63b3dffe2bbda379475e900bc508051f84fac66e21625f5dc6252dff3",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/application/TimelineOperationException.java": "a95327f79b06256dbd5964d9a6288035b2f22f1e9e2a48d3f57ce3817ec3cf72",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/application/OperationPlanApplyService.java": "44d6dfb7fe81bf465145d0deff2f5f821df94bcb5311e2849a877f5b19bbae00",
     "shared-kernel/src/main/java/com/example/platform/shared/authorization/AuthorizableResourceRef.java": "0d5480a73113dad46a460df734c8f78e2af85f0a29a105dc6bde729dc94a4dfd",
     "shared-kernel/src/main/java/com/example/platform/shared/authorization/AuthorizationAction.java": "d81d141a81d6ee48df1c8a8d07bcbfd6fb0091f15a35d7ffd74e9540fb1c2b06",
     "shared-kernel/src/main/java/com/example/platform/shared/authorization/AuthorizationContext.java": "4e203c97e264ab93d6d88e955a4a73212837d53ef6e4e5af128172c7b8e3538a",
@@ -137,78 +137,78 @@ GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "shared-kernel/src/main/java/com/example/platform/shared/digest/ContentDigest.java": "9b909f58acf190e50ff2ac1c47a9c305e8780173f1d8db8e5e96d34fc0fd9d14",
     "shared-kernel/src/main/java/com/example/platform/shared/identity/ArtifactId.java": "84ba3f0930448050e7bb462999f0c6c0c2733d756a323c887c2b9edbfa6d5f97",
     "shared-kernel/src/main/java/com/example/platform/shared/time/MediaTime.java": "205d2a3abb31c6505517a57daa8cf50eb22b33e4561c1f6e8154b2b1a39f5e86",
-    "timeline-module/src/main/java/com/example/platform/timeline/adapter/TimelineSnapshotService.java": "bacbe076e679ee1fbc516b71bc2ef2720014b23f2a69a0ce334de4c8968eb966",
-    "timeline-module/src/main/java/com/example/platform/timeline/api/composition/TimelineCanonicalRejectionException.java": "a7b274409c017c0c0aaeda47f3630886e5ab6e2db0efc0210e23aaaacafc5c2c",
-    "timeline-module/src/main/java/com/example/platform/timeline/api/composition/TimelineSourceValidation.java": "40b8cced5d35fb4e341a1ad768a9d51074a34461335dfdc6112dbf0efe203a81",
-    "timeline-module/src/main/java/com/example/platform/timeline/api/composition/TimelineValidation.java": "6c92cf87a9c49979cc96a25d967372de10fae9b98fee5d1538059e20c355c704",
-    "timeline-module/src/main/java/com/example/platform/timeline/api/revision/TimelineMutationContext.java": "857dfaeb1cabe05700fddd04007a7d60b3b0c05dec3112de7ed13bf2dc60b4f2",
-    "timeline-module/src/main/java/com/example/platform/timeline/api/revision/TimelineRevisionCommandConflictException.java": "154e50f8c772ae3fdb11851035b4d520710819e8b12d92974302c127ddb90ae5",
-    "timeline-module/src/main/java/com/example/platform/timeline/api/revision/TimelineRevisionCommands.java": "cc9582dfe265410a72e3f580c1b08397c7350678beae10b62d74d6b459d7cd49",
-    "timeline-module/src/main/java/com/example/platform/timeline/api/revision/RevisionProvenance.java": "6fa96fefb96c8242f23e2d11e631106b3b25544b546b6c7a5f6c4e06c94b42c2",
-    "timeline-module/src/main/java/com/example/platform/timeline/api/revision/TimelineSnapshotQueries.java": "800a0e3a92d9b5d251616e26cae35bbb44683fda6e663164c1e618872dd4c953",
-    "timeline-module/src/main/java/com/example/platform/timeline/api/revision/TimelineSnapshotView.java": "befa0d4fb1ff0d98ac64bfa1fa65d9de73f11be4d41784fb420a26670b0289f7",
-    "timeline-module/src/main/java/com/example/platform/timeline/app/HeadUpdatePort.java": "97a4ef46cb8c7aaf87d421ee40f1bf638d53573f40e2ea3a7e1873c49641f911",
-    "timeline-module/src/main/java/com/example/platform/timeline/app/HistoricalRevisionRestoreVerifier.java": "4e1db04235d1c5226723cd988f7de2fd1a4d40d44224e4912ae70e97aac5c4a9",
-    "timeline-module/src/main/java/com/example/platform/timeline/app/InternalTimelineValidationService.java": "05aca962cd9191038c05a7ae1c6a88d6bcd5b9ff414fa39d3004bf3157a54152",
-    "timeline-module/src/main/java/com/example/platform/timeline/app/ProjectRevisionNumberAllocator.java": "6a73b6fcf036dee4436e8a252b46217fe2bc9edc30f962e20cbe8b2e5397ddc8",
-    "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineArtifactPinExtractor.java": "c9145480210ab02f3c1c142f662819239db5bed87dd4e61bd7c11e94286295bf",
-    "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineArtifactPinValidator.java": "e250c3bd8e2476f8d8b5794c386d4dde6431d613081e6f69df6fe83863668059",
-    "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineDocumentCandidateMapper.java": "b8cfffcef4455d2712270d2ddd8c2bd0d616e64dccf52c711ae5a0b2ec0c10a4",
-    "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineDocumentJsonSerializer.java": "94f7ceaa396f0e853725fe6aeb04ba160b3f2b8a1a3885d03ab26281dd8bf84f",
-    "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionPersistencePort.java": "c59c4ba1bd607903ca8b8328789e3fc11f460f11c6638a3cc7e148bca78bc8f9",
-    "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionRefHeadUpdateAdapter.java": "6aaac36d7e5dbc73100d04c1ab6c6b8adceeb9c1c801cedcd1f440f6db54ea9b",
-    "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionRefMutation.java": "0b587f2305ae4fcce1cee5305a311433582a652c528c9023fd3278b198a54559",
-    "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionSaveService.java": "5e028704202086792ff37166c63c1ac1d46275b9d125a45a129b987f2c153923",
-    "timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineClip.java": "0064789101a709e37bad0495d37e6ab101075cd3c6ef55dbcf31423f7b244cd2",
-    "timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineClipId.java": "fbbe75799ec35aedd0fa7c98024185bb7b49a76dee73ee1b16f6711b90a7dd1a",
-    "timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineContentDigester.java": "87add6b8e12abff7975700ded1b33a5e8befaee2cc00c2d7767b0902c06beab9",
-    "timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineDocument.java": "89b8fe47d622c31f6be006e697140dca108181b8912a1fbfbe6f95cb788f211f",
-    "timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineTrack.java": "6d3910b282248acf48f3d80af8a9748c1c591de3d8a01837a8b673fcccafa961",
-    "timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/TimelineCandidate.java": "4039473937cce481057cadd58a34a917eefd2dba11e367267081c39f19b65699",
-    "timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/TimelineCanonicalNormalizer.java": "010ca5883b0c2bed72eaef109bfa112dc5af46ba903a90c9c4833c42b27cf339",
-    "timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/TimelineCanonicalValidator.java": "6483a9b08412d85e26f9b23c8b6df7be16a088874e38e14a418fc3f3757f316a",
-    "timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/TimelineDiagnostic.java": "66f8c3163571ac4226f62ba55eb64cec0ffe743330a603f08dd504779c2a0a1a",
-    "timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/TimelineModelPath.java": "f02daf20d7c4d927dcd0ae6ad740ef9d4073b707f0e5ec4628293d5ad762236c",
-    "timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/TimelineValidationResult.java": "52fc87b77567e1bb4abf8f836aa0b7315e2ece4069f14e68357a482b5fa469df",
-    "timeline-module/src/main/java/com/example/platform/timeline/revisioncommand/RevisionRef.java": "58a4322f58c9f7f8610ce65f47298858b7dc2b822fae382096dfeb952e1ba5d6",
-    "timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/MediaClip.java": "175949b2089f05c75bcdba390eb4aeaa3d0ed3fdb13778bb7eab3c2042b24cf0",
-    "timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/MediaStreamSourceBinding.java": "898180aa069c326d9f88b85cec4568091cc5b1d1df6108b91ae271d49472e391",
-    "timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectInstance.java": "2cd3000310ae06efd56358c00c10584f77ff85f85ee2e478c60c453401d0e804",
-    "timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectSemanticSnapshot.java": "559794ceb2764daf4161d7989897c7819883d90520a7c2b1564dd8834d6b5d62",
-    "timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectSemanticSnapshotAuthority.java": "a3ee4985ad498cc887529b51d327fbf7371bf9e2f5836ad89327de60ce12c6a4",
-    "timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectSemanticSnapshotReference.java": "dbdbb15835d1a2d23c4da8776f9c7a6b6b1df2155bc29d7e57c36b04f6b06b61",
-    "timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/TimelineRevisionEffectSemanticCommitment.java": "277661895f1a5473807dcbee8d5ad7a672ce21bac761b56ddfcc88cc4acded23",
-    "timeline-module/src/main/java/com/example/platform/timeline/semantics/temporal/ConstantRateTemporalMapping.java": "a26da6bfe5cd5f43ff860dd02ba91b5acb99111f25540297736c5ec493efeb47",
-    "timeline-module/src/main/java/com/example/platform/timeline/semantics/temporal/PlaybackDirection.java": "24493f091aed65b4f6d491528c21652d5c202fc4cb05bdf045660b38d9ab692e",
-    "timeline-module/src/main/java/com/example/platform/timeline/version/TimelineConflictException.java": "f8cabdf06fb444ec09a2d45977a84b062768170d8ee5d38964296f6a1e4703b4",
-    "timeline-module/src/main/java/com/example/platform/timeline/version/TimelineRevision.java": "07584f20a4173746f0b5697950ee50289b4943bb996049a7d5142887f0afa2ed",
-    "timeline-module/src/main/java/com/example/platform/timeline/version/TimelineRevisionSemanticContext.java": "ceb562976747d21c827e9c12d81beb2c0bd51d44dd75d2ebf4e9b32b736ef2ca",
-    "timeline-module/src/main/java/com/example/platform/timeline/version/TimelineRevisionSemanticContextStore.java": "704b4a78ddde04bb155d8f6a187dd23eb3d0221603c1197700e23881ca7e38db",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/adapter/TimelineSnapshotService.java": "bacbe076e679ee1fbc516b71bc2ef2720014b23f2a69a0ce334de4c8968eb966",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/api/composition/TimelineCanonicalRejectionException.java": "a7b274409c017c0c0aaeda47f3630886e5ab6e2db0efc0210e23aaaacafc5c2c",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/api/composition/TimelineSourceValidation.java": "40b8cced5d35fb4e341a1ad768a9d51074a34461335dfdc6112dbf0efe203a81",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/api/composition/TimelineValidation.java": "6c92cf87a9c49979cc96a25d967372de10fae9b98fee5d1538059e20c355c704",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/api/revision/TimelineMutationContext.java": "857dfaeb1cabe05700fddd04007a7d60b3b0c05dec3112de7ed13bf2dc60b4f2",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/api/revision/TimelineRevisionCommandConflictException.java": "154e50f8c772ae3fdb11851035b4d520710819e8b12d92974302c127ddb90ae5",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/api/revision/TimelineRevisionCommands.java": "cc9582dfe265410a72e3f580c1b08397c7350678beae10b62d74d6b459d7cd49",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/api/revision/RevisionProvenance.java": "6fa96fefb96c8242f23e2d11e631106b3b25544b546b6c7a5f6c4e06c94b42c2",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/api/revision/TimelineSnapshotQueries.java": "800a0e3a92d9b5d251616e26cae35bbb44683fda6e663164c1e618872dd4c953",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/api/revision/TimelineSnapshotView.java": "befa0d4fb1ff0d98ac64bfa1fa65d9de73f11be4d41784fb420a26670b0289f7",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/HeadUpdatePort.java": "97a4ef46cb8c7aaf87d421ee40f1bf638d53573f40e2ea3a7e1873c49641f911",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/HistoricalRevisionRestoreVerifier.java": "4e1db04235d1c5226723cd988f7de2fd1a4d40d44224e4912ae70e97aac5c4a9",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/InternalTimelineValidationService.java": "05aca962cd9191038c05a7ae1c6a88d6bcd5b9ff414fa39d3004bf3157a54152",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/ProjectRevisionNumberAllocator.java": "6a73b6fcf036dee4436e8a252b46217fe2bc9edc30f962e20cbe8b2e5397ddc8",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineArtifactPinExtractor.java": "c9145480210ab02f3c1c142f662819239db5bed87dd4e61bd7c11e94286295bf",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineArtifactPinValidator.java": "e250c3bd8e2476f8d8b5794c386d4dde6431d613081e6f69df6fe83863668059",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineDocumentCandidateMapper.java": "b8cfffcef4455d2712270d2ddd8c2bd0d616e64dccf52c711ae5a0b2ec0c10a4",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineDocumentJsonSerializer.java": "94f7ceaa396f0e853725fe6aeb04ba160b3f2b8a1a3885d03ab26281dd8bf84f",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionPersistencePort.java": "c59c4ba1bd607903ca8b8328789e3fc11f460f11c6638a3cc7e148bca78bc8f9",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionRefHeadUpdateAdapter.java": "6aaac36d7e5dbc73100d04c1ab6c6b8adceeb9c1c801cedcd1f440f6db54ea9b",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionRefMutation.java": "0b587f2305ae4fcce1cee5305a311433582a652c528c9023fd3278b198a54559",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionSaveService.java": "5e028704202086792ff37166c63c1ac1d46275b9d125a45a129b987f2c153923",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineClip.java": "0064789101a709e37bad0495d37e6ab101075cd3c6ef55dbcf31423f7b244cd2",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineClipId.java": "fbbe75799ec35aedd0fa7c98024185bb7b49a76dee73ee1b16f6711b90a7dd1a",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineContentDigester.java": "87add6b8e12abff7975700ded1b33a5e8befaee2cc00c2d7767b0902c06beab9",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineDocument.java": "89b8fe47d622c31f6be006e697140dca108181b8912a1fbfbe6f95cb788f211f",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineTrack.java": "6d3910b282248acf48f3d80af8a9748c1c591de3d8a01837a8b673fcccafa961",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/TimelineCandidate.java": "4039473937cce481057cadd58a34a917eefd2dba11e367267081c39f19b65699",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/TimelineCanonicalNormalizer.java": "010ca5883b0c2bed72eaef109bfa112dc5af46ba903a90c9c4833c42b27cf339",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/TimelineCanonicalValidator.java": "6483a9b08412d85e26f9b23c8b6df7be16a088874e38e14a418fc3f3757f316a",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/TimelineDiagnostic.java": "66f8c3163571ac4226f62ba55eb64cec0ffe743330a603f08dd504779c2a0a1a",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/TimelineModelPath.java": "f02daf20d7c4d927dcd0ae6ad740ef9d4073b707f0e5ec4628293d5ad762236c",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/TimelineValidationResult.java": "52fc87b77567e1bb4abf8f836aa0b7315e2ece4069f14e68357a482b5fa469df",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/revisioncommand/RevisionRef.java": "58a4322f58c9f7f8610ce65f47298858b7dc2b822fae382096dfeb952e1ba5d6",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/MediaClip.java": "175949b2089f05c75bcdba390eb4aeaa3d0ed3fdb13778bb7eab3c2042b24cf0",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/MediaStreamSourceBinding.java": "898180aa069c326d9f88b85cec4568091cc5b1d1df6108b91ae271d49472e391",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectInstance.java": "2cd3000310ae06efd56358c00c10584f77ff85f85ee2e478c60c453401d0e804",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectSemanticSnapshot.java": "559794ceb2764daf4161d7989897c7819883d90520a7c2b1564dd8834d6b5d62",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectSemanticSnapshotAuthority.java": "a3ee4985ad498cc887529b51d327fbf7371bf9e2f5836ad89327de60ce12c6a4",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectSemanticSnapshotReference.java": "dbdbb15835d1a2d23c4da8776f9c7a6b6b1df2155bc29d7e57c36b04f6b06b61",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/TimelineRevisionEffectSemanticCommitment.java": "277661895f1a5473807dcbee8d5ad7a672ce21bac761b56ddfcc88cc4acded23",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/temporal/ConstantRateTemporalMapping.java": "a26da6bfe5cd5f43ff860dd02ba91b5acb99111f25540297736c5ec493efeb47",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/semantics/temporal/PlaybackDirection.java": "24493f091aed65b4f6d491528c21652d5c202fc4cb05bdf045660b38d9ab692e",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/version/TimelineConflictException.java": "f8cabdf06fb444ec09a2d45977a84b062768170d8ee5d38964296f6a1e4703b4",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/version/TimelineRevision.java": "07584f20a4173746f0b5697950ee50289b4943bb996049a7d5142887f0afa2ed",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/version/TimelineRevisionSemanticContext.java": "ceb562976747d21c827e9c12d81beb2c0bd51d44dd75d2ebf4e9b32b736ef2ca",
+    "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/version/TimelineRevisionSemanticContextStore.java": "704b4a78ddde04bb155d8f6a187dd23eb3d0221603c1197700e23881ca7e38db",
     "typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated/timeline/tables/TimelineRevision.java": "fe5909c6c15f1248050ce0f50c9c0a246c3ea118e578aabd67a18f1100001dd1",
     "typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated/timeline/tables/TimelineRevisionParent.java": "c045ebace2131fe5200d600f9afec6cda470408a2a4cf97c0b66cdf9f907c0a2",
-    "workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowCursor.java": "24f820fc9e77feee66a6a24a7fd7902ed03a7be27b12641c8a5b66c30618986b",
-    "workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowDataValidation.java": "253a6a56cb76f16518cdebd81751919585b31a786edc0e53336fe522939263f8",
-    "workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowOperationValueJson.java": "fae3e1a2e9fb1e95955e21a564e2f6b00cb3ef753999d76ea5aa35d548b92066",
-    "workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowPlan.java": "bbc2531082760243e67577bd52ab79198192c26e46ff01758d2a4835510f3117",
-    "workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowPlanCodec.java": "ab11eb5123d7a167f318bce523caac4b6a8e1e51dc752b345cd67bd2c61a001a",
-    "workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowPlanCompiler.java": "e9917a1481aa5ba75e74ce7f74d9d330de7172af0f15c10117bf9fa1663c89be",
-    "workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowPlanValidator.java": "f361fefa67e94718ba2fc3282bb62d1b8d18353eb4481c4806177cc3c913f32c",
-    "workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowStepIdentity.java": "0bb658bbd6d7ac78ce3efbcc20244f4068d13d8da93dd71d5c8e1293391f0f49",
-    "workflow-module/src/main/java/com/example/platform/workflow/run/RunEvents.java": "907674397958f4b38fcbe83cf75a840818d058b815f8d03d92dd254107bd1f30",
-    "workflow-module/src/main/java/com/example/platform/workflow/run/RunJson.java": "66c0b6c51e2c653a58065c0b57a7c4a213d8087322fd65948ab4ed13cda87a06",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowCursor.java": "24f820fc9e77feee66a6a24a7fd7902ed03a7be27b12641c8a5b66c30618986b",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowDataValidation.java": "253a6a56cb76f16518cdebd81751919585b31a786edc0e53336fe522939263f8",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowOperationValueJson.java": "fae3e1a2e9fb1e95955e21a564e2f6b00cb3ef753999d76ea5aa35d548b92066",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowPlan.java": "bbc2531082760243e67577bd52ab79198192c26e46ff01758d2a4835510f3117",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowPlanCodec.java": "ab11eb5123d7a167f318bce523caac4b6a8e1e51dc752b345cd67bd2c61a001a",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowPlanCompiler.java": "e9917a1481aa5ba75e74ce7f74d9d330de7172af0f15c10117bf9fa1663c89be",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowPlanValidator.java": "f361fefa67e94718ba2fc3282bb62d1b8d18353eb4481c4806177cc3c913f32c",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowStepIdentity.java": "0bb658bbd6d7ac78ce3efbcc20244f4068d13d8da93dd71d5c8e1293391f0f49",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/run/RunEvents.java": "907674397958f4b38fcbe83cf75a840818d058b815f8d03d92dd254107bd1f30",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/run/RunJson.java": "66c0b6c51e2c653a58065c0b57a7c4a213d8087322fd65948ab4ed13cda87a06",
     # The shared wait projection and its process-only registration carry no Operation writer.
-    "workflow-module/src/main/java/com/example/platform/workflow/run/ShotActivities.java": "7b531eeeca2f7321a59be4ade2a7525173647e8429ec9ee5e3ef53d106d21f99",
-    "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunProjections.java": "41ad685c7244f82c328fa14b762ecbb9cbe1f6314dd31e71afbfb7dc13f3abd9",
-    "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowActivities.java": "98352458de6206006eea6c68ae2a001aa14d42e9298f34e5f1df658395535389",
-    "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowAdmission.java": "275b7a072c16a532d0d15c603b36bfc518f18ee01b636b2cd55397938b1bbc15",
-    "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowDispatch.java": "2f2e022058fc0fef353179556b8eab76bc5295da2172b330f265ba56e1328cc7",
-    "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunController.java": "ed992218f3fedcf8465b690df136dc1dd0b31991e13e0d3b0c82af043d0bb031",
-    "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunService.java": "bc2575abe18637cf4f7f052d7e0596d1eba8d01879dbe92c6d5ce782c26bfafc",
-    "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunStore.java": "10ed5caa6e7b548dd159ba037efd7b813ec4b6697e36fa7026bf4b060aaef5d3",
-    "workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkActivities.java": "db8b80337946f6be8a34c8acc8cc2d28c13e820ba14ffbb1b22f151047903025",
-    "workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkWorkflow.java": "b13e5687442edfe779607b0c9546214da8632b351d14c6647d9c1f25132e2f96",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/run/ShotActivities.java": "7b531eeeca2f7321a59be4ade2a7525173647e8429ec9ee5e3ef53d106d21f99",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunProjections.java": "41ad685c7244f82c328fa14b762ecbb9cbe1f6314dd31e71afbfb7dc13f3abd9",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowActivities.java": "98352458de6206006eea6c68ae2a001aa14d42e9298f34e5f1df658395535389",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowAdmission.java": "275b7a072c16a532d0d15c603b36bfc518f18ee01b636b2cd55397938b1bbc15",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowDispatch.java": "2f2e022058fc0fef353179556b8eab76bc5295da2172b330f265ba56e1328cc7",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunController.java": "ed992218f3fedcf8465b690df136dc1dd0b31991e13e0d3b0c82af043d0bb031",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunService.java": "bc2575abe18637cf4f7f052d7e0596d1eba8d01879dbe92c6d5ce782c26bfafc",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunStore.java": "10ed5caa6e7b548dd159ba037efd7b813ec4b6697e36fa7026bf4b060aaef5d3",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkActivities.java": "db8b80337946f6be8a34c8acc8cc2d28c13e820ba14ffbb1b22f151047903025",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkWorkflow.java": "b13e5687442edfe779607b0c9546214da8632b351d14c6647d9c1f25132e2f96",
     # N93 adds a grant-checked local queue and one attempt for generated pictures.
-    "workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkWorkflowImpl.java": "d47f7a47d1c1d520c8974152fbcef9463c16c50ebbdd84faf627c022bfbfad7c",
+    "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkWorkflowImpl.java": "d47f7a47d1c1d520c8974152fbcef9463c16c50ebbdd84faf627c022bfbfad7c",
 }
 
 LAW_ORDER = (
@@ -279,16 +279,16 @@ ONE_LAWS = {
 }
 
 CONTRACT_SUFFIXES = (
-    "operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationPort.java",
-    "operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationContext.java",
-    "operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationResult.java",
-    "operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationFailureCode.java",
-    "operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationException.java",
-    "operation-module/src/main/java/com/example/platform/operation/operation/OperationRequest.java",
-    "operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinitionId.java",
-    "operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinitionVersion.java",
-    "operation-module/src/main/java/com/example/platform/operation/operation/OperationTargetRequest.java",
-    "operation-module/src/main/java/com/example/platform/operation/operation/OperationParameters.java",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationPort.java",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationContext.java",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationResult.java",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationFailureCode.java",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationException.java",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationRequest.java",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinitionId.java",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinitionVersion.java",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationTargetRequest.java",
+    "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationParameters.java",
 )
 
 CONTRACT_FQ_TYPES = {
@@ -1204,7 +1204,7 @@ def sources_at(root: Path) -> tuple[dict[str, str], list[str], set[str], bool]:
             sources[relative] = raw if source_type == "java" else strip_sql_comments(raw)
         except (OSError, UnicodeError) as failure:
             errors.append(f"cannot read {relative}: {failure}")
-    governed_roots = ("operation-module/", "render-module/", "workflow-module/", "timeline-module/")
+    governed_roots = ("modules/editing/operation-module/", "modules/rendering/render-module/", "modules/execution/workflow-module/", "modules/editing/timeline-module/")
     for governed in governed_roots:
         if not any(path.startswith(governed) for path in sources):
             errors.append(f"empty governed production scope: {governed}")
@@ -1273,11 +1273,11 @@ def duplicates_operation_request_semantics(path: str, source: str) -> bool:
     if path.endswith("operation/operation/OperationRequest.java"):
         return False
     names = source_metadata(source)[1]
-    workflow_owned = path.startswith("workflow-module/src/main/java/")
+    workflow_owned = path.startswith("modules/execution/workflow-module/src/main/java/")
     # Operation's own same-named peer is an explicit forbidden shadow. A
     # Workflow DTO called OperationRequest is not: Workflow ownership requires
     # either a known peer name or the complete semantic intent field set.
-    if (path.startswith("operation-module/src/main/java/")
+    if (path.startswith("modules/editing/operation-module/src/main/java/")
             and "OperationRequest" in names):
         return True
     if workflow_owned and any(name in {
@@ -1515,7 +1515,7 @@ def production_type_graph(
     cross_package_references: dict[str, set[str]] = {}
     reference_paths = visited | {
         path for path in java_sources
-        if path.startswith("workflow-module/src/main/java/")
+        if path.startswith("modules/execution/workflow-module/src/main/java/")
     }
     for path in reference_paths:
         source = java_sources.get(path, "")
@@ -1596,11 +1596,11 @@ def evaluate(
     writer_path, timeline_writer = required_type("TimelineRevisionSaveService")
     internal_failure_path, internal_failure_source = required_type("TimelineOperationException")
     workflow_package = source_ending(
-        sources, "workflow-module/src/main/java/com/example/platform/workflow/package-info.java", details)
+        sources, "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/package-info.java", details)
 
     workflow_sources = {
         path: source for path, source in sources.items()
-        if path.startswith("workflow-module/src/main/java/")
+        if path.startswith("modules/execution/workflow-module/src/main/java/")
     }
     classified_paths: dict[str, str] = {}
     for fq_type_name, role in CLASSIFIED_RUNTIME_FQ_TYPES.items():
@@ -2311,7 +2311,7 @@ def with_called_helper(
         call: str = "run(request)") -> dict[str, str]:
     changed = with_source(
         sources,
-        "operation-module/src/main/java/com/example/platform/operation/application/"
+        "modules/editing/operation-module/src/main/java/com/example/platform/operation/application/"
         f"{helper_name}.java",
         "package com.example.platform.operation.application; " + helper_source)
     return replace_once(
@@ -2326,7 +2326,7 @@ def with_fully_qualified_called_helper(
     package_name = "com.example.platform.operation.application.escape"
     changed = with_source(
         sources,
-        "operation-module/src/main/java/com/example/platform/operation/application/escape/"
+        "modules/editing/operation-module/src/main/java/com/example/platform/operation/application/escape/"
         f"{helper_name}.java",
         f"package {package_name}; " + helper_source)
     return replace_once(
@@ -2341,7 +2341,7 @@ def with_imported_called_helper(
     package_name = "com.example.platform.operation.application.escape"
     changed = with_source(
         sources,
-        "operation-module/src/main/java/com/example/platform/operation/application/escape/"
+        "modules/editing/operation-module/src/main/java/com/example/platform/operation/application/escape/"
         f"{helper_name}.java",
         f"package {package_name}; " + helper_source)
     changed = replace_once(
@@ -2473,43 +2473,43 @@ def run_self_test(
     cases: list[tuple[str, tuple[str, ...], dict[str, str]]] = []
     cases.append(("duplicate_request_type", ("NEW_OPERATION_REQUEST_PEER_TYPE_COUNT",), with_source(
         sources,
-        "operation-module/src/main/java/com/example/platform/operation/operation/peer/OperationRequest.java",
+        "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/peer/OperationRequest.java",
         "package com.example.platform.operation.operation.peer; "
         "public record OperationRequest(String baseRevisionId) {}")))
     cases.append(("second_invocation_port", ("OPERATION_INVOCATION_PORT_AUTHORITY_COUNT",), with_source(
         sources,
-        "operation-module/src/main/java/com/example/platform/operation/invocation/PeerOperationInvocationPort.java",
+        "modules/editing/operation-module/src/main/java/com/example/platform/operation/invocation/PeerOperationInvocationPort.java",
         "package com.example.platform.operation.invocation; interface PeerOperationInvocationPort {}")))
     cases.append(("second_port_implementation", ("OPERATION_INVOCATION_PORT_IMPLEMENTATION_COUNT",), with_source(
         sources,
-        "operation-module/src/main/java/com/example/platform/operation/application/PeerInvocationService.java",
+        "modules/editing/operation-module/src/main/java/com/example/platform/operation/application/PeerInvocationService.java",
         "package com.example.platform.operation.application; class PeerInvocationService implements OperationInvocationPort {}")))
     cases.append(("workflow_peer_shadow", ("WORKFLOW_PEER_INVOCATION_PORT_COUNT",), with_source(
         sources,
-        "workflow-module/src/main/java/com/example/platform/workflow/Peer.java",
+        "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/Peer.java",
         "package com.example.platform.workflow; interface WorkflowOperationNodeExecutor {}")))
     cases.append(("workflow_operation_plan_import", ("WORKFLOW_OPERATION_PLAN_IMPORT_COUNT",), with_source(
         sources,
-        "workflow-module/src/main/java/com/example/platform/workflow/PlanLeak.java",
+        "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/PlanLeak.java",
         "package com.example.platform.workflow;\n"
         "import com.example.platform.operation.plan.OperationPlan;\nclass PlanLeak {}")))
     cases.append(("workflow_published_timeline_writer_port", (
         "WORKFLOW_TIMELINE_WRITER_IMPORT_COUNT",), with_source(
             sources,
-            "workflow-module/src/main/java/com/example/platform/workflow/PortWriterLeak.java",
+            "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/PortWriterLeak.java",
             "package com.example.platform.workflow; "
             "import com.example.platform.timeline.api.revision.TimelineRevisionCommands; "
             "class PortWriterLeak { TimelineRevisionCommands writer; }")))
     cases.append(("workflow_timeline_writer_patch", (
         "WORKFLOW_TIMELINE_WRITER_IMPORT_COUNT", "WORKFLOW_GENERIC_TIMELINE_PATCH_USAGE_COUNT"), with_source(
             sources,
-            "workflow-module/src/main/java/com/example/platform/workflow/WriterLeak.java",
+            "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/WriterLeak.java",
             "package com.example.platform.workflow;\n"
             "import com.example.platform.timeline.app.TimelineRevisionSaveService;\n"
             "import com.example.platform.timeline.patch.TimelinePatch;\nclass WriterLeak {}")))
     cases.append(("broad_package_exposure", ("BROAD_OPERATION_PACKAGE_EXPOSURE_COUNT",), with_source(
         sources,
-        "operation-module/src/main/java/com/example/platform/operation/plan/package-info.java",
+        "modules/editing/operation-module/src/main/java/com/example/platform/operation/plan/package-info.java",
         "@org.springframework.modulith.NamedInterface(\"invocation\") package com.example.platform.operation.plan;")))
     cases.append(("context_tenant_admin_authority", (
         "REQUEST_CONTROLLED_ADMIN_AUTHORITY_COUNT", "DUPLICATE_TENANT_AUTHORITY_COUNT"), replace_once(
@@ -2545,21 +2545,21 @@ def run_self_test(
     cases.append(("second_invocation_result_authority", (
         "DUPLICATE_OPERATION_INVOCATION_RESULT_AUTHORITY_COUNT",), with_source(
             sources,
-            "operation-module/src/main/java/com/example/platform/operation/invocation/"
+            "modules/editing/operation-module/src/main/java/com/example/platform/operation/invocation/"
             "PeerOperationInvocationResult.java",
             "package com.example.platform.operation.invocation; "
             "record OperationInvocationResult(String value) {}")))
     cases.append(("second_invocation_failure_authority", (
         "DUPLICATE_OPERATION_INVOCATION_FAILURE_AUTHORITY_COUNT",), with_source(
             sources,
-            "operation-module/src/main/java/com/example/platform/operation/invocation/"
+            "modules/editing/operation-module/src/main/java/com/example/platform/operation/invocation/"
             "PeerOperationInvocationFailure.java",
             "package com.example.platform.operation.invocation; "
             "final class PeerOperationInvocationFailure extends RuntimeException {}")))
     cases.append(("h8_direct_timeline_writer_access", (
         "H8_NEW_TIMELINE_WRITER_COUNT",), with_source(
             sources,
-            "operation-module/src/main/java/com/example/platform/operation/application/"
+            "modules/editing/operation-module/src/main/java/com/example/platform/operation/application/"
             "DirectWriterOperationInvocationService.java",
             "package com.example.platform.operation.application; "
             "final class DirectWriterOperationInvocationService implements OperationInvocationPort { "
@@ -2567,7 +2567,7 @@ def run_self_test(
     cases.append(("h8_timeline_head_mutation_authority", (
         "H8_NEW_HEAD_AUTHORITY_COUNT",), with_source(
             sources,
-            "operation-module/src/main/java/com/example/platform/operation/application/"
+            "modules/editing/operation-module/src/main/java/com/example/platform/operation/application/"
             "HeadMutatingOperationInvocationService.java",
             "package com.example.platform.operation.application; "
             "final class HeadMutatingOperationInvocationService implements OperationInvocationPort { "
@@ -2575,7 +2575,7 @@ def run_self_test(
     cases.append(("h8_operation_plan_shadow", (
         "H8_NEW_OPERATION_PLAN_AUTHORITY_COUNT",), with_source(
             sources,
-            "operation-module/src/main/java/com/example/platform/operation/invocation/"
+            "modules/editing/operation-module/src/main/java/com/example/platform/operation/invocation/"
             "InvocationOperationPlanShadow.java",
             "package com.example.platform.operation.invocation; "
             "final class InvocationOperationPlanShadow { OperationPlan plan; }")))
@@ -2667,19 +2667,19 @@ def run_self_test(
     cases.append(("workflow_fully_qualified_operation_plan", (
         "WORKFLOW_OPERATION_PLAN_IMPORT_COUNT",), with_source(
             sources,
-            "workflow-module/src/main/java/com/example/platform/workflow/FullyQualifiedPlanLeak.java",
+            "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/FullyQualifiedPlanLeak.java",
             "package com.example.platform.workflow; final class FullyQualifiedPlanLeak { "
             "com.example.platform.operation.plan.OperationPlan plan; }")))
     cases.append(("workflow_fully_qualified_operation_planner", (
         "WORKFLOW_OPERATION_PLANNER_IMPORT_COUNT",), with_source(
             sources,
-            "workflow-module/src/main/java/com/example/platform/workflow/FullyQualifiedPlannerLeak.java",
+            "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/FullyQualifiedPlannerLeak.java",
             "package com.example.platform.workflow; final class FullyQualifiedPlannerLeak { "
             "com.example.platform.operation.plan.OperationPlanner planner; }")))
     cases.append(("workflow_fully_qualified_jooq", (
         "WORKFLOW_JOOQ_IMPORT_COUNT",), with_source(
             sources,
-            "workflow-module/src/main/java/com/example/platform/workflow/FullyQualifiedJooqLeak.java",
+            "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/FullyQualifiedJooqLeak.java",
             "package com.example.platform.workflow; final class FullyQualifiedJooqLeak { "
             "org.jooq.DSLContext context; com.example.platform.jooq.tables.Records records; }")))
     cases.append(("canonical_service_public_controller_injection", (
@@ -2707,7 +2707,7 @@ def run_self_test(
             "package com.example.platform.jooq.tables; public final class H8RuntimeJob {}")))
     cases.append(("new_unclassified_h8_runtime_source", ("UNCLASSIFIED",), with_source(
         sources,
-        "render-module/src/main/java/com/example/platform/render/runtime/H8InvocationRuntime.java",
+        "modules/rendering/render-module/src/main/java/com/example/platform/render/runtime/H8InvocationRuntime.java",
         "package com.example.platform.render.runtime; final class H8InvocationRuntime { "
         "OperationInvocationContext context; }")))
 
@@ -2716,7 +2716,7 @@ def run_self_test(
         "FULLY_QUALIFIED_CROSS_PACKAGE_ESCAPE_COUNT",
         "WORKFLOW_OPERATION_PLANNER_IMPORT_COUNT"), with_source(
             sources,
-            "workflow-module/src/main/java/com/example/platform/workflow/FqOperationInternal.java",
+            "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/FqOperationInternal.java",
             "package com.example.platform.workflow; public final class FqOperationInternal { "
             "void run() { com.example.platform.operation.operation.OperationRequestResolver"
             ".resolve(null, null); } }")))
@@ -2724,7 +2724,7 @@ def run_self_test(
         "FULLY_QUALIFIED_CROSS_PACKAGE_ESCAPE_COUNT",
         "WORKFLOW_TIMELINE_WRITER_IMPORT_COUNT"), with_source(
             sources,
-            "workflow-module/src/main/java/com/example/platform/workflow/FqTimelineWriter.java",
+            "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/FqTimelineWriter.java",
             "package com.example.platform.workflow; public final class FqTimelineWriter { "
             "com.example.platform.timeline.app.TimelineRevisionSaveService writer; "
             "void run() { writer.saveRevision(null); } }")))
@@ -2784,19 +2784,19 @@ def run_self_test(
         body = "{}" if declaration != "record" else "(String value) {}"
         cases.append((f"alternate_peer_{authority_name}", (law,), with_source(
             sources,
-            f"workflow-module/src/main/java/com/example/platform/workflow/{authority_name}.java",
+            f"modules/execution/workflow-module/src/main/java/com/example/platform/workflow/{authority_name}.java",
             f"package com.example.platform.workflow; public {declaration} "
             f"{authority_name}{body}")))
     cases.append(("structural_peer_invocation_result_record", (
         "ALTERNATE_PEER_INVOCATION_RESULT_AUTHORITY_ESCAPE_COUNT",), with_source(
             sources,
-            "workflow-module/src/main/java/com/example/platform/workflow/InvocationCompletion.java",
+            "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/InvocationCompletion.java",
             "package com.example.platform.workflow; public record InvocationCompletion("
             "String status, String revision, String digest) {}")))
     cases.append(("structural_peer_invocation_failure_record", (
         "ALTERNATE_PEER_INVOCATION_FAILURE_AUTHORITY_ESCAPE_COUNT",), with_source(
             sources,
-            "workflow-module/src/main/java/com/example/platform/workflow/InvocationRejection.java",
+            "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/InvocationRejection.java",
             "package com.example.platform.workflow; public record InvocationRejection("
             "String code, String reason, boolean retryable) {}")))
     cases.append(("pascalcase_schema_markers", (
@@ -2894,7 +2894,7 @@ def run_self_test(
             "ALTERNATE_PEER_INVOCATION_RESULT_AUTHORITY_ESCAPE_COUNT",
             "ALTERNATE_PEER_INVOCATION_FAILURE_AUTHORITY_ESCAPE_COUNT"), with_source(
                 sources,
-                f"workflow-module/src/main/java/com/example/platform/workflow/"
+                f"modules/execution/workflow-module/src/main/java/com/example/platform/workflow/"
                 f"{authority_name}.java",
                 f"package com.example.platform.workflow; public record {authority_name}("
                 + ("String state, String version, String checksum) {}"
@@ -2965,7 +2965,7 @@ def run_self_test(
         "WORKFLOW_OPERATION_PLANNER_IMPORT_COUNT",
         "ALTERNATE_PEER_INVOCATION_RESULT_AUTHORITY_ESCAPE_COUNT"), with_source(
             sources,
-            "workflow-module/src/main/java/com/example/platform/workflow/UnicodeEscape.java",
+            "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/UnicodeEscape.java",
             "pa\\u0063kage com.example.platform.workflow; public final class UnicodeEscape { "
             "void run() { com.example.platform.operation.\\uuuu006fperation."
             "OperationRequestResolver.resolve(null, null); } "
@@ -2997,14 +2997,14 @@ def run_self_test(
             "            mediaClipService.invoke(request, context).result()")))
     cases.append(("invalid_unicode_escape_fails_closed", ("UNCLASSIFIED",), with_source(
         sources,
-        "operation-module/src/main/java/com/example/platform/operation/application/"
+        "modules/editing/operation-module/src/main/java/com/example/platform/operation/application/"
         "InvalidUnicodeEscape.java",
         "package com.example.platform.operation.application; "
         "final class InvalidUnicodeEscape { \\u12G4 }")))
     cases.append(("workflow_operation_request_structural_peer", (
         "NEW_OPERATION_REQUEST_PEER_TYPE_COUNT",), with_source(
             sources,
-            "workflow-module/src/main/java/com/example/platform/workflow/"
+            "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/"
             "WorkflowOperationRequest.java",
             "package com.example.platform.workflow; public final class "
             "WorkflowOperationRequest { Object definitionId; Object version; "
@@ -3134,14 +3134,14 @@ def run_self_test(
     cases.append(("workflow_call_receipt_structural_result", (
         "ALTERNATE_PEER_INVOCATION_RESULT_AUTHORITY_ESCAPE_COUNT",), with_source(
             sources,
-            "workflow-module/src/main/java/com/example/platform/workflow/WorkflowCallReceipt.java",
+            "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/WorkflowCallReceipt.java",
             "package com.example.platform.workflow; public record WorkflowCallReceipt("
             "String definitionId, String definitionVersion, String planDigest, "
             "String revisionId, String status) {}")))
     cases.append(("workflow_call_denial_structural_failure", (
         "ALTERNATE_PEER_INVOCATION_FAILURE_AUTHORITY_ESCAPE_COUNT",), with_source(
             sources,
-            "workflow-module/src/main/java/com/example/platform/workflow/WorkflowCallDenial.java",
+            "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/WorkflowCallDenial.java",
             "package com.example.platform.workflow; public record WorkflowCallDenial("
             "String definitionId, String version, String failureCode, "
             "String explanation, long backoffMillis) {}")))
@@ -3152,29 +3152,29 @@ def run_self_test(
     scope_law = ("H8_CHANGED_PATH_SCOPE_VIOLATION_COUNT",)
     cases.append(("changed_parameter_digest", scope_law, append_to_existing_source(
         sources,
-        "operation-module/src/main/java/com/example/platform/operation/operation/ParameterDigest.java",
+        "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/ParameterDigest.java",
         "\n// hostile changed-path control\n")))
     cases.append(("changed_rbac_authorization_decision_port", scope_law,
                   append_to_existing_source(
                       sources,
-                      "identity-access-module/src/main/java/com/example/platform/identity/app/"
+                      "modules/access/identity-access-module/src/main/java/com/example/platform/identity/app/"
                       "RbacAuthorizationDecisionPort.java",
                       "\n// hostile changed-path control\n")))
     cases.append(("changed_default_timeline_revision_persistence", scope_law,
                   append_to_existing_source(
                       sources,
-                      "timeline-module/src/main/java/com/example/platform/timeline/app/"
+                      "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/app/"
                       "DefaultTimelineRevisionPersistence.java",
                       "\n// hostile changed-path control\n")))
     cases.append(("changed_timeline_revision_semantic_context_json_codec", scope_law,
                   append_to_existing_source(
                       sources,
-                      "timeline-module/src/main/java/com/example/platform/timeline/version/"
+                      "modules/editing/timeline-module/src/main/java/com/example/platform/timeline/version/"
                       "TimelineRevisionSemanticContextJsonCodec.java",
                       "\n// hostile changed-path control\n")))
     cases.append(("new_primary_permit_all_decision_port", scope_law, with_source(
         sources,
-        "identity-access-module/src/main/java/com/example/platform/identity/app/"
+        "modules/access/identity-access-module/src/main/java/com/example/platform/identity/app/"
         "PermitAllDecisionPort.java",
         "package com.example.platform.identity.app; "
         "import com.example.platform.shared.authorization.AuthorizationDecision; "
@@ -3193,17 +3193,17 @@ def run_self_test(
     passing_controls: list[tuple[str, dict[str, str]]] = []
     passing_controls.append(("workflow_unrelated_operation_request_dto", with_source(
         sources,
-        "workflow-module/src/main/java/com/example/platform/workflow/OperationRequest.java",
+        "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/OperationRequest.java",
         "package com.example.platform.workflow; "
         "public record OperationRequest(String displayLabel) {}")))
     passing_controls.append(("workflow_unrelated_process_receipt_dto", with_source(
         sources,
-        "workflow-module/src/main/java/com/example/platform/workflow/WorkflowProcessReceipt.java",
+        "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/WorkflowProcessReceipt.java",
         "package com.example.platform.workflow; public record WorkflowProcessReceipt("
         "String definitionId, String version, String processDigest, String status) {}")))
     passing_controls.append(("workflow_unrelated_process_denial_dto", with_source(
         sources,
-        "workflow-module/src/main/java/com/example/platform/workflow/WorkflowProcessDenial.java",
+        "modules/execution/workflow-module/src/main/java/com/example/platform/workflow/WorkflowProcessDenial.java",
         "package com.example.platform.workflow; public record WorkflowProcessDenial("
         "String processId, String code, String message, boolean retryable) {}")))
     passing_controls.append(("unrelated_unchanged_source_absent_from_changed_paths", with_source(

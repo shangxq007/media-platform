@@ -6,8 +6,8 @@ class PreviewCoordinationBoundaryTest {
     static boolean foreignMutation(String source){return source.contains("ProductRuntimeService") || source.contains("StorageFilePort")
             || source.contains("StorageReferenceRepository") || source.contains("ProductRepository") || source.contains("BlobStorage");}
     @Test void controllerDelegatesAndCannotReintroduceWriters() throws Exception {
-        Path root=Path.of(System.getProperty("user.dir")).toAbsolutePath();while (root != null && !Files.isDirectory(root.resolve("render-module"))) root = root.getParent();
-        String source=Files.readString(root.resolve("artifact-module/src/main/java/com/example/platform/artifact/api/SourceArtifactContentController.java"));
+        Path root=Path.of(System.getProperty("user.dir")).toAbsolutePath();while (root != null && !Files.isDirectory(root.resolve("modules/rendering/render-module"))) root = root.getParent();
+        String source=Files.readString(root.resolve("modules/assets/artifact-module/src/main/java/com/example/platform/artifact/api/SourceArtifactContentController.java"));
         assertFalse(foreignMutation(source));assertTrue(source.contains("contents.readProjectSourceArtifact("));
         assertTrue(source.indexOf("projectAuthorization.requireRead(")>=0);
         assertTrue(source.indexOf("projectAuthorization.requireRead(")<source.indexOf("contents.readProjectSourceArtifact("));

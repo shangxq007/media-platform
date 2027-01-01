@@ -99,7 +99,7 @@ class Ep31SharedVersionRetirementGuardTest {
     }
 
     private boolean operationContractVersionIsIndependent() {
-        Path operation = root().resolve("operation-module");
+        Path operation = root().resolve("modules/editing/operation-module");
         try (Stream<Path> paths = Files.walk(operation)) {
             return paths.filter(Files::isRegularFile)
                     .filter(path -> path.toString().endsWith(".java") || path.getFileName().toString().endsWith(".kts"))
@@ -112,8 +112,8 @@ class Ep31SharedVersionRetirementGuardTest {
     }
 
     private boolean providerAndWorkerProvenanceFactsRemainLocal() {
-        return Files.exists(root().resolve("media-execution-plan-module/src/main/java/com/example/platform/execution"))
-                && Files.exists(root().resolve("worker-fabric-module/src/main/java/com/example/platform/workerfabric"));
+        return Files.exists(root().resolve("modules/rendering/media-execution-plan-module/src/main/java/com/example/platform/execution"))
+                && Files.exists(root().resolve("modules/execution/worker-fabric-module/src/main/java/com/example/platform/workerfabric"));
     }
 
     private Inspection readAndInspect(Path path) {

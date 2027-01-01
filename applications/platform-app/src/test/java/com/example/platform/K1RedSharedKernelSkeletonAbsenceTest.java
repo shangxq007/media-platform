@@ -49,7 +49,7 @@ class K1RedSharedKernelSkeletonAbsenceTest {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        for (String project : List.of("applications/platform-app", "shared-kernel", "render-module", "platform-algorithms/graph")) {
+        for (String project : List.of("applications/platform-app", "shared-kernel", "modules/rendering/render-module", "platform-algorithms/graph")) {
             assertTrue(files.stream().anyMatch(path -> path.startsWith(project)), "No production Java in " + project);
         }
         System.out.println("K1 production Java files scanned " + files.size());
