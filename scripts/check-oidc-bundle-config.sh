@@ -13,7 +13,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 FRONTEND="$REPO_ROOT/frontend"
-STATIC="$REPO_ROOT/platform-app/src/main/resources/static"
+STATIC="$REPO_ROOT/applications/platform-app/src/main/resources/static"
 
 FAILURES=0
 check() {
@@ -49,7 +49,7 @@ check "index.html references /config.js" \
 # 3. The backend serves the runtime config endpoint.
 echo "3. backend serves /config.js"
 check "ClientConfigController mapped at /config.js" \
-    "$(grep -rq 'GetMapping("/config.js")' "$REPO_ROOT/platform-app/src/main/java" && echo 0 || echo 1)"
+    "$(grep -rq 'GetMapping("/config.js")' "$REPO_ROOT/applications/platform-app/src/main/java" && echo 0 || echo 1)"
 
 # 4. Optional reproducibility: rebuild without VITE_OIDC_* and compare asset hashes.
 if [ "${1:-}" = "--rebuild" ]; then

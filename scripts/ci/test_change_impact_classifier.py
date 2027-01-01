@@ -87,7 +87,7 @@ CASES = (
     ("backend-test", "render-module/src/test/java/ExampleTest.java", {"backend_test"}, {"backend_ci"}),
     ("backend-runtime", "render-module/src/main/java/Example.java", {"backend_runtime"}, {"backend_ci", "architecture_drift", "semgrep_validation", "runtime_image_publish"}),
     ("build-graph", "render-module/build.gradle.kts", {"build_graph"}, {"backend_ci", "architecture_drift", "semgrep_validation", "runtime_image_publish"}),
-    ("container", "remote-render-worker/Dockerfile", {"container"}, {"backend_ci", "runtime_image_publish"}),
+    ("container", "applications/remote-render-worker/Dockerfile", {"container"}, {"backend_ci", "runtime_image_publish"}),
     ("root-dockerignore", ".dockerignore", {"container"}, {"backend_ci", "runtime_image_publish"}),
     ("gitops", "gitops/staging/deployment-api.yaml", {"gitops"}, {"gitops_validation"}),
     ("semgrep", ".semgrep/media-platform-architecture.yml", {"semgrep"}, {"semgrep_validation"}),
@@ -153,7 +153,7 @@ def assert_workflow_contract(
     images = validation.split("\n  images:\n", 1)[1]
     builds = [line.strip() for line in images.splitlines() if "docker buildx build" in line]
     expected = ["docker buildx build --output=type=cacheonly --file " + path + " ."
-                for path in ("Dockerfile", "remote-render-worker/Dockerfile", "sandbox-worker/Dockerfile")]
+                for path in ("Dockerfile", "applications/remote-render-worker/Dockerfile", "applications/sandbox-worker/Dockerfile")]
     if builds != expected or "continue-on-error" in images or "|| true" in images:
         raise AssertionError("all three image builds must fail closed without publishing")
     for cmd in ("./scripts/render-k8s-manifests.sh staging",
@@ -751,7 +751,7 @@ def assert_authority_test_selection() -> None:
     for path in ["scripts/guards/new-unknown-guard.py", "scripts/test-new-unknown.sh"]:
         unknown = classifier.Classification.from_paths([path])
         assert unknown.policy()["full_ci"] and unknown.authority_test_groups() == classifier.AUTHORITY_GROUPS
-    for path in ["build.gradle.kts", "shared-kernel/src/main/java/Shared.java", "typed-schema-module/src/main/java/Schema.java", "platform-app/src/main/java/com/example/platform/security/JwtAuthFilter.java"]:
+    for path in ["build.gradle.kts", "shared-kernel/src/main/java/Shared.java", "typed-schema-module/src/main/java/Schema.java", "applications/platform-app/src/main/java/com/example/platform/security/JwtAuthFilter.java"]:
         broad = classifier.Classification.from_paths([path])
         assert broad.policy()["backend_ci"] and broad.authority_test_groups() == classifier.AUTHORITY_GROUPS
     runner = (ROOT / classifier.AUTHORITY_TEST_ENTRYPOINT).read_text()
@@ -781,10 +781,10 @@ def assert_authority_test_selection() -> None:
     samples = {}
     for name in ('ArtifactApplicationControllerTest', 'TimelineRevisionRepositoryMergeMetadataTest',
                  'ArtifactCatalogConfiguration', 'JdbcEffectDefinitionVersionRegistry', 'AddMediaClipOperationTest'):
-        path, = ROOT.glob('*/src/*/java/**/' + name + '.java')
+        path, = ROOT.glob('**/src/*/java/**/' + name + '.java')
         samples[name] = path.relative_to(ROOT).as_posix()
         tasks, pg = plan(samples[name])
-        module = path.relative_to(ROOT).parts[0]
+        module = classifier._layout['PROJECT_IDS'][path.relative_to(ROOT).as_posix().split('/src/')[0]]
         assert module in tasks
         if name.endswith('Test') and tasks[module] is not None:
             assert any(test.endswith('.' + name) for test in tasks[module])
@@ -806,8 +806,8 @@ def assert_authority_test_selection() -> None:
     assert shared['sandbox-isolation-module'] is None and shared['platform-app'] is None
     assert sum(test.endswith('.ModularityTest') for test in tasks['platform-app']) == 1
     assert 'com.example.platform.testinfra.OperationBatchPostgresTest' in plan(
-        'platform-app/src/test/java/com/example/platform/testinfra/OperationBatchPostgresTest.java')[1]
-    inherited, shards = plan('platform-app/src/test/java/com/example/platform/migration/CanonicalRevisionTransactions.java')
+        'applications/platform-app/src/test/java/com/example/platform/testinfra/OperationBatchPostgresTest.java')[1]
+    inherited, shards = plan('applications/platform-app/src/test/java/com/example/platform/migration/CanonicalRevisionTransactions.java')
     assert not any(key.endswith('CanonicalRevisionTransactions') for key in inherited.get('platform-app') or ())
     owned = [k for k in inventory if 'H7V2CanonicalOwnershipInvariantTest#' in k]
     assert owned and set(owned) <= set(shards)

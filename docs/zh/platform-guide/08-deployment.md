@@ -61,7 +61,7 @@ cd platform/frontend && npm run build
 cd platform && ./gradlew :platform-app:bootJar
 ```
 
-静态资源在 `platform-app/src/main/resources/static/`，单端口 **8080** 同时提供 API + SPA。
+静态资源在 `applications/platform-app/src/main/resources/static/`，单端口 **8080** 同时提供 API + SPA。
 
 ---
 
@@ -72,7 +72,7 @@ cd platform && ./gradlew :platform-app:bootJar
 | dev | 通常 `flyway.enabled=false`，H2 内存 |
 | prod | Postgres + `flyway.enabled=true` |
 
-脚本目录：`platform-app/src/main/resources/db/migration/`（V1 基线 + Vn 增量）。
+脚本目录：`applications/platform-app/src/main/resources/db/migration/`（V1 基线 + Vn 增量）。
 
 可选 jOOQ：`platform/docs/jooq-workflow.md`。
 

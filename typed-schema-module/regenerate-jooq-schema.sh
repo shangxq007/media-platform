@@ -39,8 +39,8 @@ ROOT_REAL="$(realpath -m -- "$ROOT_DIR")" || {
     exit 1
 }
 
-SCHEMA_FILE="$ROOT_DIR/platform-app/src/main/resources/db/migration/V1__baseline.sql"
-MIGRATION_DIR="$ROOT_DIR/platform-app/src/main/resources/db/migration"
+SCHEMA_FILE="$ROOT_DIR/applications/platform-app/src/main/resources/db/migration/V1__baseline.sql"
+MIGRATION_DIR="$ROOT_DIR/applications/platform-app/src/main/resources/db/migration"
 CODEGEN_CONFIG="$SCRIPT_DIR/jooq-codegen.xml"
 
 canonicalize_staging() {

@@ -47,7 +47,7 @@ final class DeliveryJobService {
             "package example; final class Outbox {}\n",
         )
         self.write(
-            "platform-app/src/main/java/example/PlatformApp.java",
+            "applications/platform-app/src/main/java/example/PlatformApp.java",
             "package example; final class PlatformApp {}\n",
         )
         self.write(
@@ -55,7 +55,7 @@ final class DeliveryJobService {
             "package example; final class Shared {}\n",
         )
         self.write(
-            "platform-app/src/main/resources/db/migration/V1__baseline.sql",
+            "applications/platform-app/src/main/resources/db/migration/V1__baseline.sql",
             """create table render_job (
     id varchar(64) primary key,
     initiator_type varchar(32) not null,
@@ -193,7 +193,7 @@ final class DeliveryJobService {
         self.assert_red("MISSING_INITIATOR_AT_SUBMISSION_COUNT")
 
     def test_rejects_new_render_initiator_schema_field(self) -> None:
-        schema = self.root / "platform-app/src/main/resources/db/migration/V1__baseline.sql"
+        schema = self.root / "applications/platform-app/src/main/resources/db/migration/V1__baseline.sql"
         schema.write_text(
             schema.read_text().replace(
                 "    initiator_tenant_id varchar(64) not null\n",
@@ -204,7 +204,7 @@ final class DeliveryJobService {
         self.assert_red("NEW_SCHEMA_CHANGE_BEYOND_EXISTING_H10_R1_INITIATOR_COLUMNS")
 
     def test_rejects_missing_initiator_schema_column(self) -> None:
-        schema = self.root / "platform-app/src/main/resources/db/migration/V1__baseline.sql"
+        schema = self.root / "applications/platform-app/src/main/resources/db/migration/V1__baseline.sql"
         schema.write_text(schema.read_text().replace("    initiator_id varchar(128) not null,\n", ""), encoding="utf-8")
         result = self.run_guard()
         self.assertNotEqual(0, result.returncode)
@@ -252,7 +252,7 @@ final class DeliveryJobService {
         self.assertEqual(0,result.returncode,result.stdout+result.stderr)
 
     def test_accepts_scoped_artifact_replica_selection(self):
-        self.write("platform-app/src/main/java/example/PlatformApp.java",
+        self.write("applications/platform-app/src/main/java/example/PlatformApp.java",
                    "var replica = artifacts.listReplicas(tenant, artifactId).stream().findFirst();\n")
         result=self.run_guard()
         self.assertEqual(0,result.returncode,result.stdout+result.stderr)
@@ -263,7 +263,7 @@ final class DeliveryJobService {
         self.assert_red("SYSTEM_RENDER_FAKE_PRINCIPAL_COUNT")
 
     def test_still_rejects_arbitrary_member_selection(self):
-        self.write("platform-app/src/main/java/example/PlatformApp.java",
+        self.write("applications/platform-app/src/main/java/example/PlatformApp.java",
                    "var actor = members.stream().findFirst();\n")
         self.assert_red("ARBITRARY_TENANT_USER_FALLBACK_COUNT")
 

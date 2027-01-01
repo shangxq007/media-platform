@@ -34,7 +34,7 @@ class ArtifactAuthorizationEnforcementTest {
     private static final Path ARTIFACT_APP =
             Path.of("src/main/java/com/example/platform/artifact/app");
     private static final Path PLATFORM_APP_ARTIFACT =
-            Path.of("../platform-app/src/main/java/com/example/platform/web/artifact");
+            Path.of("../applications/platform-app/src/main/java/com/example/platform/web/artifact");
 
     private static final String PORT_TYPE = "ArtifactProjectAuthorizationPort";
     private static final String AUTHORIZATION_CALL_MARKER = "projectAuthorization.require";

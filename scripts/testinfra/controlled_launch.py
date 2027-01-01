@@ -115,7 +115,7 @@ def java_flags(mode,scratch,classpath):
     source=EXECUTOR.parents[2]
     agents=[p for p in classpath if Path(p).name.startswith('byte-buddy-agent-') and p.endswith('.jar')]
     if len(agents)!=1:raise PolicyError('one approved ByteBuddy agent required')
-    return (*flags,'-Dproject.root.dir='+str(source),'-Duser.dir='+str(source/'platform-app'),'-Dmedia.platform.pg18.scratch='+scratch,'-javaagent:'+agents[0])
+    return (*flags,'-Dproject.root.dir='+str(source),'-Duser.dir='+str(source/'applications/platform-app'),'-Dmedia.platform.pg18.scratch='+scratch,'-javaagent:'+agents[0])
 
 
 def encode_spec(spec):

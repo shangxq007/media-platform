@@ -33,7 +33,7 @@ class AuditCategoryConstraintSyncTest {
      * Alternative path when running from the workspace root (Gradle multi-project).
      */
     private static final Path MIGRATION_PATH_ALT = Path.of(
-            "../platform-app/src/main/resources/db/migration/V3__enforce_audit_record_category_constraints.sql");
+            "../applications/platform-app/src/main/resources/db/migration/V3__enforce_audit_record_category_constraints.sql");
 
     @Test
     void migrationFileExists() {
@@ -179,7 +179,7 @@ class AuditCategoryConstraintSyncTest {
             return MIGRATION_PATH_ALT;
         }
         // Try workspace root
-        Path workspaceRoot = Path.of("..", "platform-app", "src", "main", "resources", "db", "migration",
+        Path workspaceRoot = Path.of("..", "applications", "platform-app", "src", "main", "resources", "db", "migration",
                 "V3__enforce_audit_record_category_constraints.sql");
         if (Files.exists(workspaceRoot)) {
             return workspaceRoot;

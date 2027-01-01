@@ -337,7 +337,7 @@ def default_context_factories(path: Path, text: str) -> list[str]:
 
 
 def context_failures(factories: list[str]) -> list[str]:
-    expected = "platform-app/src/main/java/com/example/platform/datasource/DataSourceConfiguration.java#dslContext"
+    expected = "applications/platform-app/src/main/java/com/example/platform/datasource/DataSourceConfiguration.java#dslContext"
     return [] if factories == [expected] else [f"ambiguous default jOOQ assembly: {sorted(factories)}"]
 
 
@@ -354,7 +354,7 @@ def assembly_selection_failures(root: Path) -> list[str]:
                   "preview.PreviewUploadHttpTest", "preview.OutboxOpenApiTest", "component.timeline.TimelineSourceValidationArtifactPinWiringTest"):
         name = "com.example.platform." + suite
         selected = [row for row in entries if len(row) >= 2 and row[1] == name]
-        test = root / "platform-app/src/test/java" / (name.replace(".", "/") + ".java")
+        test = root / "applications/platform-app/src/test/java" / (name.replace(".", "/") + ".java")
         if selected != [["local", name]] or not test.is_file():
             failures.append(f"missing or ambiguous application regression: {name}")
     return failures
@@ -462,11 +462,11 @@ def find_failures(root: Path) -> list[str]:
     for retired in [
         root / "render-module/src/main/java/com/example/platform/render/api/MediaProbeController.java",
         root / "render-module/src/main/java/com/example/platform/render/app/mediaprobe/MediaAssetProbeService.java",
-        root / "platform-app/src/main/java/com/example/platform/web/media/AssetIntegrityScanController.java",
+        root / "applications/platform-app/src/main/java/com/example/platform/web/media/AssetIntegrityScanController.java",
         root / "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineSourceReferenceValidator.java",
     ]:
         if retired.exists(): failures.append(f"retired production MediaAsset authority remains: {retired}")
-    if (root / "platform-app/src/main/java/com/example/platform/web/media/MediaAssetLifecycleController.java").exists():
+    if (root / "applications/platform-app/src/main/java/com/example/platform/web/media/MediaAssetLifecycleController.java").exists():
         failures.append("MediaAsset lifecycle controller remains present")
     runtime = json.loads((root / "docs/api/openapi-preview-current.json").read_text())
     failures.extend(schema_failures(runtime))
@@ -477,7 +477,7 @@ def find_failures(root: Path) -> list[str]:
         if "/artifacts/{artifactId}/lineage:" not in text: failures.append(f"missing Artifact lineage route: {name}")
     # Consolidated canonical schema (V1..Vn): the retired relations must not exist at all, and the
     # Artifact identity fail-closed invariants must be expressed directly instead of by V20 archaeology.
-    migration_dir = root / "platform-app/src/main/resources/db/migration"
+    migration_dir = root / "applications/platform-app/src/main/resources/db/migration"
     consolidated = "\n".join(
         path.read_text() for path in sorted(migration_dir.glob("V*__*.sql")))
     for retired_relation in ("media_asset_retired", "artifact_legacy_media_link", "media_asset_artifact"):

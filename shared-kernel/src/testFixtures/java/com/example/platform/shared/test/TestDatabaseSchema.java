@@ -36,9 +36,9 @@ public final class TestDatabaseSchema implements AutoCloseable {
         if (TestDatabaseSchema.class.getResource("/db/migration/V1__baseline.sql") == null) {
             var root = java.nio.file.Path.of("").toAbsolutePath();
             while (root != null && !java.nio.file.Files.isDirectory(
-                    root.resolve("platform-app/src/main/resources/db/migration"))) root = root.getParent();
+                    root.resolve("applications/platform-app/src/main/resources/db/migration"))) root = root.getParent();
             if (root == null) throw new IllegalStateException("Canonical Flyway migration directory unavailable");
-            location = "filesystem:" + root.resolve("platform-app/src/main/resources/db/migration");
+            location = "filesystem:" + root.resolve("applications/platform-app/src/main/resources/db/migration");
         }
         org.flywaydb.core.Flyway.configure().dataSource(provider.jdbcUrl(), provider.username(), provider.secret())
                 .defaultSchema("public").locations(location).validateOnMigrate(true).load().migrate();

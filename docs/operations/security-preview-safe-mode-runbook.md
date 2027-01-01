@@ -86,7 +86,7 @@ SPRING_DATASOURCE_DRIVER_CLASS_NAME=org.postgresql.Driver \
 SPRING_FLYWAY_URL=jdbc:postgresql://localhost:5432/media_platform \
 SPRING_FLYWAY_USER=media_platform \
 SPRING_FLYWAY_PASSWORD=media_platform \
-java -jar platform-app/build/libs/platform-app.jar
+java -jar applications/platform-app/build/libs/platform-app.jar
 ```
 
 ### Production (`prod`)
@@ -273,9 +273,9 @@ NoUniqueBeanDefinitionException: No qualifying bean of type 'ObjectProvider<?>'
 
 ## References
 
-- [Preview Configuration](../../platform-app/src/main/resources/application-preview.yml)
-- [Safe-Mode Configuration](../../platform-app/src/main/resources/application-safe-mode.yml)
-- [Production Configuration](../../platform-app/src/main/resources/application-prod.yml)
-- [Dev-Postgres Configuration](../../platform-app/src/main/resources/application-dev-postgres.yml)
+- [Preview Configuration](../../applications/platform-app/src/main/resources/application-preview.yml)
+- [Safe-Mode Configuration](../../applications/platform-app/src/main/resources/application-safe-mode.yml)
+- [Production Configuration](../../applications/platform-app/src/main/resources/application-prod.yml)
+- [Dev-Postgres Configuration](../../applications/platform-app/src/main/resources/application-dev-postgres.yml)
 - [Manual Preview Smoke Report](../review/manual-preview-smoke-report-2026-06-17.md)
 - [Authentik OIDC Resource Server Guide](../zh/authentik-oidc-resource-server.md)

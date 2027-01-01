@@ -49,3 +49,8 @@ include(
 )
 
 include(":platform-algorithms:graph")
+
+project(":platform-app").projectDir = file("applications/platform-app")
+project(":platform-distribution").projectDir = file("applications/platform-distribution")
+project(":remote-render-worker").projectDir = file("applications/remote-render-worker")
+project(":sandbox-worker").projectDir = file("applications/sandbox-worker")

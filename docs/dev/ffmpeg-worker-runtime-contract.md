@@ -4,7 +4,7 @@
 
 The worker executes media through a configured FFmpeg/FFprobe pair inside the sandbox, never through
 a host default. Configuration lives in
-[`application-ffmpeg-worker.yml`](../../platform-app/src/main/resources/application-ffmpeg-worker.yml).
+[`application-ffmpeg-worker.yml`](../../applications/platform-app/src/main/resources/application-ffmpeg-worker.yml).
 
 ## Configuration
 

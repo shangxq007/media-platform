@@ -117,8 +117,8 @@ class FilesystemCensusTests(unittest.TestCase):
         from h7_input_boundary import candidate_files
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp)
-            names=['platform-app/src/main/resources/db/migration/V5__current.sql',
-                   '.worktrees/retained/platform-app/src/main/resources/db/migration/V7__old.sql']
+            names=['applications/platform-app/src/main/resources/db/migration/V5__current.sql',
+                   '.worktrees/retained/applications/platform-app/src/main/resources/db/migration/V7__old.sql']
             for name in names:
                 p=root/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text('create table marker(id text);')
             self.assertEqual([str(p.relative_to(root)) for p in candidate_files(root,'*.sql')],names[:1])

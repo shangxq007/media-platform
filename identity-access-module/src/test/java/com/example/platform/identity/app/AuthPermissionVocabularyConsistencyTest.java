@@ -61,7 +61,7 @@ class AuthPermissionVocabularyConsistencyTest {
     private static final Path REPO_ROOT = Path.of("..");
     private static final Path INITIALIZER =
             Path.of("src/main/java/com/example/platform/identity/app/BuiltinDataInitializer.java");
-    private static final Path MIGRATIONS = REPO_ROOT.resolve("platform-app/src/main/resources/db/migration");
+    private static final Path MIGRATIONS = REPO_ROOT.resolve("applications/platform-app/src/main/resources/db/migration");
 
     private static final Pattern CODE_SEED = Pattern.compile(
             "createPermIfNotExists\\(\\s*\"([^\"]+)\"\\s*,\\s*\"[^\"]*\"\\s*,\\s*\"[^\"]*\"\\s*,\\s*\"([^\"]+)\"\\s*\\)");
@@ -106,7 +106,7 @@ class AuthPermissionVocabularyConsistencyTest {
             "extension.install", "audit.view",
             "navigation.manage", "notification.manage");
 
-    private static final String WEB = "platform-app/src/main/java/com/example/platform/web/";
+    private static final String WEB = "applications/platform-app/src/main/java/com/example/platform/web/";
     private static final String WORKER = WEB + "admin/WorkerNodeAdminController.java";
     private static final String PROMPT = WEB + "prompt/AuthenticatedPromptVersions.java";
     private static final String SHARE = "entitlement-module/src/main/java/com/example/platform/"

@@ -39,7 +39,7 @@ class AuthorizationArchitectureGuardTest {
             WORKFLOW.resolve("definition");
     private static final Path WORKFLOW_TEMPORAL = WORKFLOW.resolve("temporal");
     private static final Path PLATFORM_APP =
-            Path.of("../platform-app/src/main/java/com/example/platform");
+            Path.of("../applications/platform-app/src/main/java/com/example/platform");
 
     // ── helpers ─────────────────────────────────────────────────────────────
 

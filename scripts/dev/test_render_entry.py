@@ -311,14 +311,16 @@ class PgDecisionTest(unittest.TestCase):
             (root/rel).write_text((ROOT/rel).read_text().replace(
                 'H7V2CanonicalOwnershipInvariantTest#saveRevisionCanonicalReloadHasExactContentDigest',
                 'H7V2CanonicalOwnershipInvariantTest#other'))
-            (root/'platform-app').symlink_to(ROOT/'platform-app', target_is_directory=True)
+            (root/'applications').mkdir()
+            (root/'applications/platform-app').symlink_to(ROOT/'applications/platform-app', target_is_directory=True)
             with self.assertRaisesRegex(ValueError, 'method coverage'):
                 self.suite['inventory'](root)
 
     def test_missing_cross_project_target_fails_full(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for module in ('platform-app', 'artifact-module'):
+            for module in ('applications/platform-app', 'artifact-module'):
+                (root/module).parent.mkdir(parents=True, exist_ok=True)
                 (root/module).symlink_to(ROOT/module, target_is_directory=True)
             rel = Path('shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt')
             (root/rel).parent.mkdir(parents=True)

@@ -43,7 +43,7 @@ CRITICAL_FILES=(
   render-module/src/test/java/com/example/platform/render/domain/renderplan/Roadmap20AIIntegrationAcceptanceTest.java
   render-module/src/test/java/com/example/platform/render/domain/renderplan/Roadmap20CleanForwardGuardTest.java
   render-module/src/test/java/com/example/platform/render/domain/renderplan/Roadmap20MediaTypeAndParameterValidationTest.java
-  platform-app/src/test/java/com/example/platform/timeline/adapter/Roadmap20ProductionWiringTest.java
+  applications/platform-app/src/test/java/com/example/platform/timeline/adapter/Roadmap20ProductionWiringTest.java
 )
 
 FAILED=0

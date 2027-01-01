@@ -310,7 +310,7 @@ def main() -> int:
     args = parser.parse_args()
     sources = java_sources()
     production = "\n".join(sources.values())
-    schema = without_comments((ROOT / "platform-app/src/main/resources/db/migration/V1__baseline.sql")
+    schema = without_comments((ROOT / "applications/platform-app/src/main/resources/db/migration/V1__baseline.sql")
                               .read_text(encoding="utf-8"))
 
     revision_writer_occurrences = 0

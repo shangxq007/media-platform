@@ -237,7 +237,7 @@ def production_sources(root: Path, snapshot: Snapshot | None = None) -> dict[str
                 or relevant_render_source
                 or relative.endswith("/CanonicalCommandFingerprint.java")
                 or relative.endswith("/OperationPlanner.java")
-                or (relative.startswith("platform-app/src/main/java/com/example/platform/web/render/")
+                or (relative.startswith("applications/platform-app/src/main/java/com/example/platform/web/render/")
                     and re.search(r"\b(?:current|head|latest).*revision|ProductCurrentRevision|"
                                   r"TimelineMediaClipOperationController", source,
                                   flags=re.IGNORECASE))

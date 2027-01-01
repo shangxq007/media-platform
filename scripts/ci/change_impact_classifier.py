@@ -12,6 +12,10 @@ from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 from typing import Iterable
+import runpy
+
+_layout = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'project_paths.py'))
+
 
 
 CATEGORY_ORDER = (
@@ -92,10 +96,10 @@ LOCAL_GROUPS = (
     (("provider-plugin-runtime-module/", "media-capability-contracts/"), ("execution", "identity", "billing")),
     (("bmf-provider-module/", "worker-fabric-module/", "sandbox-isolation-module/"), ("execution",)),
     (("outbox-event-module/", "delivery-module/"), ("outbox",)),
-    (("artifact-module/", "storage-module/", "media-module/", "remote-render-worker/"), ("execution",)),
+    (("artifact-module/", "storage-module/", "media-module/", "applications/remote-render-worker/"), ("execution",)),
     (("timeline-module/", "operation-module/"), ("identity", "execution")),
     (("render-module/",), ("identity", "execution", "outbox", "render-read")),
-    (("platform-app/",), AUTHORITY_GROUPS),
+    (("applications/platform-app/",), AUTHORITY_GROUPS),
 )
 LOCAL_GROUP_OWNERS = tuple(prefix for prefixes, _ in LOCAL_GROUPS for prefix in prefixes)
 
@@ -128,6 +132,9 @@ def classify_path(raw_path: str) -> tuple[str, ...]:
     except ValueError:
         return ("unknown",)
 
+    if path.split('/')[0] in {'applications', 'modules', 'providers', 'foundation'}:
+        if not any(path == folder or path.startswith(folder + '/') for folder in _layout['PROJECT_IDS']):
+            return ('unknown',)
     categories: set[str] = set()
     basename = PurePosixPath(path).name
 
@@ -166,7 +173,7 @@ def classify_path(raw_path: str) -> tuple[str, ...]:
     if "/src/test/" in f"/{path}" or _under(path, "scripts/test/"):
         categories.add("backend_test")
 
-    if re.match(r"^[^/]+/src/main(?:/|$)", path) or _under(path, "platform-algorithms/"):
+    if (path.partition('/src/main/')[0] in _layout['PROJECT_IDS'] and '/src/main/' in path) or re.match(r"^[^/]+/src/main(?:/|$)", path) or _under(path, "platform-algorithms/"):
         categories.add("backend_runtime")
 
     if not _under(path, "frontend/") and (
@@ -258,7 +265,7 @@ class Classification:
         selected: set[str] = set()
         for raw in self.paths:
             path = _normalise_path(raw)
-            if path == AUTHORITY_TEST_ENTRYPOINT or path.startswith(("shared-kernel/", "typed-schema-module/", "platform-app/src/main/java/com/example/platform/security/")):
+            if path == AUTHORITY_TEST_ENTRYPOINT or path.startswith(("shared-kernel/", "typed-schema-module/", "applications/platform-app/src/main/java/com/example/platform/security/")):
                 return AUTHORITY_GROUPS
             if path.startswith("identity-access-module/"):
                 selected.add("render-read")
@@ -363,13 +370,16 @@ def local_plan(root: Path, change: Classification, inventory):
         if not file.is_file() or file.is_symlink():
             broad = True
             continue
-        module = path.partition("/src/")[0].replace("/", ":")
+        directory = path.partition("/src/")[0]
+        module = _layout['PROJECT_IDS'].get(directory)
         if path.startswith("test-conformance-support/src/test/"):
             # Shared test source set in the root build, not a Gradle project.
             filters.update({"sandbox-isolation-module": None, "platform-app": None})
         elif path.startswith(("shared-kernel/", "typed-schema-module/", "contracts/", "frontend/src/contracts/")):
             broad = True
         elif "/src/" in path and not path.startswith("frontend/"):
+            if module is None:
+                raise ValueError("unmapped source project " + directory)
             if "/src/test/java/" in path and path.endswith(".java"):
                 name = path.split("/src/test/java/", 1)[1][:-5].replace("/", ".")
                 text = file.read_text()
@@ -384,17 +394,15 @@ def local_plan(root: Path, change: Classification, inventory):
                     exact.setdefault(module, set()).add(name)
                     continue
             filters[module] = None
-            if module not in {prefix.rstrip("/") for prefix in LOCAL_GROUP_OWNERS} or "/src/test" in path:
+            if directory not in {prefix.rstrip("/") for prefix in LOCAL_GROUP_OWNERS} or "/src/test" in path:
                 broad = True
     if broad:
-        for pattern in ("*/src/test/java", "platform-algorithms/*/src/test/java"):
-            for base in root.glob(pattern):
-                project = base.parents[2].relative_to(root)
-                if project.as_posix() != "test-conformance-support" and any(base.rglob("*.java")):
-                    filters[":".join(project.parts)] = None
+        for name, base in _layout['test_roots'](root):
+            if any(base.rglob("*.java")):
+                filters[name] = None
     classes, pg = {}, set()
     for module in sorted(set(filters) | set(exact)):
-        base = root.joinpath(*module.split(":"), "src/test/java")
+        base = root / _layout['PROJECT_PATHS'][module] / "src/test/java"
         available = {p.relative_to(base).with_suffix("").as_posix().replace("/", ".") for p in base.rglob("*.java")}
         if not available:
             raise ValueError("missing test sources: " + module)

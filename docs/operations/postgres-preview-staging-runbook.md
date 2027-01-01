@@ -112,7 +112,7 @@ SPRING_DATASOURCE_DRIVER_CLASS_NAME=org.postgresql.Driver \
 SPRING_FLYWAY_URL=jdbc:postgresql://localhost:5432/media_platform \
 SPRING_FLYWAY_USER=media_platform \
 SPRING_FLYWAY_PASSWORD=media_platform \
-java -jar platform-app/build/libs/platform-app.jar
+java -jar applications/platform-app/build/libs/platform-app.jar
 ```
 
 ## Expected Success Signals
@@ -258,7 +258,7 @@ NoUniqueBeanDefinitionException: No qualifying bean of type 'java.lang.Object' a
 **Validation**:
 ```bash
 # Should start cleanly (expected safety validation failures for OIDC/Stripe are deterministic)
-SPRING_PROFILES_ACTIVE=prod,safe-mode java -jar platform-app/build/libs/platform-app.jar
+SPRING_PROFILES_ACTIVE=prod,safe-mode java -jar applications/platform-app/build/libs/platform-app.jar
 ```
 
 ### API Parameter Binding Failures
@@ -332,7 +332,7 @@ External notification providers (Novu) are optional:
 
 ## References
 
-- [Flyway Configuration](../../platform-app/src/main/java/com/example/platform/FlywayConfiguration.java)
-- [Preview Configuration](../../platform-app/src/main/resources/application-preview.yml)
-- [Dev-Postgres Configuration](../../platform-app/src/main/resources/application-dev-postgres.yml)
-- [Safe-Mode Configuration](../../platform-app/src/main/resources/application-safe-mode.yml)
+- [Flyway Configuration](../../applications/platform-app/src/main/java/com/example/platform/FlywayConfiguration.java)
+- [Preview Configuration](../../applications/platform-app/src/main/resources/application-preview.yml)
+- [Dev-Postgres Configuration](../../applications/platform-app/src/main/resources/application-dev-postgres.yml)
+- [Safe-Mode Configuration](../../applications/platform-app/src/main/resources/application-safe-mode.yml)

@@ -82,7 +82,7 @@ services:
   render-worker:
     build:
       context: .
-      dockerfile: remote-render-worker/Dockerfile
+      dockerfile: applications/remote-render-worker/Dockerfile
       target: development
     ports:
       - "127.0.0.1:8090:8090"
@@ -102,7 +102,7 @@ services:
   sandbox-worker:
     build:
       context: .
-      dockerfile: sandbox-worker/Dockerfile
+      dockerfile: applications/sandbox-worker/Dockerfile
     ports:
       - "127.0.0.1:8091:8091"
     environment:

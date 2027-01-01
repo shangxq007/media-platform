@@ -12,7 +12,7 @@ artifact-catalog-module/src/test/java/com/example/platform/artifact/app/Artifact
 artifact-catalog-module/src/test/java/com/example/platform/artifact/app/ArtifactLifecycleServiceTest.java	ArtifactLifecycleServiceTest	SIMPLE	single DSL, lifecycle repository calls; no nested transaction
 audit-compliance-module/src/test/java/com/example/platform/audit/app/AuditCategoryBackfillTest.java	AuditCategoryBackfillTest	SIMPLE	single DSL backfill; no concurrent tx
 audit-compliance-module/src/test/java/com/example/platform/audit/app/AuditServiceTest.java	AuditServiceTest	SIMPLE	single DSL audit writes; no nested transaction
-platform-app/src/test/java/com/example/platform/datasource/DslContextRegistryTest.java	DslContextRegistryTest	SIMPLE	single DSL registry test; no concurrent tx
+applications/platform-app/src/test/java/com/example/platform/datasource/DslContextRegistryTest.java	DslContextRegistryTest	SIMPLE	single DSL registry test; no concurrent tx
 delivery-module/src/test/java/com/example/platform/delivery/app/DeliveryDestinationUriIndexServiceTest.java	DeliveryDestinationUriIndexServiceTest	SIMPLE	single DSL; no nested tx
 delivery-module/src/test/java/com/example/platform/delivery/app/DeliveryStorageUriReferenceContributorTest.java	DeliveryStorageUriReferenceContributorTest	SIMPLE	single DSL; no nested tx
 user-analytics-module/src/test/java/com/example/platform/analytics/nlq/infrastructure/NlqJdbcRepositoryTest.java	NlqJdbcRepositoryTest	SIMPLE	single DSL JDBC repository; no nested tx
@@ -34,15 +34,15 @@ delivery-module/src/test/java/com/example/platform/notification/app/SpringNotifi
 delivery-module/src/test/java/com/example/platform/notification/infrastructure/LocalNotificationProviderTest.java	LocalNotificationProviderTest	SIMPLE	single DSL provider; no nested tx
 delivery-module/src/test/java/com/example/platform/notification/test/NotificationTestBase.java	NotificationTestBase	SIMPLE	test base DSL setup; no nested tx
 outbox-event-module/src/test/java/com/example/platform/outbox/app/OutboxEventServiceTest.java	OutboxEventServiceTest	SIMPLE	single DSL outbox operations; no nested tx
-platform-app/src/test/java/com/example/platform/SchemaEquivalenceVerificationTest.java	SchemaEquivalenceVerificationTest	SIMPLE	single helper DSL for JDBC metadata queries in an isolated schema; no concurrent tx
-platform-app/src/test/java/com/example/platform/testinfra/TestDatabaseIsolationGuardTest.java	TestDatabaseIsolationGuardTest	SIMPLE	single shared connection for flyway history + schema checks; no concurrent tx
-platform-app/src/test/java/com/example/platform/testinfra/TestDatabaseConnectionCapacityGuardTest.java	TestDatabaseConnectionCapacityGuardTest	SIMPLE	single helper connection for SHOW GUC capacity reads; no concurrent tx
+applications/platform-app/src/test/java/com/example/platform/SchemaEquivalenceVerificationTest.java	SchemaEquivalenceVerificationTest	SIMPLE	single helper DSL for JDBC metadata queries in an isolated schema; no concurrent tx
+applications/platform-app/src/test/java/com/example/platform/testinfra/TestDatabaseIsolationGuardTest.java	TestDatabaseIsolationGuardTest	SIMPLE	single shared connection for flyway history + schema checks; no concurrent tx
+applications/platform-app/src/test/java/com/example/platform/testinfra/TestDatabaseConnectionCapacityGuardTest.java	TestDatabaseConnectionCapacityGuardTest	SIMPLE	single helper connection for SHOW GUC capacity reads; no concurrent tx
 prompt-module/src/test/java/com/example/platform/prompt/infrastructure/PromptJdbcRepositoryTest.java	PromptJdbcRepositoryTest	SIMPLE	single DSL JDBC repository; no nested tx
 render-module/src/test/java/com/example/platform/render/app/QuotaUsageRepositoryTest.java	QuotaUsageRepositoryTest	SIMPLE	single DSL repository; no nested tx
 render-module/src/test/java/com/example/platform/render/app/RenderJobStatusHistoryRepositoryTest.java	RenderJobStatusHistoryRepositoryTest	SIMPLE	single DSL repository; no nested tx
 render-module/src/test/java/com/example/platform/render/app/RenderOrchestratorServiceCharacterizationTest.java	RenderOrchestratorServiceCharacterizationTest	SIMPLE	single DSL; REQUIRES_NEW durable-failure/claim methods are Mockito-mocked (no real nested tx)
-platform-app/src/test/java/com/example/platform/render/app/StaleRenderJobCompensationServiceTest.java	StaleRenderJobCompensationServiceTest	SIMPLE	single DSL compensation; no nested tx
-platform-app/src/test/java/com/example/platform/render/app/RenderJobMutationProjectIsolationTest.java	RenderJobMutationProjectIsolationTest	SIMPLE	single DSL, scoped cancellation on isolated PG18
+applications/platform-app/src/test/java/com/example/platform/render/app/StaleRenderJobCompensationServiceTest.java	StaleRenderJobCompensationServiceTest	SIMPLE	single DSL compensation; no nested tx
+applications/platform-app/src/test/java/com/example/platform/render/app/RenderJobMutationProjectIsolationTest.java	RenderJobMutationProjectIsolationTest	SIMPLE	single DSL, scoped cancellation on isolated PG18
 render-module/src/test/java/com/example/platform/render/app/StaleRenderJobCompensatorTest.java	StaleRenderJobCompensatorTest	SIMPLE	single DSL compensator; no nested tx
 render-module/src/test/java/com/example/platform/render/app/RenderPipelineE2ECharacterizationTest.java	RenderPipelineE2ECharacterizationTest	SIMPLE	single DSL; REQUIRES_NEW methods are Mockito-mocked (no real nested tx)
 render-module/src/test/java/com/example/platform/render/app/mediaprobe/MediaAssetProbeServiceTest.java	MediaAssetProbeServiceTest	SIMPLE	single DSL media probe; no nested tx

@@ -209,7 +209,7 @@ graph TD
 ## ModularityTest
 
 ```java
-// platform-app/src/test/java/.../ModularityTest.java
+// applications/platform-app/src/test/java/.../ModularityTest.java
 class ModularityTest {
     @Test
     void verifiesModuleStructure() {

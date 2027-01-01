@@ -11,7 +11,7 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends curl ffmpeg && rm -rf /var/lib/apt/*
 RUN groupadd --gid 10001 spring && useradd --uid 10001 --gid 10001 spring
 USER spring:spring
-COPY --from=build /workspace/platform-app/build/container/app.jar /app/app.jar
+COPY --from=build /workspace/applications/platform-app/build/container/app.jar /app/app.jar
 EXPOSE 8080
 ENV JAVA_OPTS=""
 ENV SPRING_PROFILES_ACTIVE="preview"

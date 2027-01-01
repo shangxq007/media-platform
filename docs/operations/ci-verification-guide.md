@@ -93,8 +93,8 @@ Verifies zero unexpected Modulith violations. Currently allows 2 violations:
 | Image | Dockerfile | Purpose |
 |-------|-----------|---------|
 | `platform-api` | `Dockerfile` | Main Spring Boot application |
-| `platform-render-worker` | `remote-render-worker/Dockerfile` | Remote render worker |
-| `platform-sandbox-worker` | `sandbox-worker/Dockerfile` | Sandbox execution worker |
+| `platform-render-worker` | `applications/remote-render-worker/Dockerfile` | Remote render worker |
+| `platform-sandbox-worker` | `applications/sandbox-worker/Dockerfile` | Sandbox execution worker |
 
 All images are pushed to `ghcr.io/<owner>/` with tag `git-<short-sha>`.
 

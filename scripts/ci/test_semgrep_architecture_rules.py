@@ -20,20 +20,20 @@ ARTIFACT_DAG_RULE = "arch-no-artifact-dag-runtime"
 PROVIDER_KEY_RULE = "arch-no-provider-key-exposure"
 
 EXPECTED_FINDINGS = {
-    "platform-app/src/main/java/contract/RemotionProductionPositive.java": REMOTION_RULE,
+    "applications/platform-app/src/main/java/contract/RemotionProductionPositive.java": REMOTION_RULE,
     "render-module/src/main/java/contract/ArtifactDAGRuntimePositive.java": ARTIFACT_DAG_RULE,
-    "platform-app/src/main/java/contract/ProviderSecretResponse.java": PROVIDER_KEY_RULE,
-    "platform-app/src/main/java/contract/ProviderBearerResponse.java": PROVIDER_KEY_RULE,
+    "applications/platform-app/src/main/java/contract/ProviderSecretResponse.java": PROVIDER_KEY_RULE,
+    "applications/platform-app/src/main/java/contract/ProviderBearerResponse.java": PROVIDER_KEY_RULE,
 }
 
 NEGATIVE_CASES = (
-    "platform-app/src/main/java/contract/RemotionNegative.java",
+    "applications/platform-app/src/main/java/contract/RemotionNegative.java",
     "render-module/src/main/java/contract/ArtifactDAGNegative.java",
-    "platform-app/src/main/java/contract/ProviderTokenTypeResponse.java",
+    "applications/platform-app/src/main/java/contract/ProviderTokenTypeResponse.java",
 )
 
 FIXTURES = {
-    "platform-app/src/main/java/contract/RemotionProductionPositive.java": """
+    "applications/platform-app/src/main/java/contract/RemotionProductionPositive.java": """
         package contract;
         final class RemotionProductionPositive {
           void dispatch(ProviderStatus status, Job job) {
@@ -43,7 +43,7 @@ FIXTURES = {
           }
         }
     """,
-    "platform-app/src/main/java/contract/RemotionNegative.java": """
+    "applications/platform-app/src/main/java/contract/RemotionNegative.java": """
         package contract;
         final class RemotionNegative {
           void dispatch(ProviderStatus status, Job job) {
@@ -82,7 +82,7 @@ FIXTURES = {
           }
         }
     """,
-    "platform-app/src/main/java/contract/ProviderSecretResponse.java": """
+    "applications/platform-app/src/main/java/contract/ProviderSecretResponse.java": """
         package contract;
         final class ProviderSecretResponse {
           void respond(java.util.Map<String, String> result) {
@@ -90,7 +90,7 @@ FIXTURES = {
           }
         }
     """,
-    "platform-app/src/main/java/contract/ProviderBearerResponse.java": """
+    "applications/platform-app/src/main/java/contract/ProviderBearerResponse.java": """
         package contract;
         final class ProviderBearerResponse {
           void respond(java.util.Map<String, String> result) {
@@ -98,7 +98,7 @@ FIXTURES = {
           }
         }
     """,
-    "platform-app/src/main/java/contract/ProviderTokenTypeResponse.java": """
+    "applications/platform-app/src/main/java/contract/ProviderTokenTypeResponse.java": """
         package contract;
         final class ProviderTokenTypeResponse {
           void respond(java.util.Map<String, String> result) {

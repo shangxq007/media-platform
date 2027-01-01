@@ -165,7 +165,7 @@ prepare_case() {
 
     mkdir -p \
         "$CASE_ROOT/typed-schema-module" \
-        "$CASE_ROOT/platform-app/src/main/resources/db/migration" \
+        "$CASE_ROOT/applications/platform-app/src/main/resources/db/migration" \
         "$CASE_ROOT/lib" \
         "$CASE_ROOT/flyway" \
         "$CASE_ROOT/typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated" \
@@ -175,7 +175,7 @@ prepare_case() {
     cp "$TRACKED_CONFIG" "$CASE_ROOT/typed-schema-module/jooq-codegen.xml"
     chmod +x "$CASE_ROOT/typed-schema-module/regenerate-jooq-schema.sh"
     # Model the approved inventory by name only. The fake runner never executes SQL.
-    local migration_dir="$CASE_ROOT/platform-app/src/main/resources/db/migration"
+    local migration_dir="$CASE_ROOT/applications/platform-app/src/main/resources/db/migration"
     for migration in \
         V1__baseline V2__domain_schemas V3__revision_shot_labels \
         V4__versioned_revision_shot_labels V5__creative_recipe_library \
@@ -448,7 +448,7 @@ print_result
 
 # Missing inventory must stop before Pod creation.
 prepare_case "missing-migration"
-mv "$CASE_ROOT/platform-app/src/main/resources/db/migration/V11__generation_contact_proof.sql" "$CASE_ROOT/held.sql"
+mv "$CASE_ROOT/applications/platform-app/src/main/resources/db/migration/V11__generation_contact_proof.sql" "$CASE_ROOT/held.sql"
 run_script "1" "$CASE_ROOT/flyway" "" "$TEST_ROOT/stage-$CASE_ID"
 assert_case_common "$RUN_EXIT"
 grep -Fq "active migration inventory must match" "$STDERR_FILE" || fail "$CASE_ID inventory check missing"

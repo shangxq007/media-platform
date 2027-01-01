@@ -46,7 +46,7 @@ tasks.named<Test>("test") {
         rootProject.file("$it-module/src/main/java")
     }
     inputs.files(sources, rootProject.file("artifact-module/src/main/java"),
-        rootProject.file("shared-kernel/src/main/java"), rootProject.file("platform-app/src/main/java/com/example/platform/runtime"),
+        rootProject.file("shared-kernel/src/main/java"), rootProject.file("applications/platform-app/src/main/java/com/example/platform/runtime"),
         rootProject.file("provider-plugin-runtime-module/build.gradle.kts"),
         rootProject.file("media-capability-contracts/src/main/java"),
         rootProject.file("media-capability-contracts/build.gradle.kts"), rootProject.file("settings.gradle.kts"))

@@ -29,7 +29,7 @@ class CanonicalOperationInvocationArchitectureTest {
     private static final Path SERVICE = OPERATION_MAIN.resolve(
             "com/example/platform/operation/application/CanonicalOperationInvocationService.java");
     private static final Path CONTROLLER = ROOT.resolve(
-            "platform-app/src/main/java/com/example/platform/web/render/"
+            "applications/platform-app/src/main/java/com/example/platform/web/render/"
                     + "TimelineMediaClipOperationController.java");
 
     @Test

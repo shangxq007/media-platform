@@ -251,7 +251,7 @@ def main() -> None:
     # Keep the frozen census intact. Later changes removed the direct
     # transcode path and moved probe normalization to the media domain.
     provider_pkg = "ffmpeg-provider-module/src/main/java/com/example/platform/ffmpeg"
-    worker_pkg = "platform-app/src/main/java/com/example/platform/runtime"
+    worker_pkg = "applications/platform-app/src/main/java/com/example/platform/runtime"
     retired = {"FfmpegCpuRuntimeAdapter", "FfmpegCpuTranscodeLowerer",
                "FfmpegCpuTranscodePlan", "FfprobeMediaProbeNormalizer"}
     current = {
@@ -520,7 +520,7 @@ def main() -> None:
     platform_source = java_source(ROOT / "platform-app" / "src/main/java")
     platform_config = "\n".join(
         path.read_text(errors="replace")
-        for path in sorted((ROOT / "platform-app/src/main/resources").glob("application*.yml")))
+        for path in sorted((ROOT / "applications/platform-app/src/main/resources").glob("application*.yml")))
     fallback_count = pattern_count(
         render_source + "\n" + platform_source + "\n" + platform_config,
         r"fallback[-_.]?to[-_.]?ffmpeg|FFmpegRenderProvider")

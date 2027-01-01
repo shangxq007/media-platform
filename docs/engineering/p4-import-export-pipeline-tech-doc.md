@@ -2,7 +2,7 @@
 
 > **现行范围**　[项目导出](../media-rendering/project-export.md)仅支持 `metadata_only`。JSON 可省略模式，ZIP 必须明示。获准读取项目后，请求 `linked_assets` 通常返回 501，超出 86400 秒上限则先返回 400。保留旧包读取能力。下文签发链接、远程下载和注册仅为历史设计。 [导入服务](../../identity-access-module/src/main/java/com/example/platform/identity/app/ProjectImportExecuteService.java)的 `recordImportAudit` 会捕获运行时异常并记录警告。审计异常本身不能证明已回滚，须核实实际事务结果。
 >
-> 当前迁移须核对[冻结基线](../database/flyway-migration-baseline.md)和[可执行脚本](../../platform-app/src/main/resources/db/migration)。下文旧版本号仅供追溯。
+> 当前迁移须核对[冻结基线](../database/flyway-migration-baseline.md)和[可执行脚本](../../applications/platform-app/src/main/resources/db/migration)。下文旧版本号仅供追溯。
 
 ## 文档信息
 
@@ -1423,7 +1423,7 @@ cat scrubbed-metadata.json | grep -E "(downloadUrl|storageUri|bucket|key)"
 cd frontend && npx vitest run
 
 # 查看覆盖率报告
-open platform-app/build/reports/jacoco/test/html/index.html
+open applications/platform-app/build/reports/jacoco/test/html/index.html
 ```
 
 **签字人**: _________________ **日期**: _________________
@@ -2216,7 +2216,7 @@ services:
   render-worker:
     build:
       context: .
-      dockerfile: remote-render-worker/Dockerfile
+      dockerfile: applications/remote-render-worker/Dockerfile
     environment:
       APP_REMOTE_WORKER_API_KEY: ${APP_REMOTE_WORKER_API_KEY}
       APP_REMOTE_WORKER_CALLBACK_URL: http://app:8080

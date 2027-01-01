@@ -5,29 +5,34 @@ from pathlib import Path
 import re
 import secrets
 import time
+import runpy
+
+_layout = runpy.run_path(str(Path(__file__).resolve().parents[2] / 'project_paths.py'))
+
 
 def database_consumers(source):
     """Concrete descendants require isolated PG even when the test lives in a parent."""
     parents = {}
     abstract = set()
     isolated = set()
-    for file in source.glob('*/src/test/java/**/*.java'):
-        text = file.read_text()
-        declaration = re.search(r'\b(?:(abstract)\s+)?class\s+' + re.escape(file.stem)
-                                + r'\s+extends\s+([\w.]+)', text)
-        name = '.'.join((*file.relative_to(source).parts[4:-1], file.stem))
-        # Direct launch consumers and transaction tests using the shared controlled
-        # world have no base class. The provider self-test has its own launcher mode.
-        if (name != 'com.example.platform.shared.test.TestDatabaseConnectionProviderTest'
-                and re.search(r'@(?:Test|ParameterizedTest|RepeatedTest)\b', text)
-                and ('fromControlledLaunch(' in text or file.match('*/testinfra/*PostgresTest.java'))):
-            isolated.add(name)
-        if declaration:
-            if name in parents:
-                raise ValueError('ambiguous test identity: ' + name)
-            parents[name] = declaration[2].split('.')[-1]
-            if declaration[1]:
-                abstract.add(name)
+    for _, base in _layout['test_roots'](source):
+        for file in base.rglob('*.java'):
+            text = file.read_text()
+            declaration = re.search(r'\b(?:(abstract)\s+)?class\s+' + re.escape(file.stem)
+                                    + r'\s+extends\s+([\w.]+)', text)
+            name = '.'.join((*file.relative_to(base).parts[:-1], file.stem))
+            # Direct launch consumers and transaction tests using the shared controlled
+            # world have no base class. The provider self-test has its own launcher mode.
+            if (name != 'com.example.platform.shared.test.TestDatabaseConnectionProviderTest'
+                    and re.search(r'@(?:Test|ParameterizedTest|RepeatedTest)\b', text)
+                    and ('fromControlledLaunch(' in text or file.match('*/testinfra/*PostgresTest.java'))):
+                isolated.add(name)
+            if declaration:
+                if name in parents:
+                    raise ValueError('ambiguous test identity: ' + name)
+                parents[name] = declaration[2].split('.')[-1]
+                if declaration[1]:
+                    abstract.add(name)
     owners = {'PostgresTestContainerSupport'}
     while True:
         found = {name for name, parent in parents.items() if parent in owners}
@@ -47,7 +52,7 @@ def inventory(source):
         raise ValueError('duplicate PG18 inventory')
     # Method shards have to include inherited tests. Keep existing shard numbers stable.
     owner = 'com.example.platform.H7V2CanonicalOwnershipInvariantTest'
-    base = source / 'platform-app/src/test/java/com/example/platform'
+    base = source / 'applications/platform-app/src/test/java/com/example/platform'
     methods = set()
     for fixture in ('H7V2CanonicalOwnershipInvariantTest.java', 'migration/CanonicalRevisionTransactions.java'):
         body = (base / fixture).read_text()

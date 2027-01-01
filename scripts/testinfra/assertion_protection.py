@@ -2,6 +2,10 @@
 import hashlib
 import json
 from pathlib import Path
+import runpy
+
+_layout = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'project_paths.py'))
+
 import re
 
 
@@ -57,7 +61,7 @@ def reviewed_tests(root):
     }, 'fixture and migration owners')
     sources = {}
     for path, expected in files.items():
-        raw = (root/path).read_bytes()
+        raw = (root/_layout['source_path'](path)).read_bytes()
         require(hashlib.sha256(raw).hexdigest() == expected, path)
         sources[Path(path).stem] = raw.decode()
 

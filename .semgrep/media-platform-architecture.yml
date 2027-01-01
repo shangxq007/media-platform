@@ -73,7 +73,7 @@ rules:
     languages: [generic]
     paths:
       include:
-        - "/platform-app/build.gradle*"
+        - "/applications/platform-app/build.gradle*"
     metadata:
       category: architecture
       subcategory: boundary

@@ -38,11 +38,11 @@ Project planning versions preserve narrative scenes, spatial setting references,
 ## Formal render paths
 
 1. **Ordinary (full) render** is `POST /api/render-jobs`
-   ([RenderJobSubmissionController](../../../platform-app/src/main/java/com/example/platform/config/render/RenderJobSubmissionController.java)).
+   ([RenderJobSubmissionController](../../../applications/platform-app/src/main/java/com/example/platform/config/render/RenderJobSubmissionController.java)).
    The request carries only `revisionId`, `extent`, `outputFormat` and `profile`; tenant and initiator
    come from the authenticated context. An optional `Idempotency-Key` header is honoured.
 2. **Incremental render** is `POST /api/incremental-render/plans`
-   ([IncrementalRenderController](../../../platform-app/src/main/java/com/example/platform/config/render/IncrementalRenderController.java)).
+   ([IncrementalRenderController](../../../applications/platform-app/src/main/java/com/example/platform/config/render/IncrementalRenderController.java)).
    It converges on the same `RevisionRenderSubmissionService` acceptance chain.
 3. **MCP media tools** (`McpMediaToolsController`) call the same application services for revision
    queries, clip Operations, render submission, job reads, delivery and Artifact access. They never
@@ -80,7 +80,7 @@ Project planning versions preserve narrative scenes, spatial setting references,
    [multitrack composition](../../../bmf-provider-module/src/main/python/gbmf_v1/multitrack.py).
    Check the [subtitle scenario](../../testing/first-render.md) against the downloaded master.
 8. **`render_submission_idempotency` is the single formal render-submission idempotency table**
-   ([V1__baseline.sql](../../../platform-app/src/main/resources/db/migration/V1__baseline.sql)). The
+   ([V1__baseline.sql](../../../applications/platform-app/src/main/resources/db/migration/V1__baseline.sql)). The
    retired `first_render_idempotency` table and its generated jOOQ classes no longer exist.
 
 ## What is not an entry

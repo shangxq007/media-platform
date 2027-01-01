@@ -24,7 +24,7 @@ class TemporalWorkflowArchitectureTest {
     private static final Path WF = source("workflow", "workflow");
     private static final Path TEMPORAL = WF.resolve("temporal");
     private static final Path MEDIA = TEMPORAL.resolve("mediatask");
-    private static final Path APP = ROOT.resolve("platform-app/src/main/java/com/example/platform/runtime");
+    private static final Path APP = ROOT.resolve("applications/platform-app/src/main/java/com/example/platform/runtime");
     private static final Path ADAPTER = APP.resolve("mediatask");
     private static final Path RENDER = source("render", "render");
     private static final Path CAPABILITIES = ROOT.resolve("media-capability-contracts/src/main/java");

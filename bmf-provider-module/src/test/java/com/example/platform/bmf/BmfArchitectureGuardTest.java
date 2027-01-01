@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test;
 class BmfArchitectureGuardTest {
 
     private static final List<String> CORE_MODULES = List.of(
-            "platform-app",
+            "applications/platform-app",
             "timeline-module",
             "render-module",
             "operation-module",

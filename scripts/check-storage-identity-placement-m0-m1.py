@@ -154,7 +154,7 @@ def compute(root: Path) -> dict[str, int]:
                      else java_sources(root, relative))
     )
 
-    schema = read(root / "platform-app/src/main/resources/db/migration/V1__baseline.sql")
+    schema = read(root / "applications/platform-app/src/main/resources/db/migration/V1__baseline.sql")
     write_intent_repository = read(
         root / "storage-module/src/main/java/com/example/platform/storage/"
         "infrastructure/identity/JdbcStorageWriteIntentRepository.java"
@@ -176,7 +176,7 @@ def compute(root: Path) -> dict[str, int]:
             "artifact-module/src/main/java",
             "render-module/src/main/java",
             "worker-fabric-module/src/main/java",
-            "platform-app/src/main/java/com/example/platform/web",
+            "applications/platform-app/src/main/java/com/example/platform/web",
         )
         for path in java_sources(root, relative)
     )

@@ -21,7 +21,7 @@ REQUIRED_MODULES = (
     "worker-fabric-module",
     "provider-plugin-runtime-module",
     "artifact-module",
-    "platform-distribution",
+    "applications/platform-distribution",
 )
 MAX_MARKER_BYTES = 4096
 MAX_XML_FILES = 4096

@@ -36,7 +36,7 @@ fail() { printf "❌ FAIL: %s\n" "$1" >&2; FAILED=1; CHECKS=$((CHECKS + 1)); }
 # Shared single-execution assertions. Several roadmap rule ids below protect the same
 # current invariant; the source is inspected once and every rule id keeps its own
 # PASS/FAIL line, so coverage and failure attribution do not change.
-HAS_JGIT=$(grep -rl 'org.eclipse.jgit' render-module/src/main platform-app/src/main 2>/dev/null | head -1 || true)
+HAS_JGIT=$(grep -rl 'org.eclipse.jgit' render-module/src/main applications/platform-app/src/main 2>/dev/null | head -1 || true)
 # CIPG1/CIPG2EG1 credential residue: the pattern lives in scripts/guards/credential-pattern.sh so the
 # guard and its positive/negative regression test share one authority.
 . "$ROOT_DIR/scripts/guards/credential-pattern.sh"
@@ -236,7 +236,7 @@ def sole_boundary_proof(sources: dict[str, str]) -> bool:
 
 
 def parent_fk_proof() -> bool:
-    schema_path = ROOT / "platform-app/src/main/resources/db/migration/V1__baseline.sql"
+    schema_path = ROOT / "applications/platform-app/src/main/resources/db/migration/V1__baseline.sql"
     if not schema_path.is_file():
         return False
     schema = strip_sql_comments(schema_path.read_text(encoding="utf-8"))
@@ -339,7 +339,7 @@ for class in StorageDeliveryProfileRegistry StorageDeliveryProfileCatalog Storag
              ReportOnlyPreflightPolicyEvaluator PreflightPolicyEvaluationResult \
              SafePreflightReportSummary SourceMediaUploadController SafePreflightReportReadService \
              SafePreflightReportRetentionDryRunService; do
-    if path=$(find platform-app/src/main/java -type f -name "${class}.java" -print -quit) && [[ -n "$path" ]]; then
+    if path=$(find applications/platform-app/src/main/java -type f -name "${class}.java" -print -quit) && [[ -n "$path" ]]; then
         pass "Required class exists: $class"
     else
         fail "Required class missing: $class"
@@ -417,7 +417,7 @@ if python3 -IB - <<'PREFLIGHT_CHECK'
 import re
 from pathlib import Path
 
-base = Path('platform-app/src/main')
+base = Path('applications/platform-app/src/main')
 repository = base / 'java/com/example/platform/ingest/preflight/persistence/SafePreflightReportRecordRepository.java'
 source = repository.read_text(encoding='utf-8')
 required = ('findVisible', 'findByIdAndTenantProject', 'expiredReports')
@@ -483,7 +483,7 @@ for path in filter(None, files):
         text = Path(path).read_text()
         if re.search(r'includeHoldModules|spring-ai-adapter|storage-provider-opendal|org\.springframework\.ai|org\.apache\.opendal', text):
             raise SystemExit(1)
-for path in ('settings.gradle.kts', 'platform-app/build.gradle.kts', 'build.gradle.kts'):
+for path in ('settings.gradle.kts', 'applications/platform-app/build.gradle.kts', 'build.gradle.kts'):
     if not Path(path).is_file():
         raise SystemExit(1)
 RETIRED_BUILD
@@ -494,14 +494,14 @@ else
 fi
 
 # Verify admin routes require ROLE_ADMIN authority
-if grep -q 'hasAuthority("ROLE_ADMIN")' platform-app/src/main/java/com/example/platform/security/SecurityHttpRules.java 2>/dev/null; then
+if grep -q 'hasAuthority("ROLE_ADMIN")' applications/platform-app/src/main/java/com/example/platform/security/SecurityHttpRules.java 2>/dev/null; then
     pass "Admin routes require ROLE_ADMIN authority"
 else
     fail "Admin routes missing ROLE_ADMIN authority requirement"
 fi
 
 # Verify SPA fallback serves the canonical document routes only
-if grep -qF '@RequestMapping(value = {"/app/**", "/w/**", "/admin/workers"})' platform-app/src/main/java/com/example/platform/web/SpaFallbackController.java 2>/dev/null; then
+if grep -qF '@RequestMapping(value = {"/app/**", "/w/**", "/admin/workers"})' applications/platform-app/src/main/java/com/example/platform/web/SpaFallbackController.java 2>/dev/null; then
     pass "SPA fallback serves the application, workspace and explicit Worker document routes"
 else
     fail "SPA fallback scope drifted from the canonical document routes"
@@ -528,14 +528,14 @@ else
 fi
 
 # CANONICAL_DOUBLE_TIME_RATE_AUTHORITY = 0 (media tables carry no double time/rate)
-if awk '/create table media_asset |create table media_stream |create table media_probe_observation /,/^\);/' platform-app/src/main/resources/db/migration/V1__baseline.sql | grep -q "double precision"; then
+if awk '/create table media_asset |create table media_stream |create table media_probe_observation /,/^\);/' applications/platform-app/src/main/resources/db/migration/V1__baseline.sql | grep -q "double precision"; then
     fail "canonical media tables contain double precision time/rate authority"
 else
     pass "canonical media tables contain no double precision time/rate"
 fi
 
 # RAW_PROBE_RESULT_IS_NOT_CANONICAL_MEDIA_AUTHORITY: old MAM double table removed
-if grep -q "create table media_asset_metadata" platform-app/src/main/resources/db/migration/V1__baseline.sql; then
+if grep -q "create table media_asset_metadata" applications/platform-app/src/main/resources/db/migration/V1__baseline.sql; then
     fail "legacy media_asset_metadata table (double authority) still present"
 else
     pass "legacy media_asset_metadata double authority removed"
@@ -763,7 +763,7 @@ def source_files() -> list[Path]:
         if not any(parts[index:index + 2] in [("src", "main"), ("src", "test")]
                    for index in range(len(parts) - 1)):
             continue
-        if relative.as_posix() == "platform-app/src/test/java/com/example/platform/Ep31SharedVersionRetirementGuardTest.java":
+        if relative.as_posix() == "applications/platform-app/src/test/java/com/example/platform/Ep31SharedVersionRetirementGuardTest.java":
             continue
         files.append(path)
     return sorted(files)
@@ -1320,7 +1320,7 @@ else
 fi
 
 # OPTG-24: no independent generic JSON patch canonical write endpoints
-if grep -q 'JsonNode' platform-app/src/main/java/com/example/platform/web/render/TimelineGitV1Controller.java 2>/dev/null; then
+if grep -q 'JsonNode' applications/platform-app/src/main/java/com/example/platform/web/render/TimelineGitV1Controller.java 2>/dev/null; then
     fail "generic JSON patch endpoint"
 else
     pass "no generic JSON patch write endpoints"
@@ -1444,7 +1444,7 @@ if grep -q 'timeline_revision_parent' timeline-module/src/main/java/com/example/
 else
     fail "graph authority missing"
 fi
-if grep -q 'parent_revision_id' platform-app/src/main/resources/db/migration/V1__baseline.sql && grep -q 'timeline_revision_parent' platform-app/src/main/resources/db/migration/V1__baseline.sql; then
+if grep -q 'parent_revision_id' applications/platform-app/src/main/resources/db/migration/V1__baseline.sql && grep -q 'timeline_revision_parent' applications/platform-app/src/main/resources/db/migration/V1__baseline.sql; then
     pass "V4 migration retires legacy parent authority (edges single authority)"
 else
     fail "V4 migration incomplete"
@@ -1605,7 +1605,7 @@ fi
 
 # ROADMAP_18 CIP2 gates
 # CIP2G1: durable snapshot persistence exists
-if grep -q 'source_visual_description_snapshot' platform-app/src/main/resources/db/migration/V1__baseline.sql && [ -f media-module/src/main/java/com/example/platform/media/app/sourcevisual/SourceVisualDescriptionSnapshotRepository.java ]; then
+if grep -q 'source_visual_description_snapshot' applications/platform-app/src/main/resources/db/migration/V1__baseline.sql && [ -f media-module/src/main/java/com/example/platform/media/app/sourcevisual/SourceVisualDescriptionSnapshotRepository.java ]; then
     pass "CIP2G1 durable snapshot persistence exists"
 else
     fail "CIP2G1 durable persistence missing"
@@ -1617,7 +1617,7 @@ else
     pass "CIP2G2/G3 historical reload: zero normalizer/probe dependency"
 fi
 # CIP2G4: immutable content binding (artifact_id column)
-if grep -q 'artifact_id' platform-app/src/main/resources/db/migration/V1__baseline.sql && grep -q 'source_visual_description_snapshot' platform-app/src/main/resources/db/migration/V1__baseline.sql; then
+if grep -q 'artifact_id' applications/platform-app/src/main/resources/db/migration/V1__baseline.sql && grep -q 'source_visual_description_snapshot' applications/platform-app/src/main/resources/db/migration/V1__baseline.sql; then
     pass "CIP2G4 immutable content binding (artifact content version)"
 else
     fail "CIP2G4 artifact binding missing"
@@ -1647,7 +1647,7 @@ else
 fi
 # CIP2G14: no float DB conversion (scoped to source_visual_description_snapshot
 # definition inside canonical V1; other tables legitimately use numeric types)
-if awk '/create table source_visual_description_snapshot/,/^\);/' platform-app/src/main/resources/db/migration/V1__baseline.sql | grep -q 'double precision\|::double\|float8'; then
+if awk '/create table source_visual_description_snapshot/,/^\);/' applications/platform-app/src/main/resources/db/migration/V1__baseline.sql | grep -q 'double precision\|::double\|float8'; then
     fail "CIP2G14 float DB conversion"
 else
     pass "CIP2G14 zero Rational float DB conversion"
@@ -1655,18 +1655,18 @@ fi
 
 # ROADMAP_18 CIP2D/CIP2E gates
 # CIP2DG1-7: DB-enforced ownership (composite FKs, Artifact-keyed after convergence)
-if grep -q 'fk_svd_stream_artifact' platform-app/src/main/resources/db/migration/V1__baseline.sql && grep -q 'fk_svd_artifact' platform-app/src/main/resources/db/migration/V1__baseline.sql; then
+if grep -q 'fk_svd_stream_artifact' applications/platform-app/src/main/resources/db/migration/V1__baseline.sql && grep -q 'fk_svd_artifact' applications/platform-app/src/main/resources/db/migration/V1__baseline.sql; then
     pass "CIP2DG1/2/3/4 DB-enforced stream+artifact ownership (composite FKs)"
 else
     fail "CIP2DG1-4 ownership FKs missing"
 fi
-if grep -q 'uq_ms_id_artifact' platform-app/src/main/resources/db/migration/V1__baseline.sql; then
+if grep -q 'uq_ms_id_artifact' applications/platform-app/src/main/resources/db/migration/V1__baseline.sql; then
     pass "CIP2DG1/5/6/7 composite-FK prerequisite UNIQUE keys present"
 else
     fail "CIP2DG5-7 UNIQUE prerequisites missing"
 fi
 # CIP2DG8: artifact digest immutability — no Java content_digest UPDATE path
-if grep -rn 'set(.*CONTENT_DIGEST\|set(.*contentDigest' media-module/src platform-app/src/main/java --include='*.java' 2>/dev/null | grep -q .; then
+if grep -rn 'set(.*CONTENT_DIGEST\|set(.*contentDigest' media-module/src applications/platform-app/src/main/java --include='*.java' 2>/dev/null | grep -q .; then
     fail "CIP2DG8 content digest update path exists"
 else
     pass "CIP2DG8 ARTIFACT_ID_CONTENT_REBINDABLE = NO (zero digest update paths)"
@@ -1698,13 +1698,13 @@ fi
 
 # ROADMAP_18 CIP2F/CIP2G gates
 # CIP2FG1/2: content-version snapshot identity (composite PK)
-if grep -q 'pk_svd_stream_artifact' platform-app/src/main/resources/db/migration/V1__baseline.sql; then
+if grep -q 'pk_svd_stream_artifact' applications/platform-app/src/main/resources/db/migration/V1__baseline.sql; then
     pass "CIP2FG1/2 F2 composite snapshot identity (media_stream_id, artifact_id)"
 else
     fail "CIP2FG1/2 composite PK missing"
 fi
 # CIP2FG3/4: DB-level snapshot immutability trigger
-if grep -q 'trg_svd_snapshot_immutable' platform-app/src/main/resources/db/migration/V1__baseline.sql && grep -q 'SOURCE_VISUAL_SNAPSHOT_IMMUTABLE' platform-app/src/main/resources/db/migration/V1__baseline.sql; then
+if grep -q 'trg_svd_snapshot_immutable' applications/platform-app/src/main/resources/db/migration/V1__baseline.sql && grep -q 'SOURCE_VISUAL_SNAPSHOT_IMMUTABLE' applications/platform-app/src/main/resources/db/migration/V1__baseline.sql; then
     pass "CIP2FG3/4 direct SQL rebind/payload rewrite rejected (immutability trigger)"
 else
     fail "CIP2FG3/4 immutability trigger missing"
@@ -1722,13 +1722,13 @@ else
     pass "CIP2FG8/GG2 zero upsert-by-stream; append-only snapshot write"
 fi
 # CIP2GG1: artifact content identity — render artifact table has no content column
-if grep -q 'create table artifact (' platform-app/src/main/resources/db/migration/V1__baseline.sql && grep -qE 'storage_uri|format varchar' platform-app/src/main/resources/db/migration/V1__baseline.sql; then
+if grep -q 'create table artifact (' applications/platform-app/src/main/resources/db/migration/V1__baseline.sql && grep -qE 'storage_uri|format varchar' applications/platform-app/src/main/resources/db/migration/V1__baseline.sql; then
     pass "CIP2GG1 artifact id = content identity (no digest column to rebind)"
 else
     fail "CIP2GG1 artifact immutability unproven"
 fi
 # V6 regression: composite ownership FKs still present (Artifact-keyed)
-if grep -q 'fk_svd_stream_artifact' platform-app/src/main/resources/db/migration/V1__baseline.sql && grep -q 'fk_svd_artifact' platform-app/src/main/resources/db/migration/V1__baseline.sql; then
+if grep -q 'fk_svd_stream_artifact' applications/platform-app/src/main/resources/db/migration/V1__baseline.sql && grep -q 'fk_svd_artifact' applications/platform-app/src/main/resources/db/migration/V1__baseline.sql; then
     pass "V6 regression: cross-artifact ownership FKs retained"
 else
     fail "V6 ownership regression"
@@ -1844,18 +1844,18 @@ echo "--- Formal Render Production Paths ---"
 # Both formal render production paths (full and incremental) must converge on the shared
 # revision-pinned submission service, and the First Render probe route must stay absent.
 # First Render is an automation/E2E scenario, never a production business type or entry.
-if grep -q '@RequestMapping("/api/render-jobs")' platform-app/src/main/java/com/example/platform/config/render/RenderJobSubmissionController.java 2>/dev/null; then
+if grep -q '@RequestMapping("/api/render-jobs")' applications/platform-app/src/main/java/com/example/platform/config/render/RenderJobSubmissionController.java 2>/dev/null; then
     pass "formal full-render entry /api/render-jobs present"
 else
     fail "formal full-render entry /api/render-jobs missing"
 fi
-if grep -q '@RequestMapping("/api/incremental-render")' platform-app/src/main/java/com/example/platform/config/render/IncrementalRenderController.java 2>/dev/null \
-    && grep -q '@PostMapping("/plans")' platform-app/src/main/java/com/example/platform/config/render/IncrementalRenderController.java 2>/dev/null; then
+if grep -q '@RequestMapping("/api/incremental-render")' applications/platform-app/src/main/java/com/example/platform/config/render/IncrementalRenderController.java 2>/dev/null \
+    && grep -q '@PostMapping("/plans")' applications/platform-app/src/main/java/com/example/platform/config/render/IncrementalRenderController.java 2>/dev/null; then
     pass "formal incremental-render entry /api/incremental-render/plans present"
 else
     fail "formal incremental-render entry /api/incremental-render/plans missing"
 fi
-if grep -rq 'first-render/plans' platform-app/src/main/java 2>/dev/null; then
+if grep -rq 'first-render/plans' applications/platform-app/src/main/java 2>/dev/null; then
     fail "First Render probe route still present in production sources"
 else
     pass "First Render probe route absent from production sources"
@@ -1863,19 +1863,19 @@ fi
 # TIMELINE_SNAPSHOT_ENDPOINT_DISPOSITION_R1: the standalone snapshot import route was a second
 # HTTP entry over the same canonical IMPORT_TIMELINE operation and is retired. Timeline writes
 # go through the Operation API only; the canonical snapshot stays a read model.
-if grep -rq '/api/render/timeline-snapshots' platform-app/src/main/java 2>/dev/null; then
+if grep -rq '/api/render/timeline-snapshots' applications/platform-app/src/main/java 2>/dev/null; then
     fail "retired timeline-snapshot import route still present in production sources"
 else
     pass "retired timeline-snapshot import route absent from production sources"
 fi
-if grep -q 'RevisionRenderSubmissionService' platform-app/src/main/java/com/example/platform/config/render/RenderJobSubmissionController.java 2>/dev/null \
-    && grep -q 'RevisionRenderSubmissionService' platform-app/src/main/java/com/example/platform/config/render/IncrementalRenderController.java 2>/dev/null; then
+if grep -q 'RevisionRenderSubmissionService' applications/platform-app/src/main/java/com/example/platform/config/render/RenderJobSubmissionController.java 2>/dev/null \
+    && grep -q 'RevisionRenderSubmissionService' applications/platform-app/src/main/java/com/example/platform/config/render/IncrementalRenderController.java 2>/dev/null; then
     pass "full and incremental render entries share the formal submission service"
 else
     fail "full/incremental render entries do not share the formal submission service"
 fi
-java_root=platform-app/src/main/java
-baseline=platform-app/src/main/resources/db/migration/V1__baseline.sql
+java_root=applications/platform-app/src/main/java
+baseline=applications/platform-app/src/main/resources/db/migration/V1__baseline.sql
 submission_count=$(count_matching_files 'class RevisionRenderSubmissionService' "$java_root")
 first_render_count=$(count_matching_files 'class FirstRender|interface FirstRender|package com\.example\.platform\.config\.firstrender' "$java_root")
 retired_count=$(count_matching_files 'first_render_idempotency' "$baseline" "$java_root")

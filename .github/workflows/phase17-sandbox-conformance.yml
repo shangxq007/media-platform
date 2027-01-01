@@ -174,7 +174,7 @@ jobs:
           python3 docs/architecture/governance/automated-guards/check-phase17-sandbox-conformance-results.py \
             --manifest docs/architecture/governance/automated-guards/phase17-sandbox-conformance-tests.tsv \
             --results-root sandbox-isolation-module/build/test-results/phase17SandboxConformanceTest \
-            --results-root platform-app/build/test-results/phase17SandboxConformanceTest \
+            --results-root applications/platform-app/build/test-results/phase17SandboxConformanceTest \
             --freshness-marker build/phase17-sandbox-conformance/started.json \
             --expected-sha "${{ github.sha }}" \
             | tee build/phase17-sandbox-conformance/junit-guard.out
@@ -198,7 +198,7 @@ jobs:
           path: |
             sandbox-isolation-module/build/test-results/phase17SandboxConformanceTest/TEST-com.example.platform.sandbox.BubblewrapSandboxProcessLauncherIntegrationTest.xml
             sandbox-isolation-module/build/test-results/phase17SandboxConformanceTest/TEST-com.example.platform.sandbox.ContainerSandboxProcessLauncherIntegrationTest.xml
-            platform-app/build/test-results/phase17SandboxConformanceTest/TEST-com.example.platform.ingest.preflight.ffprobe.FFprobeMediaMetadataProviderTest.xml
-            platform-app/build/test-results/phase17SandboxConformanceTest/TEST-com.example.platform.ingest.preflight.IngestMetadataMergerTest.xml
+            applications/platform-app/build/test-results/phase17SandboxConformanceTest/TEST-com.example.platform.ingest.preflight.ffprobe.FFprobeMediaMetadataProviderTest.xml
+            applications/platform-app/build/test-results/phase17SandboxConformanceTest/TEST-com.example.platform.ingest.preflight.IngestMetadataMergerTest.xml
             docs/architecture/governance/automated-guards/phase17-sandbox-conformance-tests.tsv
             build/phase17-sandbox-conformance/*.out

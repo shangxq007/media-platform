@@ -25,7 +25,7 @@ MODULES = (
     "worker-fabric-module",
     "provider-plugin-runtime-module",
     "artifact-module",
-    "platform-distribution",
+    "applications/platform-distribution",
 )
 
 

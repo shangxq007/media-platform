@@ -60,7 +60,7 @@ class Pre21ModuleBoundaryGuardTest {
         // at test time; the committed static snapshot (91 files) was retired.
         // Guard: no generated/modulith file may be git-tracked.
         var process = new ProcessBuilder("git", "-C", repoRoot().toString(), "ls-files",
-                "platform-app/docs/architecture/maps/generated/modulith")
+                "applications/platform-app/docs/architecture/maps/generated/modulith")
                 .redirectErrorStream(true).start();
         String out;
         try (var input = process.getInputStream()) {

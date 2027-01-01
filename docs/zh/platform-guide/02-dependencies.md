@@ -34,7 +34,7 @@
 | 路由 | TanStack Router + **可配置导航**（`NavigationDecisionService`） |
 | HTTP | Axios → `/api/v1`（dev 代理到 `:8080`） |
 | 视频合成 | Remotion 4 |
-| 构建输出 | `platform-app/src/main/resources/static/` |
+| 构建输出 | `applications/platform-app/src/main/resources/static/` |
 
 ---
 

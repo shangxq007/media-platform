@@ -445,7 +445,7 @@ def A27(c):
     c.check('RENDER "class_one"."media_asset" JDBC_FLYWAY_URL ' in out and 'RENDER "class_two"."media_asset" JDBC_FLYWAY_URL ' in out,'actual jOOQ rendering and Spring/Flyway property suppliers evaluated for two schemas')
     migration=Path('platform-app/src/test/java/com/example/platform/migration/UserWorkflowDefinitionV1SchemaMigrationTest.java')
     expected=next(x['sha256'] for x in json.loads((CONTRACT_DATA/'target-classes.json').read_text()) if x['path']==str(migration))
-    c.check(hashlib.sha256((WORK/migration).read_bytes()).hexdigest()==expected,'entire protected migration class and business assertions preserved')
+    c.check(hashlib.sha256((WORK/'applications'/migration).read_bytes()).hexdigest()==expected,'entire protected migration class and business assertions preserved')
     f.notes['limits']='Offline target jOOQ render only; real Flyway/PG18 evidence is generated separately by pg18-local.'
 
 

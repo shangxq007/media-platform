@@ -9,7 +9,7 @@
 ## 配置文件位置
 
 ```
-platform/platform-app/src/main/resources/
+platform/applications/platform-app/src/main/resources/
 ├── application.yml           # 默认（含 dev active）
 ├── application-dev.yml
 ├── application-prod.yml      # 若存在
@@ -51,7 +51,7 @@ SPRING_PROFILES_ACTIVE=dev,litellm,r2,vault,temporal \
   ./gradlew :platform-app:bootRun
 ```
 
-`bootRun` 默认带 `dev`（见 `platform-app/build.gradle.kts`）。
+`bootRun` 默认带 `dev`（见 `applications/platform-app/build.gradle.kts`）。
 
 ---
 

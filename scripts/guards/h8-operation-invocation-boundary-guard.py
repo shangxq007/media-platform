@@ -71,21 +71,21 @@ REQUIRED_GOVERNED_RUNTIME_SOURCE_COUNT = 137
 # runs keep the same writer and reject retired targets in historical null slots.
 GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "operation-module/src/main/java/com/example/platform/operation/application/TimelineSourcePreflight.java": "10867c35e77adf3a8e0e40077cb3c9faa0e1d3ca1ed8443f931f1319bb1b966b",
-    "platform-app/src/main/java/com/example/platform/creative/ReviewedContent.java": "27ac44eba4d3c1f1de535321df4d9f72d9e131a6126b64f86159cabd77bbdda2",
+    "applications/platform-app/src/main/java/com/example/platform/creative/ReviewedContent.java": "27ac44eba4d3c1f1de535321df4d9f72d9e131a6126b64f86159cabd77bbdda2",
     "workflow-module/src/main/java/com/example/platform/workflow/Generation.java": "5de10da816c46573dd0f73b3acc9263509f2ab87af481df4a136ed037b95f6d7",
     "workflow-module/src/main/java/com/example/platform/workflow/definition/api/dto/DefinitionMapping.java": "ea36b57d19998e8e34e9afd2de680a0914f20b35037dcadc23ed74230f17cb02",
     "workflow-module/src/main/java/com/example/platform/workflow/CreativeProfile.java": "442dca925b5a2310385d5d8f7a1a356cfcd3672da362cd1a2794144b89a849da",
     "workflow-module/src/main/java/com/example/platform/workflow/CreativeInputs.java": "18f44cb2e1215f3a537b8c395060dc238a6ab411952f2b89bfa1e4a0a576bf74",
-    "platform-app/src/main/java/com/example/platform/creative/ProjectCreativeVersions.java": "f1cdc5acfac13c281cb192f0db41d77cd6170391ec12839c1647247dcbe06130",
+    "applications/platform-app/src/main/java/com/example/platform/creative/ProjectCreativeVersions.java": "f1cdc5acfac13c281cb192f0db41d77cd6170391ec12839c1647247dcbe06130",
     "workflow-module/src/main/java/com/example/platform/workflow/UserWorkflowDefinitionDto.java": "c256edd18eceb779c7cc1d1e6de3922893759377b2dee6732b3fb4355bb70584",
     "workflow-module/src/main/java/com/example/platform/workflow/plan/CreativePorts.java": "c826c944700752c86419c35333b8a4ca46c7e36a1a2e32481843f91f5090344b",
-    "platform-app/src/main/java/com/example/platform/creative/CreativeProcess.java": "53e7c57ee2250ffe36225cb2b3e852d40d3a6acf75867a0afdc3ccec3cc7686c",
-    "platform-app/src/main/java/com/example/platform/web/render/CreativeProcessController.java": "4c87db345090fea08b4f793448af867dabe274fabcf84a17a3fef6cc04fcdbee",
-    "platform-app/src/main/java/com/example/platform/creative/CreativeWorkflowCatalog.java": "6ae438dcb314ac7562c7724b72bad7316cb0c77748c99f0a7c8cef9abd0a7872",
-    "platform-app/src/main/java/com/example/platform/web/render/CreativeWorkflowController.java": "7fcf483217db2bb2d5bdde65026904c10b033945aab4076c49bce0ff7db9edc7",
-    "platform-app/src/main/java/com/example/platform/creative/WorkflowEvidence.java": "ac3539dc0dc8c54f596d6f0c17b1081384da9084aec9a4b1e4a54927337335d9",
-    "platform-app/src/main/java/com/example/platform/web/render/WorkflowPackageController.java": "29b73cf18104d80f19e0c16bc5143205404f97f679de6b80df6d60cfdb05922d",
-    "platform-app/src/main/java/com/example/platform/creative/WorkflowPackages.java": "631cd3b22f86f8d0c38908d178d974b91bb07ca29d601671da7a49d835275eb2",
+    "applications/platform-app/src/main/java/com/example/platform/creative/CreativeProcess.java": "53e7c57ee2250ffe36225cb2b3e852d40d3a6acf75867a0afdc3ccec3cc7686c",
+    "applications/platform-app/src/main/java/com/example/platform/web/render/CreativeProcessController.java": "4c87db345090fea08b4f793448af867dabe274fabcf84a17a3fef6cc04fcdbee",
+    "applications/platform-app/src/main/java/com/example/platform/creative/CreativeWorkflowCatalog.java": "6ae438dcb314ac7562c7724b72bad7316cb0c77748c99f0a7c8cef9abd0a7872",
+    "applications/platform-app/src/main/java/com/example/platform/web/render/CreativeWorkflowController.java": "7fcf483217db2bb2d5bdde65026904c10b033945aab4076c49bce0ff7db9edc7",
+    "applications/platform-app/src/main/java/com/example/platform/creative/WorkflowEvidence.java": "ac3539dc0dc8c54f596d6f0c17b1081384da9084aec9a4b1e4a54927337335d9",
+    "applications/platform-app/src/main/java/com/example/platform/web/render/WorkflowPackageController.java": "29b73cf18104d80f19e0c16bc5143205404f97f679de6b80df6d60cfdb05922d",
+    "applications/platform-app/src/main/java/com/example/platform/creative/WorkflowPackages.java": "631cd3b22f86f8d0c38908d178d974b91bb07ca29d601671da7a49d835275eb2",
     "workflow-module/src/main/java/com/example/platform/workflow/plan/CreativePlan.java": "a3f689e119b4d5617a1bdd785e6479f00522add509354177ecdaed1911b27266",
     "workflow-module/src/main/java/com/example/platform/workflow/run/CreativeResults.java": "4f673e5ebc9589b558d2b39d20d1539995491630485fa00d576a2b18413db13e",
     "artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactSourceFactsQuery.java": "57b8e873c6aa3793812769cfc32007795923b3f9979352f49934cdc46e56f63a",
@@ -451,7 +451,7 @@ CANONICAL_INVOCATION_FAILURE_OWNERS = {
     "com.example.platform.operation.invocation.OperationInvocationException",
 }
 
-CENTRAL_FLYWAY_ROOT = "platform-app/src/main/resources/db/migration/"
+CENTRAL_FLYWAY_ROOT = "applications/platform-app/src/main/resources/db/migration/"
 CENTRAL_SCHEMA_GENERATION_ROOT = "typed-schema-module/"
 CENTRAL_GENERATED_JOOQ_ROOT = (
     "typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated/"
@@ -2058,10 +2058,10 @@ def evaluate(
     # instead of the published OperationInvocationPort, or when it is a NEW port consumer
     # that has not been sanctioned here. The allowlist is the deliberate decision point.
     authorized_port_consumer_http = {
-        "platform-app/src/main/java/com/example/platform/web/media/McpMediaToolsController.java",
-        "platform-app/src/main/java/com/example/platform/web/render/TimelineClipEditOperationController.java",
-        "platform-app/src/main/java/com/example/platform/web/render/TimelineInitializeOperationController.java",
-        "platform-app/src/main/java/com/example/platform/web/render/TimelineMediaClipOperationController.java",
+        "applications/platform-app/src/main/java/com/example/platform/web/media/McpMediaToolsController.java",
+        "applications/platform-app/src/main/java/com/example/platform/web/render/TimelineClipEditOperationController.java",
+        "applications/platform-app/src/main/java/com/example/platform/web/render/TimelineInitializeOperationController.java",
+        "applications/platform-app/src/main/java/com/example/platform/web/render/TimelineMediaClipOperationController.java",
     }
     port_consumer_http = {
         path for path, source in public_route_sources.items()
@@ -2582,18 +2582,18 @@ def run_self_test(
     cases.append(("h8_public_http_route", (
         "H8_PUBLIC_HTTP_ROUTE_AUTHORITY_COUNT",), with_source(
             sources,
-            "platform-app/src/main/java/com/example/platform/web/H8OperationInvocationController.java",
+            "applications/platform-app/src/main/java/com/example/platform/web/H8OperationInvocationController.java",
             "package com.example.platform.web; @RestController "
             "final class H8OperationInvocationController { OperationInvocationPort port; }")))
     cases.append(("h8_schema_mutation_authority", (
         "H8_SCHEMA_MUTATION_AUTHORITY_COUNT",), with_source(
             sources,
-            "platform-app/src/main/resources/db/migration/V999__h8_invocation.sql",
+            "applications/platform-app/src/main/resources/db/migration/V999__h8_invocation.sql",
             "create table operation_invocation (base_content_hash varchar(64) not null);")))
     cases.append(("h8_generated_jooq_mutation_authority", (
         "H8_JOOQ_GENERATED_MUTATION_AUTHORITY_COUNT",), with_source(
             sources,
-            "platform-app/build/generated-src/jooq/main/com/example/platform/jooq/"
+            "applications/platform-app/build/generated-src/jooq/main/com/example/platform/jooq/"
             "tables/OperationInvocation.java",
             "package com.example.platform.jooq.tables; "
             "public final class OperationInvocation { String baseContentHash; }")))
@@ -2685,24 +2685,24 @@ def run_self_test(
     cases.append(("canonical_service_public_controller_injection", (
         "H8_PUBLIC_HTTP_ROUTE_AUTHORITY_COUNT", "UNCLASSIFIED"), with_source(
             sources,
-            "platform-app/src/main/java/com/example/platform/web/PublicInvocationController.java",
+            "applications/platform-app/src/main/java/com/example/platform/web/PublicInvocationController.java",
             "package com.example.platform.web; @RestController public final class "
             "PublicInvocationController { CanonicalOperationInvocationService service; }")))
     cases.append(("timeline_service_public_controller_injection", (
         "H8_PUBLIC_HTTP_ROUTE_AUTHORITY_COUNT", "UNCLASSIFIED"), with_source(
             sources,
-            "platform-app/src/main/java/com/example/platform/web/PublicTimelineController.java",
+            "applications/platform-app/src/main/java/com/example/platform/web/PublicTimelineController.java",
             "package com.example.platform.web; @RestController public final class "
             "PublicTimelineController { TimelineMediaClipOperationService service; }")))
     cases.append(("generic_h8_schema_mutation", (
         "H8_SCHEMA_MUTATION_AUTHORITY_COUNT",), with_source(
             sources,
-            "platform-app/src/main/resources/db/migration/V999__h8_runtime.sql",
+            "applications/platform-app/src/main/resources/db/migration/V999__h8_runtime.sql",
             "create table h8_runtime_job (id bigint primary key);")))
     cases.append(("generic_h8_generated_jooq_type", (
         "H8_JOOQ_GENERATED_MUTATION_AUTHORITY_COUNT",), with_source(
             sources,
-            "platform-app/build/generated-src/jooq/main/com/example/platform/jooq/"
+            "applications/platform-app/build/generated-src/jooq/main/com/example/platform/jooq/"
             "tables/H8RuntimeJob.java",
             "package com.example.platform.jooq.tables; public final class H8RuntimeJob {}")))
     cases.append(("new_unclassified_h8_runtime_source", ("UNCLASSIFIED",), with_source(

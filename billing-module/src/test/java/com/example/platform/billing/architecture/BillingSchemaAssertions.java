@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
 /** Verify V1 definitions, V2 placement and absence of writers for retired tables. */
 public final class BillingSchemaAssertions {
     public static final Path ROOT = locateRoot();
-    private static final Path MIGRATIONS = ROOT.resolve("platform-app/src/main/resources/db/migration");
+    private static final Path MIGRATIONS = ROOT.resolve("applications/platform-app/src/main/resources/db/migration");
     private static final Pattern WRITE = Pattern.compile(
             "(?i)\\b(?:(?:insert\\s+into|update|delete\\s+from|merge\\s+into|truncate(?:\\s+table)?)\\s+"
                     + "(?:\"?\\w+\"?\\s*\\.\\s*)?|(?:insertInto|update|deleteFrom|mergeInto|truncate)"

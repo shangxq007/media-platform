@@ -2,7 +2,7 @@
 
 > **现行范围**　[项目导出](../media-rendering/project-export.md)仅支持 `metadata_only`。JSON 可省略模式，ZIP 必须明示。获准读取项目后，请求 `linked_assets` 通常返回 501，超出 86400 秒上限则先返回 400。保留旧包读取能力。下文签发链接、远程下载和注册仅为历史设计。 按[OD-001 至 OD-003](../governance/OWNER_DECISIONS.md)，有时间轴的作品只通过规范操作修改 Timeline，非时序文档命令不能写入 Timeline。
 >
-> 当前迁移须核对[冻结基线](../database/flyway-migration-baseline.md)和[可执行脚本](../../platform-app/src/main/resources/db/migration)。下文旧版本号仅供追溯。
+> 当前迁移须核对[冻结基线](../database/flyway-migration-baseline.md)和[可执行脚本](../../applications/platform-app/src/main/resources/db/migration)。下文旧版本号仅供追溯。
 
 ## 文档信息
 
@@ -1310,7 +1310,7 @@ RUN npm run build
 # Stage 2: Build backend (Gradle 9.1 + JDK 25)
 FROM gradle:9.1-jdk25-noble AS backend-build
 WORKDIR /workspace
-COPY --from=frontend-build /app/frontend/dist /workspace/platform-app/src/main/resources/static
+COPY --from=frontend-build /app/frontend/dist /workspace/applications/platform-app/src/main/resources/static
 COPY . .
 RUN ./gradlew :platform-app:bootJar --no-daemon -x test
 
@@ -1350,7 +1350,7 @@ services:
   render-worker:
     build:
       context: .
-      dockerfile: remote-render-worker/Dockerfile
+      dockerfile: applications/remote-render-worker/Dockerfile
     environment:
       APP_REMOTE_WORKER_API_KEY: ${APP_REMOTE_WORKER_API_KEY}
     ports:
@@ -2435,7 +2435,7 @@ services:
   render-worker:
     build:
       context: .
-      dockerfile: remote-render-worker/Dockerfile
+      dockerfile: applications/remote-render-worker/Dockerfile
     environment:
       APP_REMOTE_WORKER_API_KEY: ${APP_REMOTE_WORKER_API_KEY}
       APP_REMOTE_WORKER_CALLBACK_URL: http://app:8080

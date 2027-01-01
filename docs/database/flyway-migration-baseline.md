@@ -1,7 +1,7 @@
 # PostgreSQL migration lifecycle
 
 The API and Worker share one PostgreSQL 18 database. Flyway applies the ordered scripts under
-`platform-app/src/main/resources/db/migration`. V1 is immutable. Its SHA-256 is
+`applications/platform-app/src/main/resources/db/migration`. V1 is immutable. Its SHA-256 is
 `f6755e0663596721fa824cb436a5ed548475213fda11d3655e0899fcdce3e580`, with Flyway checksum
 `-1975529748`. V2 moves the existing application objects into domain schemas in one transaction.
 V3 adds an append-only revision shot-label table in the timeline schema without changing V1 or V2.
@@ -34,7 +34,7 @@ memberships, delegated runtime ACLs and incompatible PUBLIC or default ACLs. Kee
 external grants in place. Resolve incompatible starting privileges with the database owner before
 retrying. The managed namespaces are reserved for objects owned by the migrator.
 
-In the grant transaction, `platform-app/src/main/resources/db/roles/runtime.sql` replaces direct
+In the grant transaction, `applications/platform-app/src/main/resources/db/roles/runtime.sql` replaces direct
 managed-role schema, table, column, routine and sequence ACLs with the intended grants. This
 removes excessive direct V1 privileges carried through V2. Revocation uses RESTRICT. Explicit
 third-party object grants remain in place. The migration adds schema USAGE for their grantees

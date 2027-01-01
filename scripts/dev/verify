@@ -692,7 +692,8 @@ def main() -> int:
         controlled = runpy.run_path(str(ROOT / 'scripts/dev/_local_validation/postgres_suite.py'))['inventory'](ROOT)
         if not re.fullmatch(r'[\w-]+(?::[\w-]+)*', args.module):
             raise ValueError('invalid Gradle module')
-        base = ROOT.joinpath(*args.module.split(':'), 'src/test/java')
+        projects = runpy.run_path(str(ROOT / 'scripts/project_paths.py'))['PROJECT_PATHS']
+        base = ROOT / projects[args.module] / 'src/test/java'
         for target in controlled:
             cls = target.partition('#')[0]
             if (base / (cls.replace('.', '/') + '.java')).is_file() and (

@@ -324,7 +324,7 @@ tasks.register("regenerateJooqSchema") {
     group = "jooq"
     description = "Regenerate jOOQ schema from the approved ephemeral PostgreSQL 18 image. Delegates to regenerate-jooq-schema.sh"
     doLast {
-        val schemaFile = file("platform-app/src/main/resources/db/migration/V1__baseline.sql")
+        val schemaFile = file("applications/platform-app/src/main/resources/db/migration/V1__baseline.sql")
         require(schemaFile.exists()) { "Schema file not found: ${'$'}{schemaFile.absolutePath}" }
 
         val script = file("typed-schema-module/regenerate-jooq-schema.sh")
@@ -345,7 +345,7 @@ tasks.register("verifyJooqGeneratedSources") {
     group = "verification"
     description = "Verify canonical V1 identities and exact GenerationTool inventory match committed jOOQ sources"
     doLast {
-        val schemaFile = file("platform-app/src/main/resources/db/migration/V1__baseline.sql")
+        val schemaFile = file("applications/platform-app/src/main/resources/db/migration/V1__baseline.sql")
         val committedDir = file("typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated")
         val verifier = file("scripts/verify-jooq-generated-schema-parity.py")
 
@@ -532,7 +532,7 @@ tasks.register("verifyP1ProductLayerRetirement") {
     description = "P1-RED: product-layer retired (module, production types, ownerless schema, no compatibility bridge)"
     doLast {
         val retiredTables = listOf("timeline_template", "render_preset", "asset_library", "render_history", "ai_suggestion")
-        val v1 = file("platform-app/src/main/resources/db/migration/V1__baseline.sql")
+        val v1 = file("applications/platform-app/src/main/resources/db/migration/V1__baseline.sql")
         require(v1.exists()) { "FAIL: V1 schema not found" }
         val v1Text = v1.readText()
 
@@ -651,7 +651,7 @@ tasks.register("verifyC1CrrPayloadContract") {
         require(regSrc.contains("productionPayloadUsesTimelineDocumentReaderValidatorAndMergeBridge")) { "FAIL: TimelineDocument payload authority proof missing" }
         // C1-CRR-RED-09: real application-context proof must exist
         val contextTest = "com.example.platform.component.timeline.C1CrrMergeAuthorityCompositionTest"
-        val contextProof = file("platform-app/src/test/java/" + contextTest.replace('.', '/') + ".java")
+        val contextProof = file("applications/platform-app/src/test/java/" + contextTest.replace('.', '/') + ".java")
         require(contextProof.isFile && contextProof.readText().contains("@SpringBootTest")) {
             "FAIL: real application-context proof missing"
         }
@@ -855,7 +855,7 @@ tasks.register("verifyArtifactProvenanceValidationAuthority") {
         val canonicalSource = file(canonicalPath).readText()
         val validatorSource = file(validatorPath).readText()
         val productionSources = fileTree(".").matching {
-            include("*/src/main/**/*.java", "platform-app/src/main/**/*.java")
+            include(rootProject.subprojects.map { it.projectDir.relativeTo(rootDir).invariantSeparatorsPath + "/src/main/**/*.java" })
             exclude("**/build/**", "**/.gradle/**", "**/.worktrees/**")
         }.associate { it.relativeTo(projectDir).invariantSeparatorsPath to it.readText() }
 
@@ -1120,7 +1120,7 @@ tasks.register("verifyPfirr1AuthenticationAuthority") {
     description = "PFIRR1-B2: production authentication has one canonical OIDC authority; legacy HMAC is unreachable"
     doLast {
         val oauth2Config = file(
-            "platform-app/src/main/java/com/example/platform/security/OAuth2ResourceServerSecurityConfiguration.java"
+            "applications/platform-app/src/main/java/com/example/platform/security/OAuth2ResourceServerSecurityConfiguration.java"
         ).readText()
         require(!oauth2Config.contains("new LegacyHmacJwtDecoder")) {
             "FAIL PFIRR1-B2: OIDC decoder still composes LegacyHmacJwtDecoder"
@@ -1130,8 +1130,8 @@ tasks.register("verifyPfirr1AuthenticationAuthority") {
         }
 
         for (path in listOf(
-            "platform-app/src/main/java/com/example/platform/security/JwtAuthFilter.java",
-            "platform-app/src/main/java/com/example/platform/security/SecurityFilterChainConfig.java"
+            "applications/platform-app/src/main/java/com/example/platform/security/JwtAuthFilter.java",
+            "applications/platform-app/src/main/java/com/example/platform/security/SecurityFilterChainConfig.java"
         )) {
             val source = file(path).readText()
             require(source.contains("@Profile(\"!prod\")")) {
@@ -1143,7 +1143,7 @@ tasks.register("verifyPfirr1AuthenticationAuthority") {
         }
 
         val productionSafety = file(
-            "platform-app/src/main/java/com/example/platform/production/ProductionSafetyValidator.java"
+            "applications/platform-app/src/main/java/com/example/platform/production/ProductionSafetyValidator.java"
         ).readText()
         require(productionSafety.contains("app.security.oauth2.enabled must be true in production")) {
             "FAIL PFIRR1-B2: production readiness does not require canonical OIDC"
@@ -1152,7 +1152,7 @@ tasks.register("verifyPfirr1AuthenticationAuthority") {
             "FAIL PFIRR1-B2: production readiness does not reject legacy HMAC"
         }
 
-        val prodConfig = file("platform-app/src/main/resources/application-prod.yml").readText()
+        val prodConfig = file("applications/platform-app/src/main/resources/application-prod.yml").readText()
         require(prodConfig.contains("legacy-hmac-jwt-enabled: false")) {
             "FAIL PFIRR1-B2: production profile must pin legacy HMAC compatibility off"
         }
@@ -1437,7 +1437,7 @@ tasks.register("verifyGcr1CorrectionV2IngressAuthority") {
         // internal-1.0 documents (deepCanonicalize is the canonicalization marker).
         val outsideMain = listOf(
             file("render-module/src/main"),
-            file("platform-app/src/main"),
+            file("applications/platform-app/src/main"),
             file("operation-module/src/main"),
             file("media-module/src/main"),
             file("workflow-module/src/main")
@@ -1482,7 +1482,7 @@ tasks.register("verifyGcr1CorrectionV2IngressAuthority") {
         // Timeline writes enter the formal Operation authority only. The standalone snapshot-import
         // HTTP adapter that wrapped IMPORT_TIMELINE is retired (TIMELINE_SNAPSHOT_ENDPOINT_DISPOSITION_R1),
         // so no public web controller may carry a whole-document import parameter again.
-        val renderWebDir = file("platform-app/src/main/java/com/example/platform/web/render")
+        val renderWebDir = file("applications/platform-app/src/main/java/com/example/platform/web/render")
         require(!file(renderWebDir.resolve("TimelineSnapshotController.java")).exists()) {
             "FAIL: retired standalone snapshot import controller reintroduced"
         }
@@ -1513,7 +1513,7 @@ tasks.register("verifyGcr2ArtifactAuthority") {
             "FAIL: shared-kernel ArtifactRef still present (SHARED_KERNEL_ARTIFACT_REF_TYPE_COUNT != 0)"
         }
         val sharedRefUsages = fileTree(".").matching {
-            include("*/src/main/**/*.java", "platform-app/src/main/**/*.java")
+            include(rootProject.subprojects.map { it.projectDir.relativeTo(rootDir).invariantSeparatorsPath + "/src/main/**/*.java" })
             exclude("**/build/**", "**/.gradle/**", "**/.worktrees/**")
         }.filter { it.readText().contains("shared.capability.ArtifactRef") }
         require(sharedRefUsages.files.isEmpty()) {
@@ -1610,7 +1610,7 @@ tasks.register("verifyGcr2ArtifactAuthority") {
         // (definitions AND references; comment lines excluded — CFRH-I1 explanatory
         // comments legitimately name the removed symbols)
         val forbiddenLegacyWriteRefs = fileTree(".").matching {
-            include("*/src/main/**/*.java", "platform-app/src/main/**/*.java")
+            include(rootProject.subprojects.map { it.projectDir.relativeTo(rootDir).invariantSeparatorsPath + "/src/main/**/*.java" })
             exclude("**/build/**", "**/.gradle/**", "**/.worktrees/**")
         }.filter { f ->
             f.readLines().any { line ->
@@ -1638,7 +1638,7 @@ tasks.register("verifyGcr2ArtifactAuthority") {
         }
 
         // ── 8. Owner-adopted V1 baseline and exact task-authorized migration inventory ──
-        val migrationDir = file("platform-app/src/main/resources/db/migration")
+        val migrationDir = file("applications/platform-app/src/main/resources/db/migration")
         val migrations = migrationDir.listFiles { f -> f.name.startsWith("V") && f.name.endsWith(".sql") } ?: emptyArray()
         require(migrations.map { it.name }.toSet() == setOf("V1__baseline.sql", "V2__domain_schemas.sql", "V3__revision_shot_labels.sql", "V4__versioned_revision_shot_labels.sql", "V5__creative_recipe_library.sql", "V6__creative_proposals.sql", "V7__native_worker_administration.sql", "V8__storyboard_versions.sql", "V9__creative_asset_versions.sql", "V10__durable_shot_generation_attempts.sql", "V11__generation_contact_proof.sql", "V12__bounded_read_sharing.sql", "V13__sharing_outcomes.sql", "V14__event_scope.sql")) {
             "FAIL: unexpected Flyway migration inventory: ${migrations.map { it.name }}"
@@ -1737,15 +1737,15 @@ tasks.register("verifyGcr5Gcr6DatabaseCanonicalization") {
     group = "verification"
     description = "GCR5/GCR6: approved migration inventory; structural FK integrity (timeline_revision/pin/snapshot/render_job); media_stream RESTRICT; no legacy migration residue; operational time contract; jOOQ parity prerequisites"
     doLast {
-        val v1 = file("platform-app/src/main/resources/db/migration/V1__baseline.sql").readText()
+        val v1 = file("applications/platform-app/src/main/resources/db/migration/V1__baseline.sql").readText()
 
         // 1. Exact adopted migration inventory, with no backup/unclassified migrations.
-        val migrationDir = file("platform-app/src/main/resources/db/migration")
+        val migrationDir = file("applications/platform-app/src/main/resources/db/migration")
         val scripts = migrationDir.listFiles().orEmpty().filter { it.name.startsWith("V") && it.name.endsWith(".sql") }
         require(scripts.map { it.name }.toSet() == setOf("V1__baseline.sql", "V2__domain_schemas.sql", "V3__revision_shot_labels.sql", "V4__versioned_revision_shot_labels.sql", "V5__creative_recipe_library.sql", "V6__creative_proposals.sql", "V7__native_worker_administration.sql", "V8__storyboard_versions.sql", "V9__creative_asset_versions.sql", "V10__durable_shot_generation_attempts.sql", "V11__generation_contact_proof.sql", "V12__bounded_read_sharing.sql", "V13__sharing_outcomes.sql", "V14__event_scope.sql")) {
             "FAIL: unexpected Flyway migration inventory: ${scripts.map { it.name }}"
         }
-        val legacyMigrationDir = file("platform-app/src/main/resources/db/artifact-migration")
+        val legacyMigrationDir = file("applications/platform-app/src/main/resources/db/artifact-migration")
         require(!legacyMigrationDir.exists()) {
             "FAIL: LEGACY_SCHEMA_COMPATIBILITY_OBJECT_COUNT != 0 (db/artifact-migration residue)"
         }
@@ -2561,7 +2561,7 @@ tasks.register("verifyUnifiedRenderExecutionRetirement") {
             "workflow-module/src/main/java/com/example/platform/workflow/temporal/RenderActivitiesImpl.java",
             "delivery-module/src/main/java/com/example/platform/delivery/app/DeliveryJobService.java")
         require(retired.none { file(it).exists() }) { "FAIL: legacy execution authority reintroduced" }
-        val v1 = file("platform-app/src/main/resources/db/migration/V1__baseline.sql").readText()
+        val v1 = file("applications/platform-app/src/main/resources/db/migration/V1__baseline.sql").readText()
         for (table in listOf("delivery_job", "delivery_destination", "delivery_policy", "render_worker", "render_job_lease", "render_job_queue")) {
             require(!Regex("create\\s+table\\s+" + table + "\\s*\\(", RegexOption.IGNORE_CASE).containsMatchIn(v1)) {
                 "FAIL: legacy table remains: $table"

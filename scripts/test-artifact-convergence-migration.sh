@@ -17,7 +17,7 @@ if [ "$ready" -ne 1 ]; then
   echo "BLOCKED/NOT_RUN: PostgreSQL container did not become ready"
   exit 125
 fi
-for migration in $(find platform-app/src/main/resources/db/migration -name 'V*.sql' -printf '%f\n' | sort -V); do
-  podman exec -i "$name" psql -U postgres -d review -v ON_ERROR_STOP=1 -1 < "platform-app/src/main/resources/db/migration/$migration" >/dev/null
+for migration in $(find applications/platform-app/src/main/resources/db/migration -name 'V*.sql' -printf '%f\n' | sort -V); do
+  podman exec -i "$name" psql -U postgres -d review -v ON_ERROR_STOP=1 -1 < "applications/platform-app/src/main/resources/db/migration/$migration" >/dev/null
 done
 echo "PASS: clean PostgreSQL bootstrap through V20"

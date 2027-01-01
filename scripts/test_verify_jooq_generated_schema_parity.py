@@ -183,7 +183,7 @@ class RepositoryIntegrationTest(unittest.TestCase):
         self.repo = Path(__file__).resolve().parents[1]
         self.schema = (
             self.repo
-            / "platform-app/src/main/resources/db/migration/V1__baseline.sql"
+            / "applications/platform-app/src/main/resources/db/migration/V1__baseline.sql"
         )
         self.generated = (
             self.repo

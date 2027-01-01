@@ -49,7 +49,7 @@ JSON and ZIP provide metadata only. Neither includes media or download links. A 
 
 ## 4. Database Migrations
 
-Compare the installed history and catalog with the [supported migration paths](../database/flyway-migration-baseline.md) and [actual scripts](../../platform-app/src/main/resources/db/migration). The old V5 artifact migration label is obsolete. No deployed state is asserted here.
+Compare the installed history and catalog with the [supported migration paths](../database/flyway-migration-baseline.md) and [actual scripts](../../applications/platform-app/src/main/resources/db/migration). The old V5 artifact migration label is obsolete. No deployed state is asserted here.
 
 ## 5. Runtime Dependencies
 

@@ -299,7 +299,7 @@ with tempfile.TemporaryDirectory() as tmp:
         raise SystemExit("empty validator discovery")
 with tempfile.TemporaryDirectory() as tmp:
     valid = module.default_context_factories(
-        Path("platform-app/src/main/java/com/example/platform/datasource/DataSourceConfiguration.java"),
+        Path("applications/platform-app/src/main/java/com/example/platform/datasource/DataSourceConfiguration.java"),
         "@Bean @Primary public DSLContext dslContext(DataSource source){return create(source);}")
     duplicate = module.default_context_factories(Path("Renamed.java"),
         "@Bean public org.jooq.DSLContext renamed(){return build();}")
@@ -351,7 +351,7 @@ with tempfile.TemporaryDirectory() as tmp:
              "datasource.DslContextRegistryTest", "component.ComponentBatchAssemblyTest", "health.HealthControllerTest",
                   "preview.PreviewUploadHttpTest", "preview.OutboxOpenApiTest", "component.timeline.TimelineSourceValidationArtifactPinWiringTest")]
     for suite in moved:
-        source = Path("platform-app/src/test/java", suite.replace(".", "/") + ".java")
+        source = Path("applications/platform-app/src/test/java", suite.replace(".", "/") + ".java")
         (tree / source).parent.mkdir(parents=True, exist_ok=True)
         (tree / source).write_bytes((ROOT / source).read_bytes())
     target.write_text("\n".join(registered))

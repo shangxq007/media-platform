@@ -427,8 +427,8 @@ jobs:
         run: |
           set -euo pipefail
           docker buildx build --output=type=cacheonly --file Dockerfile .
-          docker buildx build --output=type=cacheonly --file remote-render-worker/Dockerfile .
-          docker buildx build --output=type=cacheonly --file sandbox-worker/Dockerfile .
+          docker buildx build --output=type=cacheonly --file applications/remote-render-worker/Dockerfile .
+          docker buildx build --output=type=cacheonly --file applications/sandbox-worker/Dockerfile .
 
       - name: Validate rendered staging manifests offline
         env:
