@@ -517,7 +517,9 @@ def main() -> None:
     if render_command_authority:
         fail(f"OLD_RENDER_FFMPEG_COMMAND_BUILDING_AUTHORITY_COUNT={render_command_authority}")
 
-    platform_source = java_source(ROOT / "platform-app" / "src/main/java")
+    platform_source = java_source(ROOT / "applications/platform-app/src/main/java")
+    if not platform_source.strip():
+        fail("missing application sources")
     platform_config = "\n".join(
         path.read_text(errors="replace")
         for path in sorted((ROOT / "applications/platform-app/src/main/resources").glob("application*.yml")))

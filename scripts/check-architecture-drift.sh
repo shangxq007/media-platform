@@ -882,7 +882,7 @@ operation_version = (
     and re.search(r"\brecord\s+OperationDefinitionVersion\b", (ROOT / "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinitionVersion.java").read_text(encoding="utf-8")) is not None
     and re.search(r"\bOperationDefinitionVersion\b", (ROOT / "modules/editing/operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinition.java").read_text(encoding="utf-8")) is not None
     and not any("com.example.platform.extension.domain.ContractVersion" in path.read_text(encoding="utf-8")
-                for path in (ROOT / "operation-module").rglob("*.java"))
+                for path in (ROOT / "modules/editing/operation-module").rglob("*.java"))
 )
 local_provenance = (
     re.search(r"\brecord\s+ProviderVersion\b", (ROOT / "modules/rendering/media-execution-plan-module/src/main/java/com/example/platform/execution/domain/provider/ProviderVersion.java").read_text(encoding="utf-8")) is not None

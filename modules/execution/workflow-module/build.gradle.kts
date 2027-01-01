@@ -43,7 +43,11 @@ dependencies {
 // Register them as file inputs without introducing an application classpath dependency.
 tasks.named<Test>("test") {
     val sources = listOf("workflow", "render", "provider-plugin-runtime", "media-execution-plan").map {
-        rootProject.file("$it-module/src/main/java")
+        rootProject.project(":$it-module").file("src/main/java").also { dir ->
+            check(dir.isDirectory && dir.walkTopDown().any { it.isFile && it.extension == "java" }) {
+                "Missing production Java sources for $it-module"
+            }
+        }
     }
     inputs.files(sources, rootProject.file("modules/assets/artifact-module/src/main/java"),
         rootProject.file("foundation/shared-kernel/src/main/java"), rootProject.file("applications/platform-app/src/main/java/com/example/platform/runtime"),

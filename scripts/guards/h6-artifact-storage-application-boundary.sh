@@ -155,8 +155,11 @@ inference = re.compile(
     r"|[Ss]torageObjectId\s*(?:\(\s*\)\s*)?(?:\.\s*value\s*\(\s*\)\s*)?\.\s*(?:provider|bucket|objectKey|split|substring)"
     r"|(?:infer|parse|extract|derive)(?:Provider|Bucket|ObjectKey)\w*\s*\([^;]*?[Ss]torageObjectId")
 count = 0
-for module in ("artifact-module", "platform-app"):
-    for source in (Path(sys.argv[1]) / module / "src/main").rglob("*.java"):
+for module in ("modules/assets/artifact-module", "applications/platform-app"):
+    sources = list((Path(sys.argv[1]) / module / "src/main").rglob("*.java"))
+    if not sources:
+        raise SystemExit("empty Java scan for " + module)
+    for source in sources:
         count += len(inference.findall(plain.sub("storageObjectId", source.read_text())))
 print(count)
 H6_PY

@@ -48,7 +48,7 @@ class Pre21ErrorAlgebraGuardTest {
             String name = f.getFileName().toString();
             if (name.endsWith("ErrorCode.java") && !name.startsWith("Configurable")) {
                 String p = f.toString();
-                moduleErrorCodes.add(p.replace(repoRoot() + "/", "").split("/")[0]);
+                moduleErrorCodes.add(p.replace(repoRoot() + "/", "").split("/src/main/java/", 2)[0]);
             }
         }
         assertTrue(moduleErrorCodes.size() >= 6,

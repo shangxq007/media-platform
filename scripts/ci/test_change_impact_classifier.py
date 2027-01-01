@@ -797,6 +797,11 @@ def assert_authority_test_selection() -> None:
     full, all_pg = plan('scripts/dev/verify')
     assert all_pg == inventory and full['platform-app'] is None
     assert full['platform-algorithms:graph'] is None
+    for contract, consumer in (("audit-contract-module", "identity-access-module"),
+                               ("render-plan-contracts", "render-module")):
+        source = next((ROOT / classifier._layout["PROJECT_PATHS"][contract] / "src/main/java").rglob("*.java"))
+        selection, _ = plan(source.relative_to(ROOT).as_posix())
+        assert contract not in selection and selection[consumer] is None
     assert 'platform-algorithms' not in full and 'test-conformance-support' not in full
     graph = 'com.example.platform.graph.BidirectionalGraphViewTest'
     graph_tasks, _ = plan('foundation/platform-algorithms/graph/src/test/java/' + graph.replace('.', '/') + '.java')

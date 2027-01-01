@@ -393,6 +393,12 @@ def local_plan(root: Path, change: Classification, inventory):
                 if re.search(r"@(?:\w+\.)*(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b", file.read_text()):
                     exact.setdefault(module, set()).add(name)
                     continue
+            # These two contracts publish types and have no local test source set.
+            # Include all test-bearing projects, including their actual consumers.
+            if module in {"audit-contract-module", "render-plan-contracts"} and not (
+                    root / directory / "src/test/java").is_dir():
+                broad = True
+                continue
             filters[module] = None
             if directory not in {prefix.rstrip("/") for prefix in LOCAL_GROUP_OWNERS} or "/src/test" in path:
                 broad = True
