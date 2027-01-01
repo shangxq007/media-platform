@@ -65,6 +65,12 @@ public class SandboxExecutionService {
      * @return the execution result
      */
     public SandboxExecutionResult execute(String language, String code, long timeoutMs) {
+        return execute(language, code, timeoutMs, SandboxCancellation.never());
+    }
+
+    public SandboxExecutionResult execute(String language, String code, long timeoutMs,
+            SandboxCancellation cancellation) {
+        if (cancellation.isCancellationRequested()) return SandboxExecutionResult.cancelled();
         // Validate inputs
         if (language == null || language.isBlank()) {
             return SandboxExecutionResult.denied("Language must be specified");
@@ -90,7 +96,7 @@ public class SandboxExecutionService {
         log.info("SandboxExecutionService: executing {} code ({} bytes, timeout={}ms)",
                 normalizedLang, code.length(), effectiveTimeoutMs);
 
-        return executeInSubprocess(normalizedLang, code, effectiveTimeoutMs);
+        return executeInSubprocess(normalizedLang, code, effectiveTimeoutMs, cancellation);
     }
 
     /** Probe the pinned interpreter through the same confinement as a job.
@@ -106,13 +112,19 @@ public class SandboxExecutionService {
         return version.matches("3[.][0-9]{1,3}[.][0-9]{1,3}") ? "python:" + version : "unknown";
     }
 
+    public boolean hasQualifiedOutputs() {
+        return mountedOutputs != null && mountedOutputs.healthy();
+    }
+
     private boolean isLanguageAllowed(String language) {
         return properties.allowedLanguages().stream()
                 .anyMatch(lang -> lang.equalsIgnoreCase(language));
     }
 
-    private SandboxExecutionResult executeInSubprocess(String language, String code, long timeoutMs) {
+    private SandboxExecutionResult executeInSubprocess(String language, String code, long timeoutMs,
+            SandboxCancellation cancellation) {
         Path tempDir = null;
+        boolean released = false;
         try {
             tempDir = mountedOutputs == null
                     ? Files.createTempDirectory("sandbox-") : mountedOutputs.acquire();
@@ -133,13 +145,13 @@ public class SandboxExecutionService {
                             "PATH", "/usr/bin:/bin", "HOME", tempDir.toString(), "LANG", "C.UTF-8",
                             "PYTHONUNBUFFERED", "1", "PYTHONDONTWRITEBYTECODE", "1"),
                     java.time.Duration.ofMillis(timeoutMs), properties.maxOutputBytes(),
-                    SandboxCancellation.never());
-            if (mountedOutputs != null) {
-                if (!process.observation().cleanup().completed()) {
-                    return SandboxExecutionResult.error("Sandbox process cleanup incomplete");
-                }
-                mountedOutputs.release(tempDir);
+                    cancellation);
+            if (!process.observation().cleanup().completed()) {
+                return SandboxExecutionResult.error("Sandbox process cleanup incomplete");
             }
+            if (mountedOutputs != null) mountedOutputs.release(tempDir);
+            released = true;
+            if (cancellation.isCancellationRequested()) return SandboxExecutionResult.cancelled();
             int exitCode = process.exitCode().orElse(-1);
             String output = process.stdout().utf8();
             String errors = process.stderr().utf8();
@@ -170,6 +182,7 @@ public class SandboxExecutionService {
         } finally {
             // Clean up temporary directory
             if (mountedOutputs == null) cleanupTempDir(tempDir);
+            else if (tempDir != null && !released) mountedOutputs.quarantine();
         }
     }
 

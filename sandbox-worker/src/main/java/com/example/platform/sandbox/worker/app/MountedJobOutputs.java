@@ -68,12 +68,27 @@ final class MountedJobOutputs {
         return output;
     }
 
+    private final java.util.concurrent.atomic.AtomicInteger healthy = new java.util.concurrent.atomic.AtomicInteger(2);
+
+    boolean healthy() {
+        return healthy.get() > 0;
+    }
+
+    void quarantine() {
+        healthy.decrementAndGet();
+    }
+
     Path acquire() throws IOException {
         Path job = available.poll();
         if (job == null) throw new IOException("No sandbox output slot available");
-        verifyMount(job);
-        checkEmpty(job);
-        return job;
+        try {
+            verifyMount(job);
+            checkEmpty(job);
+            return job;
+        } catch (IOException | RuntimeException failure) {
+            quarantine();
+            throw failure;
+        }
     }
 
     private void verifyMount(Path job) throws IOException {

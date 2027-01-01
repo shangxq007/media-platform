@@ -5,111 +5,46 @@
 The sandbox runtime module provides code execution capabilities for user-submitted scripts.
 **Production environments must NOT enable in-process eval.**
 
-## Architecture
+## Private worker contract
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                        platform-app                              │
-│                                                                  │
-│  SandboxController ──► SandboxRuntimeService                     │
-│                              │                                   │
-│              ┌───────────────┼───────────────┐                   │
-│              │               │               │                   │
-│         execution-mode  execution-mode   execution-mode          │
-│         DISABLED        EXTERNAL         IN_PROCESS              │
-│              │               │               │                   │
-│              ▼               ▼               ▼                   │
-│         reject        SandboxWorkerPort   ScriptEngine.eval     │
-│                        (HTTP client)      (dev/test only)        │
-│                              │                                   │
-│                              ▼                                   │
-│                   ┌─────────────────────┐                        │
-│                   │  External Worker    │                        │
-│                   │  (isolated container)│                        │
-│                   └─────────────────────┘                        │
-└─────────────────────────────────────────────────────────────────┘
-```
+The API role runs one fixed interpreter check at startup when `app.sandbox.enabled`
+is true. Default, dev and production profiles keep this disabled. The check requires
+`app.sandbox.execution-mode=external`, `python` in `app.sandbox.allowed-languages`
+and `app.sandbox.worker.base-url` set to the isolated guest loopback
+`http://127.0.0.1:8091` or the private TLS origin `https://sandbox-worker:8091`.
+No public submission endpoint, script capability, result store or billing authority
+is registered by this check. Worker and workflow roles must never receive this API key.
 
-## Configuration
+Provision the same high-entropy API-only key separately in the two trusted
+processes. Set `app.sandbox.worker.api-key-file` in the API and
+`sandbox.worker.api-key-file` in the isolated sandbox. Use an absolute,
+non-symlink regular file, readable only by its owner, with 43–128 base64url
+characters. Never mount it into a job. Keep credentials, headers, code,
+private paths and session values out of logs and evidence. No credential
+or a failed interpreter probe keeps `GET /v1/sandbox/healthz` down.
 
-| Property | Default | Description |
-|----------|---------|-------------|
-| `sandbox.enabled` | `false` | Master switch. When false, all execute requests are rejected. |
-| `sandbox.execution-mode` | `disabled` | Execution mode: `disabled`, `external`, or `in-process`. |
-| `sandbox.allow-in-process-eval` | `false` | Allow `ScriptEngine.eval()` in the main JVM. **MUST be false in production.** |
-| `sandbox.allowed-languages` | `[]` | Comma-separated list of allowed languages. Empty = none allowed. |
-| `sandbox.max-execution-seconds` | `5` | Maximum execution time. Clamped to [1, 120]. |
-| `sandbox.max-output-bytes` | `1048576` | Maximum output size (1MB). |
-| `sandbox.worker.base-url` | `""` | External worker base URL (e.g., `http://sandbox-worker:8091`). |
-| `sandbox.worker.connect-timeout-ms` | `1000` | HTTP connect timeout. |
-| `sandbox.worker.read-timeout-ms` | `5000` | HTTP read timeout. |
+Every POST under `/v1/sandbox` requires a single API bearer credential,
+`X-Sandbox-Role` equal to `API`, and a bounded body with Content-Length.
+Request metadata grants no authority.
 
-## Execution Modes
+1. POST `/session` with an empty body. Split the reply at the slash into
+   `X-Sandbox-Generation` and `X-Sandbox-Request` for subsequent calls.
+   An unused ticket expires after 15 seconds. A restart changes the generation.
+2. POST `/execute` once with JSON fields `language`, `code` and `timeoutMs`.
+   The worker enforces its own limits. The response identifies the stable
+   worker separately from its session. The reported Python version comes from
+   a fixed confined probe. The current Jammy image uses distribution Python 3.
+   A successful version comparison grants no production policy approval.
+3. POST `/cancel` with the same binding. HTTP 202 acknowledges the request.
+   Only the original execution response with HTTP 409 and `CANCELLED`
+   confirms cancellation of an active process after cleanup. It carries no output.
+   A bare 409 rejects stale or consumed work. Treat a disconnect or error as
+   unconfirmed. Never infer settlement from transport status.
 
-| Mode | Description | Production? |
-|------|-------------|-------------|
-| `disabled` | All code execution is rejected. Safest default. | ✅ Yes |
-| `external` | Code is sent to an external sandbox worker via HTTP. Worker handles isolation. | ✅ Yes (with worker) |
-| `in-process` | Code runs in the main JVM via `ScriptEngine.eval()`. Blocklist-based protection. | ❌ Never |
-
-## Profile Behavior
-
-| Profile | `enabled` | `execution-mode` | `allowed-languages` |
-|---------|-----------|------------------|---------------------|
-| **default** | `false` | `disabled` | `[]` |
-| **dev** | `true` | `external` | `python` |
-| **prod** | `false` | `disabled` | `[]` |
-
-## External Worker API Contract
-
-### Request
-
-```
-POST /v1/sandbox/execute
-Content-Type: application/json
-
-{
-  "language": "python",
-  "code": "print('hello')",
-  "timeoutMs": 5000,
-  "maxOutputBytes": 1048576,
-  "metadata": {
-    "requestId": "req-123",
-    "traceId": "trace-456",
-    "tenantId": "tenant-a"
-  }
-}
-```
-
-### Response
-
-```json
-{
-  "status": "SUCCESS",
-  "stdout": "hello\n",
-  "stderr": "",
-  "exitCode": 0,
-  "durationMs": 123,
-  "truncated": false,
-  "errorCode": null,
-  "message": null,
-  "workerId": "sandbox-worker-1",
-  "runtime": "python:3.12"
-}
-```
-
-### Error Mapping
-
-| HTTP Status | Result Status | Meaning |
-|-------------|---------------|---------|
-| 2xx | SUCCESS | Execution succeeded |
-| 400, 422 | DENIED | Worker rejected request |
-| 403 | DENIED | Permission denied |
-| 408, 504 | TIMEOUT | Execution timed out |
-| 413 | FAILED | Output/request too large |
-| 500 | ERROR | Internal worker error |
-| Connection refused | ERROR | Worker unavailable |
-| Read timeout | TIMEOUT | Worker did not respond in time |
+In the supervised two-slot configuration set `sandbox.worker.mounted-job-outputs`
+only with two independent private 2 MiB tmpfs mounts for job outputs.
+The 1 MiB capture limit applies separately. Keep job isolation, deny egress,
+and verify child exit and empty mounts before reuse.
 
 ## Why Production Must Not Use In-Process Eval
 
@@ -117,18 +52,6 @@ Content-Type: application/json
 2. **Same-JVM execution**: `ScriptEngine.eval()` runs in the same JVM as the main application. A successful exploit has full access to the application, database credentials, and network.
 3. **No resource isolation**: Timeout only limits execution time, not CPU, memory, file system, or network access.
 4. **Audit risk**: Dynamic code execution is flagged in security audits.
-
-## How to Enable in Dev/Test
-
-```bash
-# Via environment variables
-SANDBOX_ENABLED=true
-SANDBOX_EXECUTION_MODE=external
-SANDBOX_WORKER_BASE_URL=http://sandbox-worker:8091
-
-# Via command line
---sandbox.enabled=true --sandbox.execution-mode=external --sandbox.worker.base-url=http://sandbox-worker:8091
-```
 
 ## Audit Logging
 

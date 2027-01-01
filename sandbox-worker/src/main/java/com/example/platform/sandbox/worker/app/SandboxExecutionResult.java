@@ -18,6 +18,7 @@ public record SandboxExecutionResult(
         FAILED,
         TIMEOUT,
         DENIED,
+        CANCELLED,
         ERROR
     }
 
@@ -36,6 +37,10 @@ public record SandboxExecutionResult(
 
     public static SandboxExecutionResult denied(String message) {
         return new SandboxExecutionResult(Status.DENIED, "", "", -1, 0, false, "DENIED", message);
+    }
+
+    public static SandboxExecutionResult cancelled() {
+        return new SandboxExecutionResult(Status.CANCELLED, "", "", -1, 0, false, "CANCELLED", "Execution cancelled");
     }
 
     public static SandboxExecutionResult error(String message) {
