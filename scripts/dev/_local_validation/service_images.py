@@ -250,6 +250,9 @@ def source_view(root, destination):
         return clean, bind if clean else split
 
     _, args = project(Path('.'))
+    # Split directories are empty mount points, never a writable source overlay.
+    args[0] = '--tmpfs'
+    args += ['--remount-ro', str(destination)]
     if set(map(Path, actual)) != paths:
         raise ValueError('incomplete source view')
     identity = hashlib.sha256(json.dumps(actual, sort_keys=True).encode()).hexdigest()

@@ -30,13 +30,13 @@ class ReuseTest(unittest.TestCase):
             item.write_bytes(b'first')
             subprocess.run(['/usr/bin/git', 'add', 'src/input'], cwd=root, check=True)
             args, first = api['source_view'](root, Path('/work'))
-            self.assertEqual(args, ['--dir', '/work', '--ro-bind', str(root/'src'), '/work/src'])
+            self.assertEqual(args, ['--tmpfs', '/work', '--ro-bind', str(root/'src'), '/work/src', '--remount-ro', '/work'])
             item.write_bytes(b'changed')
             self.assertNotEqual(first, api['source_view'](root, Path('/work'))[1])
             (root/'src/private').touch()
             split, _ = api['source_view'](root, Path('/work'))
-            self.assertEqual(split, ['--dir', '/work', '--dir', '/work/src',
-                                     '--ro-bind', str(item), '/work/src/input'])
+            self.assertEqual(split, ['--tmpfs', '/work', '--dir', '/work/src',
+                                     '--ro-bind', str(item), '/work/src/input', '--remount-ro', '/work'])
             item.unlink()
             item.symlink_to(root/'src/private')
             with self.assertRaisesRegex(ValueError, 'redirected'):
