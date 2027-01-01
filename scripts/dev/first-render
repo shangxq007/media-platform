@@ -152,9 +152,19 @@ try:
  gradle='/work/gradlew'
  if a.gradle:
   root=a.gradle.resolve().parents[1];args+=['--ro-bind',str(root),'/gradle'];gradle='/gradle/bin/gradle'
- init=R/'03-build/external-build.gradle';init.write_text('''gradle.projectsEvaluated { rootProject.tasks.register("exportValidationClasspath") { doLast {
+ init=R/'03-build/external-build.gradle';init.write_text('''gradle.projectsEvaluated {
  def modules=[":platform-app",":artifact-module",":media-module",":worker-fabric-module",":billing-module",":entitlement-module",":workflow-module",":outbox-event-module"]
- def testFiles=modules.collectMany { name -> rootProject.project(name).extensions.getByType(org.gradle.api.tasks.SourceSetContainer).test.runtimeClasspath.files.toList() }
+ def classpaths = modules.collect { name ->
+   rootProject.project(name).extensions.getByType(org.gradle.api.tasks.SourceSetContainer).test.runtimeClasspath
+ }
+ rootProject.tasks.register("exportValidationClasspath") {
+   // Resolving file names alone does not schedule the producers of test fixture JARs.
+   dependsOn(classpaths)
+   doLast {
+ def testFiles = classpaths.collectMany { it.files.toList() }
+ testFiles.findAll { it.name.endsWith(".jar") }.each { jar ->
+   if (!jar.isFile()) throw new GradleException("Missing test runtime JAR: " + jar.name)
+ }
  // Export only the resolved test dependencies needed inside the restricted runtime.
  testFiles = testFiles.collect { jar ->
    if (!jar.absolutePath.startsWith("/dependency-supply/modules-2/")) return jar
