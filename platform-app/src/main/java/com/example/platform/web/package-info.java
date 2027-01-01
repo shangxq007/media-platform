@@ -54,7 +54,6 @@
             "ingest :: diagnostics",
             "render :: asset", "render :: project-sources",
             "operation :: application",
-            "render :: product",
             "render :: search",
             "render :: semantic",
             "storage :: diagnostics",

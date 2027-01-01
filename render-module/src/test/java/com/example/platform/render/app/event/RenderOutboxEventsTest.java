@@ -16,6 +16,13 @@ class RenderOutboxEventsTest {
         var append = RenderOutboxEvents.RENDERJOBCOMPLETEDEVENT.append("tenant", event, "completion:job");
         assertEquals(event, router.decode("render.job.completed", 2, "render_job", "job", router.encode(append)).payload());
         assertThrows(IllegalArgumentException.class, () -> RenderOutboxEvents.RENDERJOBCOMPLETEDEVENT.append("foreign", event, null));
-        assertEquals(5, router.size());
+        var types = new RenderOutboxEvents().types();
+        assertEquals(List.of("render.job.created", "render.job.status.changed", "render.job.completed",
+                "render.job.failed"), types.stream().map(type -> type.name()).toList());
+        assertTrue(types.stream().allMatch(type -> type.version() == 2));
+        assertEquals(types.size(), router.size());
+        var retired = assertThrows(OutboxEventRouter.InvalidEvent.class,
+                () -> router.decode("render.cache.hash.invalidated", 1, "render_job", "job", router.encode(append)));
+        assertEquals("UNSUPPORTED_EVENT_VERSION", retired.code());
     }
 }
