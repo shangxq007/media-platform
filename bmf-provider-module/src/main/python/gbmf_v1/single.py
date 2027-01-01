@@ -155,6 +155,10 @@ def main():
             options['video_params']['x264-params'] = 'range=tv:colorprim=bt709:transfer=bt709:colormatrix=bt470bg'
             options['mux_params'] = {'movflags': '+write_colr'}
         audio = streams['audio'] if operation == 'encode-multitrack' else None
+        if audio is not None and len(sys.argv) == 9:
+            # The 48 kHz composite may decode a padded last AAC packet.
+            samples = math.ceil(Fraction(extent) * audio_params['sample_rate'])
+            audio = ff.atrim(audio, end_sample=str(samples))
         video = editing_intermediate(video, options)
         video.encode(audio, options).run()
     if not os.path.isfile(output) or os.path.getsize(output) == 0:

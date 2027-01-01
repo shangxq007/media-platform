@@ -711,9 +711,9 @@ def main():
                  if len(audio_inputs) > 1 else audio_inputs[0])
         mixed = ff.ff_filter(mixed, 'volume', str(len(audio_inputs) / 2))
         mixed = ff.ff_filter(mixed, 'aformat', sample_fmts='s16')
-    if separate_filters or layered:
-        # The overlay can repeat the terminal picture while its inputs flush.
-        canvas = ff.trim(canvas, end_frame=math.ceil(Fraction(duration) * output_rate))
+    # Delayed inputs can extend the primary stream even on a fused overlay.
+    frame_limit = math.ceil(output_rate * Fraction(duration))
+    canvas = ff.trim(canvas, end_frame=frame_limit)
     encoder = canvas.encode(mixed, {'output_path': output, 'format': 'mp4',
                           'video_params': video_params,
                           'audio_params': {'codec': 'aac', 'sample_rate': 48000, 'channels': 2}})

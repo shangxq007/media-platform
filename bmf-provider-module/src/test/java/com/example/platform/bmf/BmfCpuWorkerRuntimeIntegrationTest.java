@@ -701,11 +701,70 @@ class BmfCpuWorkerRuntimeIntegrationTest {
         return task;
     }
 
+    @Test
+    void delayedOverlayAndAacPaddingCannotExtendTheRequestedRange() throws Exception {
+        Path runtime = configuredRuntime();
+        Path python = runtime.resolve("host-bundle/usr/bin/python3.9");
+        var launcher = BubblewrapSandboxCapabilityDetector.detect().launcher().orElseThrow();
+        var workspace = BmfSandboxWorkspace.under(temp.resolve("bounded"));
+        var policy = new BmfSandboxExecutionPolicyResolver(python, runtime, workspace,
+                Duration.ofSeconds(45), 2_000_000, launcher.capabilities());
+        var executor = new SandboxRuntimeCommandExecutor(launcher, policy, SandboxCancellation.never(),
+                workspace.outputStagingRoot());
+        Path background = temp.resolve("background.mp4");
+        Path overlay = temp.resolve("overlay.mp4");
+        Path sound = temp.resolve("sound.wav");
+        for (Path clip : List.of(background, overlay)) {
+            String color = clip.equals(overlay) ? "blue" : "red";
+            runFfmpeg(List.of("-f", "lavfi", "-i", "color=" + color + ":s=320x240:r=24:d=2",
+                    "-c:v", "libx264", clip.toString()), temp.resolve(color + ".log"));
+        }
+        runFfmpeg(List.of("-f", "lavfi", "-i", "sine=sample_rate=48000:duration=2",
+                "-ac", "2", sound.toString()), temp.resolve("tone.log"));
+        var end = MediaTime.parse("2/1");
+        var top = new ExecutionInputId("top");
+        var audio = new ExecutionInputId("audio");
+        var layers = List.of(new BmfCpuTranscodePlan.TimedInput(INPUT_ID, MediaTime.ZERO, end),
+                new BmfCpuTranscodePlan.TimedInput(top, MediaTime.parse("1/2"), MediaTime.parse("3/2"),
+                        1, false, 1, false, 0, new BmfCpuTranscodePlan.VideoPlacement(0, 0, 1, 1, 0, 0, 1, 0, 1, .5),
+                        com.example.platform.render.domain.renderplan.VideoEffectSpec.IDENTITY,
+                        MediaTime.ZERO, MediaTime.parse("1/1"), MediaTime.ZERO),
+                new BmfCpuTranscodePlan.TimedInput(audio, MediaTime.ZERO, end, 2, true));
+        var inputs = List.of(materialized(background), materialized(overlay, top), materialized(sound, audio));
+        for (var op : List.of(BmfOperation.MULTITRACK_COMPOSITE, BmfOperation.MULTITRACK_ENCODE)) {
+            String tag = op.operationKey();
+            var plan = new BmfCpuTranscodePlan(TASK_ID, BmfCpuProvider.BINDING, op, INPUT_ID, OUTPUT_ID,
+                    Optional.empty(), op == BmfOperation.MULTITRACK_COMPOSITE ? layers : List.of(),
+                    Optional.of(end), Optional.of(FrameRate.of(24, 1)), new RenderRaster(320, 240));
+            Path file = temp.resolve(tag + ".mp4");
+            try (var output = executor.execute(new BmfCpuRuntimeAdapter(python).adapt(plan, context(tag)), inputs)) {
+                Files.copy(output.content(), file);
+            }
+            var probe = Path.of(System.getProperty("bmf.test.scoringRuntime")).resolve("ffprobe");
+            Path result = temp.resolve(tag + ".streams");
+            var process = new ProcessBuilder(probe.toString(), "-v", "error", "-count_frames",
+                    "-show_entries", "stream=codec_type,duration,nb_read_frames", "-of", "csv=p=0", file.toString())
+                    .redirectErrorStream(true).redirectOutput(result.toFile()).start();
+            if (!process.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                throw new AssertionError("duration probe timed out");
+            }
+            assertThat(process.exitValue()).as(Files.readString(result)).isZero();
+            assertThat(Files.readAllLines(result)).contains("video,2.000000,48")
+                    .anyMatch(line -> line.startsWith("audio,2.000000,"));
+            inputs = List.of(materialized(file));
+        }
+    }
+
     private static MaterializedExecutionInput materialized(Path source) throws Exception {
+        return materialized(source, INPUT_ID);
+    }
+
+    private static MaterializedExecutionInput materialized(Path source, ExecutionInputId id) throws Exception {
         byte[] digest = MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(source));
-        var pin = new ArtifactPin(new ArtifactId("bmf-source"),
+        var pin = new ArtifactPin(new ArtifactId("bmf-" + id.value()),
                 ContentDigest.sha256(HexFormat.of().formatHex(digest)));
-        return new MaterializedExecutionInput(INPUT_ID, pin,
+        return new MaterializedExecutionInput(id, pin,
                 new MaterializedArtifact(pin, source, Files.size(source)));
     }
 
