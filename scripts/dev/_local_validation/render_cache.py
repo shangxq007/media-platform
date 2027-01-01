@@ -78,13 +78,21 @@ def check_mounts(folder):
     number = f"{os.major(dev)}:{os.minor(dev)}"
     local = Path("/proc/self/mountinfo").read_text()
     tables = {local}
+    own_namespace = os.readlink("/proc/self/ns/mnt")
     for proc in Path("/proc").glob("[0-9]*"):
         try:
             if proc.stat().st_uid != os.getuid():
                 continue
-            if (proc / "stat").read_text().rsplit(")", 1)[1].split()[0] in ("Z", "X"):
+            if (proc / "stat").read_bytes().rsplit(b")", 1)[1].split()[0] in (b"Z", b"X"):
                 continue
-            tables.add((proc / "mountinfo").read_text())
+            table = (proc / "mountinfo").read_text()
+            if not table.strip():
+                # Chrooted peers can see an empty projection of our namespace.
+                # Its complete table is already covered by /proc/self/mountinfo.
+                require(os.readlink(proc / "ns/mnt") == own_namespace,
+                        "unreadable peer mount namespace")
+            else:
+                tables.add(table)
         except (ProcessLookupError, FileNotFoundError):
             require(not proc.exists(), "incomplete mount information")
     volume = [(base, mount) for device, base, mount in entries(local)
