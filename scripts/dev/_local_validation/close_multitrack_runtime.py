@@ -12,12 +12,14 @@ def process_identity(pid):
         return None
 
 
-def close(base, env, root, run, volume, clients, command):
+def close(base, env, root, run, volume, clients, command, *, before_suite=False):
     report = {'result': 'BLOCKED', 'containers': [], 'volume': volume}
     label = 'media-platform.f8-run'
     def podman(name, *args):
         return command(name, base + list(args), environment=env)
     try:
+        if before_suite and (clients is not None or (root/'04-tests/pg18').exists()):
+            raise RuntimeError('uncertain client ownership')
         if clients is not None:
             app = Path((root / '07-runtime/current-apps.txt').read_text().strip())
             proof = json.loads((app / 'complete.json').read_text())
@@ -53,6 +55,10 @@ def close(base, env, root, run, volume, clients, command):
                           f'label={label}={run}', '--format', '{{.Name}}').split()
         assert set(volumes) <= {volume}
         if volume in volumes:
+            proof = json.loads(podman('multitrack-volume-owner', 'volume', 'inspect', volume))[0]
+            if (proof['Name'] != volume or proof['Labels'].get(label) != run
+                    or proof.get('Driver') != 'local' or proof.get('Options')):
+                raise RuntimeError('volume ownership or backing uncertain')
             podman('multitrack-remove-volume', 'volume', 'rm', volume)
         report['remaining_containers'] = podman('multitrack-container-inventory', 'ps', '-aq', '--no-trunc').split()
         assert report['remaining_containers'] == []
