@@ -8,7 +8,15 @@ owner: platform
 
 # Current Known Gaps
 
-> Treat the June 2026 inventory below as historical context. Check the [current handoff](../governance/project-state/current-state.yaml) and [capability lookup](../../../ARCHITECTURE_AND_CAPABILITIES.md) before reuse.
+### Artifact conversion follow-up
+
+The archived September 2026 [conversion decision](../../adr/typed-artifact-conversion-foundation.md)
+still needs a production schema review of the historical V18 proposal and a review of remaining
+MediaAsset callers against the Artifact contracts. The original six container initialization
+failures remain unresolved in that record. Do not run historical migration instructions against
+the current baseline.
+
+> Treat the June 2026 inventory below as historical context. Check the [current handoff](../governance/project-state/current-state.yaml) and [capability lookup](../ARCHITECTURE_AND_CAPABILITIES.md) before reuse.
 
 > **Last validated:** 2026-06-18
 > **Source:** [Platform Fact Gathering Report](../platform-fact-gathering-report.md) + [Release Candidate Readiness](../../review/release-candidate-readiness-2026-06-17.md)

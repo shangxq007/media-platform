@@ -1,6 +1,6 @@
 # Deployment Architecture
 
-Start with the [local entry points](../../DEPLOY.md), the [development baseline](../development/canonical-baseline.md) and the [migration contract](../database/flyway-migration-baseline.md). This page describes the checked-in topology. A runnable deployment also needs approved images, credentials, network routes and an operator-owned environment.
+Start with the [local entry points](../deployment/DEPLOY.md), the [development baseline](../development/canonical-baseline.md) and the [migration contract](../database/flyway-migration-baseline.md). This page describes the checked-in topology. A runnable deployment also needs approved images, credentials, network routes and an operator-owned environment.
 
 ## Docker Build Pipeline
 
@@ -31,4 +31,4 @@ The loopback smoke script verifies application responses, including degraded rea
 
 ## Verification
 
-Use [supported startup, verification and recovery](../../DEPLOY.md). Run python3 -B scripts/test_infra_launchers.py -v offline. Actual isolation, authentication, image provenance, health and rollback require separate runtime evidence.
+Use [supported startup, verification and recovery](../deployment/DEPLOY.md). Run python3 -B scripts/test_infra_launchers.py -v offline. Actual isolation, authentication, image provenance, health and rollback require separate runtime evidence.

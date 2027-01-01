@@ -25,6 +25,10 @@ Neither replaces: ADRs, architecture contracts, or source code.
 
 ### LikeC4 (ARCHITECTURE INTENT)
 
+- LikeC4 map: https://r2.scribe.cc.cd/architecture/maps/latest/index.html
+- LikeC4 source: https://r2.scribe.cc.cd/architecture/maps/likec4/media-platform.likec4
+- JSON export: https://r2.scribe.cc.cd/architecture/maps/latest/exports.json
+
 - Source: `docs/architecture/maps/likec4/media-platform.likec4`
 - LikeC4 expresses what Spring cannot: actors, external systems, deployment units,
   trust boundaries, runtime authorities, durable orchestration, effect execution,

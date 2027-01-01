@@ -15,7 +15,7 @@
 | [module-reference.md](../module-reference.md) | 模块说明 |
 | [development-guidelines.md](../development-guidelines.md) | 开发规范 |
 | [usage-guide.md](../usage-guide.md) | 使用指南 |
-| [部署指南](../../../DEPLOY.md) | 部署检查清单与回滚 |
+| [部署指南](../../deployment/DEPLOY.md) | 部署检查清单与回滚 |
 | [production-acceptance-checklist.md](../production-acceptance-checklist.md) | 生产验收清单（Temporal/R2/LiteLLM/编辑器等） |
 | [faq.md](../faq.md) | FAQ |
 | [incremental-rendering.md](../incremental-rendering.md) | 增量渲染 |

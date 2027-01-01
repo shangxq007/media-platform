@@ -1,4 +1,4 @@
-> Historical walkthrough. Current [entry points and storage safeguards](../DEPLOY.md) and [deployment architecture](architecture/08-deployment-architecture.md) supersede the commands, ports and topology below. Do not execute historical commands.
+> Historical walkthrough. Current [entry points and storage safeguards](deployment/DEPLOY.md) and [deployment architecture](architecture/08-deployment-architecture.md) supersede the commands, ports and topology below. Do not execute historical commands.
 
 > Current database-test entry: [PostgreSQL 18 test infrastructure](../scripts/testinfra/README.md). Older container/H2 test instructions below are superseded for database tests and do not authorize them. Application startup remains a separate contract.
 

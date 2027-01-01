@@ -1,6 +1,6 @@
 # Render Farm Readiness and Worker Lease Design
 
-> Historical deployment, CI and routing examples are superseded. Use [supported startup, verification and recovery](../../DEPLOY.md).
+> Historical deployment, CI and routing examples are superseded. Use [supported startup, verification and recovery](../deployment/DEPLOY.md).
 
 **Created:** 2026-06-12
 **Status:** Design document — no runtime implementation

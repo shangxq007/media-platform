@@ -29,7 +29,7 @@ Spring Boot 宽松绑定示例：
 | 本地文件存储根路径 | `APP_STORAGE_LOCAL_ROOT=/data/storage`（对应 `app.storage.local-root`） |
 | 外部工具路径 | `MEDIA_FFMPEG_PATH`、`MEDIA_FFPROBE_PATH` |
 
-Use [supported startup, verification and recovery](../DEPLOY.md).
+Use [supported startup, verification and recovery](deployment/DEPLOY.md).
 
 ## 3. 挂载配置文件（`spring.config.import`）
 

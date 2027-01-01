@@ -5,7 +5,7 @@
 
 ---
 
-Use [supported startup, verification and recovery](../DEPLOY.md).
+Use [supported startup, verification and recovery](deployment/DEPLOY.md).
 
 Historical sizing estimates below require revalidation.
 

@@ -354,7 +354,12 @@ def main() -> int:
         return 0 if results[0]['exit_code'] == 0 else 1
 
     if args.command == 'guards':
+        guard = ['scripts/guards/check-local-guardrails.sh']
         results = [
+            run_command(guard, run_dir, 'root-index', 120),
+            run_command([*guard, '--commit', git('rev-parse', 'HEAD')], run_dir, 'root-commit', 120),
+            run_command(['python3', '-IB', 'scripts/guards/test_root_admission.py'],
+                        run_dir, 'root-admission-selftest', 120),
             run_command(['bash', 'scripts/check-architecture-drift.sh', '--quiet'], run_dir, 'architecture-drift', 900),
             run_command(['bash', 'scripts/guards/test_credential_residue_pattern.sh'],
                         run_dir, 'credential-residue-pattern', 120),

@@ -8,10 +8,7 @@ MODE="${1:-check-env}"
 API_BASE="${API_BASE_URL:-https://api.render.cc.cd}"
 TENANT_ID="${TENANT_ID:-ten_307b8956545642a9a45097f2f480a7b4}"
 PROJECT_ID="${PROJECT_ID:-prj_6802ca7a12c24aafa31cf77fa63890be}"
-REPORT_FILE="${REPORT_FILE:-reports/r2-preview-smoke-report.json}"
 REDACT="${SMOKE_REDACT_LOGS:-true}"
-
-mkdir -p reports
 
 echo "=== R2 Preview Smoke ==="
 echo "Mode: $MODE"

@@ -18,7 +18,7 @@
 | 前端卷 | [05-前端实现](05-frontend.md) | 前端 |
 | 集成卷 | [06-集成矩阵](06-integration.md) | 平台集成、运维 |
 | 配置卷 | [07-配置与 Profiles](07-configuration.md) | 开发、SRE |
-| 部署卷 | [当前部署指南](../../../DEPLOY.md) · [历史卷](08-deployment.md) | SRE、发布 |
+| 部署卷 | [当前部署指南](../../deployment/DEPLOY.md) · [历史卷](08-deployment.md) | SRE、发布 |
 | 运维卷 | [09-安全与可观测](09-security-ops.md) | 安全、SRE |
 | 演进卷 | [10-路线图](10-roadmap.md) | 产品、规划 |
 | 索引 | [11-专题文档索引](11-doc-index.md) | 查阅既有专题 doc |
@@ -30,11 +30,11 @@
 | 你想… | 去读 |
 |-------|------|
 | 5 分钟理解系统形态 | [01-架构原则](01-architecture.md) |
-| 本地跑通 | [开发入口](../../../DEPLOY.md) + [faq.md](../faq.md) |
+| 本地跑通 | [开发入口](../../deployment/DEPLOY.md) + [faq.md](../faq.md) |
 | 接 LiteLLM / R2 / Vault | [06-集成矩阵](06-integration.md) + [07-配置与 Profiles](07-configuration.md) |
-| 接 Authentik 登录 / OIDC | [authentik-oidc-resource-server.md](../authentik-oidc-resource-server.md) + [运行配置](../../../DEPLOY.md) |
+| 接 Authentik 登录 / OIDC | [authentik-oidc-resource-server.md](../authentik-oidc-resource-server.md) + [运行配置](../../deployment/DEPLOY.md) |
 | 增量渲染 / AI 改时间线 | [04-核心实现](04-implementation.md) + 专题 [incremental-rendering.md](../incremental-rendering.md) |
-| 部署与恢复 | [部署指南](../../../DEPLOY.md) |
+| 部署与恢复 | [部署指南](../../deployment/DEPLOY.md) |
 | 为什么 `/forbidden` | [05-前端实现](05-frontend.md) §导航 + [faq.md](../faq.md) |
 
 ---
@@ -42,7 +42,7 @@
 ## 与旧版 `architecture.md` 的关系
 
 - [architecture.md](../architecture.md)：简图、数据流、Provider 路由（保持轻量）。
-- 本分卷 **01** 讲原则与取舍；实现细节在 **04–05**；部署与恢复见[当前部署指南](../../../DEPLOY.md)。
+- 本分卷 **01** 讲原则与取舍；实现细节在 **04–05**；部署与恢复见[当前部署指南](../../deployment/DEPLOY.md)。
 
 ---
 

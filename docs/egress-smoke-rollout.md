@@ -6,4 +6,4 @@ For private offline checks combine docker-compose.dev.yml with infra/egress/comp
 
 Verify the pinned Squid identity, effective ACL and actual Java client routing using an approved isolated HTTPS fixture with no secrets. Correlate an allowed request with proxy evidence. Test denied domains, direct bypass, metadata, private destinations and sandbox egress. Include DNS changes, proxy outage and recovery. Never log request secrets or full URLs.
 
-If isolation fails, withdraw affected work and restore the reviewed configuration. Recheck denials before admission. See [runtime recovery](../DEPLOY.md).
+If isolation fails, withdraw affected work and restore the reviewed configuration. Recheck denials before admission. See [runtime recovery](deployment/DEPLOY.md).

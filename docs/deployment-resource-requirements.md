@@ -173,7 +173,7 @@ spring:
 
 ### Deployment Topology
 
-Use [supported startup, verification and recovery](../DEPLOY.md).
+Use [supported startup, verification and recovery](deployment/DEPLOY.md).
 
 ### App ↔ Temporal Deployment Relationship
 

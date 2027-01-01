@@ -8,7 +8,7 @@ Start the renderer with a fresh process identity, the enrolled node and physical
 credential and a trusted HTTPS certificate on port 8090. The standalone renderer does not poll
 Temporal. The dedicated media WORKER creates its own native queue and calls
 `HttpWorkerRuntimeCommandExecutor.pair` with the enrolled identity and approved plugin binding
-before it registers. See [installation and replacement](../../DEPLOY.md).
+before it registers. See [installation and replacement](../deployment/DEPLOY.md).
 
 A TLS request to `POST /api/remote-worker/pair` authenticates the client and verifies the installed
 binding. The renderer accepts one client nonce for its lifetime and returns its own process

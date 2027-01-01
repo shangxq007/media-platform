@@ -157,16 +157,6 @@ curl -X POST /api/v1/prompts/files/import \
 
 ---
 
-## MANIFEST 一致性
+## 提示词来源
 
-平台维护 `prompts/MANIFEST.md` 记录：
-- 所有提示词模板状态
-- 版本历史
-- 执行统计
-- 缺口报告
-- 人工复核点
-
-```bash
-curl -X POST /api/v1/prompts/manifest/validate \
-  -d '{"prompts": {}}'
-```
+历史开发会话及其执行清单已归档。当前提示词模板和接口以 [prompt-module](../../prompt-module/) 为准。

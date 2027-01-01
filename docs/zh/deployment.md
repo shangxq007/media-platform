@@ -1,4 +1,4 @@
-> 历史记录。下列步骤已停用。当前 PostgreSQL 18、独立迁移、工作器和恢复说明见[部署指南](../../DEPLOY.md)。
+> 历史记录。下列步骤已停用。当前 PostgreSQL 18、独立迁移、工作器和恢复说明见[部署指南](../deployment/DEPLOY.md)。
 
 # 部署清单与回滚方案
 
@@ -86,7 +86,7 @@
 
 ## 回滚方案
 
-Use [supported startup, verification and recovery](../../DEPLOY.md).
+Use [supported startup, verification and recovery](../deployment/DEPLOY.md).
 
 ---
 

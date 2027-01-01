@@ -1,6 +1,6 @@
 # 代码反推版：当前系统真实实现说明
 
-> Historical deployment, CI and routing examples are superseded. Use [supported startup, verification and recovery](../DEPLOY.md).
+> Historical deployment, CI and routing examples are superseded. Use [supported startup, verification and recovery](deployment/DEPLOY.md).
 
 > **生成方式**：仅基于代码、配置、脚本、测试、K8s manifests、CI workflow 反向推导，不依赖已有 docs 目录内容。
 > **生成日期**：2026-05-28

@@ -1,6 +1,6 @@
 # Production Deployment Preparation
 
-> Historical deployment, CI and routing examples are superseded. Use [supported startup, verification and recovery](../../DEPLOY.md).
+> Historical deployment, CI and routing examples are superseded. Use [supported startup, verification and recovery](../deployment/DEPLOY.md).
 
 ## Overview
 
@@ -131,4 +131,4 @@ This document summarizes the current state of the media platform for production 
 
 ## Current checks
 
-Use [supported startup, verification and recovery](../../DEPLOY.md).
+Use [supported startup, verification and recovery](../deployment/DEPLOY.md).

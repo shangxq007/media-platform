@@ -34,13 +34,13 @@ Follow the [root instructions](../../AGENTS.md) and consult the [effective decis
 | `docs/operations/flyway-baseline-runbook.md` | DB migration tasks |
 | `docs/operations/flyway-migration-guide.md` | Adding new migrations |
 | `docs/operations/ci-verification-guide.md` | CI/debugging tasks |
-| DEPLOY.md | Supported runtime and recovery |
+| docs/deployment/DEPLOY.md | Supported runtime and recovery |
 | `docs/render/adr/ADR-001` through `ADR-007` | Render provider decisions |
 | `docs/architecture/07-architecture-decisions.md` | Architecture decisions |
 | `docs/api/01-api-strategy.md` | API development |
 | `docs/frontend/react-architecture.md` | Frontend development |
 | `docs/review/issue-001-*` through `issue-003b-*` | Recent P0 fixes |
-| `DEPLOY.md` | Docker deployment |
+| `docs/deployment/DEPLOY.md` | Docker deployment |
 | `docs/roadmap/technical-debt-roadmap.md` | Tech debt tracking |
 
 **Load method:** Agent reads when task requires specific domain knowledge  

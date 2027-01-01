@@ -239,7 +239,7 @@ graph LR
 | 2. Backend | `gradle:9.1-jdk25-noble` | `app.jar` (bootJar) |
 | 3. Runtime | `eclipse-temurin:25-jre-jammy` | Port 8080 |
 
-Use [supported startup, verification and recovery](../../../DEPLOY.md).
+Use [supported startup, verification and recovery](../../deployment/DEPLOY.md).
 
 ### Render Execution Modes
 

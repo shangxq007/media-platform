@@ -1,6 +1,6 @@
 # 基础设施即代码（IaC）：放在哪、能否抹平云差异
 
-Use [supported startup, verification and recovery](../DEPLOY.md).
+Use [supported startup, verification and recovery](deployment/DEPLOY.md).
 
 ---
 

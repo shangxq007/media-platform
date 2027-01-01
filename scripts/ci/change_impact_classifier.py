@@ -150,7 +150,7 @@ def classify_path(raw_path: str) -> tuple[str, ...]:
         categories.add("backend_runtime")
 
     if not _under(path, "frontend/") and (
-        path in {"settings.gradle.kts", "settings.gradle", "build.gradle.kts", "build.gradle", "gradle.properties", "gradlew", "gradlew.bat"}
+        path in {"settings.gradle.kts", "settings.gradle", "build.gradle.kts", "build.gradle", "gradle.properties", "gradlew"}
         or path in JOOQ_BUILD_GRAPH_PATHS
         or _under(path, "gradle/")
         or basename in {"build.gradle.kts", "build.gradle"}

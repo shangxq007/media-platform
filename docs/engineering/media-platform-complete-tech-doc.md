@@ -1208,7 +1208,7 @@ frontend/src/components/export/
 
 ## 9. 运维部署架构
 
-Use [supported startup, verification and recovery](../../DEPLOY.md).
+Use [supported startup, verification and recovery](../deployment/DEPLOY.md).
 
 ## 10. 安全设计
 
@@ -2097,7 +2097,7 @@ GET    /api/v1/render/jobs/{jobId}/status       # 渲染进度
 GET    /api/v1/render/jobs?projectId=xxx        # 按项目查询
 ```
 
-Use [supported startup, verification and recovery](../../DEPLOY.md).
+Use [supported startup, verification and recovery](../deployment/DEPLOY.md).
 
 ### A.3 导出/导入
 
@@ -2223,7 +2223,7 @@ app:
 
 ### B.2 Docker Compose Configuration
 
-Use [supported startup, verification and recovery](../../DEPLOY.md).
+Use [supported startup, verification and recovery](../deployment/DEPLOY.md).
 
 ---
 

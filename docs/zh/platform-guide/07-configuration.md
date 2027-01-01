@@ -7,10 +7,10 @@
 ## 配置文件位置
 
 ```
-platform/platform-app/src/main/resources/
-├── application.yml           # 默认（含 dev active）
+platform-app/src/main/resources/
+├── application.yml           # 基础配置
 ├── application-dev.yml
-├── application-prod.yml      # 若存在
+├── application-prod.yml
 ├── application-ai.yml
 ├── application-litellm.yml
 ├── application-r2.yml
@@ -27,7 +27,7 @@ platform/platform-app/src/main/resources/
 
 | Profile | 用途 |
 |---------|------|
-| `dev` | H2、安全关闭、占位 OpenAI key、本地友好项 |
+| `dev` | PostgreSQL、Flyway、本地安全设置 |
 | `prod` | PostgreSQL、Flyway、安全开启 |
 | `litellm` | AI → LiteLLM Proxy |
 | `ai` | AI Bean 与 routing |
@@ -41,15 +41,15 @@ platform/platform-app/src/main/resources/
 ## 启动示例
 
 ```bash
-# 最小本地
-./gradlew :platform-app:bootRun
+# 仅用于本地，先准备 PostgreSQL 及连接参数
+SPRING_PROFILES_ACTIVE=dev ./gradlew :platform-app:bootRun
 
 # 全栈集成（按需补环境变量）
 SPRING_PROFILES_ACTIVE=dev,litellm,r2,vault,temporal \
   ./gradlew :platform-app:bootRun
 ```
 
-`bootRun` 默认带 `dev`（见 `platform-app/build.gradle.kts`）。
+显式选择开发配置。仅在隔离的本地环境使用 dev。
 
 ---
 
@@ -76,7 +76,7 @@ SPRING_PROFILES_ACTIVE=dev,litellm,r2,vault,temporal \
 | `APP_SECURITY_OAUTH2_LEGACY_HMAC_JWT_ENABLED` | OIDC 模式下同时接受 dev 自签 JWT |
 | `APP_SECURITY_OAUTH2_USER_ID_CLAIM` | 平台用户 ID claim（默认 `platform_user_id`，迁移 `user-1`） |
 
-完整清单：[部署指南](../../../DEPLOY.md)、[vault-and-rustfs-setup.md](../vault-and-rustfs-setup.md)、[authentik-oidc-resource-server.md](../authentik-oidc-resource-server.md)。
+完整清单：[部署指南](../../deployment/DEPLOY.md)、[vault-and-rustfs-setup.md](../vault-and-rustfs-setup.md)、[authentik-oidc-resource-server.md](../authentik-oidc-resource-server.md)。
 
 ---
 
@@ -100,9 +100,9 @@ SPRING_PROFILES_ACTIVE=dev,litellm,r2,vault,temporal \
 
 ---
 
-## 默认 dev 注意项
+## dev 注意项
 
-- `spring.flyway.enabled=false`（H2 内存）
+- `spring.flyway.enabled=true`（PostgreSQL）
 - `app.security.enabled=false`
 - `spring.graphql.enabled=false`（避免 GraphQL schema 启动问题）
 - 部分 Provider（如 VapourSynth）在 `application-dev.yml` 中关闭

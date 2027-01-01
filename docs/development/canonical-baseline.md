@@ -4,6 +4,39 @@ Open this repository root in VS Code. Select a JDK25 installation through Java: 
 Runtime. The Gradle wrapper pins 9.1.0. Spring Boot 4.2.0, JDBC42.7.14, Flyway11.20.3 and jOOQ3.21.9
 are declared by the build. No machine-specific SDK path or credential belongs in VS Code settings.
 
+## Repository root
+
+The owner in [CODEOWNERS](../../.github/CODEOWNERS) reviews the path, its consumer and the
+[executable policy](../../scripts/guards/root_admission.py) together. Reuse an existing location
+first. For each new name, rename, type change or retirement, explain who uses it now, why a
+nested location cannot work, and how to verify it. Change the policy and its
+[fixtures](../../scripts/guards/test_root_admission.py) together. Retire a name with its last
+consumer. Keep documentation in docs/, scripts in scripts/ and generated output in ignored
+build or supervised temporary locations. Keep private inputs, caches, task reports, evidence,
+handoffs and one-off ledgers out of version control.
+
+| Responsible area | Root consumer and placement | Verification |
+|---|---|---|
+| Project maintainers | Git, repository overview and instruction discovery | Instruction guard and README links |
+| Build and module owners | Gradle Wrapper, gradle/ and project paths relative to settings, including platform-algorithms/graph | Run ./gradlew projects and the affected module tests. Check optional builds separately. |
+| Runtime | Docker build context, distinct Compose files, example inputs and infra/ paths resolved from the checkout | [Deployment checks](../deployment/DEPLOY.md) |
+| Web | frontend/ is the working directory of the UI build and tests | Run frontend tests and build |
+| Verification | .github/ workflow discovery, .semgrep/ CI rules, governance/ test selection tables, policies/ dependency rules, formal/ verification sources | Classifier, test selection, drift and affected verification checks |
+| Release maintainers | Existing k8s/ and gitops/ readers still use checkout-relative paths pending their coordinated retirement | Check remaining consumers offline and verify external effects before retirement |
+| API and test maintainers | contracts/ snapshot tooling, test-assets/ fixture lookup, test-conformance-support/ shared test sources | Contract checks, fixture lookup and affected test tasks |
+| Developer tooling | .vscode/ shared templates, hook configuration and Renovate discovery at checkout level | Review template changes, hook tests and dependency policy |
+| Documentation and tooling | docs/ cross-links and scripts/ invoked from the checkout | Document governance, local guards and CI checks |
+
+Use the JDK major selected by [the Gradle build](../../build.gradle.kts). Choose one local
+selector if needed. [SDKMAN!](../sdkman.md) reads .sdkmanrc with sdk env and
+[asdf](../asdf-vm.md) reads .tool-versions. The optional [Nix shell](../nix.md) uses the
+checkout flake for development tools independently of the BMF lab. Use ./gradlew for builds.
+
+Run scripts/guards/check-local-guardrails.sh on the complete staged index. The
+scripts/dev/verify guards command checks both the index and HEAD. CI checks the checkout
+against the event commit even with no staged changes. Review local-only diagnostics separately.
+Keep private .env files untracked. Only use placeholders in the tracked example.
+
 ## Build
 
 From the repository root, with JAVA_HOME selecting JDK25:
@@ -124,7 +157,7 @@ Check the product and cleanup results under the chosen output directory. On fail
 
 For an interactive session use an OIDC-configured API and the project account on that installation. Open the API origin, sign in and select a project where the account can edit, submit renders, read artifacts and manage deliveries. Check the workspace and project in the navigation bar. Follow the [two creator tasks](../../README.md#two-creator-tasks). A second login must use the same actor to recover private output reservations. The automatic launcher exits after validation and its test accounts expire.
 
-Choose the [supported local entry](../../DEPLOY.md) and check [service boundaries](../architecture/08-deployment-architecture.md). The optional development Compose file exercises services separately. It does not issue interactive OIDC accounts or start a Temporal cluster. Supply independent private values for POSTGRES_PASSWORD, SPRING_FLYWAY_PASSWORD, SPRING_DATASOURCE_PASSWORD, WORKER_DATASOURCE_PASSWORD, APP_JWT_SECRET, APP_REMOTE_WORKER_API_KEY, RUSTFS_ACCESS_KEY and RUSTFS_SECRET_KEY in the shell. Use a unique project name, a fresh APP_REMOTE_WORKER_INCARNATION_ID for each start and a private Linux host. Compose expands the RustFS inputs even without the s3 profile. Do not print resolved configuration containing those values. Reserve loopback 5432, 8080, 8090 and 8091. Check the 9000 conflict with Authentik before adding object storage. On new PG18 data verify role initialization, database health, then migration before the API.
+Choose the [supported local entry](../deployment/DEPLOY.md) and check [service boundaries](../architecture/08-deployment-architecture.md). The optional development Compose file exercises services separately. It does not issue interactive OIDC accounts or start a Temporal cluster. Supply independent private values for POSTGRES_PASSWORD, SPRING_FLYWAY_PASSWORD, SPRING_DATASOURCE_PASSWORD, WORKER_DATASOURCE_PASSWORD, APP_JWT_SECRET, APP_REMOTE_WORKER_API_KEY, RUSTFS_ACCESS_KEY and RUSTFS_SECRET_KEY in the shell. Use a unique project name, a fresh APP_REMOTE_WORKER_INCARNATION_ID for each start and a private Linux host. Compose expands the RustFS inputs even without the s3 profile. Do not print resolved configuration containing those values. Reserve loopback 5432, 8080, 8090 and 8091. Check the 9000 conflict with Authentik before adding object storage. On new PG18 data verify role initialization, database health, then migration before the API.
 
 ```sh
 docker compose -p "$PRIVATE_PROJECT" -f docker-compose.dev.yml config --quiet

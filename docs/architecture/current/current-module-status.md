@@ -8,7 +8,7 @@ owner: platform
 
 # Current Module Status
 
-> Treat the June 2026 inventory below as historical context. Check the [current handoff](../governance/project-state/current-state.yaml) and [capability lookup](../../../ARCHITECTURE_AND_CAPABILITIES.md) before reuse.
+> Treat the June 2026 inventory below as historical context. Check the [current handoff](../governance/project-state/current-state.yaml) and [capability lookup](../ARCHITECTURE_AND_CAPABILITIES.md) before reuse.
 
 > **Last validated:** 2026-06-22 (Source of Truth Validation)
 

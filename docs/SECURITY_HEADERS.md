@@ -104,7 +104,7 @@ manifest-src 'self';
 ### Docker Compose (Local Development)
 
 Headers are applied by Spring Security when `app.security.enabled=true` (default in `application-prod.yml`).
-Check effective security settings and response headers in the selected [Compose configuration](../DEPLOY.md).
+Check effective security settings and response headers in the selected [Compose configuration](deployment/DEPLOY.md).
 
 ---
 

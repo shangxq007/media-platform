@@ -767,7 +767,7 @@ implementation("io.jsonwebtoken:jjwt-api:0.12.6")
 
 ## 4. 运维部署架构
 
-Use [supported startup, verification and recovery](../../DEPLOY.md).
+Use [supported startup, verification and recovery](../deployment/DEPLOY.md).
 
 ### 4.3 Flyway Migration 策略
 
@@ -1279,7 +1279,7 @@ open platform-app/build/reports/jacoco/test/html/index.html
 - [ ] **Secrets 配置** 核验受控注入、身份和实际访问权限
 - [ ] **Domain 配置**: 确认域名和 CORS 配置正确
 
-Use [supported startup, verification and recovery](../../DEPLOY.md).
+Use [supported startup, verification and recovery](../deployment/DEPLOY.md).
 
 **签字人**: _________________ **日期**: _________________
 
@@ -2017,7 +2017,7 @@ app:
 
 ### C.2 Docker Compose Configuration
 
-Use [supported startup, verification and recovery](../../DEPLOY.md).
+Use [supported startup, verification and recovery](../deployment/DEPLOY.md).
 
 ---
 

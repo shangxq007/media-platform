@@ -2,7 +2,7 @@
 
 > **Document Navigation**: [docs/README.md](./README.md). CI uses a fixed JDK, see `.github/workflows/ci.yml` at the repository root.
 
-This repository uses **Java 25** as the Gradle toolchain (see `JavaLanguageVersion.of(25)` in the root [`build.gradle.kts`](../build.gradle.kts)). **Nix** is an **optional** tool for providing a reproducible local development environment. It complements the **Gradle Wrapper** and **Foojay Toolchains**, not replaces them.
+This repository uses **Java 25** as the Gradle toolchain (see `JavaLanguageVersion.of(25)` in the root [`build.gradle.kts`](../build.gradle.kts)). **Nix** is an **optional** tool for providing a local development shell. It complements the **Gradle Wrapper** and **Foojay Toolchains**, not replaces them.
 
 ---
 
@@ -10,7 +10,7 @@ This repository uses **Java 25** as the Gradle toolchain (see `JavaLanguageVersi
 
 Nix is a powerful package manager and build system that provides:
 
-- **Reproducible environments**: Same tools and dependencies across all developer machines
+- **Development shell** with the tools declared in the root flake
 - **Declarative configuration**: Environment defined in `flake.nix`
 - **Isolation**: Tools are installed without affecting the host system
 - **Cross-platform**: Works on any Linux distribution and macOS
@@ -40,7 +40,7 @@ echo "experimental-features = nix-command flakes" >> ~/.config/nix/nix.conf
 1. **Enter the development shell**:
 
    ```bash
-   nix develop
+   nix develop --no-write-lock-file
    ```
 
    This will download and set up JDK 25, Gradle, OpenTofu, and Docker client.
@@ -110,7 +110,7 @@ The repository root contains a `flake.nix` file that defines the development env
 | Feature | Nix | asdf | SDKMAN |
 |---------|-----|------|--------|
 | **Scope** | Full environment (any package) | Multi-language via plugins | JVM-focused |
-| **Reproducibility** | High (flake.lock pins all dependencies) | Medium (plugin-dependent) | Medium |
+| **Reproducibility** | Inputs may vary without a committed lock | Medium (plugin-dependent) | Medium |
 | **Isolation** | Strong (Nix store) | Weak (modifies PATH) | Weak (modifies PATH) |
 | **Learning Curve** | Steep | Gentle | Gentle |
 | **Cross-platform** | Linux, macOS | Linux, macOS, Windows (WSL2) | Linux, macOS, Windows (WSL2) |

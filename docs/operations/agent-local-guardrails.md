@@ -26,6 +26,8 @@ pre-commit install
 scripts/guards/check-local-guardrails.sh
 ```
 
+See the [repository root rules](../development/canonical-baseline.md#repository-root) for index and CI coverage.
+
 ## Hook Failures
 
 If a hook fails:

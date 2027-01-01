@@ -308,4 +308,4 @@ media-platform/
 
 ---
 
-*由 Kilo Code 生成 (Prompt 55)。完整执行历史见 [../../prompts/MANIFEST.md](../../prompts/MANIFEST.md)。*
+*由 Kilo Code 生成 (Prompt 55)。历史执行清单已归档。当前提示词实现见 [prompt-module](../../prompt-module/)。*

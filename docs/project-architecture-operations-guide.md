@@ -1,6 +1,6 @@
 # 项目架构、运维、开发与智能渲染路线图
 
-> Historical deployment, CI and routing examples are superseded. Use [supported startup, verification and recovery](../DEPLOY.md).
+> Historical deployment, CI and routing examples are superseded. Use [supported startup, verification and recovery](deployment/DEPLOY.md).
 
 N90 分支的剧本、分镜、逐放置复核和 Agent 操作请使用[创作操作指南](architecture/current/storyboard-interchange.md#操作指南)。项目共享模型和跨域依赖的长期规则见 [OD-032、OD-033](governance/OWNER_DECISIONS.md#od-033-dependencies-and-updates)。
 
@@ -271,7 +271,7 @@ flowchart TD
 
 ### Egress Flow
 
-Use [supported startup, verification and recovery](../DEPLOY.md).
+Use [supported startup, verification and recovery](deployment/DEPLOY.md).
 
 ---
 
@@ -553,7 +553,7 @@ CREATED → QUEUED → RUNNING → COMPLETED / FAILED
 
 ### Worker Responsibilities
 
-Use [supported startup, verification and recovery](../DEPLOY.md).
+Use [supported startup, verification and recovery](deployment/DEPLOY.md).
 
 ### Artifact Storage
 
@@ -575,7 +575,7 @@ Use [supported startup, verification and recovery](../DEPLOY.md).
 
 ### Local Testing Path
 
-Use [supported startup, verification and recovery](../DEPLOY.md).
+Use [supported startup, verification and recovery](deployment/DEPLOY.md).
 
 ### Known Gaps
 
@@ -588,12 +588,12 @@ Use [supported startup, verification and recovery](../DEPLOY.md).
 
 ## 10. 部署
 
-Use [supported startup, verification and recovery](../DEPLOY.md).
+Use [supported startup, verification and recovery](deployment/DEPLOY.md).
 ---
 
 ## 11. 运维 Runbook
 
-Use [supported startup, verification and recovery](../DEPLOY.md).
+Use [supported startup, verification and recovery](deployment/DEPLOY.md).
 ### Audit Export
 
 - 前端 `AuditLogPage.vue` → CSV 导出
@@ -607,7 +607,7 @@ Use [supported startup, verification and recovery](../DEPLOY.md).
 
 ### Sandbox Worker
 
-Use [supported startup, verification and recovery](../DEPLOY.md).
+Use [supported startup, verification and recovery](deployment/DEPLOY.md).
 
 ### Troubleshooting
 
@@ -707,7 +707,7 @@ Use [supported startup, verification and recovery](../DEPLOY.md).
 - [ ] `npx vitest run` 全部通过
 - [ ] `npm run build` 成功
 
-Use [supported startup, verification and recovery](../DEPLOY.md).
+Use [supported startup, verification and recovery](deployment/DEPLOY.md).
 
 ### Egress
 

@@ -9,4 +9,4 @@
 
 Use [local verification](../dev/verify.md). Check the actual event, base, changed paths and classification in scripts/ci/change_impact_classifier.py against .github/workflows/ci.yml. Confirm required jobs run, failures propagate and skipped jobs have a valid classification. Preserve build, test, security and provenance evidence. Review OCI eligibility independently. No deployment or promotion follows these checks.
 
-Use [supported startup, verification and recovery](../../DEPLOY.md).
+Use [supported startup, verification and recovery](../deployment/DEPLOY.md).
