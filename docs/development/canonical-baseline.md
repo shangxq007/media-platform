@@ -39,6 +39,12 @@ Keep private .env files untracked. Only use placeholders in the tracked example.
 
 ## Build
 
+Import the root settings file in the IDE and refresh the Gradle model after a directory move.
+Run `./gradlew projects` from the root and use the stable project path in task names.
+The [source guide](../architecture/current/current-module-status.md) links to the five physical groups.
+Verify both FFmpeg packaging modes with `./gradlew :platform-distribution:verifyDualDistributionPluginDigest`.
+See the [Compose guide](../deployment/DEPLOY.md) for working directories and private inputs.
+
 Use JDK25 with the approved Gradle distribution. Run under the existing supervisor in a
 private checkout. Supply absolute paths to the verified dependency source and private job root.
 

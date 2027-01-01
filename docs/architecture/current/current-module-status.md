@@ -25,6 +25,18 @@ owner: platform
 
 **HISTORICAL**　`marketplace-module`、`federation-query-module`、`scheduler-module`、`cloud-resource-module`、`composite-resource-module`、`config-module`、`datasource-module` 已退出默认工程清单。定时与工作流见第 08 组，当前配置和数据源从第 12 组的装配入口追踪。下方保留早期清单供查旧提交。
 
+### 从业务组到源码目录
+
+[Gradle 设置](../../../settings.gradle.kts)把原有工程名映射到物理目录。选择测试时仍使用原工程名，例如从仓库根运行 `./gradlew :identity-access-module:test --tests '*AuthPermissionVocabularyConsistencyTest'`。
+
+| 要找的代码 | 从这里开始 |
+|---|---|
+| API、独立 Worker 和发行装配 | [applications](../../../applications) |
+| 权限、素材、编辑、渲染、智能辅助、执行、交付和运营 | [modules](../../../modules) 下按业务查找 |
+| 插件运行时、FFmpeg 和 BMF | [providers](../../../providers) |
+| 共享契约、内核、数据库、配置和算法 | [foundation](../../../foundation)，图算法任务仍用 `:platform-algorithms:graph` |
+| 黄金样本和跨工程测试源码 | [testing](../../../testing)，由使用它们的工程发现 |
+
 ## 01 身份、项目与访问
 
 **成员能打开项目，为什么不能保存？**

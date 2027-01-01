@@ -80,7 +80,11 @@ API、流程 Worker、媒体 Worker 和迁移是不同的启动职责。远端�
 | worker-fabric-module | 准入、占用、派发和执行证明 | artifact-module, entitlement-module, media-execution-plan-module, outbox-event-module, sandbox-isolation-module, storage-module |
 | workflow-module | 定义、计划、运行、审核与回放 | artifact-module, identity-access-module, media-capability-contracts, media-execution-plan-module, observability-module, operation-module, outbox-event-module, platform-algorithms/graph, policy-governance-module, render-module, shared-kernel, timeline-module |
 
-## 2026-05-18 的示意图及后续原文（历史）
+### 旧依赖的现状
+
+`commerce-module`、`payment-module` 和 `extension-module` 已退出默认构建。额度授权由 `entitlement-module` 负责，用量观测接口在 `usage-contract-module`。插件发现和装配见 [provider-plugin-runtime-module](../../providers/provider-plugin-runtime-module/build.gradle.kts)。通知与交付共用 `delivery-module`，字体处理与渲染共用 `render-module`，各自保留独立的 Spring Modulith 包边界。
+
+## 2026-05-18 历史架构摘录
 
 旧图与旧测试数字仅供追溯。当前约束取自源码包声明和当次 ModularityTest 结果。
 
@@ -99,8 +103,6 @@ graph TD
     end
 
     subgraph Commerce["Commerce & Access"]
-        COM["commerce-module"]
-        PAY["payment-module"]
         BILL["billing-module"]
         ENT["entitlement-module"]
         QUOTA["quota-billing-module"]
@@ -109,7 +111,6 @@ graph TD
 
     subgraph Platform["Platform Services"]
         PM["prompt-module"]
-        EXT_MOD["extension-module"]
         SANDBOX["sandbox-runtime-module"]
         IAM["identity-access-module"]
         NOTIF["notification-module"]
@@ -130,7 +131,6 @@ graph TD
     BILL --> SK
     ENT --> SK
     PM --> SK
-    EXT_MOD --> SK
     IAM --> SK
     NOTIF --> SK
     OBS --> SK
@@ -147,12 +147,10 @@ graph TD
     RM -->|"api"| AI_MOD
     RM -->|"api, domain"| STO
     WF -->|"feature-flags"| PG
-    COM --> PAY
-    PAY --> BILL
     BILL --> ENT
 ```
 
-## Module Classification
+### Module Classification (historical)
 
 ### By Spring Modulith Type
 
@@ -171,7 +169,7 @@ graph TD
 | `storage-module` | `domain` | `storage.domain` (BlobStorage, StorageObjectRef) |
 | `policy-governance-module` | `feature-flags` | `policy.api` (FeatureFlagEvaluator) |
 
-## Cross-Module Dependencies (non-shared-kernel)
+### Cross-Module Dependencies (non-shared-kernel) (historical)
 
 | Source | Target | Named Interfaces | Justification |
 |--------|--------|------------------|---------------|
@@ -179,17 +177,15 @@ graph TD
 | `render-module` | `storage-module` | `API`, `domain` | Artifact storage via port |
 | `workflow-module` | `policy-governance-module` | `feature-flags` | Feature flag evaluation in activities |
 
-## Event-Based Decoupled Dependencies
+### Event-Based Decoupled Dependencies (historical)
 
 | Source | Target | Events | Mechanism |
 |--------|--------|--------|-----------|
 | `render-module` | `audit-compliance-module` | `RenderJobCompletedEvent`, `RenderJobFailedEvent` | `@EventListener` |
 | `render-module` | `notification-module` | `RenderJobCreatedEvent`, `RenderJobStatusChangedEvent`, `ArtifactCreatedEvent` | `@EventListener` |
-| `commerce-module` | `payment-module` | `CheckoutInitiatedEvent` | `@EventListener` |
-| `payment-module` | `billing-module` | `PaymentSucceededEvent` | `@EventListener` |
 | `billing-module` | `entitlement-module` | `BillingStateChangedEvent` | `@EventListener` |
 
-## Forbidden Dependencies
+### Forbidden Dependencies (historical)
 
 | # | Forbidden | Reason |
 |---|-----------|--------|
@@ -199,14 +195,12 @@ graph TD
 | 4 | `audit-compliance-module` → business | Infrastructure independence |
 | 5 | `outbox-event-module` → `notification-module` | Use events |
 | 6 | `outbox-event-module` → `audit-compliance-module` | Use events |
-| 7 | `entitlement-module` → `payment-module` | Consumes billing, not payment |
-| 8 | `entitlement-module` → `commerce-module` | No direct dependency |
 | 9 | `billing-module` → `entitlement-module` | Billing feeds entitlement |
 | 10 | `quota-billing-module` → `entitlement-module` | Quota is input to entitlement |
 | 11 | `sandbox-runtime-module` → any business | Isolated by design |
 | 12 | `render-module` → `audit-compliance-module` (direct) | Must use events |
 
-## ModularityTest
+### ModularityTest (historical)
 
 ```java
 // applications/platform-app/src/test/java/.../ModularityTest.java

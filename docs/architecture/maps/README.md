@@ -1,5 +1,11 @@
 # Architecture Maps
 
+Use the [twelve business groups](../current/current-module-status.md) to trace a user action.
+The [direct dependency table](../03-module-architecture.md) follows Gradle identities.
+Resolve physical directories through [settings](../../../settings.gradle.kts) when opening source files.
+Notification and delivery share one build project. Font processing and rendering share another.
+Keep the package boundaries visible in the Spring Modulith views.
+
 **Status:** ACTIVE
 **Authority:** ARCH-MAP.0 / ADR-027
 
