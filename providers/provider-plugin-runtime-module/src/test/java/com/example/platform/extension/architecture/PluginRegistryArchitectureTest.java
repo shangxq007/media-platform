@@ -37,7 +37,7 @@ class PluginRegistryArchitectureTest {
     private static final Path EXTENSION_SRC =
             Path.of("src/main/java/com/example/platform/extension");
     private static final Path PROVIDER_PLUGIN_RUNTIME_SRC = Path.of(
-            "../providers/provider-plugin-runtime-module/src/main/java/com/example/platform/providerplugin");
+            "src/main/java/com/example/platform/providerplugin");
 
     private static final List<String> P1_DOMAIN_FILES = List.of(
             "domain/PluginDescriptor.java",

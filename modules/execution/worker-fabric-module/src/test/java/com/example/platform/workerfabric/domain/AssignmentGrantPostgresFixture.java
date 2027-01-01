@@ -38,14 +38,14 @@ final class AssignmentGrantPostgresFixture {
     }
 
     private static Path canonicalMigrationDirectory() {
-        Path workingDirectory = Path.of("").toAbsolutePath().normalize();
-        for (Path candidate : new Path[] {
-                workingDirectory.resolve("../applications/platform-app/src/main/resources/db/migration"),
-                workingDirectory.resolve("applications/platform-app/src/main/resources/db/migration")}) {
-            Path normalized = candidate.normalize();
-            if (Files.isRegularFile(normalized.resolve("V1__baseline.sql"))) {
-                return normalized;
+        Path workingDirectory = Path.of(System.getProperty("project.root.dir", "")).toAbsolutePath().normalize();
+        for (Path root = workingDirectory; root != null; root = root.getParent()) {
+            if (!Files.isRegularFile(root.resolve("settings.gradle.kts"))) continue;
+            Path migrations = root.resolve("applications/platform-app/src/main/resources/db/migration");
+            if (Files.isRegularFile(migrations.resolve("V1__baseline.sql"))) {
+                return migrations;
             }
+            break;
         }
         throw new IllegalStateException(
                 "canonical platform-app Flyway migration directory is unavailable from "

@@ -550,10 +550,14 @@ def main() -> None:
     known_symbols.update(current)
     known_symbols.update(successor_paths.values())
     known_symbols.update(parse_surface(surface, "post-base new")[1] for surface in new_surfaces)
-    all_main_source = "\n".join(
-        java_source(module / "src/main/java")
-        for module in ROOT.iterdir()
-        if module.is_dir() and (module / "src/main/java").is_dir())
+    sources = sorted(path for pattern in (
+        "applications/*", "modules/*/*", "providers/*", "foundation/*", "foundation/*/*"
+    ) for path in ROOT.glob(pattern + "/src/main/java") if path.is_dir())
+    if not sources or any(p / "src/main/java" not in sources for p in (PROVIDER, PLUGIN_RUNTIME)):
+        fail("missing production sources for provider authority scan")
+    all_main_source = "\n".join(java_source(path) for path in sources)
+    if not all_main_source.strip():
+        fail("empty production scan")
     if re.search(r"\bpackage\s+com\.example\.platform\.render\.domain\."
                  r"(?:plan|effect|transition|scenario|visual)\b", executable_java(all_main_source)):
         fail("test-only planner package restored in production")

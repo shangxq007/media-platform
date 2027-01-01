@@ -604,7 +604,7 @@ class TimelineMergeConflictDetectorTest {
             // Try multiple paths for different working directories
             String[] paths = {
                     "modules/rendering/render-module/src/main/java/com/example/platform/render/domain/timeline/diff/merge/TimelineMergeConflictDetector.java",
-                    "../modules/rendering/render-module/src/main/java/com/example/platform/render/domain/timeline/diff/merge/TimelineMergeConflictDetector.java",
+                    "../../../modules/rendering/render-module/src/main/java/com/example/platform/render/domain/timeline/diff/merge/TimelineMergeConflictDetector.java",
                     "src/main/java/com/example/platform/render/domain/timeline/diff/merge/TimelineMergeConflictDetector.java"
             };
             for (String p : paths) {

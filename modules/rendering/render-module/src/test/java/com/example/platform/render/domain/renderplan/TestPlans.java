@@ -85,7 +85,7 @@ import java.util.Set;
 final class TestPlans {
     static String readCodecSource() throws java.io.IOException {
         return java.nio.file.Files.readString(java.nio.file.Path.of(
-                "../foundation/contracts/render-plan-contracts/src/main/java/com/example/platform/render/domain/renderplan/RenderPlanCanonicalCodec.java"));
+                "../../../foundation/contracts/render-plan-contracts/src/main/java/com/example/platform/render/domain/renderplan/RenderPlanCanonicalCodec.java"));
     }
 
 
