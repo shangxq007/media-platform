@@ -100,6 +100,9 @@ class ImageLease:
         seal = self.root/'media-platform-vfs.json'
         if seal.resolve(strict=True) != seal or not os.statvfs(seal).f_flag & os.ST_RDONLY:
             raise ValueError('invalid image seal')
+        expected = os.environ.get('IMAGE_SEAL_SHA256')
+        if not expected or file_hash(seal) != expected:
+            raise ValueError('missing or mismatched supervisor-approved VFS seal')
         data = json.loads(seal.read_bytes())
         if (data['index'] != self.digest or data['driver'] != 'vfs'
                 or data['platform'] != 'linux/amd64' or platform.machine() not in ('amd64', 'x86_64')
@@ -120,23 +123,45 @@ class ImageLease:
         host, store = info['host'], info['store']
         if (not host['security']['rootless'] or host['idMappings'] != self.mapping
                 or store['graphRoot'] != str(private/'storage') or store['runRoot'] != str(private/'runroot')
+                or store['configFile'] != str(private/'storage.conf')
                 or store['graphDriverName'] != 'vfs' or store['containerStore']['number'] != 0):
             raise ValueError('wrong private service store or rootless mapping')
 
-    def receipt(self, output, ids):
+    def selected(self, ids):
         self.verify()
         if ids != self.ids:
             raise ValueError('running service identity differs from pinned source')
-        (output/'07-runtime/image-source.json').write_text(json.dumps(self.identity, sort_keys=True))
+        self.observed = {}
+
+    def running(self, output, index, container):
+        self.verify()
+        ident = container['Id']
+        if (not re.fullmatch('[0-9a-f]{64}', ident) or container['Image'] != self.ids[index]
+                or not container['State']['Running'] or container['State']['Pid'] <= 0
+                or ident in self.observed.values() or index in self.observed):
+            raise ValueError('unexpected running service identity')
+        self.observed[index] = ident
+        if len(self.observed) == len(self.ids):
+            record = dict(self.identity, containers=[self.observed[i] for i in range(len(self.ids))])
+            with (output/'07-runtime/image-source.json').open('x') as stream:
+                json.dump(record, stream, sort_keys=True)
 
     def verify_receipt(self, output):
         self.verify()
-        if json.loads((output/'07-runtime/image-source.json').read_bytes()) != self.identity:
+        record = json.loads((output/'07-runtime/image-source.json').read_bytes())
+        containers = record.pop('containers')
+        if (record != self.identity or len(containers) != len(self.ids)
+                or len(set(containers)) != len(self.ids)):
             raise ValueError('child image source mismatch')
         commands = json.loads((output/'commands.json').read_bytes())
         if any(c['name'].startswith(('pull-', 'load-')) for c in commands):
             raise ValueError('unexpected service image import')
-        for label in ('pg', 'temporal')[:len(self.ids)]:
+        for label, ident in zip(('pg', 'temporal'), containers):
+            if (not re.fullmatch('[0-9a-f]{64}', ident)
+                    or (output/('create-' + label + '.stdout')).read_text().strip() != ident
+                    or not any(c['name'] == 'create-' + label and c['exit_code'] == 0 for c in commands)
+                    or not any(c['name'] == 'inspect-' + ident[:12] and c['exit_code'] == 0 for c in commands)):
+                raise ValueError('missing or inconsistent service creation receipt')
             if not any(c['name'] == 'verify-image-id-' + label and c['exit_code'] == 0 for c in commands):
                 raise ValueError('missing service identity check')
 
@@ -152,11 +177,31 @@ def resolve(args, storage, temporal):
     return lease
 
 
+def lifecycle(root, run, event, **details):
+    """Retain only ownership and outcome metadata, never credentials."""
+    journal = root/'07-runtime/service-lifecycle.jsonl'
+    flags = os.O_WRONLY | os.O_NOFOLLOW | os.O_APPEND
+    if event == 'declare':
+        flags |= os.O_CREAT | os.O_EXCL
+    fd = os.open(journal, flags, 0o600)
+    try:
+        if os.fstat(fd).st_nlink != 1:
+            raise ValueError('linked service ledger')
+        record = json.dumps(dict(run=run, event=event, **details)).encode() + b'\n'
+        if os.write(fd, record) != len(record):
+            raise OSError('short service ledger write')
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def services(output, command, env, private, settings, lease):
     # Only the supplied read-only graph may satisfy service identities.
     if (private.resolve() != private or private == lease.root
             or lease.root in private.parents or private in lease.root.parents):
         raise ValueError('service storage overlaps an immutable input')
+    if any(os.path.lexists(private/name) for name in ('storage', 'runroot')):
+        raise ValueError('refuse preexisting private service graph')
     conf = private/'storage.conf'
     with conf.open('x', encoding='utf-8') as stream:
         stream.write(settings)
@@ -169,8 +214,54 @@ def services(output, command, env, private, settings, lease):
         command('verify-image-' + label, podman + ['image', 'exists', image], environment=env)
         ids.append(command('verify-image-id-' + label,
                            podman + ['image', 'inspect', '--format', '{{.Id}}', image], environment=env))
-    lease.receipt(output, ids)
+    lease.selected(ids)
     return podman
+
+
+def source_view(root, destination):
+    """Expose an exact worktree without linking Git metadata or writable outputs."""
+    import subprocess
+    tracked = subprocess.check_output(['/usr/bin/git', 'ls-files', '-z'], cwd=root)
+    paths = {Path(os.fsdecode(item)) for item in tracked.split(b'\0') if item}
+    if not paths or any('.git' in item.parts for item in paths):
+        raise ValueError('invalid source inventory')
+    # Bind whole top-level entries only when their complete contents are source.
+    names = sorted({path.parts[0] for path in paths})
+    actual, args = {}, ['--dir', str(destination)]
+    def refuse(error):
+        raise error
+    for name in names:
+        entry = root/name
+        if entry.is_symlink() or os.path.ismount(entry):
+            raise ValueError('redirected source')
+        args.extend(['--ro-bind', str(entry), str(destination/name)])
+        files = [entry] if entry.is_file() else []
+        for directory, children, leaves in ([] if files else os.walk(entry, onerror=refuse)):
+            for child in children:
+                if (Path(directory)/child).is_symlink() or os.path.ismount(Path(directory)/child):
+                    raise ValueError('redirected source directory')
+            files.extend(Path(directory)/filename for filename in leaves)
+        for item in files:
+            relative = item.relative_to(root)
+            if relative not in paths:
+                raise ValueError('untracked content under selected source directory')
+            actual[relative.as_posix()] = [file_hash(item), item.stat().st_mode]
+    if set(map(Path, actual)) != paths:
+        raise ValueError('incomplete source view')
+    identity = hashlib.sha256(json.dumps(actual, sort_keys=True).encode()).hexdigest()
+    return args, identity
+
+
+def build_inputs(root, gradle, cache):
+    if (not cache or not gradle or cache.name != 'modules-2' or not cache.is_dir()
+            or cache.resolve(strict=True) != cache or gradle.resolve(strict=True) != gradle
+            or gradle.parts[-2:] != ('bin', 'gradle') or not gradle.is_file()
+            or not os.access(gradle, os.X_OK)):
+        raise ValueError('canonical offline Gradle distribution and modules-2 required')
+    wrapper = (root/'gradle/wrapper/gradle-wrapper.properties').read_text()
+    version = next(line for line in wrapper.splitlines() if line.startswith('distributionUrl='))
+    version = version.split('/gradle-')[-1].rsplit('-', 1)[0]
+    file_hash(gradle.parents[1]/'lib'/('gradle-launcher-' + version + '.jar'))
 
 
 def runtime_inputs(output, dependency_root):

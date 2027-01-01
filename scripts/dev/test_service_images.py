@@ -20,6 +20,52 @@ class ReuseTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 api['supply_args'](p, d, env)
 
+    def test_checkout_is_read_only_and_metadata_is_private(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(['/usr/bin/git', 'init', '-q'], cwd=root, check=True)
+            (root/'src').mkdir()
+            item = root/'src/input'
+            item.write_bytes(b'first')
+            subprocess.run(['/usr/bin/git', 'add', 'src/input'], cwd=root, check=True)
+            args, first = api['source_view'](root, Path('/work'))
+            self.assertEqual(args, ['--dir', '/work', '--ro-bind', str(root/'src'), '/work/src'])
+            item.write_bytes(b'changed')
+            self.assertNotEqual(first, api['source_view'](root, Path('/work'))[1])
+            (root/'src/private').touch()
+            with self.assertRaisesRegex(ValueError, 'untracked'):
+                api['source_view'](root, Path('/work'))
+
+    def test_partial_start_reclaims_only_private_owned_volume(self):
+        close = runpy.run_path(str(HERE/'_local_validation/close_multitrack_runtime.py'))['close']
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'07-runtime').mkdir()
+            api['lifecycle'](root, 'test', 'declare', volume='db')
+            with self.assertRaises(FileExistsError):
+                api['lifecycle'](root, 'test', 'declare', volume='db')
+            names = []
+            def command(name, argv, environment):
+                names.append(name)
+                if name == 'multitrack-owned-volumes':
+                    return 'db'
+                if name == 'multitrack-volume-owner':
+                    return json.dumps([dict(Name='db', Driver='local', Labels={'media-platform.f8-run':owner})])
+                return ''
+            import sys
+            sys.path.insert(0, str(HERE/'_local_validation'))
+            try:
+                owner = 'neighbor'
+                with self.assertRaisesRegex(RuntimeError, 'ownership'):
+                    close([], {}, root, 'test', 'db', None, command, before_suite=True)
+                self.assertNotIn('multitrack-remove-volume', names)
+                owner = 'test'
+                close([], {}, root, 'test', 'db', None, command, before_suite=True)
+                self.assertEqual(names.count('multitrack-remove-volume'), 1)
+            finally:
+                sys.path.pop(0)
+
     def test_build_never_reads_service_inputs(self):
         self.assertIsNone(api['resolve'](SimpleNamespace(build_only=True), {}, True))
 
@@ -61,16 +107,28 @@ class ReuseTest(unittest.TestCase):
                     if name=='private-store':
                         return json.dumps(dict(host=dict(security=dict(rootless=True), idMappings=lease.mapping),
                             store=dict(graphRoot=str(private/'storage'),runRoot=str(private/'runroot'),
-                                       graphDriverName='vfs',containerStore={'number':0})))
+                                       configFile=str(private/'storage.conf'), graphDriverName='vfs',containerStore={'number':0})))
                     return lease.ids[api['ROLES'].index(argv[-1])]
                 api['services'](out, command, {}, private, 'test', lease)
                 self.assertEqual(len(commands), 1+2*count)
+                receipt = out/'07-runtime/image-source.json'
+                self.assertFalse(receipt.exists())
+                for i, label in enumerate(('pg', 'temporal')[:count]):
+                    ident = str(i+1)*64
+                    observed = dict(Id=ident, Image='0'*64, State=dict(Running=True, Pid=42))
+                    with self.assertRaisesRegex(ValueError, 'running service'):
+                        lease.running(out, i, observed)
+                    lease.running(out, i, dict(observed, Image=lease.ids[i]))
+                    (out/('create-'+label+'.stdout')).write_text(ident)
+                    commands.extend([dict(name='create-'+label, exit_code=0),
+                                     dict(name='inspect-'+ident[:12], exit_code=0)])
                 (out/'commands.json').write_text(json.dumps(commands))
                 lease.verify_receipt(out)
                 commands.append(dict(name='load-pg', exit_code=0))
                 (out/'commands.json').write_text(json.dumps(commands))
                 with self.assertRaisesRegex(ValueError, 'unexpected'):
                     lease.verify_receipt(out)
+                receipt.unlink()
                 (private/'storage.conf').unlink()
 
     def test_ordered_dependency_mounts_and_invalidation(self):

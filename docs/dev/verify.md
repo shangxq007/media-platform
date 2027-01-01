@@ -84,7 +84,13 @@ own rootless pause child to exit. An unexpected child or unconfirmed teardown bl
 probe. Keep the reservation and the directory for reconciliation after any hold.
 For routine offline container launches use an approved read-only VFS supply with `--image-store`
 and `--image-index-sha256` together. The digest is SHA-256 over the concatenated
-binary SHA-256 values of the sealed image and layer indexes in that order. Verify the whole
+binary SHA-256 values of the sealed image and layer indexes in that order. The supervisor must export the approved digest of
+`media-platform-vfs.json` as `IMAGE_SEAL_SHA256` from the independent generation record.
+Do not derive the expected value from the selected store. The seal binds the verified tree,
+platform, mappings, index and archive digests. Inspect running container IDs and image IDs
+before accepting the child receipt. A writable store or a missing seal stops this path.
+Use a clean tracked source view with read-only mounts and private build outputs. Mixed
+affected checks need the approved dependency cache on a read-only mount. Verify the whole
 supply before sealing. Keep each run's writable graph, runtime and database isolated.
 Stop a routine service launch if its verified supply is unavailable. See [reuse and isolation](#reuse-and-isolation).
 Check tmpfs budgets and mounts independently. Stop for readmission before exceeding a bound.

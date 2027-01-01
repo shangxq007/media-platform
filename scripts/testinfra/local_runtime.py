@@ -74,7 +74,17 @@ def sandbox_prefix(path):
     if java_config.is_dir() and not java_config.is_symlink():prefix+=['--ro-bind',str(java_config),str(java_config)]
     for trust in ('/etc/alternatives','/etc/ssl/certs/java','/var/lib/ca-certificates/java-cacerts'):
         if Path(trust).exists() and not Path(trust).is_symlink():prefix+=['--ro-bind',trust,trust]
-    paths=[d['source'],*d['runtime_dirs'],d['ca']]
+    source = Path(d['source'])
+    paths = [*d['runtime_dirs'], d['ca']]
+    if (source/'.git').exists():
+        import runpy
+        view = runpy.run_path(str(source/'scripts/dev/_local_validation/service_images.py'))
+        mounts, _ = view['source_view'](source, source)
+        prefix.extend(mounts)
+        if any(Path(item).resolve() == source or Path(item).resolve() in source.parents for item in paths):
+            raise PolicyError('refuse overlapping checkout mount')
+    else:
+        paths.insert(0, source)
     for value in paths:
         p=Path(value)
         if not p.is_absolute() or p.is_symlink() or not p.exists():raise PolicyError('local mounted runtime missing')

@@ -237,11 +237,11 @@ def banner(text: str) -> None:
     print(f'\n=== {text} ===', flush=True)
 
 
-def run_command(command: list[str], log_dir: Path, name: str, timeout: int) -> dict:
+def run_command(command: list[str], log_dir: Path, name: str, timeout: int, env=None) -> dict:
     started = time.time()
     stdout_path, stderr_path = log_dir / f'{name}.stdout', log_dir / f'{name}.stderr'
     with stdout_path.open('w') as stdout, stderr_path.open('w') as stderr:
-        completed = subprocess.run(command, cwd=ROOT, stdout=stdout, stderr=stderr, timeout=timeout)
+        completed = subprocess.run(command, cwd=ROOT, stdout=stdout, stderr=stderr, timeout=timeout, env=env)
     return {'name': name, 'argv': command, 'exit_code': completed.returncode,
             'seconds': round(time.time() - started, 1),
             'stdout': str(stdout_path), 'stderr': str(stderr_path)}
@@ -300,7 +300,7 @@ def render_filters(patterns):
     return font, ordinary
 
 
-def gradle_checks(run_dir, selection, timeout, pg=()):
+def gradle_checks(run_dir, selection, timeout, pg=(), offline=None):
     """Use one fresh XML destination per task and force only the selected tests."""
     init = run_dir / 'reports.gradle'
     if not selection or any(not re.fullmatch(r'[\w-]+(?::[\w-]+)*', name) for name in selection):
@@ -408,7 +408,15 @@ allprojects {
         command.extend([':' + task, '--rerun'])
         for pattern in dict.fromkeys(patterns or ()):
             command.extend(['--tests', pattern])
-    result = run_command(command, run_dir, 'gradle', timeout)
+    if offline:
+        # Never expose a writable dependency source to a mixed host-side Gradle run.
+        command[:1] = [str(offline.gradle), '--offline', '--no-build-cache',
+                       '--project-cache-dir', str(run_dir.resolve()/'project-cache')]
+        env = dict(os.environ, GRADLE_RO_DEP_CACHE=str(offline.cache.parent),
+                   GRADLE_USER_HOME=str(run_dir.resolve()/'gradle-home'))
+        result = run_command(command, run_dir, 'gradle', timeout, env=env)
+    else:
+        result = run_command(command, run_dir, 'gradle', timeout)
     return gradle_receipt(folder, selection, result, exclude, methods)
 
 
@@ -563,10 +571,13 @@ def affected(args, run_dir):
         if report['blockers']:
             raise ValueError('L1 preflight blocked')
         if targets:
+            SERVICE_INPUTS['build_inputs'](ROOT, args.gradle, args.cache)
+            if tasks and not os.statvfs(args.cache).f_flag & os.ST_RDONLY:
+                raise ValueError('mixed affected checks require a read-only modules-2 mount')
             args.build_only, args.offline = False, True
             lease = service_lease(args, suite['needs_temporal'](targets))
         if tasks:
-            results.append(gradle_checks(run_dir, tasks, args.timeout, targets))
+            results.append(gradle_checks(run_dir, tasks, args.timeout, targets, args if targets else None))
         if targets:
             if any(item['exit_code'] for item in results):
                 raise ValueError('PG18 blocked by failed prerequisite')
