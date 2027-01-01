@@ -259,6 +259,30 @@ def source_view(root, destination):
     return args, identity
 
 
+def verify_build(directories, scratch, identity, ca):
+    """The run CA is stable even when apps and PG jobs replace their scratch."""
+    if (ca.parts[-3:] != ('07-runtime', 'private-correction', 'ca.crt')
+            or ca.resolve(strict=True) != ca or not ca.is_file()):
+        raise ValueError('unexpected run CA')
+    run = ca.parents[2]
+    if (scratch.resolve(strict=True) != scratch or not scratch.is_dir()
+            or not any(scratch.is_relative_to(run/role) for role in ('04-tests', '07-runtime'))):
+        raise ValueError('scratch belongs to another run')
+    receipt = run/'03-build/source-identity.json'
+    if receipt.resolve(strict=True) != receipt:
+        raise ValueError('redirected producer receipt')
+    evidence = json.loads(receipt.read_bytes())
+    if evidence['sha256'] != identity:
+        raise ValueError('validation source changed after compilation')
+    roots = [Path(v) for v in directories if Path(v).parts[-2:] == ('03-build', 'outputs')]
+    if evidence.get('owner') == 'artifact-isolation':
+        if (len(directories) < 2 or evidence['inputs'] !=
+                hashlib.sha256(json.dumps(directories).encode()).hexdigest()):
+            raise ValueError('unmatched isolation inputs')
+    elif roots != [run/'03-build/outputs'] or not roots[0].is_dir() or roots[0].resolve() != roots[0]:
+        raise ValueError('expected exactly one canonical validation output root')
+
+
 def jdk_home():
     """The system java command may be a dispatcher rather than a JDK symlink."""
     import shutil
