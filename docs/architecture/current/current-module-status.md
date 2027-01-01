@@ -19,7 +19,7 @@ owner: platform
 
 十二组是阅读顺序，每个源工程只列一次主归属。原有十九项职责继续由原组件决定。跨组排查顺着方法调用查下一位责任方。工程边界见[模块依赖图](../03-module-architecture.md)，变更依据见[有效决定](../../governance/OWNER_DECISIONS.md)。
 
-按 [Gradle 设置](../../../settings.gradle.kts)统计，默认构建包含 **44 个源工程**，没有额外可选或保留工程。根工程与隐式父工程 `platform-algorithms` 只参与组织，默认项目模型共 46 项。没有复合构建引入的额外源工程。生成的 jOOQ 类型随 `typed-schema-module` 计一次。存储提供方契约由 storage-module 维护。角色包、部署容器、测试夹具不另算工程。
+按 [Gradle 设置](../../../settings.gradle.kts)统计，默认构建包含 **42 个源工程**，没有额外可选或保留工程。根工程与隐式父工程 `platform-algorithms` 只参与组织，默认项目模型共 44 项。没有复合构建引入的额外源工程。生成的 jOOQ 类型随 `typed-schema-module` 计一次。存储提供方契约由 storage-module 维护。角色包、部署容器、测试夹具不另算工程。
 
 **TARGET**　中长期希望将默认源工程控制在 30 个以内。每次合并需核对职责、传递依赖、角色包和回滚。远端渲染 Worker 不应因合并获得计费或用量依赖。数量不参与产品验收。
 
@@ -57,13 +57,15 @@ owner: platform
 
 ## 04 字幕、字体与图像
 
+字体净化、覆盖和清单组装在第 06 组的 [render-module 字体包](../../../render-module/src/main/java/com/example/platform/fontpipeline) 中。原生字体测试使用该工程的 `fontPipelineTest` 任务。
+
 **字幕里一个表情缺失，是字体覆盖还是换行导致的？**
 
 [`SubtitleLayoutController.layout`](../../../platform-app/src/main/java/com/example/platform/web/render/SubtitleLayoutController.java) 先核对项目读权限，再把输出宽度、字体区间和选区交给 [`SubtitleBlockLayout.png`](../../../font-text-module/src/main/java/com/example/platform/fonttext/typography/SubtitleBlockLayout.java)。比较返回的 PNG 与同一字体清单下的布局。[`TechnicalFontResolver.resolve`](../../../font-text-module/src/main/java/com/example/platform/fonttext/resolution/TechnicalFontResolver.java) 负责按受支持的覆盖范围选字形。图像与色彩处理保留自己的像素语义，字幕原文和时间仍归第 03 组。
 
 [`SubtitleBlockLayoutTest.pinnedEmojiSequencesRenderAndUnsupportedGlyphsAreRejected`](../../../font-text-module/src/test/java/com/example/platform/fonttext/typography/SubtitleBlockLayoutTest.java) 同时覆盖可显示的组合表情和不支持的字形。后者应明确拒绝。
 
-主归属工程　[`font-text-module`](../../../font-text-module/build.gradle.kts)、[`render-module`](../../../render-module/build.gradle.kts)、[`color-image-module`](../../../color-image-module/build.gradle.kts)
+主归属工程　[`font-text-module`](../../../font-text-module/build.gradle.kts)、[`color-image-module`](../../../color-image-module/build.gradle.kts)
 
 ## 05 智能辅助与模板
 
