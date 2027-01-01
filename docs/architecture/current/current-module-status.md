@@ -63,7 +63,7 @@ owner: platform
 
 [`SubtitleBlockLayoutTest.pinnedEmojiSequencesRenderAndUnsupportedGlyphsAreRejected`](../../../font-text-module/src/test/java/com/example/platform/fonttext/typography/SubtitleBlockLayoutTest.java) 同时覆盖可显示的组合表情和不支持的字形。后者应明确拒绝。
 
-主归属工程　[`font-text-module`](../../../font-text-module/build.gradle.kts)、[`font-pipeline-module`](../../../font-pipeline-module/build.gradle.kts)、[`color-image-module`](../../../color-image-module/build.gradle.kts)
+主归属工程　[`font-text-module`](../../../font-text-module/build.gradle.kts)、[`render-module`](../../../render-module/build.gradle.kts)、[`color-image-module`](../../../color-image-module/build.gradle.kts)
 
 ## 05 智能辅助与模板
 
@@ -114,11 +114,11 @@ owner: platform
 
 分三步检查，分别保留结果。
 
-1. [`NotificationEventHandler.handle`](../../../notification-module/src/main/java/com/example/platform/notification/app/NotificationEventHandler.java) 处理事件。用 [`NotificationEventHandlerTest.handlePersistsEventAndRefusesUnaddressedDelivery`](../../../notification-module/src/test/java/com/example/platform/notification/app/NotificationEventHandlerTest.java) 核对缺少可信收件人时的处理。通知、出站事件与社交发布均不能授予下载权。
+1. [`NotificationEventHandler.handle`](../../../delivery-module/src/main/java/com/example/platform/notification/app/NotificationEventHandler.java) 处理事件。用 [`NotificationEventHandlerTest.handlePersistsEventAndRefusesUnaddressedDelivery`](../../../delivery-module/src/test/java/com/example/platform/notification/app/NotificationEventHandlerTest.java) 核对缺少可信收件人时的处理。通知、出站事件与社交发布均不能授予下载权。
 2. 从 [`ProjectDeliveryController.result`](../../../delivery-module/src/main/java/com/example/platform/delivery/api/ProjectDeliveryController.java) 进入 [`DeliveryService.result`](../../../delivery-module/src/main/java/com/example/platform/delivery/app/DeliveryService.java)，核对项目权限、源作业和交付记录选中的 Artifact。[`DeliveryServiceTest.readyRecordCannotBypassArtifactRevocation`](../../../delivery-module/src/test/java/com/example/platform/delivery/app/DeliveryServiceTest.java) 检查已撤权的产物。
 3. 从 [`ArtifactContentController.content`](../../../artifact-module/src/main/java/com/example/platform/artifact/api/ArtifactContentController.java) 查 [`ArtifactContentReadService.read`](../../../artifact-module/src/main/java/com/example/platform/artifact/infrastructure/ArtifactContentReadService.java)，核对租户、项目、作业、当前副本和实际字节。[`ArtifactContentReadTest.wrongLengthOrDigestIsNotDisclosedEvenIfStorageClaimsVerification`](../../../artifact-module/src/test/java/com/example/platform/artifact/app/ArtifactContentReadTest.java) 检查长度或摘要错误时拒绝返回。
 
-主归属工程　[`delivery-module`](../../../delivery-module/build.gradle.kts)、[`notification-module`](../../../notification-module/build.gradle.kts)、[`social-publish-module`](../../../social-publish-module/build.gradle.kts)、[`outbox-event-module`](../../../outbox-event-module/build.gradle.kts)
+主归属工程　[`delivery-module`](../../../delivery-module/build.gradle.kts)、[`social-publish-module`](../../../social-publish-module/build.gradle.kts)、[`outbox-event-module`](../../../outbox-event-module/build.gradle.kts)
 
 ## 10 用量、成本与商业功能
 

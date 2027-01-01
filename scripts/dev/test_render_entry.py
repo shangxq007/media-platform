@@ -5,6 +5,23 @@ ROOT=Path(__file__).resolve().parents[2]
 ENTRY=ROOT/'scripts/dev/verify'
 BMF_SOURCE='8fb3ec03b06ba56e5276a6844614879cdc0ae3886b42a4bf783782708130e327'
 BMF_BUNDLE='0d4c2e9220a582f9ce286f7185f513ca71a0272910d0e79da8a226d734a03be1'
+class RenderSelectionTest(unittest.TestCase):
+    def test_render_filters(self):
+        import runpy
+
+        split = runpy.run_path(str(ENTRY))['render_filters']
+        name = 'DefaultLwjglFreeTypeManifestAdapterTest'
+        for pattern in (name, name + '.method', '*' + name + '*',
+                        'com.example.platform.fontpipeline.manifest.' + name):
+            self.assertEqual(([pattern], []), split([pattern]))
+        unknown = 'MissingFontTest'
+        self.assertEqual(([], [unknown]), split([unknown]))
+        ordinary = 'TimelineRevisionSaveServiceSnapshotIntegrationTest'
+        self.assertEqual(([name], [ordinary]), split([name, ordinary]))
+        self.assertEqual((['*Test'], ['*Test']), split(['*Test']))
+        self.assertEqual(([], []), split(None))
+
+
 class OfflineStorageTest(unittest.TestCase):
     def test_private_vfs_paths_and_read_only_source_are_separate(self):
         import runpy

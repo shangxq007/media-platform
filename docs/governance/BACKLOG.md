@@ -238,7 +238,7 @@
 | Reason | `FontFaceManifest` 有 21 个字段但仅 11 个 accessor；其余 10 个（`subfamilyName`/`weightClass`/`widthClass`/`slantStyle`/`glyphCount`/`hasGsub`/`hasGpos`/`hasGdef`/`validationState`/`conformanceState`）无 accessor，测试只能以反射读取（生产不需要 getter，因类上 `@JsonAutoDetect(fieldVisibility=ANY)`）。 |
 | Dependency | NONE |
 | Trigger | 需要丰富 `FontFaceManifest` API 或消除测试反射时 |
-| Evidence | `font-text-module/.../fonttext/manifest/FontFaceManifest.java:17,24-44,77-87`；`font-pipeline-module/src/test/.../manifest/DefaultFontFaceManifestAssemblerTest.java:28-29,193-201`；`audit-runs/L6_OPERATION_20261005/OPERATION_FRAMEWORK_PROBE.md:272`；`audit-runs/FONT_REMAINING_20261005/FONT_REMAINING_SCOPE_PROBE.md`（目标 1） |
+| Evidence | `font-text-module/.../fonttext/manifest/FontFaceManifest.java:17,24-44,77-87`；`render-module/src/test/.../manifest/DefaultFontFaceManifestAssemblerTest.java:28-29,193-201`；`audit-runs/L6_OPERATION_20261005/OPERATION_FRAMEWORK_PROBE.md:272`；`audit-runs/FONT_REMAINING_20261005/FONT_REMAINING_SCOPE_PROBE.md`（目标 1） |
 
 ### FONT-GOVERNANCE
 
@@ -279,11 +279,11 @@
 | Layer | Font |
 | Status | `DEFERRED` |
 | Origin | Font V1 backlog（rendering stage）；`font-v1-phase1-foundation`（parsing/shaping 一并延后） |
-| Decision | deferred（`font-pipeline-module/build.gradle.kts` 明文 "Shaping (lwjgl-harfbuzz) is intentionally out of scope."） |
+| Decision | deferred（`render-module/build.gradle.kts` 明文 "Shaping (lwjgl-harfbuzz) is intentionally out of scope."） |
 | Reason | `HarfBuzzShapingValidator.enabled()` 恒 `false`（返回空 coverage）；shaping 值类型 `TextShapingRequest`/`ShapedGlyphRun` 无生产者与消费者；模块无 lwjgl-harfbuzz 依赖。 |
 | Dependency | NONE |
 | Trigger | 渲染阶段需要真实 shaping（HarfBuzz）时 |
-| Evidence | `render-module/.../infrastructure/font/HarfBuzzShapingValidator.java:17-19,22-25`；`font-pipeline-module/build.gradle.kts:22`；`font-text-module/.../execution/ShapedGlyphRun.java:7-10`；`audit-runs/FONT_REMAINING_20261005/FONT_REMAINING_SCOPE_PROBE.md`（目标 5） |
+| Evidence | `render-module/.../infrastructure/font/HarfBuzzShapingValidator.java:17-19,22-25`；`render-module/build.gradle.kts:24`；`font-text-module/.../execution/ShapedGlyphRun.java:7-10`；`audit-runs/FONT_REMAINING_20261005/FONT_REMAINING_SCOPE_PROBE.md`（目标 5） |
 
 ### FONT-RESOLUTION-INVOCATION-COUPLING
 

@@ -48,29 +48,27 @@ API、流程 Worker、媒体 Worker 和迁移是不同的启动职责。远端�
 | color-image-module | 图像与色彩契约 | — |
 | commerce-module | 商品、购物车与订单 | shared-kernel, typed-schema-module |
 | composition-module | 组合定义与能力解析 | artifact-module, entitlement-module, extension-module, identity-access-module, media-execution-plan-module, media-module, shared-kernel, storage-module, worker-fabric-module |
-| delivery-module | 项目交付记录与读取 | artifact-module, identity-access-module, render-module, shared-kernel, storage-module, typed-schema-module |
+| delivery-module | 项目交付记录、读取、通知收件箱和投递适配器 | artifact-module, audit-contract-module, identity-access-module, outbox-event-module, render-module, shared-kernel, storage-module, timeline-module, typed-schema-module |
 | entitlement-module | 授予、配额与覆盖 | audit-contract-module, billing-module, policy-governance-module, shared-kernel, typed-schema-module |
 | extension-module | 能力契约、插件注册、CLI 工具 | audit-contract-module, shared-kernel, usage-contract-module |
 | ffmpeg-provider-module | PF4J 实现、工件与评分素材 | extension-module, font-text-module, media-execution-plan-module, provider-plugin-runtime-module, sandbox-isolation-module, worker-fabric-module |
-| font-pipeline-module | 净化、覆盖和清单 | font-text-module, sandbox-isolation-module |
 | font-text-module | 文本类型、字体资源与许可 | shared-kernel |
 | identity-access-module | 认证主体、租户、项目、工作区 | artifact-module, audit-contract-module, entitlement-module, observability-module, shared-kernel, storage-module, typed-schema-module |
 | media-capability-contracts | 媒体请求和结果类型 | shared-kernel |
 | media-execution-plan-module | 物理计划、互操作、提供方绑定 | artifact-module, audio-module, color-image-module, extension-module, platform-algorithms/graph, render-plan-contracts |
 | media-module | 媒体类型、流和探测 | color-image-module, identity-access-module, shared-kernel, storage-module, typed-schema-module |
-| notification-module | 收件箱和多种投递适配器 | artifact-module, audit-contract-module, delivery-module, outbox-event-module, render-module, shared-kernel, timeline-module, typed-schema-module |
 | observability-module | 上下文、监控和查询 | audit-contract-module, shared-kernel |
 | operation-module | 意图解析、计划、批处理与确认 | artifact-module, audio-module, font-text-module, identity-access-module, media-module, observability-module, shared-kernel, timeline-module |
 | outbox-event-module | 事务出箱与订阅 | sandbox-isolation-module, shared-kernel, typed-schema-module |
 | payment-module | 支付和回调 | commerce-module, shared-kernel |
 | platform-algorithms/graph | 通用算法与拓扑 | — |
-| platform-app | 启动、API、全局配置、数据源、项目提案与读模型 | ai-module, artifact-module, audio-module, audit-compliance-module, audit-contract-module, billing-module, bmf-provider-plugin-module, commerce-module, composition-module, delivery-module, entitlement-module, extension-module, font-text-module, identity-access-module, media-capability-contracts, media-module, notification-module, observability-module, operation-module, outbox-event-module, payment-module, policy-governance-module, prompt-module, provider-plugin-runtime-module, render-module, sandbox-isolation-module, secrets-config-module, shared-kernel, social-publish-module, storage-module, timeline-module, typed-schema-module, user-analytics-module, worker-fabric-module, workflow-module |
+| platform-app | 启动、API、全局配置、数据源、项目提案与读模型 | ai-module, artifact-module, audio-module, audit-compliance-module, audit-contract-module, billing-module, bmf-provider-plugin-module, commerce-module, composition-module, delivery-module, entitlement-module, extension-module, font-text-module, identity-access-module, media-capability-contracts, media-module, observability-module, operation-module, outbox-event-module, payment-module, policy-governance-module, prompt-module, provider-plugin-runtime-module, render-module, sandbox-isolation-module, secrets-config-module, shared-kernel, social-publish-module, storage-module, timeline-module, typed-schema-module, user-analytics-module, worker-fabric-module, workflow-module |
 | platform-distribution | 两种分发及插件一致性 | artifact-module, bmf-provider-plugin-module, extension-module, media-execution-plan-module, provider-plugin-runtime-module, render-module, sandbox-isolation-module, shared-kernel, storage-module, worker-fabric-module |
 | policy-governance-module | 规则及功能开关 | audit-contract-module, shared-kernel |
 | prompt-module | 版本、配置和校验 | audit-contract-module, shared-kernel |
 | provider-plugin-runtime-module | PF4J、发现、安装与装载 | artifact-module, extension-module, media-execution-plan-module, sandbox-isolation-module, shared-kernel, worker-fabric-module |
 | remote-render-worker | 独立 HTTP 执行与取消 | artifact-module, media-execution-plan-module, provider-plugin-runtime-module, sandbox-isolation-module, shared-kernel, worker-fabric-module |
-| render-module | 逻辑图、提交、状态与输出接收 | ai-module, artifact-module, audio-module, color-image-module, entitlement-module, extension-module, font-pipeline-module, font-text-module, identity-access-module, media-module, observability-module, operation-module, outbox-event-module, platform-algorithms/graph, render-plan-contracts, sandbox-isolation-module, shared-kernel, storage-module, timeline-module, typed-schema-module, usage-contract-module |
+| render-module | 字体净化与清单、逻辑图、提交、状态与输出接收 | ai-module, artifact-module, audio-module, color-image-module, entitlement-module, extension-module, font-text-module, identity-access-module, media-module, observability-module, operation-module, outbox-event-module, platform-algorithms/graph, render-plan-contracts, sandbox-isolation-module, shared-kernel, storage-module, timeline-module, typed-schema-module, usage-contract-module |
 | render-plan-contracts | 共享计划和图类型 | audio-module, color-image-module, extension-module, font-text-module, platform-algorithms/graph, shared-kernel, timeline-module |
 | sandbox-isolation-module | 隔离执行契约与限制 | — |
 | sandbox-worker | 独立 HTTP 入口 | sandbox-isolation-module |

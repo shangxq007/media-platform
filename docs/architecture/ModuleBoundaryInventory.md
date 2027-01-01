@@ -7,6 +7,8 @@ package tree and import graph, plus targeted reads of the boot/config/plugin cla
 (`media-platform-module-boundary-consolidation-r1-evidence/`). Nothing in this inventory is inferred
 from historical documents.
 
+This inventory describes the pinned historical base. For current ownership, see [developer navigation](current/current-module-status.md). Delivery owns notifications and render owns the font pipeline.
+
 ## 1. Project set
 
 | Dimension | Value |

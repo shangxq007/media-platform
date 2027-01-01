@@ -265,6 +265,34 @@ def write_manifest(run_dir: Path, kind: str, results: list[dict]) -> None:
     print(json.dumps({'manifest': str(run_dir / 'manifest.json'), 'results_pass': manifest['results_pass']}))
 
 
+def render_filters(patterns):
+    """Route class and method patterns across both render test JVMs.
+
+    Discovery and XML reconciliation are still required for each selected pattern.
+    Ordinary render tests depend on the native suite, even for a targeted run.
+    """
+    from fnmatch import fnmatchcase
+
+    root = ROOT / 'render-module/src/test/java'
+    classes = [p.relative_to(root).with_suffix('').as_posix().replace('/', '.')
+               for p in root.rglob('*.java')]
+    font, ordinary = [], []
+    for pattern in patterns or ():
+        owners = set()
+        for cls in classes:
+            for name in (cls, cls.rsplit('.', 1)[-1]):
+                if (fnmatchcase(name, pattern) or
+                        fnmatchcase(name, pattern.rpartition('.')[0]) or
+                        ('$' in pattern and fnmatchcase(name, pattern.partition('$')[0]))):
+                    owners.add(cls.startswith('com.example.platform.fontpipeline.'))
+        if True in owners:
+            font.append(pattern)
+        # Preserve unknown filters for the Gradle and receipt no-match checks.
+        if False in owners or not owners:
+            ordinary.append(pattern)
+    return font, ordinary
+
+
 def gradle_checks(run_dir, selection, timeout, pg=()):
     """Use one fresh XML destination per task and force only the selected tests."""
     init = run_dir / 'reports.gradle'
@@ -364,8 +392,7 @@ allprojects {
         # The render test lifecycle includes a separate native JVM. Keep both reports
         # fresh and independently reconcile each package against JUnit discovery.
         patterns = selection.pop('render-module')
-        font = [p for p in patterns or () if p.startswith('com.example.platform.fontpipeline.')]
-        other = [p for p in patterns or () if p not in font]
+        font, other = render_filters(patterns)
         selection['render-module:fontPipelineTest'] = font or None
         if not patterns or other:
             selection['render-module'] = other or None
