@@ -95,6 +95,8 @@ class ModularityTest {
         ApplicationModules modules = ApplicationModules.of(PlatformApplication.class);
         assertTrue(modules.getModuleByName("notification").isPresent());
         assertTrue(modules.getModuleByName("delivery").isPresent());
+        assertTrue(modules.getModuleByName("fontpipeline").isPresent());
+        assertTrue(modules.getModuleByName("render").isPresent());
         Violations violations = modules.detectViolations();
         int count = violations.getMessages().size();
 

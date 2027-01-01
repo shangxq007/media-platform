@@ -182,6 +182,7 @@ def declared_test_tasks(root: Path) -> set[tuple[str, str]]:
         (":sandbox-isolation-module", "phase17SandboxConformanceTest"),
         (":platform-app", "phase17SandboxConformanceTest"),
         (":platform-app", "renderIntegrationTest"),
+        (":render-module", "fontPipelineTest"),
     })
     return tasks
 
@@ -243,7 +244,7 @@ def validate_repository(root: Path) -> PolicyReport:
     actual = set(keys)
     if actual != expected:
         raise ValueError(f"topology ledger universe mismatch: missing={sorted(expected - actual)}, extra={sorted(actual - expected)}")
-    owner_tasks = {(":audit-contract-module", "test"), (":usage-contract-module", "test"), (":font-pipeline-module", "test")}
+    owner_tasks = {(":audit-contract-module", "test"), (":usage-contract-module", "test"), (":render-module", "fontPipelineTest")}
     if len(actual) != 47 or not owner_tasks.issubset(actual):
         raise ValueError(f"expected 47 active Test tasks, got {len(actual)}")
     for project, task in owner_tasks:

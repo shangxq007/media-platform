@@ -276,6 +276,7 @@ def gradle_checks(run_dir, selection, timeout, pg=()):
 allprojects {
     tasks.withType(Test).configureEach {
         def reportKey = project.path.substring(1).replace(':', '+')
+        if (name == 'fontPipelineTest') reportKey += '+fontPipelineTest'
         reports.junitXml.required = true
         reports.junitXml.outputLocation = new File(System.getProperty('verify.xml'), reportKey)
         def events = new File(System.getProperty('verify.xml'), reportKey + '.events')
@@ -358,8 +359,19 @@ allprojects {
     folder.mkdir()
     command = [str(ROOT / 'gradlew'), '--no-daemon', '--max-workers=2', '--console=plain',
                '--init-script', str(init), '-Dverify.xml=' + str(folder.resolve())]
+    selection = dict(selection)
+    if 'render-module' in selection:
+        # The render test lifecycle includes a separate native JVM. Keep both reports
+        # fresh and independently reconcile each package against JUnit discovery.
+        patterns = selection.pop('render-module')
+        font = [p for p in patterns or () if p.startswith('com.example.platform.fontpipeline.')]
+        other = [p for p in patterns or () if p not in font]
+        selection['render-module:fontPipelineTest'] = font or None
+        if not patterns or other:
+            selection['render-module'] = other or None
     for module, patterns in selection.items():
-        command.extend([':' + module + ':test', '--rerun'])
+        task = module if module == 'render-module:fontPipelineTest' else module + ':test'
+        command.extend([':' + task, '--rerun'])
         for pattern in dict.fromkeys(patterns or ()):
             command.extend(['--tests', pattern])
     result = run_command(command, run_dir, 'gradle', timeout)
@@ -426,6 +438,10 @@ def gradle_receipt(folder, selection, result, exclude=(), methods=()):
                 raise ValueError('missing JUnit discovery for ' + module)
             wanted = {}
             for cls, method, identity, row_count in inventory:
+                if module in ('render-module', 'render-module:fontPipelineTest'):
+                    font = cls.startswith('com.example.platform.fontpipeline.')
+                    if font != (module == 'render-module:fontPipelineTest'):
+                        continue
                 outer = cls.split('$')[0]
                 if outer in exclude or cls + '.' + method in methods:
                     continue

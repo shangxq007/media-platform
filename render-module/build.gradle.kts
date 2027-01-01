@@ -14,7 +14,18 @@ dependencies {
     implementation(project(":media-module")) // MCMV2-C: Media Canonical Model (frozen direction: Render -> Media)
     implementation(project(":audio-module")) // AUDIO_V2: canonical Audio Mix authority (frozen direction: Render -> Audio)
     implementation(project(":font-text-module")) // ROADMAP_19: canonical Font/Text value semantics (frozen direction: Render -> FontText)
-    implementation(project(":font-pipeline-module")) // FONT-V1 Phase 6b: isolated font processing pipeline (Render -> FontPipeline)
+    // V1 font metadata adapter. Apache FontBox is a pure-Java font parser (no native code).
+    // Version is pinned inline: the Spring Boot / Spring AI / Testcontainers BOMs do not
+    // manage org.apache.pdfbox:* (verified in the Phase 2 governance probe).
+    implementation("org.apache.pdfbox:fontbox:3.0.8")
+    // fontbox transitively brings pdfbox-io and commons-logging from its POM.
+
+    // Phase 3: LWJGL FreeType for variable-font axes and color-font capabilities.
+    // Shaping (lwjgl-harfbuzz) is intentionally out of scope.
+    implementation("org.lwjgl:lwjgl:3.3.6")
+    implementation("org.lwjgl:lwjgl-freetype:3.3.6")
+    runtimeOnly("org.lwjgl:lwjgl:3.3.6:natives-linux")
+    runtimeOnly("org.lwjgl:lwjgl-freetype:3.3.6:natives-linux")
     implementation(project(":color-image-module")) // ROADMAP20: typed color/image value semantics (frozen direction: Render -> ColorImage)
     implementation(project(":platform-algorithms:graph")) // ROADMAP20: graph kernel mechanics for RenderGraph (C30)
     api(project(":timeline-module")) // GCR-1: canonical Timeline semantics (frozen direction: Render -> Timeline)
@@ -39,8 +50,26 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+// Isolate native loading in the font adapter suite. The ordinary render JVM keeps its defaults.
+val fontPipelineTests = "com/example/platform/fontpipeline/**"
+val fontPipelineTest by tasks.registering(Test::class) {
+    group = "verification"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    include(fontPipelineTests)
+    useJUnitPlatform()
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    maxParallelForks = 1
+}
+
 tasks.test {
     useJUnitPlatform()
+    exclude(fontPipelineTests)
+    dependsOn(fontPipelineTest)
+}
+
+tasks.named<JacocoReport>("jacocoTestReport") {
+    executionData(fontPipelineTest.get())
 }
 
 tasks.register("verifyC20RenderPlanBoundaryGuard") {
