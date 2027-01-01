@@ -143,10 +143,10 @@ class ReuseTest(unittest.TestCase):
             cache = out/'modules-2'
             classes = b/'outputs/classes'
             classes.mkdir(parents=True)
-            suffix = Path('files-2.1/group/example/1')/hashlib.sha1(b'data').hexdigest()/'lib.jar'
+            suffix = Path('files-2.1/group/example/1')/hashlib.sha1(b'9').hexdigest().lstrip('0')/'lib.jar'
             jar = cache/suffix
             jar.parent.mkdir(parents=True)
-            jar.write_bytes(b'data')
+            jar.write_bytes(b'9')  # 39-digit Gradle address
             cp = b/'platform-app-test-classpath.txt'
             original = str(classes)+':/dependency-supply/modules-2/'+str(suffix)
             cp.write_text(original)

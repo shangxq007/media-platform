@@ -301,7 +301,9 @@ def runtime_inputs(output, dependency_root):
             item = dependency_root / child
             digest = file_hash(item)
             with item.open('rb') as f:
-                if hashlib.file_digest(f, 'sha1').hexdigest() != item.parent.name:
+                # Gradle addresses use an unsigned hexadecimal integer (no leading zeroes).
+                address = format(int.from_bytes(hashlib.file_digest(f, 'sha1').digest(), 'big'), 'x')
+                if address != item.parent.name:
                     raise ValueError('dependency content differs from Gradle address')
             selected[str(item)] = digest
         elif not item.is_relative_to(build/'outputs'):
