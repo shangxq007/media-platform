@@ -79,17 +79,13 @@ def sandbox_prefix(path):
     if (source/'.git').exists():
         import runpy
         view = runpy.run_path(str(source/'scripts/dev/_local_validation/service_images.py'))
-        import json
         for item in [*paths, d['scratch']]:
             p = Path(item)
             if (p.resolve(strict=True) != p or p.is_relative_to(source)
                     or source.is_relative_to(p)):
                 raise PolicyError('refuse redirected or overlapping checkout mount')
         mounts, identity = view['source_view'](source, source)
-        receipt = Path(d['scratch']).parent/'03-build/source-identity.json'
-        if (receipt.resolve(strict=True) != receipt
-                or json.loads(receipt.read_bytes())['sha256'] != identity):
-            raise PolicyError('validation source changed after compilation')
+        view['verify_build'](d['runtime_dirs'], Path(d['scratch']), identity)
         prefix.extend(mounts)
     else:
         paths.insert(0, source)

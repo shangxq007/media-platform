@@ -259,6 +259,21 @@ def source_view(root, destination):
     return args, identity
 
 
+def verify_build(directories, scratch, identity):
+    """Both apps and each test own nested scratch. Only the build root identifies the producer."""
+    roots = [Path(v) for v in directories if Path(v).parts[-2:] == ('03-build', 'outputs')]
+    if len(roots) != 1 or not roots[0].is_dir() or roots[0].resolve(strict=True) != roots[0]:
+        raise ValueError('expected exactly one canonical validation output root')
+    build = roots[0].parent
+    if (scratch.resolve(strict=True) != scratch or not scratch.is_dir()
+            or not any(scratch.is_relative_to(build.parent/role) for role in ('04-tests', '07-runtime'))):
+        raise ValueError('scratch belongs to another run')
+    receipt = build/'source-identity.json'
+    if (receipt.resolve(strict=True) != receipt
+            or json.loads(receipt.read_bytes())['sha256'] != identity):
+        raise ValueError('validation source changed after compilation')
+
+
 def jdk_home():
     """The system java command may be a dispatcher rather than a JDK symlink."""
     import shutil
