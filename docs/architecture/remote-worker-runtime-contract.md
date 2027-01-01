@@ -4,24 +4,23 @@ This host executes existing `RuntimeExecutionBundle` commands. It does not accep
 choose a provider, assign jobs, register workers, or accept a callback that changes task state.
 The former independent worker/job registries and unconsumed Render dispatcher are retired.
 
-Platform composition preserves the accepted lowerer and `RuntimeAdapter`:
+Start the renderer with a fresh process identity, the enrolled node and physical host, a dedicated
+credential and a trusted HTTPS certificate on port 8090. The standalone renderer does not poll
+Temporal. The dedicated media WORKER creates its own native queue and calls
+`HttpWorkerRuntimeCommandExecutor.pair` with the enrolled identity and approved plugin binding
+before it registers. See [installation and replacement](../../DEPLOY.md).
 
-```java
-var binding = contribution.createRuntimeBinding(platformContext)
-    .withCommandExecutor(new HttpWorkerRuntimeCommandExecutor(
-        endpoint, assignedRuntimeId, assignedIncarnationId, apiKey, timeout));
-```
+A TLS request to `POST /api/remote-worker/pair` authenticates the client and verifies the installed
+binding. The renderer accepts one client nonce for its lifetime and returns its own process
+identity. Before refreshing registration the Worker calls `POST /api/remote-worker/pair/check`.
+This check can only verify the original pair. A failed check blocks new local admission for
+this binding until the same pair is verified again. Replace both processes after a restart.
 
-Use that binding in the existing `RuntimeClosedLoopOrchestrator` binding map. Its Artifact commit
-and completion fence remain the only completion authority. Neither a successful HTTP response
-nor worker output bytes complete a task. This library composition is tested with isolated HTTP
-and runtime adapters; it does not claim a deployed remote provider or an integrated product UI.
-
-The trusted platform transport sends `RemoteWorkerInvocation` encoded with `WorkerInvocationCodec`
-to `POST /api/remote-worker/executions`, with `X-Worker-Api-Key`, `X-Worker-Runtime-Id`, and
-`X-Worker-Incarnation`. The response is output bytes with an exact `X-Execution-Context` correlation.
-Malformed input, unsupported installed requirements, and mismatched identities fail closed.
-Non-loopback client transport requires HTTPS. Missing host credentials never enable execution.
+The transport sends `RemoteWorkerInvocation` encoded with `WorkerInvocationCodec` to
+`POST /api/remote-worker/executions`. Execution and cancellation require `X-Worker-Api-Key`,
+`X-Worker-Runtime-Id`, `X-Worker-Host`, `X-Worker-Pair` and the renderer's `X-Worker-Incarnation`.
+Keep credentials and pairing values out of logs. Verify the response identity and
+`X-Execution-Context`. The existing orchestrator owns Artifact commit and completion fencing.
 
 Input handles must already be materialized on the target under its configured root by the existing
 materialization/deployment setup. This API does not implement file transfer or accept storage URLs.

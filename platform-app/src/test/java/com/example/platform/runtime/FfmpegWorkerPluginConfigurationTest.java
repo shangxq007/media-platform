@@ -2,7 +2,11 @@ package com.example.platform.runtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.example.platform.execution.domain.provider.ProviderBindingPin;
+import com.example.platform.execution.domain.provider.*;
+import com.example.platform.providerplugin.remote.HttpWorkerRuntimeCommandExecutor;
+import com.example.platform.runtime.nodes.NativeWorkerInventory;
+import java.util.List;
+import java.util.Set;
 import com.example.platform.providerplugin.ProviderPluginCatalog;
 import com.example.platform.providerplugin.ProviderPluginHost;
 import com.example.platform.workerfabric.domain.providernative.ProviderNativeRuntimeBinding;
@@ -22,6 +26,21 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 class FfmpegWorkerPluginConfigurationTest {
 
     @TempDir Path temp;
+
+    @Test
+    void failedPairBlocksOnlyItsOwnBindingUntilReverified() {
+        var executor = org.mockito.Mockito.mock(HttpWorkerRuntimeCommandExecutor.class);
+        var pin = new ProviderBindingPin(ProviderId.of("test"), ProviderImplementationId.of("test.process"),
+                ProviderVersion.of("1.0.0"), ProviderExecutionContractVersion.of(1, 0),
+                ProviderCapabilityProfileVersionOrDigest.version(ProviderCapabilityProfileVersion.of(1, 0)), List.of());
+        var transport = new FfmpegWorkerPluginConfiguration.RemoteTransport(pin, executor);
+        var demand = Set.of("cap@" + NativeWorkerInventory.binding(pin), "other@unrelated");
+        org.mockito.Mockito.when(executor.pairVerified()).thenReturn(true, false, false, true);
+        assertThat(transport.permits(demand)).isTrue();
+        assertThat(transport.permits(demand)).isFalse();
+        assertThat(transport.permits(Set.of("other@unrelated"))).isTrue();
+        assertThat(transport.permits(demand)).isTrue();
+    }
 
     @Test
     void workerProfileLoadsThePluginHostCatalogAndBindingMap() throws Exception {

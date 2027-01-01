@@ -17,7 +17,11 @@ public class NativeWorkerDispatch {
     private final WorkerNodeStore store;
     private final NativeWorkerInventory local;
     private final LocalHostRegistrationLoop process;
-    public NativeWorkerDispatch(DSLContext db,WorkerNodeStore store,NativeWorkerInventory local,LocalHostRegistrationLoop process) {
+    private final java.util.function.Predicate<Set<String>> transportAvailable;
+
+    public NativeWorkerDispatch(DSLContext db,WorkerNodeStore store,NativeWorkerInventory local,LocalHostRegistrationLoop process,
+            java.util.function.Predicate<Set<String>> transportAvailable) {
+        this.transportAvailable = Objects.requireNonNull(transportAvailable);
         this.db=db;this.store=store;this.local=local;this.process=process;
     }
     public record Demand(String tenant,String project,String work,Set<String> keys,Map<String,Set<String>> stages,int width,int height) {}
@@ -88,6 +92,8 @@ public class NativeWorkerDispatch {
             long cpu=required.stream().mapToLong(Offer::cpu).max().orElseThrow();
             long memory=required.stream().mapToLong(Offer::memory).max().orElseThrow();
             long scratch=required.stream().mapToLong(Offer::scratch).max().orElseThrow();
+            // Check the last local verification without network I/O under the host lock.
+            if (!transportAvailable.test(demand.keys())) throw closed("RENDERER_UNAVAILABLE");
             int inserted=tx.execute("""
                     insert into worker_fabric.wf_native_activity_slot
                     (tenant_id,work_id,node_id,incarnation,policy_version,activity_run,cpu_millicores,memory_bytes,scratch_bytes)

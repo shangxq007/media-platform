@@ -36,9 +36,11 @@
 
 ## 工作器准入和恢复
 
+按[工作流启动说明](docs/workflow/workflow-foundation.md)单独启动非 Web 工作流进程，确认 workflow-process、shot-delivery-v1、creative-process-v1 三条队列的轮询。API 和媒体 WORKER 均不得接管这些队列。仅有轮询不能证明工作流已执行。
+
 独立 HTTP 渲染器和 Temporal 媒体 WORKER 按一对进程启动。先为渲染器提供全新的 APP_REMOTE_WORKER_INCARNATION_ID、独立密钥、受信任的 TLS 证书以及与安装登记一致的节点和物理主机。确认 HTTPS 8090 健康后再启动 WORKER，配置 platform.ffmpeg-worker.remote 下的 endpoint、api-key 和已审批 binding。仅启用开发组合的 HTTP 服务不能证明该链路可用。
 
-WORKER 使用独立随机进程队列。它在注册前通过认证连接认领渲染器，随后每次续约前复查同一配对。健康探测不授予执行资格。连接中断时停止续约，已发出的观测按原有效期过期。恢复原连接可继续复查。任何一方换代时，先排空、停止旧进程对，按上述次序启动两端并确认新观测及策略应答。不得把登记结果复制给渲染器。
+WORKER 使用独立随机进程队列。它在注册前通过认证连接认领渲染器，随后每次续约前复查同一配对。健康探测不授予执行资格。复查失败时停止续约并立即拒绝该绑定的新任务，已发出的观测按原有效期过期。恢复原连接可继续复查。任何一方换代时，先排空、停止旧进程对，按上述次序启动两端并确认新观测及策略应答。不得把登记结果复制给渲染器。
 
 管理员登录 /admin/workers，核对工作区、主机、节点、获批预设和本地限额。WORKER/COMBINED 启动后登记实例、报告能力并发送心跳。核对已批准版本、策略确认、当前进程和共享主机容量后，方可由 Temporal 按绑定分派。区分无合格节点与容量繁忙。重启须换实例，旧实例过期后不得接单。见[工作器管理](docs/architecture/current/native-worker-administration.md)。
 

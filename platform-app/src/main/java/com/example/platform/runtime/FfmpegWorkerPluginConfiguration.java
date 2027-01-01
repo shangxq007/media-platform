@@ -102,6 +102,12 @@ public class FfmpegWorkerPluginConfiguration {
     /** Transport for one enrolled, co-located native runtime. Never selects a provider or a host. */
     record RemoteTransport(ProviderBindingPin pin, HttpWorkerRuntimeCommandExecutor executor)
             implements AutoCloseable {
+        boolean permits(java.util.Set<String> required) {
+            if (executor == null || executor.pairVerified()) return true;
+            String suffix = "@" + NativeWorkerInventory.binding(pin);
+            return required.stream().noneMatch(key -> key.endsWith(suffix));
+        }
+
         @Override public void close() {
             if (executor != null) executor.close();
         }

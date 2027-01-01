@@ -1,3 +1,5 @@
+> Historical record. The commands and checklist below are retired. Use the [deployment guide](../../DEPLOY.md) for PostgreSQL 18, migration, workers and recovery.
+
 # Deployment Checklist
 
 > **Last Updated:** 2026-05-18

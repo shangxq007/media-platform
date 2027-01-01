@@ -1,3 +1,5 @@
+> 历史记录。下列步骤已停用。当前 PostgreSQL 18、独立迁移、工作器和恢复说明见[部署指南](../../../DEPLOY.md)。
+
 # 08 · 部署与数据
 
 > [← 分卷索引](README.md) | 上一卷：[07-配置与 Profiles](07-configuration.md) | 下一卷：[09-安全与可观测](09-security-ops.md)

@@ -114,8 +114,9 @@ public class WorkerRegistrationConfiguration {
 
     @Bean
     public com.example.platform.runtime.nodes.NativeWorkerDispatch nativeWorkerDispatch(DSLContext db, WorkerNodeStore store,
-            NativeWorkerInventory inventory, LocalHostRegistrationLoop loop) {
-        return new com.example.platform.runtime.nodes.NativeWorkerDispatch(db,store,inventory,loop);
+            NativeWorkerInventory inventory, LocalHostRegistrationLoop loop,
+            FfmpegWorkerPluginConfiguration.RemoteTransport transport) {
+        return new com.example.platform.runtime.nodes.NativeWorkerDispatch(db,store,inventory,loop,transport::permits);
     }
 
     @Bean

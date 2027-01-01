@@ -24,6 +24,7 @@ public final class HttpWorkerRuntimeCommandExecutor implements RuntimeCommandExe
     private final WorkerRuntimeIncarnationId incarnation;
     private final String apiKey;
     private final ProviderBindingPin pairedPin;
+    private volatile boolean verified;
     private final String nonce;
     private final WorkerHttpTimeouts timeouts;
     private final java.util.concurrent.ConcurrentMap<String,java.util.Set<BoundedWorkerOutputStream>> outputs=new java.util.concurrent.ConcurrentHashMap<>();
@@ -75,9 +76,19 @@ public final class HttpWorkerRuntimeCommandExecutor implements RuntimeCommandExe
     }
 
     public void verifyPair() {
-        if (pairedPin == null || !incarnation.equals(exchange(incarnation))) {
-            throw new IllegalStateException("Renderer process changed");
+        try {
+            if (pairedPin == null || !incarnation.equals(exchange(incarnation))) {
+                throw new IllegalStateException("Renderer process changed");
+            }
+            verified = true;
+        } catch (RuntimeException failure) {
+            verified = false;
+            throw failure;
         }
+    }
+
+    public boolean pairVerified() {
+        return verified;
     }
 
     private WorkerRuntimeIncarnationId exchange(WorkerRuntimeIncarnationId expected) {
@@ -128,6 +139,9 @@ public final class HttpWorkerRuntimeCommandExecutor implements RuntimeCommandExe
 
     private ProviderExecutionOutput execute(RuntimeExecutionBundle bundle, List<MaterializedExecutionInput> inputs,
             SandboxCancellation signal) throws IOException {
+        if (pairedPin != null && (!verified || !pairedPin.equals(bundle.providerBindingPin()))) {
+            throw new IOException("Renderer pairing unavailable");
+        }
         var context = WorkerInvocationCodec.context(bundle);
         var correlation = WorkerInvocationCodec.correlation(context);
         long started = System.nanoTime();
