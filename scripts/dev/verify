@@ -643,12 +643,6 @@ def main() -> int:
             args.nle_browser = True
             extra = ['--nle-browser']
         RENDER_STACK['validate'](e2e, args)
-        try:
-            lease = service_lease(args, args.use_temporal)
-            if lease and args.image_store is None:
-                extra.extend(lease.options)
-        except (KeyError, ValueError, OSError, RuntimeError) as exc:
-            e2e.error(str(exc))
 
     if args.command == 'preflight':
         report = preflight(args.level, getattr(args, 'provider', 'ffmpeg'),
@@ -667,6 +661,13 @@ def main() -> int:
         if args.command == 'e2e':
             outputs.append(ROOT / args.output)
         runpy.run_path(str(ROOT / 'scripts/dev/storage_guard.py'))['check'](outputs)
+    if args.command == 'e2e':
+        try:
+            lease = service_lease(args, args.use_temporal)
+            if lease and args.image_store is None:
+                extra.extend(lease.options)
+        except (KeyError, ValueError, OSError, RuntimeError) as exc:
+            e2e.error(str(exc))
     run_dir = evidence_root / time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
     run_dir.mkdir(parents=True, exist_ok=False)
 
