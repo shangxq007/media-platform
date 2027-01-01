@@ -1,6 +1,6 @@
 # 09 · 安全与可观测
 
-> [← 分卷索引](README.md) | 上一卷：[08-部署与数据](08-deployment.md) | 下一卷：[10-路线图](10-roadmap.md)
+> [← 分卷索引](README.md) | 上一卷：[08-历史部署卷](08-deployment.md) | 下一卷：[10-路线图](10-roadmap.md)
 
 ---
 
@@ -21,7 +21,7 @@
 - **方案：** OAuth2 **纯 Resource Server**（非 BFF 换票）。  
 - **依据：** 多客户端（Web + MCP/API Key + 未来移动端）、无状态 API、与现有 JWT 过滤器演进一致；BFF 的 Cookie/会话优势不足以抵消 CSRF 与会话运维成本。  
 - **部署与 Claim 映射：** [authentik-oidc-resource-server.md](../authentik-oidc-resource-server.md)  
-- **检查清单：** [deployment.md](../deployment.md) §Authentik  
+- **检查清单：** [Authentik 运行配置](../../../DEPLOY.md)
 
 分层示意见 [architecture.md](../architecture.md) §安全架构。
 

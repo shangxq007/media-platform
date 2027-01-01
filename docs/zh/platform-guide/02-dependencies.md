@@ -42,7 +42,7 @@
 
 | 服务 | 用途 | 专题文档 |
 |------|------|----------|
-| PostgreSQL | 主库、Flyway | [deployment.md](../deployment.md) |
+| PostgreSQL | 主库、Flyway | [部署指南](../../../DEPLOY.md) |
 | Redis | 缓存/限流（按环境） | deployment |
 | **RustFS** 或 **S3/R2** | 渲染缓存、成片、预签名 | [vault-and-rustfs-setup.md](../vault-and-rustfs-setup.md) |
 | **HashiCorp Vault** | 凭证、交付目的地密钥 | [secrets-management.md](../secrets-management.md) |

@@ -1,6 +1,6 @@
 # 07 · 配置与 Spring Profiles
 
-> [← 分卷索引](README.md) | 上一卷：[06-集成矩阵](06-integration.md) | 下一卷：[08-部署与数据](08-deployment.md)
+> [← 分卷索引](README.md) | 上一卷：[06-集成矩阵](06-integration.md) | 下一卷：[08-历史部署卷](08-deployment.md)
 
 ---
 
@@ -76,7 +76,7 @@ SPRING_PROFILES_ACTIVE=dev,litellm,r2,vault,temporal \
 | `APP_SECURITY_OAUTH2_LEGACY_HMAC_JWT_ENABLED` | OIDC 模式下同时接受 dev 自签 JWT |
 | `APP_SECURITY_OAUTH2_USER_ID_CLAIM` | 平台用户 ID claim（默认 `platform_user_id`，迁移 `user-1`） |
 
-完整清单：[deployment.md](../deployment.md)、[vault-and-rustfs-setup.md](../vault-and-rustfs-setup.md)、[authentik-oidc-resource-server.md](../authentik-oidc-resource-server.md)。
+完整清单：[部署指南](../../../DEPLOY.md)、[vault-and-rustfs-setup.md](../vault-and-rustfs-setup.md)、[authentik-oidc-resource-server.md](../authentik-oidc-resource-server.md)。
 
 ---
 
