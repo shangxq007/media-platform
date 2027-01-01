@@ -4,6 +4,7 @@ import argparse
 from collections import Counter
 from pathlib import Path, PurePosixPath
 import json
+import runpy
 import re
 import subprocess
 import sys
@@ -138,16 +139,24 @@ SEMANTIC_FORBIDDEN = re.compile(
     re.IGNORECASE | re.MULTILINE)
 
 
+# Keep the historical census and rename keys exact. Only translate a live lookup.
+layout = runpy.run_path(str(Path(__file__).with_name("project_paths.py")))
+
+
+def current_source(path: str) -> Path:
+    return ROOT / layout["source_path"](path)
+
+
 def semantic_test_path(target: str) -> Path:
     # The 49 historical renames are frozen. Their non-executable planning
     # contracts now live exclusively with the regression scenarios.
     if not re.fullmatch(
-            r"modules/rendering/render-module/src/main/java/com/example/platform/render/domain/"
+            r"render-module/src/main/java/com/example/platform/render/domain/"
             r"(?:effect|transition|plan)/[A-Za-z0-9_]+[.]java", target):
         fail(f"unexpected semantic successor path: {target}")
-    if (ROOT / target).exists():
+    if current_source(target).exists():
         fail(f"test-only planner restored in production: {target}")
-    return ROOT / target.replace("/src/main/", "/src/test/", 1)
+    return ROOT / layout["source_path"](target).replace("/src/main/", "/src/test/", 1)
 
 
 def assert_semantic_safe(path: Path, surface: str) -> None:
@@ -166,7 +175,7 @@ def java_source(root: Path) -> str:
 
 
 def existing_count(paths: list[str]) -> int:
-    return sum((ROOT / path.split("::", 1)[0]).is_file() for path in paths)
+    return sum(current_source(path.split("::", 1)[0]).is_file() for path in paths)
 
 
 def pattern_count(text: str, pattern: str) -> int:
@@ -214,7 +223,7 @@ def main() -> None:
         fail("post-base new-surface ledger contains duplicates")
     for surface in new_surfaces:
         path_value, symbol = parse_surface(surface, "post-base new")
-        path = ROOT / path_value
+        path = current_source(path_value)
         if not path.is_file():
             fail(f"post-base new surface missing: {surface}")
         if not declares_symbol(path.read_text(errors="replace"), symbol):
@@ -276,7 +285,7 @@ def main() -> None:
         fail("retired authority is not in the historical census")
     for surface in canonical + deferred:
         path_value, symbol = historical_members[surface]
-        path = ROOT / path_value
+        path = current_source(path_value)
         if symbol in retired:
             if path.exists():
                 fail(f"retired FFmpeg authority reintroduced: {symbol}")
@@ -395,7 +404,7 @@ def main() -> None:
     successor_paths: dict[str, str] = {}
     for surface in semantic:
         source_path, source_symbol = historical_members[surface]
-        source_current = ROOT / source_path
+        source_current = current_source(source_path)
         row = semantic_reconciliation_rows.get(source_path)
         if row is None:
             if source_current.is_file() and declares_symbol(
@@ -439,12 +448,12 @@ def main() -> None:
             "retained semantic reconciliation totals differ: "
             f"renamed={renamed_semantic_count} other={other_reconciled_count}")
 
-    baseline_source = "modules/rendering/render-module/src/main/java/com/example/platform/render/domain/effect/FFmpegBaselineEffectOperation.java"
-    baseline_target = "modules/rendering/render-module/src/main/java/com/example/platform/render/domain/effect/BaselineEffectOperation.java"
+    baseline_source = "render-module/src/main/java/com/example/platform/render/domain/effect/FFmpegBaselineEffectOperation.java"
+    baseline_target = "render-module/src/main/java/com/example/platform/render/domain/effect/BaselineEffectOperation.java"
     baseline_row = rename_rows.get(baseline_source)
     if baseline_row is None or baseline_row.get("rename_target") != baseline_target:
         fail("exact FFmpegBaselineEffectOperation provider-neutral mapping differs")
-    if (ROOT / baseline_source).exists():
+    if current_source(baseline_source).exists():
         fail("FFmpegBaselineEffectOperation legacy current source is present")
     successor = semantic_test_path(baseline_target)
     if not successor.is_file() or not declares_symbol(

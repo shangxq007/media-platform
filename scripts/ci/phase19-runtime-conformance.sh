@@ -93,11 +93,11 @@ python3 scripts/phase19-clean-forward-guards.py
 python3 scripts/test_phase19_clean_forward_guards.py
 python3 scripts/ci/verify_phase19_runtime_conformance_results.py
 
-expected_plugin_digest="df496276e7a087431d9e5ded07163d92d2ccacaede2c0250fb9f8d9ea0319c30"
-producer_plugin="providers/ffmpeg-provider-module/build/libs/ffmpeg-provider-plugin-1.2.0.jar"
-modular_plugin="applications/platform-distribution/build/distributions/modular/plugins/ffmpeg-provider-plugin-1.2.0.jar"
+expected_plugin_digest="725ea022a9e5c018b6814a1dc525dd5d2796c8630b39b23ecc44cc866f3b911b"
+producer_plugin="providers/ffmpeg-provider-module/build/libs/ffmpeg-provider-plugin-1.3.0.jar"
+modular_plugin="applications/platform-distribution/build/distributions/modular/plugins/ffmpeg-provider-plugin-1.3.0.jar"
 all_in_one="applications/platform-distribution/build/libs/media-platform-all-in-one.jar"
-embedded_entry="embedded-plugins/ffmpeg-provider-plugin-1.2.0.jar"
+embedded_entry="embedded-plugins/ffmpeg-provider-plugin-1.3.0.jar"
 for artifact in "$producer_plugin" "$modular_plugin" "$all_in_one"; do
     [[ -f "$artifact" ]] || fail "required distribution artifact is missing: ${artifact}"
 done

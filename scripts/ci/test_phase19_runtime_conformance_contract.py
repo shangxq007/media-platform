@@ -13,7 +13,7 @@ RUNTIME = ROOT / "scripts/ci/phase19-runtime-conformance.sh"
 VERIFIER = ROOT / "scripts/ci/verify_phase19_runtime_conformance_results.py"
 BRANCH = "agent/roadmap22-phase19-runtime-success-path-defect-correction"
 NONCE = "media-runtime-full-18e2193c23b1"
-DIGEST = "df496276e7a087431d9e5ded07163d92d2ccacaede2c0250fb9f8d9ea0319c30"
+DIGEST = "725ea022a9e5c018b6814a1dc525dd5d2796c8630b39b23ecc44cc866f3b911b"
 METHODS = (
     "nonzero_and_cancellation_publish_no_artifact_or_completion",
     "bounded_probe_returns_exact_version_build_evidence_without_eligibility_authority",
