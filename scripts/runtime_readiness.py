@@ -30,7 +30,7 @@ class Loader(yaml.SafeLoader):
 def contents(root, name):
     p = root / name
     require(p.resolve() == p and p.is_file() and p.stat().st_size, "missing or unsafe " + name)
-    return p.read_text(encoding="utf-8")
+    return p.read_bytes().decode("utf-8")
 
 
 def config(root, name):
@@ -77,6 +77,34 @@ def smoke(env, allowed, strict):
             "unapproved smoke host")
 
 
+def render_startup(service, overlay, recipe, launcher):
+    """Only the reviewed development target may start the paired worker."""
+    runtime = "/opt/media-platform/ffmpeg-v2"
+    require(set(service) == {"build", "ports", "volumes", "environment", "healthcheck"} and
+            service["build"] == {"context": ".", "dockerfile": "remote-render-worker/Dockerfile",
+                                 "target": "development"}, "unreviewed render worker recipe")
+    require(service["volumes"] == [dict(type="bind", source=runtime, target=runtime, read_only=True,
+                                        bind={"create_host_path": False})], "unsafe render worker runtime mount")
+    require(set(overlay) == {"networks", "environment", "cap_drop", "read_only", "security_opt",
+                             "pids_limit", "tmpfs", "deploy"} and
+            overlay["tmpfs"] == ["/tmp:rw,nosuid,nodev,size=256m"], "render isolation override")
+    env = service["environment"]
+    require(env["APP_REMOTE_WORKER_RUNTIME_KIND"] == "EPHEMERAL_TASK" and
+            env["APP_REMOTE_WORKER_RUNTIME_ID"] == "local-transcode" and
+            env["APP_REMOTE_WORKER_PHYSICAL_HOST_ID"] == "local-cpu", "unexpected render worker identity")
+    for key in ("APP_REMOTE_WORKER_API_KEY", "APP_REMOTE_WORKER_INCARNATION_ID"):
+        require(isinstance(env[key], str) and
+                re.fullmatch(r"\$\{" + key + r":\?[^}$]+\}", env[key]), "missing required worker identity")
+    require(service["healthcheck"]["test"] == ["CMD", "sh", "/app/healthcheck.sh"] and
+            "disable" not in service["healthcheck"], "worker health check bypass")
+    require(hashlib.sha256(launcher.encode()).hexdigest() ==
+            "4c1805613e73028cc2e6c77fba4ed228abd9fe23aa558e8caa1a4769c5db0c21", "review changed render worker health and startup script")
+    # Bind the runtime stages, including inherited USER, the plugin, the
+    # checksum manifest and the sole authenticated start/health entry point.
+    require(hashlib.sha256(recipe.encode()).hexdigest() ==
+            "7dbbb6ebd2ecb24f3554413fa1071b6a5c72fd869d1ab92912dbd01eabe503f3", "review changed render worker launch recipe")
+
+
 def validate(root, env, strict=False):
     app = "platform-app/src/main/resources/"
     production = config(root, app + "application-prod.yml")
@@ -97,8 +125,12 @@ def validate(root, env, strict=False):
     require(renderer["server"] == {"port": 8090} and
             not any(key.lower().startswith("server.") for key in renderer),
             "render worker must listen on 8090")
-    base = config(root, "docker-compose.dev.yml")["services"]
+    compose = config(root, "docker-compose.dev.yml")
+    base = compose["services"]
     overlay = config(root, "infra/egress/compose.yml")
+    require(set(compose) == {"services", "volumes"} and
+            set(overlay) == {"x-restricted", "x-egress", "services", "networks"},
+            "unreviewed Compose input")
     services = overlay["services"]
     networks = {"db": ["database"], "migrate": ["database"], "object-storage": ["objects"],
                 "app": ["database", "api-proxy"], "render-worker": ["render-proxy"],
@@ -118,6 +150,8 @@ def validate(root, env, strict=False):
         require(s["read_only"] is True and s["cap_drop"] == ["ALL"] and
                 s["security_opt"] == ["no-new-privileges"] and s["tmpfs"] and
                 0 < s["pids_limit"] == s["deploy"]["resources"]["limits"]["pids"] <= 256 and "ports" not in s, "missing containment")
+        require(set(s["deploy"]) == {"resources"} and
+                set(s["deploy"]["resources"]) == {"reservations", "limits"}, "unexpected deploy override")
         for key in ("reservations", "limits"):
             budget = s["deploy"]["resources"][key]
             require(float(budget["cpus"]) > 0 and re.fullmatch("[1-9][0-9]*[MG]", budget["memory"]),
@@ -133,10 +167,12 @@ def validate(root, env, strict=False):
                 not {"build", "image", "user", "entrypoint", "command", "volumes"} & services[role].keys(),
                 "unsafe runtime recipe or endpoint")
         if role == "render-worker":
+            render_startup(b, services[role], recipe_text,
+                           contents(root, "remote-render-worker/healthcheck.sh"))
             keys = {"APP_REMOTE_WORKER_" + key for key in
                     ("API_KEY", "RUNTIME_KIND", "RUNTIME_ID", "PHYSICAL_HOST_ID", "INCARNATION_ID")}
             proxies = {"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"}
-            require(set(b["environment"]) == keys and not {"entrypoint", "command"} & b.keys()
+            require(set(b["environment"]) == keys
                     and set(services[role]["environment"]) == proxies | {k.lower() for k in proxies},
                     "unreviewed render worker startup override")
         settings = {**b["environment"], **services[role].get("environment", {})}

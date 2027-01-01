@@ -23,6 +23,7 @@ class ReadinessTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
         self.paths = [DEV, PROD, RENDERER, OVERLAY, ALLOW, "infra/egress/squid.conf", "Dockerfile",
+                      "remote-render-worker/healthcheck.sh",
                       "remote-render-worker/Dockerfile", "sandbox-worker/Dockerfile",
                       "platform-app/src/main/resources/application.yml"]
         for name in self.paths:
@@ -60,6 +61,9 @@ class ReadinessTest(unittest.TestCase):
 
     def test_mutated_real_inputs(self):
         for path, old, new in [
+            (DEV, "services:", "include: [other.yml]\nservices:"),
+            (OVERLAY, "services:", "include: [other.yml]\nservices:"),
+            (OVERLAY, "  deploy:", "  deploy:\n    replicas: 0"),
             (OVERLAY, "internal: true", "internal: false"),
             (OVERLAY, "networks: [sandbox]", "networks: [api-proxy]"),
             (OVERLAY, "read_only: true", "read_only: false"),
@@ -77,6 +81,36 @@ class ReadinessTest(unittest.TestCase):
             (OVERLAY, "create_host_path: false", "create_host_path: true"),
             (OVERLAY, "pids_limit: 256", "pids_limit: 256\n  pids_limit: 25"),
             (DEV, "SANDBOX_WORKER_MAX_OUTPUT_BYTES", "HTTP_PROXY"),
+            (DEV, 'render-worker:\n    build:',
+             'render-worker:\n    user: "0"\n    build:'),
+            (DEV, 'source: /opt/media-platform/ffmpeg-v2',
+             'source: /opt/media-platform/other'),
+            (DEV, 'target: /opt/media-platform/ffmpeg-v2',
+             'target: /opt/media-platform/ffmpeg-v2-typo'),
+            (DEV, 'target: /opt/media-platform/ffmpeg-v2\n        read_only: true',
+             'target: /opt/media-platform/ffmpeg-v2\n        read_only: false'),
+            (DEV, 'target: /opt/media-platform/ffmpeg-v2\n        read_only: true\n        bind:\n          create_host_path: false',
+             'target: /opt/media-platform/ffmpeg-v2\n        read_only: true\n        bind:\n          create_host_path: true'),
+            (DEV, 'dockerfile: remote-render-worker/Dockerfile\n      target: development',
+             'dockerfile: remote-render-worker/Dockerfile\n      target: runtime'),
+            (DEV, '["CMD", "sh", "/app/healthcheck.sh"]',
+             '["CMD", "true"]'),
+            ('remote-render-worker/Dockerfile', 'ENTRYPOINT ["sh", "/app/healthcheck.sh", "--start"]',
+             'ENTRYPOINT ["java", "-jar", "/app/app.jar"]'),
+            ('remote-render-worker/Dockerfile', 'EXPOSE 8090',
+             'EXPOSE 8081'),
+            (DEV, 'APP_REMOTE_WORKER_INCARNATION_ID: ${APP_REMOTE_WORKER_INCARNATION_ID:?Supply a fresh local worker incarnation}',
+             'APP_REMOTE_WORKER_INCARNATION_ID: static'),
+            (DEV, 'APP_REMOTE_WORKER_API_KEY: ${APP_REMOTE_WORKER_API_KEY:?Supply a private local worker key}',
+             'APP_REMOTE_WORKER_API_KEY: ""'),
+            ('remote-render-worker/healthcheck.sh', 'X-Worker-Api-Key:',
+             'Missing-Worker-Key:'),
+            (DEV, 'APP_REMOTE_WORKER_RUNTIME_ID: local-transcode',
+             'APP_REMOTE_WORKER_RUNTIME_ID: other'),
+            ('infra/egress/compose.yml', 'networks: [render-proxy]',
+             'networks: [render-proxy]\n    healthcheck: {disable: true}'),
+            ('infra/egress/compose.yml', 'networks: [render-proxy]',
+             'networks: [render-proxy]\n    tmpfs: ["/app:rw"]'),
             (DEV, "8090:8090", "8081:8090"),
             (RENDERER, "port: 8090", "port: 8081"),
             (RENDERER, "server:", "server.port: 8081\nserver:"),
@@ -96,6 +130,16 @@ class ReadinessTest(unittest.TestCase):
                 with self.assertRaises((ValueError, KeyError, IndexError)):
                     checks.validate(self.root, {})
                 (self.root / path).write_text(original)
+
+    def test_worker_launch_bytes(self):
+        for name in ("remote-render-worker/healthcheck.sh", "remote-render-worker/Dockerfile"):
+            with self.subTest(name=name):
+                source = (ROOT / name).read_bytes()
+                self.assertIn(b"\n", source)
+                (self.root / name).write_bytes(source.replace(b"\n", b"\r\n"))
+                with self.assertRaises(checks.Invalid):
+                    checks.validate(self.root, {})
+                (self.root / name).write_bytes(source)
 
     def test_real_entry_exit_status(self):
         for name in ("validate-production-readiness.sh", "verify-egress-smoke-config.sh"):
