@@ -72,16 +72,10 @@ class ModularityTest {
 
     @Test
     void notificationProductionDoesNotInheritDeliveryOrFixtureAccess() {
-        var owners = List.of(PlatformApplication.class,
-                com.example.platform.notification.app.NotificationEventHandler.class);
-        var roots = owners.stream().map(type -> type.getProtectionDomain().getCodeSource().getLocation())
-                .map(com.tngtech.archunit.core.importer.Location::of)
-                .map(location -> location.asURI().toString()).toList();
+        // Resolve classfile locations without a Java import of a non-exported application type.
         var production = new com.tngtech.archunit.core.importer.ClassFileImporter()
-                .withImportOption(location -> roots.stream().anyMatch(root ->
-                        location.asURI().toString().equals(root)
-                        || location.asURI().toString().startsWith(root.endsWith("/") ? root : root + "/")
-                        || location.asURI().toString().startsWith("jar:" + root + "!/")))
+                .withImportOption(com.tngtech.archunit.core.importer.ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+                .withImportOption(location -> !location.contains("/classes/java/test/"))
                 .importPackages("com.example.platform.notification");
         String adapter = "com.example.platform.notification.app.OutboxBackedNotificationEventPublisher";
         assertTrue(production.contain(adapter));
