@@ -200,6 +200,19 @@ assert len([name for name in calls if name.startswith('suite-fence-')]) == 1
         self.assertFalse(result['passed'])
         self.assertFalse(result['targets'][0]['passed'])
 
+    def test_bmf_preparation_rejects_ordinary_measurement(self):
+        code = """
+import pathlib, subprocess, sys
+root = pathlib.Path(sys.argv[1])
+launcher = pathlib.Path(sys.argv[2]).with_name('prepare-bmf-runtime')
+out = root / 'unmeasured'
+result = subprocess.run([sys.executable, '-IB', launcher, '--output', out,
+                         '--archive', root / 'protected'], capture_output=True, timeout=8)
+assert result.returncode == 2 and b'rootless storage measurement' in result.stderr
+assert not out.exists()
+"""
+        self.assertEqual(self.launch(code), 0)
+
     def test_bmf_preparation_requires_admission_before_writes(self):
         target = self.root / "absent"
         result = subprocess.run([sys.executable, "-IB", str(GUARD.with_name("prepare-bmf-runtime")),

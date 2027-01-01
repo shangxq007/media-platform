@@ -129,11 +129,16 @@ def main() -> None:
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--archive", type=Path, help="already downloaded official release tarball")
     args = parser.parse_args()
-    output = args.output.resolve()
+    output = args.output.absolute()
+    if output != output.resolve():
+        parser.error("use a canonical output without symlinks or traversal")
     if output.is_relative_to(ROOT) or output == Path("/") or output.exists():
         parser.error("--output must be a new directory outside the repository")
     storage = runpy.run_path(str(ROOT / "scripts/dev/storage_guard.py"))
     storage["check"]([output])
+    reservation = storage["load_record"](Path(os.environ["MP_STORAGE_STATE"]) / "reservation.json")
+    if reservation.get("rootless") is not True or os.geteuid() == 0:
+        parser.error("rootless storage measurement and a non-root caller are required")
     if "VERIFY_PODMAN_ROOT" not in os.environ:
         parser.error("a dedicated VERIFY_PODMAN_ROOT is required")
     base = Path(os.environ["VERIFY_PODMAN_ROOT"]).absolute()
