@@ -52,7 +52,7 @@ and total limit in MiB. Route HOME, TMPDIR, VERIFY_EVIDENCE and GRADLE_USER_HOME
 roots. For Gradle builds include a private source copy or disposable linked worktree under a
 reserved root. Use --rootless for private container storage and set VERIFY_PODMAN_ROOT to
 a dedicated private directory under a reserved root for the supervised L3 namespace probe.
-Each probe retains its own small VFS store and runtime directory there. It waits for its
+Each probe uses its own small VFS store and runtime directory there. It waits for its
 own rootless pause child to exit. An unexpected child or unconfirmed teardown blocks the
 probe. Keep the reservation and the directory for reconciliation after any hold.
 For offline service runs, reuse an approved read-only VFS supply with `--image-store`
@@ -65,8 +65,12 @@ Do not start a nested guard. Child commands inherit the supervisor session.
 
 Read the final reservation and check processes, layers, mounts, exports, database state and
 retained outputs against the [lifecycle policy](../governance/review-evidence-packaging.md).
-On interruption preserve the record and reconcile actual use before restarting. No launcher
-authorizes deletion.
+On interruption preserve the record and reconcile actual use before restarting. The launcher
+does not grant deletion authority. Register each run's disposable resources separately from its
+retention allowlist. Have the owning workflow finalize eligible scratch automatically while
+the reservation still covers cleanup. Keep the guard focused on admission and measurement.
+Report the original command status, confirmed removals, measured remaining bytes and holds
+separately. Never count a missing file as a verified removal without matching journal evidence.
 
 Declare the owner, last consumer and retirement condition for each retained object before
 starting. Capture the reservation and component measurements after each operation.

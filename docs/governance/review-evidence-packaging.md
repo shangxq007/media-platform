@@ -21,6 +21,25 @@ A disposable path must be task-private, inactive, reproducible or immaterial to 
 
 The current task may retire its verified private scratch within the task authorization. Historical runs, worktree retirement and protected-data handling require the applicable Owner mandate. Record a dry-run ledger and append-only action journal for historical cleanup, recheck live use and restore dependencies before each exact removal, and document holds. Honor the repository's branch, dirty-state, stash, worktree and recovery safeguards. No unattended destructive scheduler.
 
+### Retention allowlist and supervised cleanup
+
+Declare the evidence, recovery inputs and outputs that must survive each run. Record the owner,
+purpose, consumer, identity, size and release condition for each retained set. Preserve required
+failure evidence and unique diagnostic state. Recheck holds when their dependency changes.
+Never treat an unclassified object as disposable.
+
+Only the owning task may automatically retire the scratch it declared and created under its
+authority. Record exact objects at creation. Close consumers, preserve the outcome and prove
+recovery before removal. Under the existing supervisor lock recheck identity, dependencies,
+open use and mounts. Retire only proven idle, eligible objects through their supported lifecycle.
+Record intent and outcome durably. Protect all surviving sources across batches. Hold affected
+objects when checks are incomplete or identities change.
+
+Run this finalization on success, failure and cancellation. After interruption the next supervised
+start must reconcile actual state before new allocation. Never blindly retry a pending removal.
+Preserve the original result and report cleanup failures separately. Compare repeat runs and
+stop unexplained accumulation. No historical grant transfers to a future task.
+
 Link compatible assertions to one execution using the exact effective inputs, tools, policy,
 environment, trust and freshness requirement. Record selection, discovery, executed identities,
 cache use, skips, failures and justified exclusions separately. Retain package and classpath order

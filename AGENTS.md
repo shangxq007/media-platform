@@ -169,7 +169,10 @@ and the protected reserve. Reserve before allocation. Reuse verified immutable i
 required isolation. On success, failure, interruption or restart, reconcile retained objects and
 reservations, verify actual space returned and stop unexplained repeated growth. Remove only
 verified disposable objects under applicable task-specific authority. Preserve protected and
-uncertain data. Follow the [storage lifecycle and recovery policy](docs/governance/review-evidence-packaging.md#storage-lifecycle).
+uncertain data. Use a retention allowlist. At each exit automatically reconcile and reclaim
+eligible, predeclared scratch owned by that run. A missing allowlist entry alone grants
+no permission to delete. Reconcile interruptions at the next supervised start. Follow the
+[storage lifecycle and recovery policy](docs/governance/review-evidence-packaging.md#storage-lifecycle).
 
 Run `python3 scripts/dev/verify preflight --level l1 --json` for L1 and
 `./gradlew regenerateJooqSchema` for authorized jOOQ regeneration with approved PostgreSQL inputs.

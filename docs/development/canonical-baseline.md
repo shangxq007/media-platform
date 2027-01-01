@@ -45,8 +45,10 @@ still use only public official registries. No personal container authentication 
 
 On success the entry stops all application descendants, confirms no running workflows or database
 sessions, then removes only its exact labelled containers and volume. Source, video and external
-reports remain. On failure or uncertain ownership/liveness it preserves resources and evidence;
-inspect `commands.json`, `07-runtime/run.json`, process proofs and `07-runtime/local-context.json`
+reports remain. Follow the [retention allowlist and supervised cleanup policy](../governance/review-evidence-packaging.md#retention-allowlist-and-supervised-cleanup).
+On failure, preserve diagnostic evidence and hold any resource whose ownership or use is uncertain.
+Automatically retire verified disposable scratch after consumers exit and recovery is confirmed.
+Inspect `commands.json`, `07-runtime/run.json`, process proofs and `07-runtime/local-context.json`
 before any manual recovery. Never prune or kill by name. Cgroup aggregate limits are not guaranteed
 on a desktop host: process/database limits and two-CPU affinity bound this small synthetic fixture;
 formal runner admission remains separate.
