@@ -261,6 +261,8 @@ if __name__ == '__main__':
      p.error('use --offline with the verified Gradle distribution and absolute modules-2 supply')
     supply=runpy.run_path(str(HELP/'service_images.py'))
     gradle_id=supply['build_inputs'](W,a.gradle,a.cache)
+    java=Path(shutil.which('java')).resolve().parents[1]
+    compile_outputs=supply['CompileOutputs'](os.environ.get('MP_GRADLE_OUTPUT_STORE'),os.environ.get('MP_GRADLE_OUTPUT_SHA256'),gradle_id,java)
     image_lease=supply['resolve'](a,storage,a.use_temporal)
     cache_owner = runpy.run_path(str(W / "scripts/dev/_local_validation/render_cache.py"))["RenderCache"](storage, R)
     R.mkdir(mode=0o700,parents=True)
@@ -282,7 +284,7 @@ if __name__ == '__main__':
       if a.cache.name != 'modules-2':raise RuntimeError('expected a modules-2 dependency supply')
      source_args,source_id=supply['source_view'](W,Path('/work'))
      (R/'03-build/source-identity.json').write_text(json.dumps(dict(sha256=source_id,gradle=gradle_id,full_copies=0)))
-     java=Path(shutil.which('java')).resolve().parents[1]
+     compile_outputs.configure(R/'03-build')
      args=['/usr/bin/bwrap','--unshare-all',*([] if a.offline else ['--share-net']),'--uid',str(os.getuid()),'--gid',str(os.getgid()),'--cap-drop','ALL','--die-with-parent','--new-session','--clearenv','--ro-bind','/usr','/usr','--symlink','usr/bin','/bin','--symlink','usr/sbin','/sbin','--symlink','usr/lib64','/lib64','--symlink','usr/lib','/lib','--proc','/proc','--dev','/dev','--tmpfs','/tmp','--dir','/etc',*source_args,'--bind',str(R/'03-build'),'/build','--setenv','PATH','/usr/bin:/bin','--setenv','HOME','/build/home','--setenv','LANG','C.UTF-8','--setenv','GRADLE_USER_HOME','/build/gradle-home','--setenv','JAVA_HOME',str(java),'--chdir','/work']
      if a.cache:
       args += ['--dir','/dependency-supply','--ro-bind',str(a.cache.resolve()),'/dependency-supply/modules-2',
@@ -318,7 +320,8 @@ if __name__ == '__main__':
 ''')
      storage["check"]([R])
      with cache_owner.build():
-         command('build',args+['--',gradle,*(['--offline'] if a.offline else []),'--no-daemon','--no-build-cache','--max-workers=2','--project-cache-dir','/build/project-cache','--init-script','/build/external-build.gradle','-PbuildRoot=/build/outputs','-Dorg.gradle.java.installations.auto-download=false','-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m','compileJava','testClasses','assemble',':shared-kernel:testFixturesJar',':ffmpeg-provider-module:stageFfmpegLinuxRuntime',':exportValidationClasspath'],timeout=1200)
+         command('build',args+compile_outputs.binds+['--',gradle,*(['--offline'] if a.offline else []),'--no-daemon',*compile_outputs.flags,'--console=plain','--max-workers=2','--project-cache-dir','/build/project-cache','--init-script','/build/external-build.gradle','-PbuildRoot=/build/outputs','-Dorg.gradle.java.installations.auto-download=false','-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m','compileJava','testClasses','assemble',':shared-kernel:testFixturesJar',':ffmpeg-provider-module:stageFfmpegLinuxRuntime',':exportValidationClasspath'],timeout=1200)
+     compile_outputs.receipt(R)
      dependency_files=supply['runtime_inputs'](R,a.cache)
      if supply['source_view'](W,Path('/work'))!=(source_args,source_id):
       raise RuntimeError('candidate source modified during build')

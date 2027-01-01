@@ -316,3 +316,97 @@ def runtime_inputs(output, dependency_root):
     path.write_text(':'.join(entries))
     (build/'selected-dependencies.json').write_text(json.dumps(selected))
     return list(selected)
+
+
+class CompileOutputs:
+    """Consume only approved Java compilation outputs through Gradle's own task keys."""
+
+    def __init__(self, generation, digest, gradle, java):
+        self.flags = ['--no-build-cache']
+        self.binds = []
+        self.tasks = set()
+        self.digest = digest
+        self.lock = None
+        if generation is None and digest is None:
+            return
+        if not generation or not re.fullmatch('[0-9a-f]{64}', digest or ''):
+            raise ValueError('paired compile generation and digest required')
+        root = Path(generation)
+        if (not root.is_absolute() or root.resolve(strict=True) != root
+                or not os.statvfs(root).f_flag & os.ST_RDONLY):
+            raise ValueError('compile inputs require a canonical read-only generation')
+        index = root/'index.json'
+        if index.stat().st_size > 65536 or file_hash(index) != digest:
+            raise ValueError('unapproved compile generation')
+        with index.open('rb') as stream:
+            fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            self.index = index
+            data = json.load(stream)
+            if (data['format'] != 'java-compile-v1' or data['gradle'] != gradle
+                    or data['java'] != file_hash(java/'release')
+                    or data['platform'] != [platform.system(), platform.machine()]
+                    or not re.fullmatch('[0-9a-f]{40}', data['producer'])
+                    or not 1 <= len(data['entries']) <= 128):
+                raise ValueError('incompatible compile generation')
+            total = 0
+            for key, entry in data['entries'].items():
+                task = entry['task']
+                if (not re.fullmatch('[a-f0-9]{32}', key)
+                        or not re.fullmatch('(:[a-zA-Z0-9_-]+)*:compileJava', task)
+                        or task in self.tasks):
+                    raise ValueError('invalid compile output key or role')
+                item = root/key
+                total += item.stat().st_size
+                if (total > 256 * 1024**2 or not os.statvfs(item).f_flag & os.ST_RDONLY
+                        or item.stat().st_size != entry['bytes'] or file_hash(item) != entry['sha256']):
+                    raise ValueError('untrusted or oversized compile output')
+                self.tasks.add(task)
+                self.binds += ['--ro-bind', str(item), '/build/compile-inputs/' + key]
+            self.lock = os.fdopen(os.dup(stream.fileno()), 'rb')
+        self.flags = ['--build-cache', '--init-script', '/build/compile-inputs.gradle']
+        import atexit
+        atexit.register(self.lock.close)
+        self.verify()
+
+    def verify(self):
+        if self.lock and (not os.path.samestat(os.fstat(self.lock.fileno()), self.index.stat())
+                          or file_hash(self.index) != self.digest):
+            raise ValueError('compile generation replaced')
+
+    def configure(self, build):
+        if not self.tasks:
+            return
+        self.verify()
+        (build/'compile-inputs').mkdir(mode=0o700)
+        # Only locks and access metadata are private writes. No push and no remote.
+        (build/'compile-inputs.gradle').write_text("""
+gradle.settingsEvaluated { settings ->
+    def cache = settings.buildCache
+    if (cache.remote != null) throw new GradleException('Unexpected remote cache')
+    cache.local.directory = new File('/build/compile-inputs')
+    cache.local.push = false
+}
+def approved = """ + json.dumps(sorted(self.tasks)) + """
+gradle.beforeProject { project ->
+    project.tasks.configureEach { task ->
+        task.outputs.doNotCacheIf('Only approved JavaCompile tasks can consume sealed results') {
+            !(task instanceof org.gradle.api.tasks.compile.JavaCompile) ||
+                !approved.contains(task.path) || !task.options.annotationProcessorPath.isEmpty()
+        }
+    }
+}
+""")
+
+    def receipt(self, root):
+        self.verify()
+        outcomes = {}
+        for line in (root/'build.stdout').read_text().splitlines():
+            if not line.startswith('> Task :'):
+                continue
+            task, *flags = line[7:].split()
+            status = flags[0] if flags else 'EXECUTED'
+            if status == 'FROM-CACHE' and task not in self.tasks:
+                raise ValueError('unexpected cached task')
+            outcomes[task] = status
+        (root/'03-build/compile-decisions.json').write_text(json.dumps(
+            dict(generation=self.digest, writable=False, tasks=outcomes), sort_keys=True))

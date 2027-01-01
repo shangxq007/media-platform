@@ -273,3 +273,16 @@ Use these tags within L1–L3 to describe coverage. They add no level or require
 | T4 | Multi-source edits with per-source mappings |
 | T5 | Format and load variation |
 | T6 | Complete works checked through delivery |
+
+### Offline compilation outputs
+
+The render launcher consumes an optional approved read-only Java compilation generation
+through `MP_GRADLE_OUTPUT_STORE` and its independently recorded `MP_GRADLE_OUTPUT_SHA256`.
+Omit both for an ordinary miss. Pin the Gradle distribution, JDK release, platform, producer
+commit, task paths, native keys, sizes and hashes in the generation index. The consumer
+mounts only indexed files. Gradle owns task-key comparison. It cannot push results.
+Limit each generation to 128 files and 256 MiB, subject to the existing reservation.
+Only reviewed cacheable Java compilation tasks with complete declared inputs and no
+annotation processors qualify. Never use this generation in a cold compilation proof.
+Run tests and guards afresh. Retire an obsolete generation only through its owner after
+exclusive lease acquisition, verified replacement and final reader exit.

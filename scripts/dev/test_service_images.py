@@ -71,6 +71,20 @@ class ReuseTest(unittest.TestCase):
             finally:
                 sys.path.pop(0)
 
+    def test_compile_cache_rejects_writes_and_cached_verdicts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'03-build').mkdir()
+            outputs = api['CompileOutputs']
+            for generation, digest in [(tmp, None), (None, '1'*64), (tmp, '1'*64)]:
+                with self.assertRaises(ValueError):
+                    outputs(generation, digest, 'unused', root)
+            miss = outputs(None, None, 'unused', root)
+            self.assertEqual(miss.flags, ['--no-build-cache'])
+            (root/'build.stdout').write_text('> Task :app:test FROM-CACHE\n')
+            with self.assertRaisesRegex(ValueError, 'unexpected cached task'):
+                miss.receipt(root)
+
     def test_build_never_reads_service_inputs(self):
         self.assertIsNone(api['resolve'](SimpleNamespace(build_only=True), {}, True))
 
