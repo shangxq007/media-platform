@@ -62,15 +62,42 @@ def verify_source(path):
 
 
 def check_mounts(folder):
-    # Check mountpoints and bind sources (including single-file bind mounts).
-    data = Path("/proc/self/mountinfo").read_text()
-    require(data.strip(), "missing mount evidence")
-    for line in data.splitlines():
-        pieces = line.split()
-        require(len(pieces) >= 10 and "-" in pieces, "invalid mount evidence")
-        for name in pieces[3:5]:
-            decoded = name.replace(r"\040", " ").replace(r"\011", "\t").replace(r"\012", "\n").replace(r"\134", "\\")
-            require(not Path(decoded).is_relative_to(folder), "active cache mount")
+    # Bind roots may be subvolume-relative and the consumer may only see
+    # an ancestor of the target. Compare mount tables even when fd/ is private.
+    def entries(data):
+        require(data.strip(), "missing mount evidence")
+        for line in data.splitlines():
+            pieces = line.split()
+            require(len(pieces) >= 10 and "-" in pieces, "invalid mount evidence")
+            def decoded(part):
+                return Path(part.replace(r"\040", " ").replace(r"\011", "\t")
+                            .replace(r"\012", "\n").replace(r"\134", "\\"))
+            yield pieces[2], decoded(pieces[3]), decoded(pieces[4])
+
+    dev = folder.stat().st_dev
+    number = f"{os.major(dev)}:{os.minor(dev)}"
+    local = Path("/proc/self/mountinfo").read_text()
+    tables = {local}
+    for proc in Path("/proc").glob("[0-9]*"):
+        try:
+            if proc.stat().st_uid != os.getuid():
+                continue
+            if (proc / "stat").read_text().rsplit(")", 1)[1].split()[0] in ("Z", "X"):
+                continue
+            tables.add((proc / "mountinfo").read_text())
+        except (ProcessLookupError, FileNotFoundError):
+            require(not proc.exists(), "incomplete mount information")
+    volume = [(base, mount) for device, base, mount in entries(local)
+              if device == number and folder.is_relative_to(mount)]
+    require(len(volume) == 1, "ambiguous cache filesystem")
+    base, mount = volume[0]
+    target = base / folder.relative_to(mount)
+    for table in tables:
+        for device, source, dest in entries(table):
+            require(not dest.is_relative_to(folder), "active cache mount")
+            if device == number and (source, dest) != (base, mount):
+                require(not source.is_relative_to(target) and not target.is_relative_to(source),
+                        "active bind mount")
 
 
 @contextlib.contextmanager
@@ -99,7 +126,7 @@ class RenderCache:
         self.key = [record["sequence"], str(self.output.relative_to(root))]
         self.jar = self.output / "03-build/gradle-home" / CACHE / JAR
         require(self.output != root and not os.path.lexists(self.output), "fresh output required")
-        guard["check"]([self.log, self.jar])
+        guard["check"]([self.log.parent, self.jar.parent])
         self.reconcile(root)
         self.log_id = file_id(self.log) if os.path.lexists(self.log) else None
 
@@ -113,6 +140,8 @@ class RenderCache:
                 require(line.endswith(b"\n"), "interrupted cache journal")
                 row = json.loads(line)
                 key, event = row["key"], row["event"]
+                relative = Path(key[1])
+                require(not relative.is_absolute() and ".." not in relative.parts, "invalid run path")
                 if event == "declare":
                     require(pending is None, "overlapping cache owners")
                     pending = key
@@ -122,6 +151,9 @@ class RenderCache:
                         require(previous == "declare", "duplicate cleanup intent")
                     elif event == "removed":
                         require(previous == "intent", "unpaired cleanup outcome")
+                        prior = root / relative / "03-build/gradle-home" / CACHE / JAR
+                        require(prior.resolve() == prior and not os.path.lexists(prior),
+                                "retired cache path reappeared")
                         pending = None
                     else:
                         require(event in ("unused", "retained", "hold") and previous == "declare",
@@ -138,7 +170,7 @@ class RenderCache:
             raise RuntimeError(f"reconcile interrupted cache {previous}, present={present}, no replay")
 
     def record(self, event, **values):
-        self.guard["check"]([self.log])
+        self.guard["check"]([self.log.parent])
         flags = os.O_APPEND | os.O_WRONLY | os.O_NOFOLLOW
         if self.log_id is None:
             flags |= os.O_CREAT | os.O_EXCL
@@ -169,6 +201,10 @@ class RenderCache:
         if JAR not in group:
             self.record("unused", status=status)
             return
+        classpath = self.output / "03-build/platform-app-test-classpath.txt"
+        if os.path.lexists(classpath):
+            file_id(classpath)
+            require(JAR not in classpath.read_text(), "runtime requires Gradle API")
         target = file_id(self.jar)
         if self.source is None:
             self.record("retained", status=status, reason="no independent source", identity=target)
@@ -237,11 +273,11 @@ class RenderCache:
         finally:
             try:
                 self.finish(type(original).__name__ if original else "returned")
-            except Exception as error:
+            except (Exception, SystemExit) as error:
                 if not self.intent:
                     try:
                         self.record("hold", reason=type(error).__name__)
-                    except Exception as journal_error:
+                    except (Exception, SystemExit) as journal_error:
                         error.add_note(str(journal_error))
                 if original is None:
                     raise

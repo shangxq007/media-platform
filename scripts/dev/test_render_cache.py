@@ -152,6 +152,32 @@ class CacheLifecycleTest(unittest.TestCase):
             self.new()
         self.assertEqual(["declare", "intent"], self.events())
 
+    def test_original_error_on_admission_refusal(self):
+        owner = self.new()
+        with self.assertRaisesRegex(RuntimeError, "build failed"):
+            with owner.build():
+                shutil.copy2(self.source, owner.jar)
+                owner.guard["check"] = lambda _: (_ for _ in ()).throw(SystemExit("denied"))
+                raise RuntimeError("build failed")
+        self.assertTrue(owner.jar.exists())
+
+    def test_runtime_classpath_blocks_removal(self):
+        owner = self.new()
+        with self.assertRaisesRegex(RuntimeError, "runtime requires"):
+            with owner.build():
+                shutil.copy2(self.source, owner.jar)
+                (owner.output / "03-build/platform-app-test-classpath.txt").write_text(str(owner.jar))
+        self.assertTrue(owner.jar.exists())
+
+    def test_removed_path_reappears(self):
+        owner = self.new()
+        with owner.build():
+            shutil.copy2(self.source, owner.jar)
+        owner.jar.touch()
+        with self.assertRaisesRegex(RuntimeError, "reappeared"):
+            self.new()
+        self.assertTrue(owner.jar.exists())
+
     def test_contradiction_stops_before_allocation(self):
         owner = self.new()
         with owner.build():
