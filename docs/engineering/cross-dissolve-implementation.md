@@ -58,7 +58,7 @@ Example: 3 clips × 5s with 1s transitions = 15 - 2 = 13s
 
 ### Output
 
-- `test-assets/golden-render-project-v1/outputs/final_1080p.mp4`
+- `testing/test-assets/golden-render-project-v1/outputs/final_1080p.mp4`
 - Duration: 13s (3 clips × 5s - 2 transitions × 1s)
 - Video: H.264 1920x1080 yuv420p
 - Audio: AAC 48000Hz 2ch

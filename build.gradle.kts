@@ -40,7 +40,7 @@ subprojects {
     if (name == "sandbox-isolation-module" || name == "platform-app") {
         extensions.configure<SourceSetContainer> {
             named("test") {
-                java.srcDir(rootProject.file("test-conformance-support/src/test/java"))
+                java.srcDir(rootProject.file("testing/test-conformance-support/src/test/java"))
             }
         }
     }

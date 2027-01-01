@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-assets/golden-render-project-v1/scripts/validate-output.sh
+# testing/test-assets/golden-render-project-v1/scripts/validate-output.sh
 # Validate a rendered output video for Golden Render Project v1.
 #
 # Usage: bash scripts/validate-output.sh <video_path> [--require-audio]

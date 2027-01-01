@@ -42,7 +42,7 @@ frontend/coverage
 *.md
 docs
 terminals
-test-assets
+testing/test-assets
 
 # ── Local env / secrets ──────────────────────────────────────────────────
 .env

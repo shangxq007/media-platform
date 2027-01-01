@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-assets/golden-render-project-v1/scripts/generate-assets.sh
+# testing/test-assets/golden-render-project-v1/scripts/generate-assets.sh
 # Generate synthetic assets for Golden Render Project v1.
 #
 # Usage: bash scripts/generate-assets.sh

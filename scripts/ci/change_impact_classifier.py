@@ -372,7 +372,7 @@ def local_plan(root: Path, change: Classification, inventory):
             continue
         directory = path.partition("/src/")[0]
         module = _layout['PROJECT_IDS'].get(directory)
-        if path.startswith("test-conformance-support/src/test/"):
+        if path.startswith("testing/test-conformance-support/src/test/"):
             # Shared test source set in the root build, not a Gradle project.
             filters.update({"sandbox-isolation-module": None, "platform-app": None})
         elif path.startswith(("foundation/shared-kernel/", "foundation/typed-schema-module/", "contracts/", "frontend/src/contracts/")):

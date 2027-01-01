@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-assets/golden-render-project-v1/scripts/extract-frames.sh
+# testing/test-assets/golden-render-project-v1/scripts/extract-frames.sh
 # Extract frames from a video at fixed validation timestamps.
 #
 # Usage: bash scripts/extract-frames.sh <video_path> [output_dir]

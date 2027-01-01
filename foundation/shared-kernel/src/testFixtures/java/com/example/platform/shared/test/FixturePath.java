@@ -10,7 +10,7 @@ import java.util.Optional;
  * <p>Resolution order:
  * <ol>
  *   <li>{@code GOLDEN_PROJECT_DIR} env var → assets subdirectory</li>
- *   <li>Walk up from {@code user.dir} to find {@code platform/test-assets/golden-render-project-v1}</li>
+ *   <li>Walk up from {@code user.dir} to find {@code platform/testing/test-assets/golden-render-project-v1}</li>
  *   <li>Walk up from {@code user.dir} to find {@code platform/docs}</li>
  * </ol>
  *
@@ -25,7 +25,7 @@ public final class FixturePath {
     /**
      * Locate the Golden Project assets directory.
      *
-     * @return absolute path to {@code test-assets/golden-render-project-v1/assets}
+     * @return absolute path to {@code testing/test-assets/golden-render-project-v1/assets}
      * @throws IllegalStateException if not found
      */
     public static Path goldenProjectAssets() {
@@ -34,17 +34,17 @@ public final class FixturePath {
             Path p = Path.of(env).resolve("assets");
             if (Files.isDirectory(p)) return p.toAbsolutePath().normalize();
         }
-        Path found = findUpward("test-assets/golden-render-project-v1/assets");
+        Path found = findUpward("testing/test-assets/golden-render-project-v1/assets");
         if (found != null) return found;
         throw new IllegalStateException(
                 "Cannot locate Golden Project assets. " +
-                "Set GOLDEN_PROJECT_DIR or run: bash test-assets/golden-render-project-v1/scripts/generate-assets.sh");
+                "Set GOLDEN_PROJECT_DIR or run: bash testing/test-assets/golden-render-project-v1/scripts/generate-assets.sh");
     }
 
     /**
      * Locate the Golden Project root (manifests, scripts, etc).
      *
-     * @return absolute path to {@code test-assets/golden-render-project-v1/}
+     * @return absolute path to {@code testing/test-assets/golden-render-project-v1/}
      */
     public static Path goldenProjectRoot() {
         String env = System.getenv("GOLDEN_PROJECT_DIR");
@@ -52,11 +52,11 @@ public final class FixturePath {
             Path p = Path.of(env);
             if (Files.isDirectory(p)) return p.toAbsolutePath().normalize();
         }
-        Path found = findUpward("test-assets/golden-render-project-v1");
+        Path found = findUpward("testing/test-assets/golden-render-project-v1");
         if (found != null) return found;
         throw new IllegalStateException(
                 "Cannot locate Golden Project root. " +
-                "Set GOLDEN_PROJECT_DIR or run: bash test-assets/golden-render-project-v1/scripts/generate-assets.sh");
+                "Set GOLDEN_PROJECT_DIR or run: bash testing/test-assets/golden-render-project-v1/scripts/generate-assets.sh");
     }
 
     /**
@@ -95,7 +95,7 @@ public final class FixturePath {
     /**
      * Walk up from {@code user.dir} to find a relative path.
      *
-     * @param relativePath path segment to look for (e.g. "test-assets/golden-render-project-v1/assets")
+     * @param relativePath path segment to look for (e.g. "testing/test-assets/golden-render-project-v1/assets")
      * @return absolute path if found, null otherwise
      */
     private static Path findUpward(String relativePath) {

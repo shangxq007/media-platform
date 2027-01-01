@@ -37,7 +37,7 @@ golden-render-project-v1/
 ### 1. Generate Assets
 
 ```bash
-cd platform/test-assets/golden-render-project-v1
+cd platform/testing/test-assets/golden-render-project-v1
 ./scripts/generate-assets.sh
 ```
 

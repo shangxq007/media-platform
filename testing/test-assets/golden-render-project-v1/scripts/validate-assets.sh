@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-assets/golden-render-project-v1/scripts/validate-assets.sh
+# testing/test-assets/golden-render-project-v1/scripts/validate-assets.sh
 # Validate synthetic assets for Golden Render Project v1.
 
 set -euo pipefail

@@ -801,7 +801,7 @@ def assert_authority_test_selection() -> None:
     graph = 'com.example.platform.graph.BidirectionalGraphViewTest'
     graph_tasks, _ = plan('foundation/platform-algorithms/graph/src/test/java/' + graph.replace('.', '/') + '.java')
     assert graph in graph_tasks['platform-algorithms:graph']
-    shared, _ = plan('test-conformance-support/src/test/java/com/example/platform/testsupport/Phase17SandboxConformance.java')
+    shared, _ = plan('testing/test-conformance-support/src/test/java/com/example/platform/testsupport/Phase17SandboxConformance.java')
     assert 'test-conformance-support' not in shared
     assert shared['sandbox-isolation-module'] is None and shared['platform-app'] is None
     assert sum(test.endswith('.ModularityTest') for test in tasks['platform-app']) == 1
