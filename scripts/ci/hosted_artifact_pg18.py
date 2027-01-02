@@ -52,7 +52,7 @@ def context(env, event, head, worker):
     require(event["repository"]["id"] == 1233639431 and event["ref"] == REF
             and not event["forced"] and not event["created"] and not event["deleted"]
             and event["after"] == head and re.fullmatch("[a-f0-9]{40}", head)
-            and event["before"] == "f5f6db5b7e8b51a1eb8d882820dbe34b3c4449a9")
+            and event["before"] == "3e01aa4b21793221fe6ba9f371c0dea406c11a6a")
 
 
 def active_job(jobs, env):
@@ -96,9 +96,17 @@ def verified_job():
         return active_job(json.load(response), env)
 
 
+def check_runroot(database):
+    # Podman 4.9.3 rejects a --runroot longer than 50 bytes before opening the store.
+    if len(os.fsencode(database / "runroot")) > 50:
+        raise RuntimeError("hosted Podman runroot exceeds 50 bytes")
+
+
 def prepare():
     job = verified_job()
-    state, work = TEMP / "artifact-pg-state", TEMP / "artifact-pg-work"
+    state, work = TEMP / "artifact-pg-state", TEMP / "g"
+    database = work / "p"
+    check_runroot(database)
     cp, build = TEMP / "artifact-classpath", TEMP / "artifact-build"
     deps = DEPS
     require(cp.is_file() and build.is_dir() and deps.is_dir()
@@ -111,4 +119,4 @@ def prepare():
                               root=[(work, 6144, 8192)],
                               command=["--", sys.executable, "-IB",
                                        str(SOURCE / "scripts/ci/artifact-isolation.py"),
-                                       str(work / "pg18"), str(cp), str(build), str(deps)])
+                                       str(database), str(cp), str(build), str(deps)])

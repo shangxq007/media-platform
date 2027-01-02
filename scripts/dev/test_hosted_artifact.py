@@ -36,7 +36,7 @@ class HostedTest(unittest.TestCase):
                         GITHUB_RUN_ID="123", RUNNER_NAME="GitHub Actions 123")
         self.event = dict(repository={"id": 1233639431}, ref=policy.REF,
                           forced=False, created=False, deleted=False, after=self.head,
-                          before="f5f6db5b7e8b51a1eb8d882820dbe34b3c4449a9")
+                          before="3e01aa4b21793221fe6ba9f371c0dea406c11a6a")
         self.job = dict(id=9, name="authorization-guards", run_id=123,
                         head_sha=self.head, head_branch=policy.BRANCH,
                         workflow_name="Foundation Verification", status="in_progress",
@@ -100,6 +100,31 @@ class HostedTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "peak"):
             measure(5*gib-1, 65536, 6*gib)
 
+    def test_actual_runner_paths_and_podman_byte_limit(self):
+        policy.check_runroot(policy.TEMP / "g/p")
+        policy.check_runroot(Path("/" + "a" * 41))
+        for path in [policy.TEMP / "artifact-pg-work/pg18", Path("/" + "a" * 42),
+                     Path("/" + "é" * 21)]:
+            with self.assertRaisesRegex(RuntimeError, "runroot"):
+                policy.check_runroot(path)
+
+    def test_private_runroot_remains_inside_the_reserved_root(self):
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+            temp = Path(tmp).resolve()
+            (temp / "artifact-classpath").touch()
+            (temp / "artifact-build").mkdir()
+            with patch.object(policy, "verified_job", return_value=9), \
+                    patch.object(policy, "TEMP", temp), patch.object(policy, "DEPS", temp):
+                args = policy.prepare()
+                self.assertEqual(args.root, [(temp / "g", 6144, 8192)])
+                self.assertEqual(args.command[4], str(temp / "g/p"))
+                self.assertFalse((temp / "g/p").exists())
+                self.assertEqual((temp / "g").stat().st_mode & 0o777, 0o700)
+                args.state.rmdir()
+                with self.assertRaises(RuntimeError):
+                    policy.prepare()
+                self.assertFalse(args.state.exists())
+
     def test_stale_output_is_not_accepted_as_a_fresh_pair(self):
         with tempfile.TemporaryDirectory() as tmp:
             temp = Path(tmp).resolve()
@@ -113,7 +138,7 @@ class HostedTest(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     policy.prepare()
             self.assertEqual(sentinel.read_bytes(), b"retain")
-            self.assertFalse((temp / "artifact-pg-work").exists())
+            self.assertFalse((temp / "g").exists())
 
     def test_cleanup_failure_is_not_success(self):
         guard.controlled_exit(0)
