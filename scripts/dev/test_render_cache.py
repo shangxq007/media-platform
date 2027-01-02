@@ -37,6 +37,9 @@ class CacheLifecycleTest(unittest.TestCase):
         self.count += 1
         out = self.root / str(self.count)
         record = {"sequence": self.count, "roots": [{"path": str(self.root)}]}
+        if getattr(self, "supervised", False):
+            s = self.root.stat()
+            record.update(state="running", state_id=[s.st_dev, s.st_ino])
         return RenderCache({"private_state": Path, "load_record": lambda _: record,
                             "check": lambda paths: self.assertTrue(all(
                                 p.is_relative_to(self.root) for p in paths))}, out)
@@ -151,6 +154,67 @@ class CacheLifecycleTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "present=False"):
             self.new()
         self.assertEqual(["declare", "intent"], self.events())
+
+    def test_observed_absence_is_settled_once_without_credit(self):
+        self.supervised = True
+        owner = self.new()
+        original = owner.record
+
+        def interrupt(event, **kw):
+            if event == "removed":
+                raise OSError("interrupted after unlink")
+            original(event, **kw)
+
+        with patch.object(owner, "record", interrupt), self.assertRaises(OSError):
+            with owner.build():
+                shutil.copy2(self.source, owner.jar)
+        self.assertFalse(owner.jar.exists())
+        self.new()
+        self.new()
+        self.assertEqual(["declare", "intent", "absent"], self.events())
+        self.assertEqual(0, json.loads(self.log.read_text().splitlines()[-1])["allocated"])
+        owner.jar.touch()
+        with self.assertRaisesRegex(RuntimeError, "reappeared"):
+            self.new()
+
+    def test_replacement_or_unfinished_unlink_never_grants_cleanup(self):
+        self.supervised = True
+        owner = self.new()
+        original = owner.record
+
+        def interrupt(event, **kw):
+            original(event, **kw)
+            if event == "intent":
+                raise OSError("before unlink")
+
+        with patch.object(owner, "record", interrupt), self.assertRaises(OSError):
+            with owner.build():
+                shutil.copy2(self.source, owner.jar)
+        with self.assertRaisesRegex(RuntimeError, "present=True"):
+            self.new()
+        self.assertTrue(owner.jar.exists())
+        folder = owner.jar.parent
+        folder.rename(folder.with_name("retained"))
+        folder.mkdir(mode=0o700)
+        with self.assertRaisesRegex(RuntimeError, "replaced"):
+            self.new()
+        self.assertEqual(["declare", "intent"], self.events())
+
+    def test_pressure_uses_available_space_and_only_same_pool_commitments(self):
+        from types import SimpleNamespace
+        record = {"roots": [dict(pool=p, start=s, peak=7, cap=50)
+                            for p, s in [("home", 5), ("other", 20), ("home", 10)]]}
+        guard = dict(filesystem=lambda _: ("home", 0, 0), check=lambda _: None,
+                     private_state=Path, load_record=lambda _: record)
+        for used in (55, 56, 59, 60, 61):
+            fs = SimpleNamespace(f_frsize=4096, f_blocks=110,
+                                 f_bfree=110-used, f_bavail=100-used)
+            with patch.object(os, "statvfs", return_value=fs):
+                result = module["pressure"](guard, self.root)
+            self.assertEqual(result["above_target"], used > 55)
+            self.assertEqual(result["pressure"], used >= 60)
+            self.assertEqual(result["reserved_peak_bytes"], 14)
+            self.assertEqual([r["slot"] for r in result["roots"]], [2, 0])
 
     def test_original_error_on_admission_refusal(self):
         owner = self.new()

@@ -38,6 +38,25 @@ retained outputs against the [lifecycle policy](../governance/review-evidence-pa
 On interruption preserve the record and reconcile actual use before restarting. No launcher
 authorizes deletion.
 
+### Shared filesystem pressure
+
+Review the pool in the verification preflight or the first-render storage-pool.json.
+It uses allocated blocks divided by allocated plus user-available blocks. Count
+each filesystem once across mounts. Root slots are ranked by starting allocation
+in the active reservation. The peak total includes each matching root once.
+Aim for 55% or less. At 60% check for expired registered scratch before costly
+work and report the largest remaining consumers. Thresholds grant no deletion
+rights, increase no budget and do not block unrelated admitted work.
+
+First-render checks its private cache journal before resolving service images
+at every utilization level. Only an independently verified duplicate Gradle API
+archive in the current build can be removed, under exclusive leases. If a crash
+prevents the final receipt after unlink, a later supervised reservation can
+record verified absence once with zero reclaimed bytes. The original interrupted
+result remains on record. A present or replaced file, missing owner binding,
+changed parent, active mount or uncertain journal requires reconciliation.
+Keep shared supplies, diagnostics, originals and other jobs intact.
+
 ## Levels
 
 | Level | Proves | Runs | Typical use |

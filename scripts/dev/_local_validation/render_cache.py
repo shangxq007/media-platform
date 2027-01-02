@@ -121,6 +121,30 @@ def exclusive(path, expected):
         os.close(fd)
 
 
+def pressure(guard, path):
+    """Count one filesystem once. Expose only reservation ordinals, never paths."""
+    pool, _, _ = guard["filesystem"](path)
+    roots = []
+    if os.environ.get("MP_STORAGE_STATE"):
+        guard["check"]([path])
+        state = guard["private_state"](os.environ["MP_STORAGE_STATE"])
+        record = guard["load_record"](state / "reservation.json")
+        for index, item in enumerate(record["roots"]):
+            if item["pool"] == pool:
+                roots.append({"slot": index, "start_bytes": item["start"],
+                              "peak_bytes": item["peak"], "cap_bytes": item["cap"]})
+    fs = os.statvfs(path)
+    used = (fs.f_blocks - fs.f_bfree) * fs.f_frsize
+    available = fs.f_bavail * fs.f_frsize
+    total = used + available
+    require(total > 0 and min(used, available) >= 0, "invalid filesystem usage")
+    return {"used_bytes": used, "available_bytes": available,
+            "above_target": 100 * used > 55 * total,
+            "pressure": 100 * used >= 60 * total,
+            "reserved_peak_bytes": sum(x["peak_bytes"] for x in roots),
+            "roots": sorted(roots, key=lambda x: -x["start_bytes"])}
+
+
 class RenderCache:
     def __init__(self, guard, output):
         self.guard = guard
@@ -135,15 +159,18 @@ class RenderCache:
         self.jar = self.output / "03-build/gradle-home" / CACHE / JAR
         require(self.output != root and not os.path.lexists(self.output), "fresh output required")
         guard["check"]([self.log.parent, self.jar.parent])
-        self.reconcile(root)
+        self.owner = ({"root": directory(root)[:5], "state": record["state_id"]}
+                      if record.get("state") == "running" else None)
         self.log_id = file_id(self.log) if os.path.lexists(self.log) else None
+        self.reconcile(root)
 
     def reconcile(self, root):
         if not os.path.lexists(self.log):
             return
-        file_id(self.log)
+        require(file_id(self.log) == self.log_id, "changed journal")
         pending = None
-        with self.log.open("rb") as stream:
+        with os.fdopen(os.open(self.log, os.O_RDONLY | os.O_NOFOLLOW), "rb") as stream:
+            require(identity(os.fstat(stream.fileno())) == self.log_id, "journal replaced")
             for line in stream:
                 require(line.endswith(b"\n"), "interrupted cache journal")
                 row = json.loads(line)
@@ -152,12 +179,13 @@ class RenderCache:
                 require(not relative.is_absolute() and ".." not in relative.parts, "invalid run path")
                 if event == "declare":
                     require(pending is None, "overlapping cache owners")
+                    declaration = row
                     pending = key
                 else:
                     require(key == pending, "contradictory cleanup journal")
                     if event == "intent":
                         require(previous == "declare", "duplicate cleanup intent")
-                    elif event == "removed":
+                    elif event in ("removed", "absent"):
                         require(previous == "intent", "unpaired cleanup outcome")
                         prior = root / relative / "03-build/gradle-home" / CACHE / JAR
                         require(prior.resolve() == prior and not os.path.lexists(prior),
@@ -168,6 +196,7 @@ class RenderCache:
                                 "unresolved cleanup intent")
                         pending = None
                 previous = event
+        require(file_id(self.log) == self.log_id, "journal changed during reconciliation")
         if pending is not None:
             # Never acquire authority over an old file by replaying a log.
             relative = Path(pending[1])
@@ -175,7 +204,44 @@ class RenderCache:
             path = root / relative / "03-build/gradle-home" / CACHE / JAR
             require(path.resolve() == path, "changed pending path")
             present = os.path.lexists(path)
+            # A new, supervised generation may close a missing-file intent.
+            # This neither replays an unlink nor credits a second reclamation.
+            if previous == "intent" and not present and declaration.get("owner") is not None:
+                self.confirm_absence(root, path, declaration, row)
+                return
             raise RuntimeError(f"reconcile interrupted cache {previous}, present={present}, no replay")
+
+    def confirm_absence(self, root, path, declaration, intent):
+        self.guard["check"]([path.parent, self.log])
+        prior = declaration["key"]
+        proof = declaration["source"]
+        require(self.owner is not None and declaration["owner"] == self.owner
+                and type(prior[0]) is int and 0 < prior[0] < self.key[0]
+                and prior[1] != self.key[1] and declaration["path"] == str(CACHE / JAR)
+                and proof and intent["sha256"] == proof[1]
+                and intent["identity"][6] == proof[0][6]
+                and intent["action"] == "unlink single Gradle API duplicate",
+                "unverified prior cache identity")
+        folder = path.parent
+        parent = directory(folder)
+        require(parent[:5] == declaration["parent"][:5] == intent["parent"][:5],
+                "prior cache directory replaced")
+        check_mounts(folder)
+        fd = os.open(folder, os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(fd)
+            require(identity(os.fstat(fd)) == directory(folder) == parent
+                    and set(os.listdir(fd)) <= {LOCK} and not os.path.lexists(path)
+                    and directory(root)[:5] == self.owner["root"],
+                    "cache absence unconfirmed")
+            current = self.key
+            try:
+                self.key = prior
+                self.record("absent", checked_by=current[0], allocated=0)
+            finally:
+                self.key = current
+        finally:
+            os.close(fd)
 
     def record(self, event, **values):
         self.guard["check"]([self.log.parent])
@@ -269,7 +335,7 @@ class RenderCache:
             self.source = None
         self.proof = verify_source(self.source) if self.source else None
         self.intent = False
-        self.record("declare", parent=self.parent, path=str(CACHE / JAR), source=self.proof,
+        self.record("declare", owner=self.owner, parent=self.parent, path=str(CACHE / JAR), source=self.proof,
                     consumer="private Gradle build", release="after build exit and verified recovery",
                     retain="inputs, classpaths, PG, commands, outputs, diagnostics and native locks")
         original = None

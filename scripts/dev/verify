@@ -163,6 +163,8 @@ def preflight(level: str, provider: str = 'ffmpeg', bmf_root: Path | None = None
     guard = runpy.run_path(str(ROOT / 'scripts/dev/storage_guard.py'))
     parent = next(p for p in (evidence, *evidence.parents) if p.exists())
     _, free, metadata = guard['filesystem'](parent)
+    cache = runpy.run_path(str(ROOT / 'scripts/dev/_local_validation/render_cache.py'))
+    usage = cache['pressure'](guard, parent)
     in_session = False
     if os.environ.get('MP_STORAGE_STATE'):
         guard['check']([evidence])
@@ -175,7 +177,7 @@ def preflight(level: str, provider: str = 'ffmpeg', bmf_root: Path | None = None
                    'nsenter', 'openssl', 'javac', 'curl')},
         'userns': userns(level == 'l3' and in_session),
         'storage': {'available_bytes': free, 'available_inodes_or_metadata': metadata,
-                    'supervised': in_session, 'estimate_only': True},
+                    'supervised': in_session, 'estimate_only': True, 'pool': usage},
         'worker_ffmpeg': ffmpeg_features(worker_ffmpeg),
         'worker_font': {'configured': bool(worker_font_value), 'path': worker_font_value,
                         'readable': bool(worker_font and worker_font.is_file())},

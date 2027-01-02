@@ -108,9 +108,12 @@ supply=runpy.run_path(str(W/'scripts/dev/_local_validation/service_images.py'))
 gradle_id=supply['build_inputs'](W,a.gradle,a.cache)
 java=supply['jdk_home']()
 compile_outputs=supply['CompileOutputs'](os.environ.get('MP_GRADLE_OUTPUT_STORE'),os.environ.get('MP_GRADLE_OUTPUT_SHA256'),gradle_id,java)
+cache = runpy.run_path(str(W / "scripts/dev/_local_validation/render_cache.py"))
+cache_owner = cache["RenderCache"](storage, R)
+usage = cache["pressure"](storage, cache_owner.log.parent)
 image_lease=supply['resolve'](a,storage,True)
-cache_owner = runpy.run_path(str(W / "scripts/dev/_local_validation/render_cache.py"))["RenderCache"](storage, R)
 R.mkdir(mode=0o700,parents=True)
+(R / "storage-pool.json").write_text(json.dumps(usage, sort_keys=True))
 for name in ['03-build','04-tests','07-runtime','07-runtime/private-correction','07-runtime/private','03-build/home','03-build/outputs','03-build/gradle-home/caches','03-build/podman/home','03-build/podman/runtime']:(R/name).mkdir(mode=0o700,parents=True,exist_ok=True)
 run=time.strftime('%Y%m%dt%H%M%Sz',time.gmtime())+'-'+secrets.token_hex(3);(R/'07-runtime/run.json').write_text(json.dumps({'id':run,'source':str(W),'media_provider':a.provider,'scenario':a.scenario}));env={'PATH':'/usr/bin:/bin','HOME':str(R/'03-build/home'),'LANG':'C.UTF-8','PYTHONDONTWRITEBYTECODE':'1','MEDIA_PLATFORM_VALIDATION_OUTPUT':str(R),'MEDIA_PLATFORM_SOURCE_FFMPEG':str(a.source_ffmpeg),'MEDIA_PLATFORM_MEDIA_PROVIDER':a.provider,'MEDIA_PLATFORM_SCENARIO':a.scenario,**({'MEDIA_PLATFORM_BMF_RUNTIME_ROOT':str(bmf_root)} if bmf_root else {})};records=[];suite_started=False;clients=None;admin=None;B=None;E=None;cid=None;tid=None;volume='f8-pg18-'+run+'-data'
 if a.partial_render_streams:env['MEDIA_PLATFORM_PARTIAL_STREAMS']='1'
