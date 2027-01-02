@@ -5,6 +5,7 @@ import copy
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from admission_authority import AdmissionAuthority,create_intent
 from broker import Broker
@@ -42,6 +43,44 @@ class AdmissionAuthorityTests(unittest.TestCase):
             try:
                 with self.assertRaises(PolicyError):reopened.commit(intent())
             finally:reopened.close()
+
+    def test_each_scan_sees_new_intents_on_the_locked_directory_after_rename(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'admissions'
+            path.mkdir(mode=0o700)
+            store = AdmissionAuthority(path, os.getuid())
+            try:
+                self.assertEqual('EMPTY', store.recovery_status({})['state'])
+                path.rename(path.with_name('original'))
+                path.mkdir(mode=0o700)
+                store.commit(intent())
+                self.assertEqual({'a'*64}, set(store.records()))
+                store.commit(intent('2', '3', 'other'))
+                self.assertEqual({'a'*64, '2'*64}, set(store.records()))
+                self.assertEqual('COMMITTED_OUTCOME_UNKNOWN', store.recovery_status({})['state'])
+                self.assertEqual([], os.listdir(path))
+                with self.assertRaises(PolicyError):
+                    store.require_closed({})
+            finally:
+                store.close()
+
+    def test_failed_scan_closes_only_the_fresh_descriptor_and_keeps_writer_lock(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = AdmissionAuthority(folder, os.getuid())
+            try:
+                for scan in (store.records, lambda: store.recovery_status({})):
+                    with patch('os.listdir', side_effect=OSError('scan failed')) as listing:
+                        with self.assertRaisesRegex(OSError, 'scan failed'):
+                            scan()
+                    fd, = listing.call_args.args
+                    self.assertNotEqual(store.directory, fd)
+                    with self.assertRaises(OSError):
+                        os.fstat(fd)
+                    with self.assertRaises(PolicyError):
+                        AdmissionAuthority(folder, os.getuid())
+                self.assertEqual({}, store.records())
+            finally:
+                store.close()
 
     def test_spec_bytes_are_bound_to_job_and_digest(self):
         record=intent();changed=copy.deepcopy(record)

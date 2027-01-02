@@ -42,9 +42,18 @@ class AdmissionAuthority:
         if self.lock is not None:
             os.close(self.lock);os.close(self.directory);self.lock=None
 
+    def _entry_names(self):
+        # A reused directory stream can miss newly linked intents on Btrfs.
+        # Open a fresh stream relative to the locked directory, even after a rename.
+        fd = os.open('.', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=self.directory)
+        try:
+            return os.listdir(fd)
+        finally:
+            os.close(fd)
+
     def records(self):
         result={}
-        for name in os.listdir(self.directory):
+        for name in self._entry_names():
             if name=='.writer.lock':continue
             if re.fullmatch(r'\.pending-[0-9a-f]{32}',name):
                 raise PolicyError('incomplete admission commit requires investigation')
@@ -126,7 +135,7 @@ class AdmissionAuthority:
 
     def recovery_status(self,jobs):
         """Classify only; never remove pending data or authorize a restart."""
-        names=os.listdir(self.directory)
+        names=self._entry_names()
         if any(n!='.writer.lock' and not re.fullmatch(r'\.pending-[0-9a-f]{32}|intent-[0-9a-f]{64}\.json',n) for n in names):
             raise PolicyError('unknown admission authority entry')
         pending=[n for n in names if re.fullmatch(r'\.pending-[0-9a-f]{32}',n)]
