@@ -77,13 +77,16 @@ class HostedTest(unittest.TestCase):
         item = dict(pool="test", peak=6*gib, cap=8*gib)
         r = dict(hosted_artifact_pg18=True, roots=[item], pools={}, rootless=True,
                  peak_by_pool={"test": 6*gib}, floor=4*gib, margin=gib)
-        def measure(free, inodes, used):
+        def measure(free, inodes, used, files=1000000):
             with patch.object(guard, "validate", return_value=here), \
                     patch.object(guard, "filesystem", return_value=("test", free, inodes)), \
+                    patch.object(guard.os, "statvfs", return_value=type("Stat", (), {"f_files": files})), \
                     patch.object(guard, "allocation", return_value=used):
                 guard.sample(r)
         with self.assertRaisesRegex(RuntimeError, "inode"):
             measure(11*gib, 327679, 0)
+        with self.assertRaisesRegex(RuntimeError, "inode"):
+            measure(11*gib, 327680, 0, files=0)
         with self.assertRaisesRegex(RuntimeError, "disk"):
             measure(11*gib-1, 327680, 0)
         item.pop("start")
