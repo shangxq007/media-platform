@@ -57,6 +57,26 @@ result remains on record. A present or replaced file, missing owner binding,
 changed parent, active mount or uncertain journal requires reconciliation.
 Keep shared supplies, diagnostics, originals and other jobs intact.
 
+### Hosted Artifact isolation
+
+The Foundation authorization job has one fixed PG18 command on its designated
+single-use GitHub-hosted Ubuntu runner. The supervisor checks the live public
+job, runner process, push and checkout before creating two private directories
+under runner temp. There is no caller-selected budget, root or target.
+
+Measure after the test classpath and JDK have been staged, before PG18 starts.
+Keep 4 GiB free for the remaining Gradle test builds, cache saves and reports
+(two 2 GiB envelopes for build and cache, each larger than the complete
+1.81 GB offline build observed locally). Keep a further 1 GiB for the runner,
+journals and cleanup outside the private root. Charge the private pull, volume,
+test and teardown against the same 6 GiB growth reservation. The 8 GiB total
+root cap is separate. Admission therefore requires 11 GiB user-available.
+Require 327,680 free inodes at entry, allowing 262,144 for expansion (over
+four times the observed 61,602 files for both services) and retaining 65,536
+through cleanup. Shortfall, changed identity, interruption, test or cleanup
+failure prevents a successful settlement. General launches retain the 122 GiB
+minimum and the workstation campaign keeps its additional 6 GiB margin.
+
 ## Levels
 
 | Level | Proves | Runs | Typical use |

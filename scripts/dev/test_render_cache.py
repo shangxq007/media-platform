@@ -155,6 +155,32 @@ class CacheLifecycleTest(unittest.TestCase):
             self.new()
         self.assertEqual(["declare", "intent"], self.events())
 
+    def test_contended_append_preserves_the_original_receipt(self):
+        import fcntl
+        owner = self.new()
+        owner.record("declare")
+        original = self.log.read_bytes()
+        with self.log.open("rb") as other:
+            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with self.assertRaises(BlockingIOError):
+                owner.record("unused")
+        self.assertEqual(original, self.log.read_bytes())
+        owner.record("unused")
+        self.assertEqual(["declare", "unused"], self.events())
+
+    def test_incomplete_append_blocks_the_next_run_without_replay(self):
+        owner = self.new()
+        owner.record("declare")
+        write = os.write
+        with patch.object(os, "write", lambda fd, data: write(fd, data[:-1])):
+            with self.assertRaisesRegex(RuntimeError, "short cache journal"):
+                owner.record("unused")
+        partial = self.log.read_bytes()
+        with self.assertRaisesRegex(RuntimeError, "interrupted cache journal"):
+            self.new()
+        self.assertEqual(partial, self.log.read_bytes())
+        self.assertFalse(owner.jar.exists())
+
     def test_replaced_journal_between_check_and_open_is_never_appended(self):
         owner = self.new()
         owner.record("declare")

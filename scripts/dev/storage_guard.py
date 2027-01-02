@@ -167,6 +167,9 @@ def sample(r, deep=True):
         p = validate(item)
         key, free, available = filesystem(p)
         require(key == item["pool"], "filesystem changed")
+        if r.get("hosted_artifact_pg18"):
+            require(os.statvfs(p).f_files and available >= (65536 if "start" in item else 327680),
+                    "insufficient hosted inode headroom")
         if deep:
             used = allocation(p, r["rootless"])
             validate(item)
@@ -185,7 +188,17 @@ def sample(r, deep=True):
         budget(row["end"], r["floor"], r["margin"], remaining)
 
 
+def controlled_exit(result):
+    require(result == 0, "controlled PG18 test or cleanup failed")
+
+
 def run(a):
+    # A hosted invocation accepts no CLI-supplied locations, budgets or commands.
+    hosted = a is None
+    if hosted:
+        import runpy
+        policy = Path(__file__).resolve().parents[1] / "ci/hosted_artifact_pg18.py"
+        a = runpy.run_path(str(policy))["prepare"]()
     state = private_state(a.state)
     # One exclusive holder for ALL participating filesystems. This intentionally
     # serializes reservations, so no unallocated competing commitment is hidden.
@@ -197,6 +210,10 @@ def run(a):
         save(state, dict(sequence=0, state="settled", state_id=identity(state)))
         os.close(fd)
         return 0
+    if hosted:
+        require(not any(state.iterdir()) and not any(private_state(a.root[0][0]).iterdir()),
+                "hosted PG18 needs fresh state and scratch")
+        save(state, dict(sequence=0, state="settled", state_id=identity(state)))
     require(a.root and os.path.lexists(state / "reservation.json"), "reservation missing")
     if not a.initialize:
         prior = load_record(state / "reservation.json")
@@ -205,7 +222,10 @@ def run(a):
         seq = prior["sequence"] + 1
     r = dict(rootless=a.rootless, guard=birth(os.getpid()), sequence=seq, state_id=identity(state),
              state="admitted", roots=[], pools={}, peak_by_pool={},
-             floor=max(122, a.floor_gib) * GIB, margin=max(1, a.margin_gib) * GIB)
+             floor=(4 if hosted else max(122, a.floor_gib)) * GIB,
+             margin=(1 if hosted else max(1, a.margin_gib)) * GIB)
+    if hosted:
+        r["hosted_artifact_pg18"] = True
     roots = []
     for raw, peak, cap in a.root:
         p = directory(raw)
@@ -275,6 +295,10 @@ def run(a):
             raise RuntimeError("remaining child processes")
         require(not Path(f"/proc/self/task/{os.getpid()}/children").read_text().strip(),
                 "remaining sessions or detached processes")
+        if hosted:
+            controlled_exit(child.returncode)
+            print("PG18 supervisor settled", r["roots"][0]["high"],
+                  "low available", min(pool["low"] for pool in r["pools"].values()), flush=True)
         r.update(state="settled", result=child.returncode)
         return child.returncode if child.returncode >= 0 else 128 - child.returncode
     except BaseException:
@@ -300,7 +324,7 @@ if __name__ == "__main__":
     parser.add_argument("--margin-gib", type=int, default=2)
     parser.add_argument("command", nargs=argparse.REMAINDER)
     try:
-        sys.exit(run(parser.parse_args()))
+        sys.exit(run(None if sys.argv[1:] == ["--hosted-artifact-pg18"] else parser.parse_args()))
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError, KeyError) as error:
         print("Storage hold:", str(error) if isinstance(error, RuntimeError) else type(error).__name__,
               file=sys.stderr)

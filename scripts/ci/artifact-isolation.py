@@ -339,7 +339,9 @@ try:
         not passed
         or not re.search(r"\[\s*0 tests skipped\s*\]", stdout)
         or not re.search(r"\[\s*0 tests aborted\s*\]", stdout)
-        or len(re.findall(r"^CONTROLLED_TEST .* SUCCESSFUL$", stdout, re.M)) < 5
+        or not re.search(r"\[\s*5 tests successful\s*\]", stdout)
+        or not re.search(r"\[\s*0 tests failed\s*\]", stdout)
+        or len(set(re.findall(r"^CONTROLLED_TEST .* SUCCESSFUL$", stdout, re.M))) != 5
     ):
         raise RuntimeError("Incomplete Artifact isolation suite")
 finally:
