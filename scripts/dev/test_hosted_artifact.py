@@ -109,19 +109,23 @@ class HostedTest(unittest.TestCase):
                 policy.check_runroot(path)
 
     def test_private_runroot_remains_inside_the_reserved_root(self):
-        with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             temp = Path(tmp).resolve()
             (temp / "artifact-classpath").touch()
             (temp / "artifact-build").mkdir()
             with patch.object(policy, "verified_job", return_value=9), \
                     patch.object(policy, "TEMP", temp), patch.object(policy, "DEPS", temp):
-                args = policy.prepare()
+                # An externally reserved test directory may be much longer than
+                # RUNNER_TEMP. Verify the actual path passed to the byte check.
+                with patch.object(policy, "check_runroot") as check:
+                    args = policy.prepare()
+                check.assert_called_once_with(temp / "g/p")
                 self.assertEqual(args.root, [(temp / "g", 6144, 8192)])
                 self.assertEqual(args.command[4], str(temp / "g/p"))
                 self.assertFalse((temp / "g/p").exists())
                 self.assertEqual((temp / "g").stat().st_mode & 0o777, 0o700)
                 args.state.rmdir()
-                with self.assertRaises(RuntimeError):
+                with patch.object(policy, "check_runroot"), self.assertRaises(RuntimeError):
                     policy.prepare()
                 self.assertFalse(args.state.exists())
 
@@ -135,7 +139,7 @@ class HostedTest(unittest.TestCase):
             sentinel.write_bytes(b"retain")
             with patch.object(policy, "verified_job", return_value=9), \
                     patch.object(policy, "TEMP", temp), patch.object(policy, "DEPS", temp):
-                with self.assertRaises(RuntimeError):
+                with patch.object(policy, "check_runroot"), self.assertRaises(RuntimeError):
                     policy.prepare()
             self.assertEqual(sentinel.read_bytes(), b"retain")
             self.assertFalse((temp / "g").exists())
