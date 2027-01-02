@@ -155,6 +155,27 @@ class CacheLifecycleTest(unittest.TestCase):
             self.new()
         self.assertEqual(["declare", "intent"], self.events())
 
+    def test_replaced_journal_between_check_and_open_is_never_appended(self):
+        owner = self.new()
+        owner.record("declare")
+        original = os.open
+        moved = self.root / "preserved"
+        replacement = self.root / "replacement"
+        replacement.write_bytes(b"neighbor")
+
+        def replace_before_open(path, flags, *args, **kwargs):
+            if path == self.log and flags & os.O_APPEND:
+                self.log.rename(moved)
+                replacement.rename(self.log)
+            return original(path, flags, *args, **kwargs)
+
+        with patch.object(os, "open", replace_before_open):
+            with self.assertRaisesRegex(RuntimeError, "journal replaced"):
+                owner.record("unused")
+        self.assertEqual(b"neighbor", self.log.read_bytes())
+        self.assertEqual(["declare"], [json.loads(line)["event"]
+                                      for line in moved.read_text().splitlines()])
+
     def test_observed_absence_is_settled_once_without_credit(self):
         self.supervised = True
         owner = self.new()

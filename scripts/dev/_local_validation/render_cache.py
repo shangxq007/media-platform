@@ -252,12 +252,18 @@ class RenderCache:
             require(file_id(self.log) == self.log_id, "cleanup journal changed")
         fd = os.open(self.log, flags, 0o600)
         try:
-            require(identity(os.fstat(fd)) == file_id(self.log), "journal replaced")
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            opened = identity(os.fstat(fd))
+            require(opened == file_id(self.log)
+                    and (self.log_id is None or opened == self.log_id), "journal replaced")
             row = json.dumps(dict(key=self.key, event=event, **values), sort_keys=True)
             data = (row + "\n").encode()
             require(os.write(fd, data) == len(data), "short cache journal write")
             os.fsync(fd)
-            self.log_id = identity(os.fstat(fd))
+            written = identity(os.fstat(fd))
+            require(written == file_id(self.log) and written[6] == opened[6] + len(data),
+                    "journal changed during append")
+            self.log_id = written
         finally:
             os.close(fd)
         parent = os.open(self.log.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
